@@ -301,6 +301,9 @@ pub enum TypeErrorKind {
     #[error("Invalid escape sequence '\\{ch}'")]
     InvalidEscapeSequence { ch: char },
 
+    #[error("Invalid character reference '{reference}'")]
+    InvalidCharacterReference { reference: String },
+
     #[error("Unknown macro '{name}'")]
     UnknownMacro { name: CheapString },
 

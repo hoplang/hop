@@ -629,7 +629,8 @@ impl Transpiler for TsTranspiler {
                     arena.text("        .replace(/&/g, '&amp;')"),
                     arena.text("        .replace(/</g, '&lt;')"),
                     arena.text("        .replace(/>/g, '&gt;')"),
-                    arena.text("        .replace(/\"/g, '&quot;');"),
+                    arena.text("        .replace(/\"/g, '&quot;')"),
+                    arena.text("        .replace(/\\r/g, '&#13;');"),
                     arena.text("}"),
                 ],
                 arena.hardline(),
@@ -1703,7 +1704,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 function renderNest_0(v_7: number, v_8: () => string): string {
@@ -1781,7 +1783,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 function renderCountdown_0(v_0: number, v_1: (a0: number) => string): string {
@@ -1860,7 +1863,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 function renderSum_0(v_0: number, v_1: (a0: number) => number): number {
@@ -2010,7 +2014,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 function renderWidth_0(v_0: () => string, v_1: number): number {
@@ -2095,7 +2100,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 function renderCount_0(v_0: number, v_1: (a0: number) => string): number {
@@ -2188,7 +2194,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export class Holder {
@@ -2235,7 +2242,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function UserInfo({
@@ -2278,7 +2286,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function ConditionalDisplay({
@@ -2322,7 +2331,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function ListItems({items: v_0}: {items: string[]}): string {
@@ -2360,7 +2370,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function Counter(): string {
@@ -2408,7 +2419,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export class Address {
@@ -2469,7 +2481,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export class User {
@@ -2531,7 +2544,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export class Node {
@@ -2631,7 +2645,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export class Node {
@@ -2718,7 +2733,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export namespace Color {
@@ -2779,7 +2795,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function IsActive({active: v_0}: {active: boolean}): string {
@@ -2829,7 +2846,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function CheckOption({opt: v_0}: {opt: Option.Option<number>}): string {
@@ -2888,7 +2906,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function CheckNestedOption({
@@ -2971,7 +2990,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function DisplayOption({
@@ -3034,7 +3054,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function TestOptionLiteral(): string {
@@ -3109,7 +3130,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function TestInlineMatch(): string {
@@ -3172,7 +3194,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function Test(): string {
@@ -3227,7 +3250,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export function IsActive({active: v_0}: {active: boolean}): string {
@@ -3282,7 +3306,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export namespace Outcome {
@@ -3353,7 +3378,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 export namespace Outcome {
@@ -3445,7 +3471,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 function renderFormatPrice_0(v_5: number): number {
@@ -3491,7 +3518,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 function renderFoo_0(v_16: number): number {
@@ -3545,7 +3573,8 @@ mod tests {
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
-                        .replace(/"/g, '&quot;');
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
                 }
 
                 function renderButton_0(v_2: string): string {

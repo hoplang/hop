@@ -396,7 +396,7 @@ impl<'a> Html<'a> {
 
     pub fn write(&self, out: &mut String) {
         match &*self.node {
-            HtmlNode::Text(content) => out.push_str(content),
+            HtmlNode::Text(text) => write_escaped_html(text, out),
             HtmlNode::Escape(text) => write_escaped_html(text, out),
             HtmlNode::Element {
                 element,
@@ -416,6 +416,9 @@ impl<'a> Html<'a> {
                     }
                 }
                 out.push('>');
+                if element.drops_leading_newline() {
+                    out.push('\n');
+                }
                 if !element.is_void() {
                     children.write(out);
                     out.push_str("</");

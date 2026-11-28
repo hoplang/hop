@@ -712,7 +712,6 @@ impl<'a> FlatBlockBuilder<'a> {
     }
 
     pub fn text(&self, content: &str) -> ValueId {
-        assert!(!content.contains(['<', '{', '}']));
         self.push_html(FlatOp::HtmlText(CheapString::new(content.to_string())))
     }
 

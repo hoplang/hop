@@ -1219,6 +1219,61 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_character_references_in_text() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Foo() -> Html {
+                  <div>&foo; &amp &#0;</div>
+                }
+            "#},
+            expect![[r#"
+                error: Invalid character reference '&foo;'
+                  --> main.hop (line 2, col 8)
+                1 | fn Foo() -> Html {
+                2 |   <div>&foo; &amp &#0;</div>
+                  |        ^^^^^
+
+                error: Invalid character reference '&amp'
+                  --> main.hop (line 2, col 14)
+                1 | fn Foo() -> Html {
+                2 |   <div>&foo; &amp &#0;</div>
+                  |              ^^^^
+
+                error: Invalid character reference '&#0;'
+                  --> main.hop (line 2, col 19)
+                1 | fn Foo() -> Html {
+                2 |   <div>&foo; &amp &#0;</div>
+                  |                   ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_character_references_in_text() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                fn Foo() -> Html {
+                  <div>Tom &amp; Jerry &copy; AT&T &#x1F600;</div>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn Foo() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: concat(
+                      text("Tom & Jerry © AT&T 😀"),
+                    ),
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_known_escape_sequences_in_string_literal() {
         accept(
             indoc! {r#"

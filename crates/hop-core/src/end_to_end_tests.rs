@@ -2410,6 +2410,38 @@ fn string_concat_equality() {
 
 #[test]
 #[ignore]
+fn character_references_in_text() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                <p>Tom &amp; Jerry &copy; AT&T &lt;b&gt; a&#13;b</p>
+              }
+            }
+        "#},
+        "<p>Tom &amp; Jerry © AT&amp;T &lt;b&gt; a&#13;b</p>",
+    );
+}
+
+#[test]
+#[ignore]
+fn leading_newline_in_pre() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                <pre>{"\nindented"}</pre>
+              }
+            }
+        "#},
+        "<pre>\n\nindented</pre>",
+    );
+}
+
+#[test]
+#[ignore]
 fn less_than_comparison() {
     check(
         indoc! {r#"

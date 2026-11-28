@@ -453,6 +453,10 @@ impl HtmlElementKind {
         )
     }
 
+    pub fn drops_leading_newline(&self) -> bool {
+        matches!(self, HtmlElementKind::Pre | HtmlElementKind::Textarea)
+    }
+
     /// Return true for SVG elements (attribute-name validation is skipped for them).
     pub fn is_svg(&self) -> bool {
         matches!(

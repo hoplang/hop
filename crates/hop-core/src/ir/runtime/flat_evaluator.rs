@@ -729,6 +729,117 @@ mod tests {
     }
 
     #[test]
+    fn fuzz_random_programs_render_markup_that_parses_back_to_their_html() {
+        fn expected_tree(html: &Html<'_>, text: &mut String, out: &mut String) {
+            match html.node() {
+                HtmlNode::Text(content) => text.push_str(content),
+                HtmlNode::Escape(content) => text.push_str(content),
+                HtmlNode::Element {
+                    element,
+                    attributes,
+                    children,
+                    ..
+                } => {
+                    flush_text(text, out);
+                    out.push_str(&format!("<{}", element.as_str()));
+                    for attribute in attributes {
+                        out.push_str(&format!(" {}", attribute.name.as_str()));
+                        if let Some(value) = attribute.value.as_ref().filter(|v| !v.is_empty()) {
+                            out.push_str(&format!("={value:?}"));
+                        }
+                    }
+                    out.push('>');
+                    if !element.is_void() {
+                        expected_tree(children, text, out);
+                        flush_text(text, out);
+                        out.push_str(&format!("</{}>", element.as_str()));
+                    }
+                }
+                HtmlNode::Concat(parts) => {
+                    for part in parts {
+                        expected_tree(part, text, out);
+                    }
+                }
+            }
+        }
+
+        fn flush_text(text: &mut String, out: &mut String) {
+            if !text.is_empty() {
+                out.push_str(&format!("{text:?}"));
+                text.clear();
+            }
+        }
+
+        fn parsed_tree(node: &markup5ever_rcdom::Handle, out: &mut String) {
+            for child in node.children.borrow().iter() {
+                match &child.data {
+                    markup5ever_rcdom::NodeData::Text { contents } => {
+                        out.push_str(&format!("{:?}", &**contents.borrow()));
+                    }
+                    markup5ever_rcdom::NodeData::Element { name, attrs, .. } => {
+                        let tag = &*name.local;
+                        out.push_str(&format!("<{tag}"));
+                        for attribute in attrs.borrow().iter() {
+                            out.push_str(&format!(" {}", &*attribute.name.local));
+                            if !attribute.value.is_empty() {
+                                out.push_str(&format!("={:?}", &*attribute.value));
+                            }
+                        }
+                        out.push('>');
+                        if !crate::html::HtmlElementKind::parse(tag)
+                            .is_some_and(|kind| kind.is_void())
+                        {
+                            parsed_tree(child, out);
+                            out.push_str(&format!("</{tag}>"));
+                        }
+                    }
+                    data => panic!("the markup parses to {data:?}"),
+                }
+            }
+        }
+
+        arbtest::arbtest(|u| {
+            use html5ever::tendril::TendrilSink;
+            let program = random_program(u);
+            for (entrypoint, args) in random_entrypoint_args(&program, u)? {
+                let render = State::default().begin_render();
+                let html = match invoke_entrypoint(&program, entrypoint, args, render) {
+                    Ok((value, _)) => value.unwrap_html(),
+                    Err(
+                        EvalError::CallDepthLimit { .. }
+                        | EvalError::StringLengthLimit { .. }
+                        | EvalError::HtmlSizeLimit { .. }
+                        | EvalError::OpCountLimit { .. },
+                    ) => continue,
+                    Err(error) => panic!("{error}"),
+                };
+                let mut markup = String::new();
+                html.write(&mut markup);
+                let mut expected = String::new();
+                let mut text = String::new();
+                expected_tree(&html, &mut text, &mut expected);
+                flush_text(&mut text, &mut expected);
+                let dom = html5ever::parse_fragment(
+                    markup5ever_rcdom::RcDom::default(),
+                    Default::default(),
+                    html5ever::QualName::new(
+                        None,
+                        html5ever::ns!(html),
+                        html5ever::local_name!("body"),
+                    ),
+                    Vec::new(),
+                    false,
+                )
+                .one(markup.as_str());
+                let mut parsed = String::new();
+                parsed_tree(&dom.document.children.borrow()[0], &mut parsed);
+                assert_eq!(parsed, expected, "the markup is {markup:?}");
+            }
+            Ok(())
+        });
+    }
+
+    #[test]
     fn count_allocations_in_random_programs() {
         const ARBTEST_SIZE_BYTES: u64 = 65_536;
         let mut generation_allocs = 0;
@@ -749,8 +860,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2569612 allocations
-            program evaluation: 25258 allocations
+            program generation: 2097136 allocations
+            program evaluation: 20331 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

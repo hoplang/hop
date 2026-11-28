@@ -1,3 +1,4 @@
+pub mod character_references;
 mod formatter;
 pub mod parsing;
 pub mod typing;

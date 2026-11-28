@@ -184,7 +184,11 @@ fn collect_items<'h, 'a>(html: &'h Html<'a>, out: &mut Vec<Item<'h, 'a>>) {
         _ => out.push(Item::Text(text.to_string())),
     };
     match html.node() {
-        HtmlNode::Text(text) => push_text(out, text),
+        HtmlNode::Text(text) => {
+            let mut escaped = String::new();
+            write_escaped_html(text, &mut escaped);
+            push_text(out, &escaped);
+        }
         HtmlNode::Escape(text) => {
             let mut escaped = String::new();
             write_escaped_html(text, &mut escaped);

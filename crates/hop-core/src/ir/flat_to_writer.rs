@@ -1128,7 +1128,11 @@ impl<'a> Lowerer<'a> {
             .get(&html)
             .unwrap_or_else(|| panic!("{html:?} is read as Html but is not Html"));
         match &binding.op {
-            FlatOp::HtmlText(text) => write(out, text.as_str()),
+            FlatOp::HtmlText(text) => {
+                let mut escaped = String::new();
+                write_escaped_html(text.as_str(), &mut escaped);
+                write(out, &escaped);
+            }
 
             FlatOp::HtmlEscape(string) => self.write_escaped(*string, out),
 
@@ -1225,7 +1229,14 @@ impl<'a> Lowerer<'a> {
                 FlatAttribute::Constant(None) => write(&mut unit, &format!(" {}", name.as_str())),
             }
         }
-        write(&mut unit, ">");
+        write(
+            &mut unit,
+            if element.drops_leading_newline() {
+                ">\n"
+            } else {
+                ">"
+            },
+        );
         if let Some(children) = children {
             self.write_html(*children, &mut unit);
             write(&mut unit, &format!("</{}>", element.as_str()));

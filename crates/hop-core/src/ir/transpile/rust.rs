@@ -576,6 +576,7 @@ impl Transpiler for RustTranspiler {
                     arena.text("            '<' => output.push_str(\"&lt;\"),"),
                     arena.text("            '>' => output.push_str(\"&gt;\"),"),
                     arena.text("            '\"' => output.push_str(\"&quot;\"),"),
+                    arena.text("            '\\r' => output.push_str(\"&#13;\"),"),
                     arena.text("            _ => output.push(c),"),
                     arena.text("        }"),
                     arena.text("    }"),
@@ -1831,6 +1832,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -1934,6 +1936,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2127,6 +2130,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2239,6 +2243,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2358,6 +2363,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2447,6 +2453,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2530,6 +2537,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2648,6 +2656,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2773,6 +2782,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2837,6 +2847,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2905,6 +2916,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -2976,6 +2988,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -3105,6 +3118,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -3191,6 +3205,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -3277,6 +3292,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -3443,6 +3459,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -3618,6 +3635,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -3740,6 +3758,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -3848,6 +3867,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -4004,6 +4024,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -4093,6 +4114,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -4174,6 +4196,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -4309,6 +4332,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -4434,6 +4458,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }
@@ -4505,6 +4530,7 @@ mod tests {
                             '<' => output.push_str("&lt;"),
                             '>' => output.push_str("&gt;"),
                             '"' => output.push_str("&quot;"),
+                            '\r' => output.push_str("&#13;"),
                             _ => output.push(c),
                         }
                     }

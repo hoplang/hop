@@ -3,6 +3,7 @@ use super::{Type, TypedExpr};
 use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
 use crate::document::CheapString;
+use crate::hop::character_references::decode_character_references;
 use crate::hop::parsing::{ParsedAttribute, ParsedExpr, ParsedMarkup};
 use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{Target, TypeError, TypeErrorKind, TypeMismatchContext};
@@ -442,7 +443,14 @@ pub fn typecheck_markup(
         }
 
         ParsedMarkup::Text { range } => Some(TypedExpr::HtmlText {
-            value: range.to_cheap_string(),
+            value: decode_character_references(range, &mut |range| {
+                errors.push(TypeError::new(
+                    TypeErrorKind::InvalidCharacterReference {
+                        reference: range.as_str().to_string(),
+                    },
+                    range,
+                ));
+            }),
         }),
 
         ParsedMarkup::Newline { .. } => Some(TypedExpr::HtmlText {

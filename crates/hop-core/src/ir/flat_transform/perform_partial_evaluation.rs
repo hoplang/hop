@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use crate::document::CheapString;
 use crate::hop::typing::{Constructor, Pattern};
-use crate::html::write_escaped_html;
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda, FlatMatch,
@@ -418,14 +417,7 @@ impl<'a> Evaluator<'a> {
                 return;
             }
             FlatOp::HtmlEscape(string) => match self.values.get(&string) {
-                // TODO: Fold a literal with a carriage return too, once the
-                // escapes of the evaluator and of the TypeScript and Rust
-                // backends write it as &#13;.
-                Some(IrDataOp::StringLiteral(value)) if !value.as_str().contains('\r') => {
-                    let mut markup = String::new();
-                    write_escaped_html(value.as_str(), &mut markup);
-                    FlatOp::HtmlText(CheapString::new(markup))
-                }
+                Some(IrDataOp::StringLiteral(value)) => FlatOp::HtmlText(value.clone()),
                 _ => FlatOp::HtmlEscape(string),
             },
             FlatOp::HtmlElement(mut element) => {
@@ -1624,35 +1616,10 @@ mod tests {
                 entrypoint Test@e0() -> Html {
                   let v0: Html = text("a ")
                   let v1: String = "<b>"
-                  let v2: Html = text("&lt;b&gt;")
+                  let v2: Html = text("<b>")
                   let v3: Html = text(" c")
                   let v4: Html = concat(v0, v2, v3)
                   v4
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn should_keep_an_escaped_literal_with_a_carriage_return() {
-        check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| t.escape(t.str("a\rb")))
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- before --
-                entrypoint Test@e0() -> Html {
-                  let v0: String = "a\rb"
-                  let v1: Html = escape(v0)
-                  v1
-                }
-
-                -- after --
-                entrypoint Test@e0() -> Html {
-                  let v0: String = "a\rb"
-                  let v1: Html = escape(v0)
-                  v1
                 }
             "#]],
         );
