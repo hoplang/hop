@@ -1,0 +1,283 @@
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+const LAUNCH: &str = r#"trap "" INT TERM HUP
+profile=$(mktemp -d "${TMPDIR:-/tmp}/chromium-runner-XXXXXX") || exit 1
+"$0" --headless --no-sandbox --user-data-dir="$profile" --remote-debugging-pipe about:blank 3<&0 4>&1 </dev/null >/dev/null 2>&1
+rm -rf "$profile""#;
+
+const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+
+const LIMIT_MARGIN: Duration = Duration::from_secs(1);
+
+pub struct Chromium {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    messages: Receiver<Vec<u8>>,
+    session: Option<String>,
+    last_id: u64,
+    crashed: bool,
+    limit: Duration,
+}
+
+impl Chromium {
+    pub fn start(limit: Duration) -> Chromium {
+        let browser = std::env::var("HOP_CHROMIUM").unwrap_or_else(|_| "chromium".to_string());
+        let mut child = Command::new("sh")
+            .args(["-c", LAUNCH, &browser])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the browser starts from sh");
+        let stdin = child.stdin.take();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let (sender, messages) = channel();
+        // A message is JSON that ends in a zero byte.
+        std::thread::spawn(move || {
+            loop {
+                let mut message = Vec::new();
+                let read = stdout.read_until(0, &mut message);
+                if read.is_err() || message.pop() != Some(0) || sender.send(message).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut chromium = Chromium {
+            child,
+            stdin,
+            messages,
+            session: None,
+            last_id: 0,
+            crashed: false,
+            limit,
+        };
+        let target = chromium
+            .call(
+                "Target.createTarget",
+                json!({ "url": "about:blank" }),
+                REPLY_TIMEOUT,
+            )
+            .unwrap();
+        let session = chromium
+            .call(
+                "Target.attachToTarget",
+                json!({ "targetId": target["result"]["targetId"], "flatten": true }),
+                REPLY_TIMEOUT,
+            )
+            .unwrap();
+        let session = session["result"]["sessionId"].as_str();
+        chromium.session = Some(session.expect("the page has a session").to_string());
+        chromium
+    }
+
+    pub fn evaluate(&mut self, expression: &str) -> Result<String, String> {
+        let reply = self.call(
+            "Runtime.evaluate",
+            json!({
+                "expression": expression,
+                "returnByValue": true,
+                "awaitPromise": true,
+                "timeout": self.limit.as_millis() as u64,
+            }),
+            self.limit + LIMIT_MARGIN,
+        );
+        let reply = match reply {
+            Ok(reply) if reply["error"].is_null() => reply,
+            Err(error) if self.crashed => panic!("{error}"),
+            failed => panic!(
+                "the browser did not evaluate the expression, as when it runs longer than \
+                 {} ms: {}",
+                self.limit.as_millis(),
+                failed.map_or_else(|error| error, |reply| reply["error"].to_string())
+            ),
+        };
+        let exception = &reply["result"]["exceptionDetails"];
+        if !exception.is_null() {
+            let thrown = (exception["exception"]["description"].as_str())
+                .or(exception["text"].as_str())
+                .unwrap_or("the expression threw");
+            return Err(thrown.to_string());
+        }
+        Ok(match &reply["result"]["result"]["value"] {
+            Value::String(string) => string.clone(),
+            Value::Null => String::new(),
+            value => value.to_string(),
+        })
+    }
+
+    pub fn collect_garbage(&mut self) {
+        self.call("HeapProfiler.collectGarbage", json!({}), REPLY_TIMEOUT)
+            .unwrap();
+    }
+
+    fn call(&mut self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
+        if self.crashed {
+            return Err("the page has crashed".to_string());
+        }
+        self.last_id += 1;
+        let mut message = json!({ "id": self.last_id, "method": method, "params": params });
+        if let Some(session) = &self.session {
+            message["sessionId"] = json!(session);
+        }
+        let mut bytes = message.to_string().into_bytes();
+        bytes.push(0);
+        // A browser that is gone fails the wait below.
+        let _ = self.stdin.as_mut().unwrap().write_all(&bytes);
+        let mut events = Vec::new();
+        loop {
+            let reply = match self.messages.recv_timeout(wait) {
+                Ok(reply) => reply,
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(format!(
+                        "the browser sent no reply to {method} within {} ms, but the \
+                         events {events:?}",
+                        wait.as_millis()
+                    ));
+                }
+                Err(RecvTimeoutError::Disconnected) => panic!(
+                    "the browser did not start or has stopped: is `chromium` installed, or \
+                     HOP_CHROMIUM set?"
+                ),
+            };
+            let reply: Value = serde_json::from_slice(&reply).expect("a reply is JSON");
+            if reply["id"] == self.last_id {
+                return Ok(reply);
+            }
+            let event = reply["method"].as_str().unwrap_or("?");
+            if event == "Inspector.targetCrashed" {
+                self.crashed = true;
+                return Err("the page crashed, as when it runs out of memory".to_string());
+            }
+            events.push(event.to_string());
+        }
+    }
+}
+
+impl Drop for Chromium {
+    fn drop(&mut self) {
+        self.stdin.take();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(2);
+
+    #[test]
+    #[ignore]
+    fn should_evaluate_expressions_in_one_page() {
+        let mut chromium = Chromium::start(LIMIT);
+        assert_eq!(
+            chromium.evaluate("document.body.append('A')"),
+            Ok(String::new())
+        );
+        assert_eq!(
+            chromium.evaluate("document.body.textContent + 'B'"),
+            Ok("AB".to_string())
+        );
+        assert_eq!(chromium.evaluate("[1, 'A']"), Ok("[1,\"A\"]".to_string()));
+    }
+
+    #[test]
+    #[ignore]
+    fn should_give_the_value_of_a_promise_once_it_settles() {
+        let mut chromium = Chromium::start(LIMIT);
+        assert_eq!(
+            chromium.evaluate("new Promise((resolve) => setTimeout(() => resolve('A')))"),
+            Ok("A".to_string())
+        );
+        let error = chromium
+            .evaluate("Promise.reject(new TypeError('B'))")
+            .unwrap_err();
+        assert!(error.starts_with("TypeError: B"), "{error}");
+    }
+
+    #[test]
+    #[ignore]
+    fn should_import_modules_from_blob_urls() {
+        let mut chromium = Chromium::start(LIMIT);
+        let imported = chromium.evaluate(
+            "(async () => {
+              const blob = (js) => URL.createObjectURL(new Blob([js], { type: 'text/javascript' }));
+              const a = blob('export const a = 1;');
+              const b = blob(`import { a } from ${JSON.stringify(a)}; export const b = a + 1;`);
+              return (await import(b)).b;
+            })()",
+        );
+        assert_eq!(imported, Ok("2".to_string()));
+    }
+
+    #[test]
+    #[ignore]
+    fn should_give_what_an_expression_throws() {
+        let mut chromium = Chromium::start(LIMIT);
+        let error = chromium.evaluate("null.a").unwrap_err();
+        assert!(error.starts_with("TypeError"), "{error}");
+        assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
+    }
+
+    #[test]
+    #[ignore]
+    fn should_collect_the_garbage_of_the_page() {
+        let mut chromium = Chromium::start(LIMIT);
+        assert_eq!(
+            chromium.evaluate("globalThis.a = new WeakRef({}); typeof a.deref()"),
+            Ok("object".to_string())
+        );
+        chromium.collect_garbage();
+        assert_eq!(
+            chromium.evaluate("typeof a.deref()"),
+            Ok("undefined".to_string())
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn should_fail_at_once_when_the_page_has_crashed() {
+        let mut chromium = Chromium::start(LIMIT);
+        let started = std::time::Instant::now();
+        let crash = chromium.call("Page.crash", json!({}), REPLY_TIMEOUT);
+        assert_eq!(
+            crash,
+            Err("the page crashed, as when it runs out of memory".to_string())
+        );
+        let evaluated = catch_unwind(AssertUnwindSafe(|| chromium.evaluate("'A'")));
+        let panic = evaluated.unwrap_err();
+        assert_eq!(
+            panic.downcast_ref::<String>().map(String::as_str),
+            Some("the page has crashed")
+        );
+        assert!(started.elapsed() < REPLY_TIMEOUT);
+    }
+
+    #[test]
+    #[ignore]
+    fn should_stop_an_expression_that_runs_longer_than_the_limit() {
+        let mut chromium = Chromium::start(Duration::from_millis(200));
+        for expression in [
+            "while (true) {}",
+            "(async () => { await null; while (true) {} })()",
+        ] {
+            let evaluated = catch_unwind(AssertUnwindSafe(|| chromium.evaluate(expression)));
+            let panic = evaluated.unwrap_err();
+            let message = panic.downcast_ref::<String>().unwrap();
+            assert!(
+                message.starts_with(
+                    "the browser did not evaluate the expression, as when it runs longer than \
+                     200 ms"
+                ),
+                "{message}"
+            );
+            assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
+        }
+    }
+}

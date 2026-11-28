@@ -1,0 +1,1561 @@
+use std::collections::HashMap;
+
+use crate::display::join;
+use crate::hop::typing::{CaseVar, Decision, NumericType, compile_decision_tree};
+use crate::ir::entrypoint_id::EntrypointId;
+use crate::ir::flat_html_element::FlatAttribute;
+use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatProgram};
+use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
+use crate::ir::ir_binder::IrBinder;
+use crate::ir::ir_data_op::IrDataOp;
+use crate::ir::value_id::ValueId;
+use crate::symbols::field_name::FieldName;
+
+use super::analysis::{Analysis, analyze, is_reactive};
+use super::printer::Printer;
+use super::types;
+
+pub fn emit(program: &FlatProgram, entrypoint: EntrypointId) -> String {
+    let analysis = analyze(program);
+    let mut out = Printer::default();
+    out.line("// @flow strict");
+    out.line("/*::");
+    out.line("import type { Fn, Html, Option, RenderFn, Source, Tracked } from \"./runtime\";");
+    out.line("import {");
+    out.nest(|out| {
+        out.line("$memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,");
+        out.line("$renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,");
+        out.line("$elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,");
+    });
+    out.line("} from \"./runtime\";");
+    out.line("*/");
+    types::write_declarations(program, &mut out);
+    for function in &program.functions {
+        if function.modifier == IrModifier::Test {
+            continue;
+        }
+        let reactive = is_reactive(function.modifier, &function.return_type);
+        let parameters = function.parameters.iter().map(|parameter| {
+            let typ = types::value(&parameter.binder.typ, reactive);
+            format!("{} /*: {typ} */", parameter.binder.var)
+        });
+        out.line(format!(
+            "function f{}({}) /*: {} */ {{",
+            function.function.id,
+            join(parameters, ", "),
+            types::value(&function.return_type, reactive)
+        ));
+        out.nest(|out| {
+            write_block(out, program, &analysis, &function.body, reactive, "return");
+        });
+        out.line("}");
+    }
+    for lambda in &program.lambdas {
+        let reactive = is_reactive(lambda.modifier, &lambda.return_type);
+        let captures = types::captures(&lambda.captures);
+        let captures = match reactive {
+            true => format!("Source<{captures}>"),
+            false => captures,
+        };
+        let parameters: String = (lambda.parameters.iter())
+            .map(|p| format!(", {} /*: {} */", p.var, types::value(&p.typ, reactive)))
+            .collect();
+        out.line(format!(
+            "function {}(captures /*: {captures} */{parameters}) /*: {} */ {{",
+            lambda.id,
+            types::value(&lambda.return_type, reactive)
+        ));
+        out.nest(|out| {
+            match reactive {
+                true => {
+                    for (index, capture) in lambda.captures.iter().enumerate() {
+                        let typ = types::value(&capture.typ, true);
+                        out.line(format!(
+                            "const {} /*: {typ} */ = $memo(() => captures()[{index}]);",
+                            capture.var
+                        ));
+                    }
+                }
+                false if !lambda.captures.is_empty() => {
+                    let names = join(lambda.captures.iter().map(|c| c.var), ", ");
+                    out.line(format!("const [{names}] = captures;"));
+                }
+                false => {}
+            }
+            write_block(out, program, &analysis, &lambda.body, reactive, "return");
+        });
+        out.line("}");
+    }
+    let entry = &program.entrypoints[entrypoint.index()];
+    let args: Vec<String> = (entry.parameters.iter())
+        .map(|parameter| {
+            let name = js_string(parameter.name.as_str());
+            format!("{name}: {}", types::data(&parameter.binder.typ))
+        })
+        .collect();
+    let args = match args.is_empty() {
+        true => "{}".to_string(),
+        false => format!("{{ {} }}", args.join(", ")),
+    };
+    out.line(format!("function entry(args /*: {args} */) /*: Html */ {{"));
+    out.nest(|out| {
+        for parameter in &entry.parameters {
+            let var = parameter.binder.var;
+            let name = js_string(parameter.name.as_str());
+            let typ = types::data(&parameter.binder.typ);
+            out.line(format!(
+                "const {var} /*: Tracked<{typ}> */ = $memo(() => args[{name}]);"
+            ));
+        }
+        write_block(out, program, &analysis, &entry.body, true, "return");
+    });
+    out.line("}");
+    out.finish()
+}
+
+fn read(analysis: &Analysis, var: ValueId) -> String {
+    if analysis.accessors.contains(&var) {
+        format!("{var}()")
+    } else {
+        format!("{var}")
+    }
+}
+
+fn write_block(
+    out: &mut Printer,
+    program: &FlatProgram,
+    analysis: &Analysis,
+    block: &FlatBlock,
+    reactive: bool,
+    finish: &str,
+) {
+    for binding in &block.bindings {
+        write_binding(out, program, analysis, binding, reactive);
+    }
+    let result = match reactive {
+        true => block.result.to_string(),
+        false => read(analysis, block.result),
+    };
+    out.line(format!("{finish} {result};"));
+}
+
+fn write_binding(
+    out: &mut Printer,
+    program: &FlatProgram,
+    analysis: &Analysis,
+    binding: &FlatBinding,
+    reactive: bool,
+) {
+    let var = binding.binder.var;
+    let html = binding.binder.typ == FlatType::Html;
+    let lift = |code: String| match reactive {
+        true => format!("$memo(() => {code})"),
+        false => code,
+    };
+    let binder = format!(
+        "{var} /*: {} */",
+        types::value(&binding.binder.typ, reactive)
+    );
+    if html && !reactive && !matches!(binding.op, FlatOp::Match(_)) {
+        out.line(format!("const {binder} = null;"));
+        return;
+    }
+    match &binding.op {
+        FlatOp::Data(op) => {
+            out.line(format!("const {binder} = {};", lift(data_op(analysis, op))));
+        }
+        FlatOp::Call(id, args) => {
+            let callee = (program.functions.iter())
+                .find(|function| function.function.id == *id)
+                .expect("the program declares the callee");
+            let code = match is_reactive(callee.modifier, &callee.return_type) {
+                true => format!("f{id}({})", join(args, ", ")),
+                false => {
+                    let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
+                    lift(format!("f{id}({args})"))
+                }
+            };
+            out.line(format!("const {binder} = {code};"));
+        }
+        FlatOp::Lambda(id, captures) => {
+            let captures = join(captures.iter().map(|c| read(analysis, *c)), ", ");
+            let build = match &binding.binder.typ {
+                FlatType::Data(FlatDataType::Function(signature))
+                    if is_reactive(signature.modifier, &signature.result) =>
+                {
+                    "$renderClosure"
+                }
+                _ => "$closure",
+            };
+            let code = format!("{build}({id}, [{captures}])");
+            out.line(format!("const {binder} = {};", lift(code)));
+        }
+        FlatOp::Apply(closure, args) if reactive && analysis.render_closures.contains(closure) => {
+            let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
+            let render = if html { "$render" } else { "$renderValue" };
+            out.line(format!("const {binder} = {render}({closure}{args});"));
+        }
+        FlatOp::Apply(closure, args) => {
+            let args: String = args
+                .iter()
+                .map(|arg| format!(", {}", read(analysis, *arg)))
+                .collect();
+            let code = format!("$apply({}{args})", read(analysis, *closure));
+            out.line(format!("const {binder} = {};", lift(code)));
+        }
+        FlatOp::Match(match_) => {
+            write_match(out, program, analysis, binding, match_, reactive);
+        }
+        FlatOp::Cell(initial) => {
+            out.line(format!("const {binder} = $cell(() => {{"));
+            out.nest(|out| write_block(out, program, analysis, initial, false, "return"));
+            out.line("});");
+        }
+        FlatOp::AssertEq(..) => unreachable!("only a test asserts"),
+        FlatOp::HtmlText(text) => {
+            out.line(format!(
+                "const {binder} = $text({});",
+                js_string(text.as_str())
+            ));
+        }
+        FlatOp::HtmlEscape(string) => out.line(format!("const {binder} = $dynText({string});")),
+        FlatOp::HtmlConcat(parts) => {
+            out.line(format!("const {binder} = [{}];", join(parts, ", ")));
+        }
+        FlatOp::HtmlElement(element) => {
+            let attributes = (element.attributes.iter()).map(|(name, attribute)| {
+                let name = js_string(name.as_str());
+                match attribute {
+                    FlatAttribute::Constant(Some(value)) => {
+                        format!("$attrConstant({name}, {})", js_string(value.as_str()))
+                    }
+                    FlatAttribute::Constant(None) => format!("$attrConstant({name}, null)"),
+                    FlatAttribute::Value(value) => format!("$attrValue({name}, {value})"),
+                    FlatAttribute::Presence(value) => format!("$attrPresence({name}, {value})"),
+                }
+            });
+            let or_null =
+                |name: Option<ValueId>| name.map_or("null".to_string(), |name| name.to_string());
+            out.line(format!(
+                "const {binder} = $elem({}, [{}], {}, {});",
+                js_string(element.element.as_str()),
+                join(attributes, ", "),
+                or_null(element.children),
+                or_null(element.on_click),
+            ));
+        }
+        FlatOp::HtmlFor(for_) => {
+            let item = match &for_.var {
+                Some(binder) => binder.var.to_string(),
+                None => "_".to_string(),
+            };
+            out.line(format!("const {binder} = $loop({},", for_.array));
+            out.nest(|out| {
+                match &for_.key {
+                    Some(key) => {
+                        out.line(format!("({item}) => {{"));
+                        out.nest(|out| {
+                            write_block(out, program, analysis, key, false, "return");
+                        });
+                        out.line("},");
+                    }
+                    None => out.line("null,"),
+                }
+                out.line(format!("({item}) => {{"));
+                out.nest(|out| {
+                    write_block(out, program, analysis, &for_.body, true, "return");
+                });
+                out.line("});");
+            });
+        }
+    }
+}
+
+fn write_match(
+    out: &mut Printer,
+    program: &FlatProgram,
+    analysis: &Analysis,
+    binding: &FlatBinding,
+    match_: &FlatMatch,
+    reactive: bool,
+) {
+    let IrBinder { var, typ } = &binding.binder;
+    let result = types::value(typ, reactive);
+    let mut binders = Vec::new();
+    for (index, arm) in match_.arms.iter().enumerate() {
+        let mut binds = Vec::new();
+        (arm.pattern).for_each_binding(&mut |binder| binds.push(binder.clone()));
+        match reactive {
+            true => {
+                let tuple = join(binds.iter().map(|binder| types::data(&binder.typ)), ", ");
+                out.line(format!(
+                    "const {var}a{index} = (b /*: Source<[{tuple}]> */) /*: {result} */ => {{"
+                ));
+                out.nest(|out| {
+                    for (position, binder) in binds.iter().enumerate() {
+                        out.line(format!(
+                            "const {} /*: Tracked<{}> */ = $memo(() => b()[{position}]);",
+                            binder.var,
+                            types::data(&binder.typ)
+                        ));
+                    }
+                    write_block(out, program, analysis, &arm.body, true, "return");
+                });
+            }
+            false => {
+                let parameters = (binds.iter())
+                    .map(|binder| format!("{} /*: {} */", binder.var, types::data(&binder.typ)));
+                out.line(format!(
+                    "const {var}a{index} = ({}) /*: {result} */ => {{",
+                    join(parameters, ", ")
+                ));
+                out.nest(|out| write_block(out, program, analysis, &arm.body, false, "return"));
+            }
+        }
+        out.line("};");
+        binders.push(binds.into_iter().map(|binder| binder.var).collect());
+    }
+    let patterns: Vec<_> = match_.arms.iter().map(|arm| arm.pattern.clone()).collect();
+    let subject_type = analysis.data_types[&match_.subject].clone();
+    let decision = compile_decision_tree(&program.types, &patterns, subject_type);
+    let accessor = analysis.accessors.contains(&match_.subject);
+    let subject = match accessor {
+        true => format!("{var}s"),
+        false => match_.subject.to_string(),
+    };
+    let leaf = |arm: usize, args: String| match reactive {
+        true => format!("$arm({var}a{arm}, [{args}])"),
+        false => format!("{var}a{arm}({args})"),
+    };
+    let paths = &mut HashMap::from([(CaseVar(0), subject)]);
+    let lines = tree(&decision, &binders, paths, &leaf);
+    let write = |out: &mut Printer, head: &str| match lines.as_slice() {
+        [line] => out.line(format!("{head} {line};")),
+        _ => {
+            out.line(format!("{head} ("));
+            out.nest(|out| lines.iter().for_each(|line| out.line(line)));
+            out.line(");");
+        }
+    };
+    let bind_subject = |out: &mut Printer| {
+        if accessor {
+            out.line(format!("const {var}s = {}();", match_.subject));
+        }
+    };
+    match reactive {
+        true => {
+            let match_fn = match typ {
+                FlatType::Html => "$match",
+                FlatType::Data(_) => "$matchValue",
+            };
+            out.line(format!("const {var} /*: {result} */ = {match_fn}(() => {{"));
+            out.nest(|out| {
+                bind_subject(out);
+                write(out, "return");
+            });
+            out.line("});");
+        }
+        false => {
+            bind_subject(out);
+            write(out, &format!("const {var} /*: {result} */ ="));
+        }
+    }
+}
+
+fn tree(
+    decision: &Decision<IrBinder<FlatDataType>, FlatDataType>,
+    binders: &[Vec<ValueId>],
+    paths: &mut HashMap<CaseVar, String>,
+    leaf: &dyn Fn(usize, String) -> String,
+) -> Vec<String> {
+    let branch = |lines: &mut Vec<String>, test: String, then: Vec<String>| match then.as_slice() {
+        [line] => lines.push(format!("{test} ? {line} :")),
+        _ => {
+            lines.push(format!("{test} ? ("));
+            lines.extend(then.iter().map(|line| format!("  {line}")));
+            lines.push(") :".to_string());
+        }
+    };
+    let mut lines = Vec::new();
+    match decision {
+        Decision::Success(body) => {
+            let args = binders[body.value].iter().map(|var| {
+                let binding = (body.bindings.iter())
+                    .find(|binding| binding.binder.var == *var)
+                    .expect("a leaf binds what the pattern of its arm binds");
+                paths[&binding.source].clone()
+            });
+            lines.push(leaf(body.value, join(args, ", ").to_string()));
+        }
+        Decision::SwitchRecord { variable, case } => {
+            let path = paths[&variable.id].clone();
+            for field in &case.bindings {
+                let name = js_string(field.field_name.as_str());
+                paths.insert(field.var.id, format!("{path}[{name}]"));
+            }
+            return tree(&case.body, binders, paths, leaf);
+        }
+        Decision::SwitchTuple { variable, case } => {
+            let path = paths[&variable.id].clone();
+            for (index, element) in case.elements.iter().enumerate() {
+                paths.insert(element.id, format!("{path}[{index}]"));
+            }
+            return tree(&case.body, binders, paths, leaf);
+        }
+        Decision::SwitchBool {
+            variable,
+            true_case,
+            false_case,
+        } => {
+            let path = paths[&variable.id].clone();
+            let then = tree(&true_case.body, binders, paths, leaf);
+            branch(&mut lines, path, then);
+            lines.extend(tree(&false_case.body, binders, paths, leaf));
+        }
+        Decision::SwitchOption {
+            variable,
+            some_case,
+            none_case,
+        } => {
+            let path = paths[&variable.id].clone();
+            paths.insert(some_case.var.id, format!("{path}.some"));
+            let none = tree(&none_case.body, binders, paths, leaf);
+            branch(&mut lines, format!("{path} === null"), none);
+            lines.extend(tree(&some_case.body, binders, paths, leaf));
+        }
+        Decision::SwitchEnum { variable, cases } => {
+            let path = paths[&variable.id].clone();
+            for case in cases {
+                for field in &case.bindings {
+                    let name = js_string(field.field_name.as_str());
+                    paths.insert(field.var.id, format!("{path}[{name}]"));
+                }
+                let test = format!("{path}._tag === {}", js_string(case.variant_name.as_str()));
+                branch(&mut lines, test, tree(&case.body, binders, paths, leaf));
+            }
+            lines.push(format!("$unreachable({path})"));
+        }
+    }
+    lines
+}
+
+fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
+    let r = |var: &ValueId| read(analysis, *var);
+    let object_fields = |fields: &[(FieldName, ValueId)]| {
+        let fields = (fields.iter())
+            .map(|(name, value)| format!("{}: {}", js_string(name.as_str()), r(value)));
+        join(fields, ", ").to_string()
+    };
+    match op {
+        IrDataOp::StringLiteral(value) => js_string(value.as_str()),
+        IrDataOp::IntLiteral(value) => format!("{value}"),
+        IrDataOp::FloatLiteral(value) if value.is_nan() => "NaN".to_string(),
+        IrDataOp::FloatLiteral(value) if value.is_infinite() => {
+            format!("{}Infinity", if *value < 0.0 { "-" } else { "" })
+        }
+        IrDataOp::FloatLiteral(value) => format!("{value:?}"),
+        IrDataOp::BoolLiteral(value) => format!("{value}"),
+        IrDataOp::Array(elements) | IrDataOp::Tuple(elements) => {
+            format!(
+                "[{}]",
+                join(elements.iter().map(|e| read(analysis, *e)), ", ")
+            )
+        }
+        IrDataOp::Record(fields) => format!("({{{}}})", object_fields(fields)),
+        IrDataOp::Enum(variant, fields) => {
+            let variant = js_string(variant.as_str());
+            match fields.is_empty() {
+                true => format!("({{_tag: {variant}}})"),
+                false => format!("({{_tag: {variant}, {}}})", object_fields(fields)),
+            }
+        }
+        IrDataOp::OptionSome(value) => format!("({{some: {}}})", r(value)),
+        IrDataOp::OptionNone => "null".to_string(),
+        IrDataOp::StringConcat(parts) => {
+            let parts: String = parts.iter().map(|part| format!(" + {}", r(part))).collect();
+            format!("(\"\"{parts})")
+        }
+        IrDataOp::NumericAdd(NumericType::Int, a, b) => format!("(({} + {}) | 0)", r(a), r(b)),
+        IrDataOp::NumericAdd(NumericType::Float, a, b) => format!("({} + {})", r(a), r(b)),
+        IrDataOp::NumericSubtract(NumericType::Int, a, b) => {
+            format!("(({} - {}) | 0)", r(a), r(b))
+        }
+        IrDataOp::NumericSubtract(NumericType::Float, a, b) => format!("({} - {})", r(a), r(b)),
+        IrDataOp::NumericMultiply(NumericType::Int, a, b) => {
+            format!("Math.imul({}, {})", r(a), r(b))
+        }
+        IrDataOp::NumericMultiply(NumericType::Float, a, b) => format!("({} * {})", r(a), r(b)),
+        IrDataOp::Equals(_, a, b) => format!("({} === {})", r(a), r(b)),
+        IrDataOp::LessThan(_, a, b) => format!("({} < {})", r(a), r(b)),
+        IrDataOp::LessThanOrEqual(_, a, b) => format!("({} <= {})", r(a), r(b)),
+        IrDataOp::ArrayFromRange(a, b) => format!("$range({}, {})", r(a), r(b)),
+        IrDataOp::NumericNegation(NumericType::Int, a) => format!("((-{}) | 0)", r(a)),
+        IrDataOp::NumericNegation(NumericType::Float, a) => format!("(-{})", r(a)),
+        IrDataOp::BoolNegation(a) => format!("(!{})", r(a)),
+        IrDataOp::ArrayLength(a) => format!("{}.length", r(a)),
+        IrDataOp::ArrayIsEmpty(a) => format!("({}.length === 0)", r(a)),
+        IrDataOp::ArrayGet(a, b) => format!("$arrayGet({}, {})", r(a), r(b)),
+        IrDataOp::ArrayEnumerate(a) => format!("{}.map((x, i) => [i, x])", r(a)),
+        IrDataOp::StringIsEmpty(a) => format!("({} === \"\")", r(a)),
+        IrDataOp::OptionIsSome(a) => format!("({} !== null)", r(a)),
+        IrDataOp::OptionIsNone(a) => format!("({} === null)", r(a)),
+        IrDataOp::IntToString(a) => format!("String({})", r(a)),
+        IrDataOp::FloatToInt(a) => format!("$floatToInt({})", r(a)),
+        IrDataOp::IntToFloat(a) => r(a),
+        IrDataOp::FieldAccess(a, field) => format!("{}[{}]", r(a), js_string(field.as_str())),
+        IrDataOp::TupleIndex(a, index) => format!("{}[{index}]", r(a)),
+    }
+}
+
+fn js_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c if (c as u32) < 0x20 || c == '\u{2028}' || c == '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::CheapString;
+    use crate::hop::typing::{NumericType, Ty};
+    use crate::ir::browser::worker::Worker;
+    use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
+    use crate::ir::flat_program_generator::random_program_with_test_view;
+    use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
+    use crate::ir::optimize_flat;
+    use crate::ir::runtime::EvalError;
+    use crate::ir::runtime::page_runtime::PageRuntime;
+    use crate::symbols::attribute_name::AttributeName;
+    use expect_test::{Expect, expect};
+    use std::collections::HashMap;
+
+    const MAX_SEED_BYTES: u32 = 16_384;
+
+    #[test]
+    #[ignore]
+    fn fuzz_emitted_js_follows_clicks_as_page_runtime() {
+        let entry = EntrypointId::new(0);
+        let mut worker = Worker::start();
+        arbtest::arbtest(|u| {
+            // Chosen before the Flat program, which may use up the bytes.
+            let choices: [u8; 10] = u.arbitrary()?;
+            let flat = random_program_with_test_view(u);
+            let js = emit(&flat, entry);
+            let mut runtime = match PageRuntime::open(&flat, entry, HashMap::new()) {
+                Ok(runtime) => runtime,
+                Err(
+                    error @ (EvalError::PageNotFound { .. } | EvalError::MissingParameter { .. }),
+                ) => {
+                    panic!("the evaluator failed: {error}\n\nFlat:\n{flat}")
+                }
+                Err(_) => return Ok(()),
+            };
+            let context = || format!("Flat:\n{flat}\nJS:\n{js}");
+            (worker.mount(&flat, entry))
+                .and_then(|()| worker.check(&runtime))
+                .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
+            let mut steps = Vec::new();
+            for choice in choices {
+                let clickable: Vec<usize> = (runtime.shown().iter().enumerate())
+                    .filter(|(_, shown)| shown.clickable)
+                    .map(|(index, _)| index)
+                    .collect();
+                if clickable.is_empty() {
+                    break;
+                }
+                let index = clickable[usize::from(choice) % clickable.len()];
+                let label = runtime.shown()[index].label;
+                steps.push(label);
+                if worker.element_is_disabled(index) {
+                    continue;
+                }
+                if runtime.click(label).is_err() {
+                    return Ok(());
+                }
+                (worker.click(index))
+                    .and_then(|()| worker.check(&runtime))
+                    .unwrap_or_else(|error| {
+                        panic!("after clicks {steps:?}: {error}\n\n{}", context())
+                    });
+            }
+            Ok(())
+        })
+        .size_max(MAX_SEED_BYTES);
+    }
+
+    fn typecheck(program: &FlatProgram) -> Result<(), String> {
+        let dir = tempfile::TempDir::new().unwrap();
+        let js = emit(program, EntrypointId::new(0));
+        std::fs::write(dir.path().join(".flowconfig"), include_str!(".flowconfig")).unwrap();
+        std::fs::write(dir.path().join("runtime.js"), super::super::RUNTIME).unwrap();
+        std::fs::write(dir.path().join("program.js"), js).unwrap();
+        let flow_temp_dir = tempfile::TempDir::new().unwrap();
+        let output = std::process::Command::new("flow")
+            .args(["full-check", "--show-all-errors", "--temp-dir"])
+            .arg(flow_temp_dir.path())
+            .arg(dir.path())
+            .output()
+            .expect("flow runs");
+        match output.status.success() {
+            true => Ok(()),
+            false => Err(String::from_utf8_lossy(&output.stdout).to_string()),
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn fuzz_emitted_js_typechecks() {
+        arbtest::arbtest(|u| {
+            let optimize: bool = u.arbitrary()?;
+            let flat = random_program_with_test_view(u);
+            let flat = if optimize { optimize_flat(flat) } else { flat };
+            if let Err(errors) = typecheck(&flat) {
+                let js = emit(&flat, EntrypointId::new(0));
+                panic!("{errors}\noptimize: {optimize}\n\nFlat:\n{flat}\nJS:\n{js}");
+            }
+            Ok(())
+        })
+        .size_max(MAX_SEED_BYTES);
+    }
+
+    fn check(program: FlatProgram, expected: Expect) {
+        let js = emit(&program, EntrypointId::new(0));
+        expected.assert_eq(&format!("-- flat --\n{program}\n-- js --\n{js}"));
+    }
+
+    #[test]
+    fn text() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [], |t| t.text("hello"))
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0() -> Html {
+                  let v0: Html = text("hello")
+                  v0
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function entry(args /*: {} */) /*: Html */ {
+                  const v0 /*: Html */ = $text("hello");
+                  return v0;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn element_with_text() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [], |t| t.element("p", [], Some(t.text("hello"))))
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0() -> Html {
+                  let v0: Html = text("hello")
+                  let v1: Html = element("p", {}, v0)
+                  v1
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function entry(args /*: {} */) /*: Html */ {
+                  const v0 /*: Html */ = $text("hello");
+                  const v1 /*: Html */ = $elem("p", [], v0, null);
+                  return v1;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn escaped_parameter() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [("name", Ty::String)], |t| {
+                    t.escape(t.param("name"))
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0(
+                  name@v0: String,
+                ) -> Html {
+                  let v1: Html = escape(v0)
+                  v1
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function entry(args /*: { "name": string } */) /*: Html */ {
+                  const v0 /*: Tracked<string> */ = $memo(() => args["name"]);
+                  const v1 /*: Html */ = $dynText(v0);
+                  return v1;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn escaped_int_literal() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [], |t| t.escape(t.int_to_string(t.int(1))))
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0() -> Html {
+                  let v0: Int = 1
+                  let v1: String = int_to_string(v0)
+                  let v2: Html = escape(v1)
+                  v2
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function entry(args /*: {} */) /*: Html */ {
+                  const v0 /*: Tracked<number> */ = $memo(() => 1);
+                  const v1 /*: Tracked<string> */ = $memo(() => String(v0()));
+                  const v2 /*: Html */ = $dynText(v1);
+                  return v2;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn concatenated_string() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [("name", Ty::String)], |t| {
+                    t.escape(t.string_concat([t.str("Hello, "), t.param("name")]))
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0(
+                  name@v0: String,
+                ) -> Html {
+                  let v1: String = "Hello, "
+                  let v2: String = string_concat(v1, v0)
+                  let v3: Html = escape(v2)
+                  v3
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function entry(args /*: { "name": string } */) /*: Html */ {
+                  const v0 /*: Tracked<string> */ = $memo(() => args["name"]);
+                  const v1 /*: Tracked<string> */ = $memo(() => "Hello, ");
+                  const v2 /*: Tracked<string> */ = $memo(() => ("" + v1() + v0()));
+                  const v3 /*: Html */ = $dynText(v2);
+                  return v3;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn element_with_attributes() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint(
+                    "Test",
+                    [("href", Ty::String), ("disabled", Ty::Bool)],
+                    |t| {
+                        let class = (
+                            AttributeName::parse("class").unwrap(),
+                            FlatAttribute::Constant(Some(CheapString::new("link".to_string()))),
+                        );
+                        let href = t.attr_value("href", t.param("href"));
+                        let disabled = t.attr_presence("disabled", t.param("disabled"));
+                        t.element("a", [class, href, disabled], Some(t.text("Home")))
+                    },
+                )
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0(
+                  href@v0: String,
+                  disabled@v1: Bool,
+                ) -> Html {
+                  let v2: Html = text("Home")
+                  let v3: Html = element("a", {class: "link", href: v0, disabled: v1}, v2)
+                  v3
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function entry(args /*: { "href": string, "disabled": boolean } */) /*: Html */ {
+                  const v0 /*: Tracked<string> */ = $memo(() => args["href"]);
+                  const v1 /*: Tracked<boolean> */ = $memo(() => args["disabled"]);
+                  const v2 /*: Html */ = $text("Home");
+                  const v3 /*: Html */ = $elem("a", [$attrConstant("class", "link"), $attrValue("href", v0), $attrPresence("disabled", v1)], v2, null);
+                  return v3;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn call_to_render_function() {
+        check(
+            FlatProgramBuilder::new()
+                .render_function("Greeting", [("name", Ty::String)], Ty::Html, |t| {
+                    t.element("p", [], Some(t.escape(t.param("name"))))
+                })
+                .entrypoint("Test", [("name", Ty::String)], |t| {
+                    t.call("Greeting", [t.param("name")])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                render fn Greeting@f0(
+                  name@v0: String,
+                ) -> Html {
+                  let v1: Html = escape(v0)
+                  let v2: Html = element("p", {}, v1)
+                  v2
+                }
+                entrypoint Test@e0(
+                  name@v3: String,
+                ) -> Html {
+                  let v4: Html = f0(v3)
+                  v4
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function f0(v0 /*: Tracked<string> */) /*: Html */ {
+                  const v1 /*: Html */ = $dynText(v0);
+                  const v2 /*: Html */ = $elem("p", [], v1, null);
+                  return v2;
+                }
+                function entry(args /*: { "name": string } */) /*: Html */ {
+                  const v3 /*: Tracked<string> */ = $memo(() => args["name"]);
+                  const v4 /*: Html */ = f0(v3);
+                  return v4;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn match_on_bool() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [("on", Ty::Bool)], |t| {
+                    t.match_(t.param("on"), |m| {
+                        m.arm(Pat::True, |t, _| t.text("on"));
+                        m.arm(Pat::False, |t, _| t.text("off"));
+                    })
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0(
+                  on@v0: Bool,
+                ) -> Html {
+                  let v3: Html = match v0 {
+                    true => {
+                      let v1: Html = text("on")
+                      v1
+                    }
+                    false => {
+                      let v2: Html = text("off")
+                      v2
+                    }
+                  }
+                  v3
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function entry(args /*: { "on": boolean } */) /*: Html */ {
+                  const v0 /*: Tracked<boolean> */ = $memo(() => args["on"]);
+                  const v3a0 = (b /*: Source<[]> */) /*: Html */ => {
+                    const v1 /*: Html */ = $text("on");
+                    return v1;
+                  };
+                  const v3a1 = (b /*: Source<[]> */) /*: Html */ => {
+                    const v2 /*: Html */ = $text("off");
+                    return v2;
+                  };
+                  const v3 /*: Html */ = $match(() => {
+                    const v3s = v0();
+                    return (
+                      v3s ? $arm(v3a0, []) :
+                      $arm(v3a1, [])
+                    );
+                  });
+                  return v3;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn loop_over_array() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [("items", Ty::array(Ty::String))], |t| {
+                    let items = t.html_for(t.param("items"), |t, item| {
+                        t.element("li", [], Some(t.escape(item)))
+                    });
+                    t.element("ul", [], Some(items))
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0(
+                  items@v0: Array[String],
+                ) -> Html {
+                  let v4: Html = for v1: String in v0 {
+                    let v2: Html = escape(v1)
+                    let v3: Html = element("li", {}, v2)
+                    v3
+                  }
+                  let v5: Html = element("ul", {}, v4)
+                  v5
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
+                  const v0 /*: Tracked<ReadonlyArray<string>> */ = $memo(() => args["items"]);
+                  const v4 /*: Html */ = $loop(v0,
+                    null,
+                    (v1) => {
+                      const v2 /*: Html */ = $dynText(v1);
+                      const v3 /*: Html */ = $elem("li", [], v2, null);
+                      return v3;
+                    });
+                  const v5 /*: Html */ = $elem("ul", [], v4, null);
+                  return v5;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn counter() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [], |t| {
+                    let count = t.cell(|t| t.int(0));
+                    let shown = t.escape(t.int_to_string(t.tuple_index(count, 0)));
+                    let bump = t.event_handler(|t| {
+                        let increment = t.lambda([FlatType::INT], |t, params| {
+                            t.add(NumericType::Int, params[0], t.int(1))
+                        });
+                        t.apply(t.tuple_index(count, 1), [increment])
+                    });
+                    t.element_on_click("button", [], bump, Some(shown))
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                lambda l0[](
+                  v5: Int,
+                ) -> Int {
+                  let v6: Int = 1
+                  let v7: Int = int_add(v5, v6)
+                  v7
+                }
+                mut lambda l1[
+                  v11: Tuple[Int, mut ((Int) -> Int) -> Tuple[]],
+                ]() -> Tuple[] {
+                  let v8: (Int) -> Int = l0[]
+                  let v9: mut ((Int) -> Int) -> Tuple[] = tuple_index(v11, 1)
+                  let v10: Tuple[] = v9(v8)
+                  v10
+                }
+                entrypoint Test@e0() -> Html {
+                  let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                    let v0: Int = 0
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: String = int_to_string(v2)
+                  let v4: Html = escape(v3)
+                  let v12: mut () -> Tuple[] = l1[v1]
+                  let v13: Html = element("button", {}, v4) on_click v12
+                  v13
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function l0(captures /*: [] */, v5 /*: number */) /*: number */ {
+                  const v6 /*: number */ = 1;
+                  const v7 /*: number */ = ((v5 + v6) | 0);
+                  return v7;
+                }
+                function l1(captures /*: [Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>] */) /*: Readonly<[]> */ {
+                  const [v11] = captures;
+                  const v8 /*: Fn<[number], number> */ = $closure(l0, []);
+                  const v9 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v11[1];
+                  const v10 /*: Readonly<[]> */ = $apply(v9, v8);
+                  return v10;
+                }
+                function entry(args /*: {} */) /*: Html */ {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $cell(() => {
+                    const v0 /*: number */ = 0;
+                    return v0;
+                  });
+                  const v2 /*: Tracked<number> */ = $memo(() => v1()[0]);
+                  const v3 /*: Tracked<string> */ = $memo(() => String(v2()));
+                  const v4 /*: Html */ = $dynText(v3);
+                  const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $memo(() => $closure(l1, [v1()]));
+                  const v13 /*: Html */ = $elem("button", [], v4, v12);
+                  return v13;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn render_lambda_with_a_capture() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [("name", Ty::String)], |t| {
+                    let name = t.param("name");
+                    let greet =
+                        t.render_lambda([], |t, _| t.element("b", [], Some(t.escape(name))));
+                    t.apply(greet, [])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                render lambda l0[
+                  v3: String,
+                ]() -> Html {
+                  let v1: Html = escape(v3)
+                  let v2: Html = element("b", {}, v1)
+                  v2
+                }
+                entrypoint Test@e0(
+                  name@v0: String,
+                ) -> Html {
+                  let v4: render () -> Html = l0[v0]
+                  let v5: Html = v4()
+                  v5
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function l0(captures /*: Source<[string]> */) /*: Html */ {
+                  const v3 /*: Tracked<string> */ = $memo(() => captures()[0]);
+                  const v1 /*: Html */ = $dynText(v3);
+                  const v2 /*: Html */ = $elem("b", [], v1, null);
+                  return v2;
+                }
+                function entry(args /*: { "name": string } */) /*: Html */ {
+                  const v0 /*: Tracked<string> */ = $memo(() => args["name"]);
+                  const v4 /*: Tracked<RenderFn<[], Html>> */ = $memo(() => $renderClosure(l0, [v0()]));
+                  const v5 /*: Html */ = $render(v4);
+                  return v5;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn pure_function_that_chooses_html_by_a_match() {
+        check(
+            FlatProgramBuilder::new()
+                .function(
+                    "choose",
+                    [("on", Ty::Bool), ("yes", Ty::Html), ("no", Ty::Html)],
+                    Ty::Html,
+                    |t| {
+                        t.match_(t.param("on"), |m| {
+                            m.arm(Pat::True, |t, _| t.param("yes"));
+                            m.arm(Pat::False, |t, _| t.param("no"));
+                        })
+                    },
+                )
+                .entrypoint("Test", [("on", Ty::Bool)], |t| {
+                    t.call("choose", [t.param("on"), t.text("yes"), t.text("no")])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                fn choose@f0(
+                  on@v0: Bool,
+                  yes@v1: Html,
+                  no@v2: Html,
+                ) -> Html {
+                  let v3: Html = match v0 {
+                    true => {
+                      v1
+                    }
+                    false => {
+                      v2
+                    }
+                  }
+                  v3
+                }
+                entrypoint Test@e0(
+                  on@v4: Bool,
+                ) -> Html {
+                  let v5: Html = text("yes")
+                  let v6: Html = text("no")
+                  let v7: Html = f0(v4, v5, v6)
+                  v7
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function f0(v0 /*: Tracked<boolean> */, v1 /*: Html */, v2 /*: Html */) /*: Html */ {
+                  const v3a0 = (b /*: Source<[]> */) /*: Html */ => {
+                    return v1;
+                  };
+                  const v3a1 = (b /*: Source<[]> */) /*: Html */ => {
+                    return v2;
+                  };
+                  const v3 /*: Html */ = $match(() => {
+                    const v3s = v0();
+                    return (
+                      v3s ? $arm(v3a0, []) :
+                      $arm(v3a1, [])
+                    );
+                  });
+                  return v3;
+                }
+                function entry(args /*: { "on": boolean } */) /*: Html */ {
+                  const v4 /*: Tracked<boolean> */ = $memo(() => args["on"]);
+                  const v5 /*: Html */ = $text("yes");
+                  const v6 /*: Html */ = $text("no");
+                  const v7 /*: Html */ = f0(v4, v5, v6);
+                  return v7;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn pure_lambda_that_gives_html() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [("name", Ty::String)], |t| {
+                    let name = t.param("name");
+                    let show = t.lambda([], |t, _| t.escape(name));
+                    t.apply(show, [])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                lambda l0[
+                  v2: String,
+                ]() -> Html {
+                  let v1: Html = escape(v2)
+                  v1
+                }
+                entrypoint Test@e0(
+                  name@v0: String,
+                ) -> Html {
+                  let v3: () -> Html = l0[v0]
+                  let v4: Html = v3()
+                  v4
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function l0(captures /*: Source<[string]> */) /*: Html */ {
+                  const v2 /*: Tracked<string> */ = $memo(() => captures()[0]);
+                  const v1 /*: Html */ = $dynText(v2);
+                  return v1;
+                }
+                function entry(args /*: { "name": string } */) /*: Html */ {
+                  const v0 /*: Tracked<string> */ = $memo(() => args["name"]);
+                  const v3 /*: Tracked<RenderFn<[], Html>> */ = $memo(() => $renderClosure(l0, [v0()]));
+                  const v4 /*: Html */ = $render(v3);
+                  return v4;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn html_that_plain_code_builds() {
+        check(
+            FlatProgramBuilder::new()
+                .function("ignore", [("content", Ty::Html)], Ty::Int, |t| t.int(0))
+                .function("show", [("s", Ty::String)], Ty::Html, |t| {
+                    t.escape(t.param("s"))
+                })
+                .function("size", [("s", Ty::String)], Ty::Int, |t| {
+                    let shown = t.call("show", [t.param("s")]);
+                    let escaped = t.escape(t.param("s"));
+                    let a = t.call("ignore", [shown]);
+                    let b = t.call("ignore", [escaped]);
+                    t.add(NumericType::Int, a, b)
+                })
+                .entrypoint("Test", [("name", Ty::String)], |t| {
+                    t.escape(t.int_to_string(t.call("size", [t.param("name")])))
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                fn ignore@f0(
+                  content@v0: Html,
+                ) -> Int {
+                  let v1: Int = 0
+                  v1
+                }
+                fn show@f1(
+                  s@v2: String,
+                ) -> Html {
+                  let v3: Html = escape(v2)
+                  v3
+                }
+                fn size@f2(
+                  s@v4: String,
+                ) -> Int {
+                  let v5: Html = f1(v4)
+                  let v6: Html = escape(v4)
+                  let v7: Int = f0(v5)
+                  let v8: Int = f0(v6)
+                  let v9: Int = int_add(v7, v8)
+                  v9
+                }
+                entrypoint Test@e0(
+                  name@v10: String,
+                ) -> Html {
+                  let v11: Int = f2(v10)
+                  let v12: String = int_to_string(v11)
+                  let v13: Html = escape(v12)
+                  v13
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                function f0(v0 /*: Html | null */) /*: number */ {
+                  const v1 /*: number */ = 0;
+                  return v1;
+                }
+                function f1(v2 /*: Tracked<string> */) /*: Html */ {
+                  const v3 /*: Html */ = $dynText(v2);
+                  return v3;
+                }
+                function f2(v4 /*: string */) /*: number */ {
+                  const v5 /*: Html | null */ = null;
+                  const v6 /*: Html | null */ = null;
+                  const v7 /*: number */ = f0(v5);
+                  const v8 /*: number */ = f0(v6);
+                  const v9 /*: number */ = ((v7 + v8) | 0);
+                  return v9;
+                }
+                function entry(args /*: { "name": string } */) /*: Html */ {
+                  const v10 /*: Tracked<string> */ = $memo(() => args["name"]);
+                  const v11 /*: Tracked<number> */ = $memo(() => f2(v10()));
+                  const v12 /*: Tracked<string> */ = $memo(() => String(v11()));
+                  const v13 /*: Html */ = $dynText(v12);
+                  return v13;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn matches_on_a_field_that_two_variants_have() {
+        let types = FlatTypeDeclarationsBuilder::new()
+            .enum_(
+                "Item",
+                [
+                    ("A", vec![("value", Ty::Bool)]),
+                    ("B", vec![("value", Ty::option(Ty::Int))]),
+                ],
+            )
+            .build();
+        check(
+            FlatProgramBuilder::with_types(types)
+                .function("count", [("item", Ty::named("Item"))], Ty::Int, |t| {
+                    t.match_(t.param("item"), |m| {
+                        m.arm(Pat::variant("A", [("value", Pat::True)]), |t, _| t.int(1));
+                        m.arm(Pat::variant("A", [("value", Pat::False)]), |t, _| t.int(0));
+                        m.arm(
+                            Pat::variant("B", [("value", Pat::some(Pat::bind("n")))]),
+                            |_, arm| arm.binding("n"),
+                        );
+                        m.arm(Pat::variant("B", [("value", Pat::None)]), |t, _| t.int(0));
+                    })
+                })
+                .entrypoint("Test", [("item", Ty::named("Item"))], |t| {
+                    t.match_(t.param("item"), |m| {
+                        m.arm(Pat::variant("A", [("value", Pat::True)]), |t, _| {
+                            t.text("A")
+                        });
+                        m.arm(
+                            Pat::variant("B", [("value", Pat::some(Pat::Wildcard))]),
+                            |t, _| t.text("B"),
+                        );
+                        m.arm(Pat::Wildcard, |t, _| {
+                            t.escape(t.int_to_string(t.call("count", [t.param("item")])))
+                        });
+                    })
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                fn count@f0(
+                  item@v0: Item,
+                ) -> Int {
+                  let v5: Int = match v0 {
+                    Item::A {value: true} => {
+                      let v1: Int = 1
+                      v1
+                    }
+                    Item::A {value: false} => {
+                      let v2: Int = 0
+                      v2
+                    }
+                    Item::B {value: Some(v3: Int)} => {
+                      v3
+                    }
+                    Item::B {value: None} => {
+                      let v4: Int = 0
+                      v4
+                    }
+                  }
+                  v5
+                }
+                entrypoint Test@e0(
+                  item@v6: Item,
+                ) -> Html {
+                  let v12: Html = match v6 {
+                    Item::A {value: true} => {
+                      let v7: Html = text("A")
+                      v7
+                    }
+                    Item::B {value: Some(_)} => {
+                      let v8: Html = text("B")
+                      v8
+                    }
+                    _ => {
+                      let v9: Int = f0(v6)
+                      let v10: String = int_to_string(v9)
+                      let v11: Html = escape(v10)
+                      v11
+                    }
+                  }
+                  v12
+                }
+
+                -- js --
+                // @flow strict
+                /*::
+                import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
+                import {
+                  $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
+                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $elem, $text, $dynText, $range, $arrayGet, $floatToInt, $unreachable,
+                } from "./runtime";
+                */
+                /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
+                function f0(v0 /*: T_Item */) /*: number */ {
+                  const v5a0 = () /*: number */ => {
+                    const v1 /*: number */ = 1;
+                    return v1;
+                  };
+                  const v5a1 = () /*: number */ => {
+                    const v2 /*: number */ = 0;
+                    return v2;
+                  };
+                  const v5a2 = (v3 /*: number */) /*: number */ => {
+                    return v3;
+                  };
+                  const v5a3 = () /*: number */ => {
+                    const v4 /*: number */ = 0;
+                    return v4;
+                  };
+                  const v5 /*: number */ = (
+                    v0._tag === "A" ? (
+                      v0["value"] ? v5a0() :
+                      v5a1()
+                    ) :
+                    v0._tag === "B" ? (
+                      v0["value"] === null ? v5a3() :
+                      v5a2(v0["value"].some)
+                    ) :
+                    $unreachable(v0)
+                  );
+                  return v5;
+                }
+                function entry(args /*: { "item": T_Item } */) /*: Html */ {
+                  const v6 /*: Tracked<T_Item> */ = $memo(() => args["item"]);
+                  const v12a0 = (b /*: Source<[]> */) /*: Html */ => {
+                    const v7 /*: Html */ = $text("A");
+                    return v7;
+                  };
+                  const v12a1 = (b /*: Source<[]> */) /*: Html */ => {
+                    const v8 /*: Html */ = $text("B");
+                    return v8;
+                  };
+                  const v12a2 = (b /*: Source<[]> */) /*: Html */ => {
+                    const v9 /*: Tracked<number> */ = $memo(() => f0(v6()));
+                    const v10 /*: Tracked<string> */ = $memo(() => String(v9()));
+                    const v11 /*: Html */ = $dynText(v10);
+                    return v11;
+                  };
+                  const v12 /*: Html */ = $match(() => {
+                    const v12s = v6();
+                    return (
+                      v12s._tag === "A" ? (
+                        v12s["value"] ? $arm(v12a0, []) :
+                        $arm(v12a2, [])
+                      ) :
+                      v12s._tag === "B" ? (
+                        v12s["value"] === null ? $arm(v12a2, []) :
+                        $arm(v12a1, [])
+                      ) :
+                      $unreachable(v12s)
+                    );
+                  });
+                  return v12;
+                }
+            "#]],
+        );
+    }
+}

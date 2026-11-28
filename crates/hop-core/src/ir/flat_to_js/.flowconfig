@@ -1,0 +1,12 @@
+[options]
+builtin_lib=core-only
+use_unknown_in_catch_variables=true
+
+[strict]
+nonstrict-import
+unclear-type
+unsafe-getters-setters
+untyped-import
+sketchy-null
+sketchy-number
+unnecessary-optional-chain

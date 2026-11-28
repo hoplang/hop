@@ -26,9 +26,13 @@ mod writer_switch;
 pub mod writer_type;
 
 #[cfg(test)]
+pub(crate) mod browser;
+#[cfg(test)]
 pub mod flat_program_builder;
 #[cfg(test)]
 pub mod flat_program_generator;
+#[cfg(test)]
+pub mod flat_to_js;
 #[cfg(test)]
 pub mod flat_type_declarations_builder;
 pub mod flat_typecheck;

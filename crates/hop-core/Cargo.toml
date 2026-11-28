@@ -16,6 +16,8 @@ web_atoms = "0.3.0"
 
 [dev-dependencies]
 txtar = { path = "../txtar" }
+chromium-runner = { path = "../chromium-runner" }
+serde_json = "1.0"
 tempfile = "3.27"
 expect-test = "1.5"
 arbitrary = "1"

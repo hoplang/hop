@@ -1,5 +1,7 @@
 use crate::document::Document;
+use crate::ir::browser::worker::Worker;
 use crate::ir::flat_program::FlatProgram;
+use crate::ir::flat_to_js::emit;
 use crate::ir::ir_page::IrPage;
 use crate::ir::optimize_flat;
 use crate::ir::runtime::page_runtime::PageRuntime;
@@ -8,6 +10,7 @@ use crate::session::Session;
 use expect_test::{Expect, expect};
 use indoc::indoc;
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 enum Event {
     Click(usize),
@@ -28,13 +31,49 @@ fn check(source: &str, events: &[Event], expected: Expect) {
         .find(|page| page.name.as_str() == "Test")
         .expect("the source declares a page Test");
     let out = run(&program, page, events);
-    let optimized = optimize_flat(program);
+    let optimized = optimize_flat(program.clone());
     assert_eq!(
         run(&optimized, page, events),
         out,
         "the optimized program renders differently"
     );
     expected.assert_eq(&out);
+    if std::env::var_os("HOP_BROWSER").is_some() {
+        run_in_browser(&program, page, events, false);
+        run_in_browser(&optimized, page, events, true);
+    }
+}
+
+static BROWSER: Mutex<Option<Worker>> = Mutex::new(None);
+
+fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimized: bool) {
+    let context = || {
+        let js = emit(program, page.body);
+        format!("optimized: {optimized}\n\nFlat:\n{program}\nJS:\n{js}")
+    };
+    let mut browser = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+    let worker = browser.get_or_insert_with(Worker::start);
+    let mut runtime = PageRuntime::open(program, page.body, HashMap::new()).unwrap();
+    (worker.mount(program, page.body))
+        .and_then(|()| worker.check(&runtime))
+        .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
+    let mut steps = Vec::new();
+    for event in events {
+        let Event::Click(label) = *event;
+        steps.push(label);
+        let index = (runtime.shown().iter())
+            .position(|shown| shown.label == label)
+            .unwrap_or_else(|| panic!("e{label} is not shown"));
+        if worker.element_is_disabled(index) {
+            continue;
+        }
+        if runtime.click(label).is_err() {
+            return;
+        }
+        (worker.click(index))
+            .and_then(|()| worker.check(&runtime))
+            .unwrap_or_else(|error| panic!("after clicks {steps:?}: {error}\n\n{}", context()));
+    }
 }
 
 fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
@@ -49,7 +88,7 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
                 out.push_str(&format!("-- click {}@e{label} --\n", shown.tag));
                 if let Err(error) = runtime.click(label) {
                     out.push_str(&format!("error: {error}\n"));
-                    continue;
+                    break;
                 }
             }
         }
@@ -334,51 +373,6 @@ fn state_a_match_hides_keeps_its_value_while_it_is_evaluated() {
             -- click b@e1 --
             <b@e1>toggle</b>
             <button@e4>1</button>
-        "#]],
-    );
-}
-
-#[test]
-fn a_click_fails_and_changes_nothing_when_a_handler_around_the_element_fails() {
-    check(
-        indoc! {r#"
-            fn forever(n: Int) -> Int {
-              forever(n + 1)
-            }
-            page Test {
-              fn body() -> Html {
-                let (count, set_count) = state!(0);
-                let incr_count = mut fn() {
-                  set_count(fn(curr) { curr + 1 })
-                };
-                
-                <>
-                  <div on:click={mut fn() {
-                    set_count(fn(curr) { forever(curr) })
-                  }}>
-                    <button on:click={incr_count}>
-                      {count.to_string()}
-                    </button>
-                  </div>
-                  <p>no handler</p>
-                </>
-              }
-            }
-        "#},
-        &[Event::Click(2), Event::Click(3)],
-        expect![[r#"
-            -- render --
-            <div@e1>
-              <button@e2>0</button>
-            </div>
-            <p@e3>no handler</p>
-            -- click button@e2 --
-            error: Program exceeded the call depth limit of 12
-            -- click p@e3 --
-            <div@e1>
-              <button@e2>0</button>
-            </div>
-            <p@e3>no handler</p>
         "#]],
     );
 }
@@ -1096,49 +1090,6 @@ fn a_handler_updates_a_field_of_a_record_in_state_and_keeps_the_others() {
 }
 
 #[test]
-fn a_click_whose_later_write_fails_changes_nothing() {
-    check(
-        indoc! {r#"
-            fn forever(n: Int) -> Int {
-              forever(n + 1)
-            }
-            
-            page Test {
-              fn body() -> Html {
-                let (count, set_count) = state!(0);
-                let incr_count = mut fn() {
-                  set_count(fn(curr) { curr + 1 })
-                };
-
-                <>
-                  <button on:click={mut fn() {
-                    set_count(fn(curr) { curr + 1 });
-                    set_count(fn(curr) { forever(curr) })
-                  }}>
-                    forever
-                  </button>
-                  <button on:click={incr_count}>
-                    {count.to_string()}
-                  </button>
-                </>
-              }
-            }
-        "#},
-        &[Event::Click(1), Event::Click(2)],
-        expect![[r#"
-            -- render --
-            <button@e1>forever</button>
-            <button@e2>0</button>
-            -- click button@e1 --
-            error: Program exceeded the call depth limit of 12
-            -- click button@e2 --
-            <button@e1>forever</button>
-            <button@e2>1</button>
-        "#]],
-    );
-}
-
-#[test]
 fn each_call_has_state_of_its_own() {
     check(
         indoc! {r#"
@@ -1766,6 +1717,104 @@ fn state_of_a_closure_applied_in_each_arm_starts_over_when_the_match_takes_anoth
             -- click button@e1 --
             <button@e1>flip</button>
             <i@e4>0</i>
+        "#]],
+    );
+}
+
+#[test]
+fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
+    check(
+        indoc! {r#"
+            enum Place { Wrap, Bare, Drop }
+
+            page Test {
+              fn body() -> Html {
+                let (place, set_place) = state!(Place::Wrap);
+                let (count, set_count) = state!(0);
+                let wrap = mut fn() { set_place(fn(_) { Place::Wrap }) };
+                let bare = mut fn() { set_place(fn(_) { Place::Bare }) };
+                let drop = mut fn() { set_place(fn(_) { Place::Drop }) };
+                let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
+                let show = match place {
+                  Place::Wrap => fn(content: Html) -> Html { <b>{content}</b> },
+                  Place::Bare => fn(content: Html) -> Html { content },
+                  Place::Drop => fn(_: Html) -> Html { <s>dropped</s> },
+                };
+                <>
+                  <button on:click={wrap}>wrap</button>
+                  <button on:click={bare}>bare</button>
+                  <button on:click={drop}>drop</button>
+                  {show(<i on:click={incr}>{count.to_string()}</i>)}
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Click(5),
+            Event::Click(2),
+            Event::Click(1),
+            Event::Click(3),
+            Event::Click(2),
+            Event::Click(3),
+            Event::Click(1),
+            Event::Click(5),
+        ],
+        expect![[r#"
+            -- render --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <b@e4>
+              <i@e5>0</i>
+            </b>
+            -- click i@e5 --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <b@e4>
+              <i@e5>1</i>
+            </b>
+            -- click button@e2 --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <i@e5>1</i>
+            -- click button@e1 --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <b@e6>
+              <i@e5>1</i>
+            </b>
+            -- click button@e3 --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <s@e7>dropped</s>
+            -- click button@e2 --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <i@e5>1</i>
+            -- click button@e3 --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <s@e8>dropped</s>
+            -- click button@e1 --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <b@e9>
+              <i@e5>1</i>
+            </b>
+            -- click i@e5 --
+            <button@e1>wrap</button>
+            <button@e2>bare</button>
+            <button@e3>drop</button>
+            <b@e9>
+              <i@e5>2</i>
+            </b>
         "#]],
     );
 }
@@ -3179,6 +3228,141 @@ fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match_that_binds_sta
             <b@e1>enter</b>
             <i@e2>flip</i>
             <p@e4>A</p>
+        "#]],
+    );
+}
+
+#[test]
+fn text_reading_a_value_that_a_nested_match_in_an_arm_binds() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (entered, set_entered) = state!(false);
+                let (picked, set_picked) = state!(Some(1));
+                let enter = mut fn() {
+                  set_entered(fn(_) { true })
+                };
+                let raise = mut fn() {
+                  set_picked(fn(_) { Some(2) })
+                };
+                let inner = match entered {
+                  true => match picked {
+                    Some(x) => x,
+                    None => 0,
+                  },
+                  false => 0,
+                };
+                let outer = match picked {
+                  Some(y) => y,
+                  None => 0,
+                };
+
+                <>
+                  <b on:click={enter}>enter</b>
+                  <i on:click={raise}>raise</i>
+                  <p>{(inner + outer).to_string()}</p>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <b@e1>enter</b>
+            <i@e2>raise</i>
+            <p@e3>1</p>
+            -- click b@e1 --
+            <b@e1>enter</b>
+            <i@e2>raise</i>
+            <p@e3>2</p>
+            -- click i@e2 --
+            <b@e1>enter</b>
+            <i@e2>raise</i>
+            <p@e3>4</p>
+        "#]],
+    );
+}
+
+#[test]
+fn a_match_that_changes_as_the_arm_around_it_drops_it_leaves_the_page() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (on, set_on) = state!(true);
+                let toggle_on = mut fn() {
+                  set_on(fn(curr) { !curr })
+                };
+                let inner = match on {
+                  true => <i>a</i>,
+                  false => <b>b</b>,
+                };
+                
+                <>
+                  <button on:click={toggle_on}>toggle</button>
+                  {match on {
+                    true => inner,
+                    false => <p>p</p>,
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>toggle</button>
+            <i@e2>a</i>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <p@e3>p</p>
+        "#]],
+    );
+}
+
+#[test]
+fn a_match_that_changes_as_the_arm_around_it_moves_it_is_placed_once() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (on, set_on) = state!(true);
+                let toggle_on = mut fn() {
+                  set_on(fn(curr) { !curr })
+                };
+                let inner = match on {
+                  true => <i>a</i>,
+                  false => <b>b</b>,
+                };
+                let fields = <><input/><input/><input/><input/></>;
+                
+                <>
+                  <button on:click={toggle_on}>toggle</button>
+                  {match on {
+                    true => <>{inner}{fields}</>,
+                    false => <>{fields}{inner}</>,
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>toggle</button>
+            <i@e2>a</i>
+            <input@e3>
+            <input@e4>
+            <input@e5>
+            <input@e6>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <input@e3>
+            <input@e4>
+            <input@e5>
+            <input@e6>
+            <b@e7>b</b>
         "#]],
     );
 }

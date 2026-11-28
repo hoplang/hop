@@ -74,6 +74,10 @@ impl<'a> PageRuntime<'a> {
         &self.shown
     }
 
+    pub fn html(&self) -> &Html<'a> {
+        &self.html
+    }
+
     /// The markup of the latest render, as written to a page.
     pub fn markup(&self) -> String {
         let mut markup = String::new();

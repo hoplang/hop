@@ -20,6 +20,18 @@ fuzz:
 fuzz-transpilers:
 	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core fuzz_transpile -- --ignored
 
+# run the reactive end-to-end tests in headless Chromium
+test-browser:
+	HOP_BROWSER=1 cargo test -p hop-core reactive_end_to_end_tests
+
+# run the JS emitter on random Flat programs in headless Chromium
+fuzz-browser:
+	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core fuzz_emitted_js_follows_clicks -- --ignored
+
+# typecheck the JS the JS emitter gives for random Flat programs with Flow
+fuzz-flow:
+	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core fuzz_emitted_js_typechecks -- --ignored
+
 [working-directory(grammar_dir)]
 build-grammar:
 	tree-sitter generate

@@ -61,7 +61,7 @@ pub struct Html<'a> {
 }
 
 #[derive(Debug)]
-pub(super) enum HtmlNode<'a> {
+pub(crate) enum HtmlNode<'a> {
     Text(&'a str),
     Escape(Rc<str>),
     Element {
@@ -390,7 +390,7 @@ impl<'a> Html<'a> {
     }
 
     #[cfg(test)]
-    pub(super) fn node(&self) -> &HtmlNode<'a> {
+    pub(crate) fn node(&self) -> &HtmlNode<'a> {
         &self.node
     }
 
