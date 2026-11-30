@@ -33,7 +33,7 @@ declare var document: {
 
 /*::
 export type Unit = Readonly<[]>;
-export type Option<out T> = { readonly some: T } | null;
+export type Option<out T> = { readonly _tag: "Some", readonly value: T } | { readonly _tag: "None" };
 type Value =
   | string
   | number
@@ -507,7 +507,7 @@ function lis(positions /*: Array<number> */) /*: Array<boolean> */ {
 
 /*:: export */ function $arrayGet/*:: <T extends Value> */(array /*: ReadonlyArray<T> */, index /*: number */) /*: Option<T> */ {
   const item = array[index];
-  return item === undefined ? null : { some: item };
+  return item === undefined ? { _tag: "None" } : { _tag: "Some", value: item };
 }
 
 /*:: export */ function $floatToInt(value /*: number */) /*: number */ {

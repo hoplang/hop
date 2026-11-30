@@ -175,9 +175,9 @@ fn value_json(value: &Value<'_>, out: &mut String) {
             fields(out, variant_fields);
             out.push('}');
         }
-        Value::Option(None) => out.push_str("null"),
+        Value::Option(None) => out.push_str("{\"_tag\":\"None\"}"),
         Value::Option(Some(inner)) => {
-            out.push_str("{\"some\":");
+            out.push_str("{\"_tag\":\"Some\",\"value\":");
             value_json(inner, out);
             out.push('}');
         }
@@ -490,9 +490,9 @@ fn tree(
             none_case,
         } => {
             let path = paths[&variable.id].clone();
-            paths.insert(some_case.var.id, format!("{path}.some"));
+            paths.insert(some_case.var.id, format!("{path}.value"));
             let none = tree(&none_case.body, binders, paths, leaf);
-            branch(&mut lines, format!("{path} === null"), none);
+            branch(&mut lines, format!("{path}._tag === \"None\""), none);
             lines.extend(tree(&some_case.body, binders, paths, leaf));
         }
         Decision::SwitchEnum { variable, cases } => {
@@ -541,8 +541,8 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
                 false => format!("({{_tag: {variant}, {}}})", object_fields(fields)),
             }
         }
-        IrDataOp::OptionSome(value) => format!("({{some: {}}})", r(value)),
-        IrDataOp::OptionNone => "null".to_string(),
+        IrDataOp::OptionSome(value) => format!("({{_tag: \"Some\", value: {}}})", r(value)),
+        IrDataOp::OptionNone => "({_tag: \"None\"})".to_string(),
         IrDataOp::StringConcat(parts) => {
             let parts: String = parts.iter().map(|part| format!(" + {}", r(part))).collect();
             format!("(\"\"{parts})")
@@ -569,8 +569,8 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         IrDataOp::ArrayGet(a, b) => format!("$arrayGet({}, {})", r(a), r(b)),
         IrDataOp::ArrayEnumerate(a) => format!("{}.map((x, i) => [i, x])", r(a)),
         IrDataOp::StringIsEmpty(a) => format!("({} === \"\")", r(a)),
-        IrDataOp::OptionIsSome(a) => format!("({} !== null)", r(a)),
-        IrDataOp::OptionIsNone(a) => format!("({} === null)", r(a)),
+        IrDataOp::OptionIsSome(a) => format!("({}._tag === \"Some\")", r(a)),
+        IrDataOp::OptionIsNone(a) => format!("({}._tag === \"None\")", r(a)),
         IrDataOp::IntToString(a) => format!("String({})", r(a)),
         IrDataOp::FloatToInt(a) => format!("$floatToInt({})", r(a)),
         IrDataOp::IntToFloat(a) => r(a),
@@ -1592,8 +1592,8 @@ mod tests {
                       v5a1()
                     ) :
                     v0._tag === "B" ? (
-                      v0["value"] === null ? v5a3() :
-                      v5a2(v0["value"].some)
+                      v0["value"]._tag === "None" ? v5a3() :
+                      v5a2(v0["value"].value)
                     ) :
                     $unreachable(v0)
                   );
@@ -1623,7 +1623,7 @@ mod tests {
                         $arm(v12a2, [])
                       ) :
                       v12s._tag === "B" ? (
-                        v12s["value"] === null ? $arm(v12a2, []) :
+                        v12s["value"]._tag === "None" ? $arm(v12a2, []) :
                         $arm(v12a1, [])
                       ) :
                       $unreachable(v12s)
