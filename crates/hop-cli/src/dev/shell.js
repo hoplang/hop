@@ -50,90 +50,84 @@ type LoadFn = (
   args: unknown,
 ) => Mounted;
 
-type ModuleChangedEvent = {
-  readonly type: "module_changed",
-  readonly js: string,
-  readonly args: unknown,
+type Snapshot = {
+  readonly css: string,
+  readonly page:
+    | {
+        readonly type: "ready",
+        readonly version: string,
+        readonly js: string,
+        readonly args: unknown,
+      }
+    | { readonly type: "failed", readonly error: string },
 };
-type CssChangedEvent = {
-  readonly type: "css_changed",
-  readonly text: string,
-};
-type ShowErrorEvent = {
-  readonly type: "show_error",
-  readonly text: string,
-};
-type ClearErrorEvent = {
-  readonly type: "clear_error",
-};
-type DevServerEvent = ModuleChangedEvent | CssChangedEvent | ShowErrorEvent | ClearErrorEvent;
-type PageState = {
+type View = {
+  readonly style: DomElement,
+  readonly errorOverlay: DomElement,
+  css: string | null,
+  version: string | null,
   container: DomElement,
   mounted: Mounted | null,
 };
 */
 
 function main() {
-  const style = elementById(document, "hop-css");
-  const container = elementById(document, "app");
   const ui = elementById(document, "hop-dev").shadowRoot;
   if (!ui) throw new Error("the shell has no #hop-dev with a shadow root");
-  const errorOverlay = elementById(ui, "error-overlay");
   const connectionStatus = elementById(ui, "connection-status");
   const eventSourceUrlScript = elementById(document, "event-source-url");
 
   const eventSourceUrl /*: string */ = JSON.parse(eventSourceUrlScript.textContent);
-  const pageState /*: PageState */ = { container, mounted: null };
+  const view /*: View */ = {
+    style: elementById(document, "hop-css"),
+    errorOverlay: elementById(ui, "error-overlay"),
+    css: null,
+    version: null,
+    container: elementById(document, "app"),
+    mounted: null,
+  };
 
   window.addEventListener("error", (event) => {
-    showError(errorOverlay, event.error === undefined ? event.message : describe(event.error));
+    showError(view, event.error === undefined ? event.message : describe(event.error));
   });
 
   const source = new EventSource(eventSourceUrl);
   source.onopen = () => connectionStatus.togglePopover(false);
   source.onerror = () => connectionStatus.togglePopover(true);
-  source.onmessage = (message) => {
-    const event /*: DevServerEvent */ = JSON.parse(message.data);
-    switch (event.type) {
-      case "module_changed":
-        handleModuleChanged(pageState, errorOverlay, event);
-        break;
-      case "css_changed":
-        style.textContent = event.text;
-        break;
-      case "show_error":
-        showError(errorOverlay, event.text);
-        break;
-      case "clear_error":
-        errorOverlay.togglePopover(false);
-        break;
-    }
-  };
+  source.onmessage = (message) => apply(view, JSON.parse(message.data));
 }
 
-function handleModuleChanged(
-  pageState /*: PageState */,
-  errorOverlay /*: DomElement */,
-  event /*: ModuleChangedEvent */,
-) {
-  const { mounted } = pageState;
-  const { js, args } = event;
-  const nextContainer = document.createElement("div");
-  nextContainer.setAttribute("id", "app");
-  let nextMounted;
-  try {
-    nextMounted = load(js)(nextContainer, args);
-  } catch (error) {
-    showError(errorOverlay, describe(error));
+function apply(view /*: View */, snapshot /*: Snapshot */) {
+  if (snapshot.css !== view.css) {
+    view.style.textContent = snapshot.css;
+    view.css = snapshot.css;
+  }
+  const { page } = snapshot;
+  if (page.type === "failed") {
+    showError(view, page.error);
     return;
   }
-  const [x, y] = [window.scrollX, window.scrollY];
-  pageState.container.replaceWith(nextContainer);
-  mounted?.unmount();
-  pageState.container = nextContainer;
-  pageState.mounted = nextMounted;
-  window.scrollTo(x, y);
-  errorOverlay.togglePopover(false);
+  let before = null;
+  if (page.version !== view.version) {
+    const container = document.createElement("div");
+    container.setAttribute("id", "app");
+    let mounted;
+    try {
+      mounted = load(page.js)(container, page.args);
+    } catch (error) {
+      showError(view, describe(error));
+      return;
+    }
+    before = view.mounted;
+    const [x, y] = [window.scrollX, window.scrollY];
+    view.container.replaceWith(container);
+    view.container = container;
+    view.mounted = mounted;
+    view.version = page.version;
+    window.scrollTo(x, y);
+  }
+  view.errorOverlay.togglePopover(false);
+  before?.unmount();
 }
 
 function load(js /*: string */) /*: LoadFn */ {
@@ -141,9 +135,9 @@ function load(js /*: string */) /*: LoadFn */ {
   return new Function("container", "args", js) /*:: as any */;
 }
 
-function showError(errorOverlay /*: DomElement */, text /*: string */) {
-  errorOverlay.textContent = text;
-  errorOverlay.togglePopover(true);
+function showError(view /*: View */, text /*: string */) {
+  view.errorOverlay.textContent = text;
+  view.errorOverlay.togglePopover(true);
 }
 
 function describe(error /*: unknown */) /*: string */ {

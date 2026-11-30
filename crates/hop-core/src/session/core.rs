@@ -22,7 +22,7 @@ use crate::symbols::type_name::TypeName;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Session {
     pub(super) dependency_graph: DependencyGraph<RootContainedFilePath>,
     pub(super) documents: HashMap<RootContainedFilePath, Document>,
