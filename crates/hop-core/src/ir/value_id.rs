@@ -26,14 +26,8 @@ impl ValueIdCounter {
     }
 }
 
-#[cfg(test)]
-mod test_support {
-    use super::ValueId;
-    use std::fmt;
-
-    impl fmt::Display for ValueId {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "v{}", self.0)
-        }
+impl std::fmt::Display for ValueId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "v{}", self.0)
     }
 }

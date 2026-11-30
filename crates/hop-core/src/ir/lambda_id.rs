@@ -16,16 +16,8 @@ impl LambdaIdCounter {
     }
 }
 
-#[cfg(test)]
-mod test_support {
-
-    use std::fmt;
-
-    use super::LambdaId;
-
-    impl fmt::Display for LambdaId {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "l{}", self.0)
-        }
+impl std::fmt::Display for LambdaId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "l{}", self.0)
     }
 }

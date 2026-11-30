@@ -1,3 +1,9 @@
+[ignore]
+target/**
+tree-sitter-hop/**
+.claude/**
+**/node_modules/**
+
 [options]
 builtin_lib=core-only
 use_unknown_in_catch_variables=true

@@ -48,7 +48,7 @@ static BROWSER: Mutex<Option<Worker>> = Mutex::new(None);
 
 fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimized: bool) {
     let context = || {
-        let js = emit(program, page.body);
+        let js = emit(program, &[("entry", page.body)]);
         format!("optimized: {optimized}\n\nFlat:\n{program}\nJS:\n{js}")
     };
     let mut browser = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);

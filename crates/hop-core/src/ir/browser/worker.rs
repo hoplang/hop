@@ -8,6 +8,7 @@ use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_to_js::{RUNTIME, emit};
 use crate::ir::runtime::page_runtime::PageRuntime;
+use crate::session::page_js::PAGE;
 
 const LIMIT: Duration = Duration::from_millis(250);
 
@@ -29,7 +30,10 @@ impl Worker {
 
     pub fn mount(&mut self, program: &FlatProgram, entrypoint: EntrypointId) -> Result<(), String> {
         self.labels.clear();
-        let source = serde_json::json!(format!("{RUNTIME}\n{}", emit(program, entrypoint)));
+        let source = serde_json::json!(format!(
+            "{RUNTIME}\n{}\n{PAGE}\nreturn mountPage(container, args, null, body);\n",
+            emit(program, &[("body", entrypoint)])
+        ));
         let mounted = (self.chromium.evaluate(&format!("harness.mount({source})")))
             .map(drop)
             .map_err(|error| format!("the JS failed: {error}"));

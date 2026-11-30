@@ -60,7 +60,7 @@ const harness = {
   mount(source) {
     const container = document.createElement("div");
     document.body.replaceChildren(container);
-    new Function("container", `${source}\n$mount(container, entry);`)(container);
+    new Function("container", "args", source)(container, {});
     const observer = new MutationObserver(() => {});
     observer.observe(container, {
       subtree: true,

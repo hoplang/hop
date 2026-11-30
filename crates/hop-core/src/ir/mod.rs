@@ -31,7 +31,6 @@ pub(crate) mod browser;
 pub mod flat_program_builder;
 #[cfg(test)]
 pub mod flat_program_generator;
-#[cfg(test)]
 pub mod flat_to_js;
 #[cfg(test)]
 pub mod flat_type_declarations_builder;

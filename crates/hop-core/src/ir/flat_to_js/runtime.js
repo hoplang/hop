@@ -20,6 +20,7 @@ declare class DomElement extends DomNode {
   setAttribute(name: string, value: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
+  removeEventListener(type: string, listener: (event: DomEvent) => void): void;
 }
 declare var Node: typeof DomNode;
 declare var document: {
@@ -82,6 +83,8 @@ export opaque type RenderFn<in P extends ReadonlyArray<Reactive>, out R extends 
 >;
 export opaque type Attribute = (node: DomElement) => void;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
+export type Mounted = { unmount(): void };
+export type { DomElement };
 */
 
 function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond */ {
@@ -241,8 +244,7 @@ function scope/*:: <T> */(fn /*: () => T */) /*: { scope: Scope, result: T } */ 
 }
 
 function dispose(own /*: Scope */) /*: void */ {
-  ASSERT(own.parent !== null, "the root scope is disposed");
-  own.parent.children.delete(own);
+  own.parent?.children.delete(own);
   for (const child of own.children) dispose(child);
   for (const node of own.nodes) {
     node.disposed = true;
@@ -517,12 +519,30 @@ function lis(positions /*: Array<number> */) /*: Array<boolean> */ {
   ASSERT(false, "entered unreachable code");
 }
 
-function $mount(container /*: DomElement */, entry /*: () => Html */) /*: void */ {
-  container.append(...flatten(scope(entry).result));
-  container.addEventListener("click", (event) => {
+/*:: export */ function $mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted */ {
+  const { scope: root, result } = scope(entry);
+  const region = new Region();
+  region.html = result;
+  container.append(...flatten(region));
+  const onClick = (event /*: DomEvent */) => {
     ASSERT(event.target instanceof Node, "a click has no target node");
     $click(container, event.target);
-  });
+  };
+  container.addEventListener("click", onClick);
+  let mounted = true;
+  return {
+    unmount() {
+      ASSERT(mounted, "an island is unmounted twice");
+      mounted = false;
+      dispose(root);
+      container.removeEventListener("click", onClick);
+      for (let node /*: DomNode | null */ = region.start; node !== null; ) {
+        const next /*: DomNode | null */ = node === region.end ? null : node.nextSibling;
+        container.removeChild(node);
+        node = next;
+      }
+    },
+  };
 }
 
 function $click(container /*: DomElement */, target /*: DomNode */) /*: void */ {

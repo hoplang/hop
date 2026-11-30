@@ -1,4 +1,5 @@
 mod build;
+mod dev;
 mod fmt;
 mod lsp;
 mod project;
@@ -50,6 +51,16 @@ enum Commands {
         /// Run only the tests with this name
         name: Option<String>,
     },
+    /// Serve the pages of a hop project and reload them as it changes
+    #[command(hide = true)]
+    Dev {
+        /// Path to project root
+        #[arg(long)]
+        project: Option<String>,
+        /// Port to listen on, on 127.0.0.1
+        #[arg(long, default_value_t = 4000)]
+        port: u16,
+    },
     /// Run the LSP server
     #[command(hide = true)]
     Lsp,
@@ -74,6 +85,21 @@ fn main() -> anyhow::Result<()> {
                 .enable_all()
                 .build()?
                 .block_on(lsp::execute());
+        }
+        Some(Commands::Dev { project, port }) => {
+            let proj = match project {
+                Some(d) => Project::open(Path::new(d))?,
+                None => Project::find_traversing_superdirectories(Path::new("."))?,
+            };
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_io()
+                .enable_time()
+                .build()?
+                .block_on(async {
+                    let listener = tokio::net::TcpListener::bind(("127.0.0.1", *port)).await?;
+                    print_header(&format!("dev server at http://127.0.0.1:{port}"));
+                    dev::serve(proj, listener).await
+                })?;
         }
         Some(Commands::Fmt { project, file }) => {
             use std::time::Instant;

@@ -257,7 +257,7 @@ fn hashed_output_filename(filename: &str, hash: &str) -> String {
 /// `icons/star.svg` and `../shared/star.svg` both become `star-<hash>.svg`.
 /// Characters that are unsafe in URLs or filenames are replaced by `-`.
 /// Two assets with the same name and the same content share one output file.
-fn compute_hashed_filenames(
+pub(crate) fn compute_hashed_filenames(
     asset_paths: &BTreeSet<RootRelativeFilePath>,
     project: &Project,
 ) -> Result<BTreeMap<RootRelativeFilePath, String>> {

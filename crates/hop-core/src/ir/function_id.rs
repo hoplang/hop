@@ -22,16 +22,8 @@ impl FunctionIdCounter {
     }
 }
 
-#[cfg(test)]
-mod test_support {
-
-    use std::fmt;
-
-    use super::FunctionId;
-
-    impl fmt::Display for FunctionId {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "{}", self.0)
-        }
+impl std::fmt::Display for FunctionId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
     }
 }

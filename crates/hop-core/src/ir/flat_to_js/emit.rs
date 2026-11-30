@@ -8,14 +8,16 @@ use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatPro
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_data_op::IrDataOp;
+use crate::ir::runtime::value::Value;
 use crate::ir::value_id::ValueId;
+use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
 
 use super::analysis::{Analysis, analyze, is_reactive};
 use super::printer::Printer;
 use super::types;
 
-pub fn emit(program: &FlatProgram, entrypoint: EntrypointId) -> String {
+pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> String {
     let analysis = analyze(program);
     let mut out = Printer::default();
     out.line("// @flow strict");
@@ -86,31 +88,101 @@ pub fn emit(program: &FlatProgram, entrypoint: EntrypointId) -> String {
         });
         out.line("}");
     }
-    let entry = &program.entrypoints[entrypoint.index()];
-    let args: Vec<String> = (entry.parameters.iter())
-        .map(|parameter| {
-            let name = js_string(parameter.name.as_str());
-            format!("{name}: {}", types::data(&parameter.binder.typ))
-        })
-        .collect();
-    let args = match args.is_empty() {
-        true => "{}".to_string(),
-        false => format!("{{ {} }}", args.join(", ")),
-    };
-    out.line(format!("function entry(args /*: {args} */) /*: Html */ {{"));
-    out.nest(|out| {
-        for parameter in &entry.parameters {
-            let var = parameter.binder.var;
-            let name = js_string(parameter.name.as_str());
-            let typ = types::data(&parameter.binder.typ);
-            out.line(format!(
-                "const {var} /*: Tracked<{typ}> */ = $memo(() => args[{name}]);"
-            ));
-        }
-        write_block(out, program, &analysis, &entry.body, true, "return");
-    });
-    out.line("}");
+    for (function, entrypoint) in entrypoints {
+        let entry = &program.entrypoints[entrypoint.index()];
+        let args: Vec<String> = (entry.parameters.iter())
+            .map(|parameter| {
+                let name = js_string(parameter.name.as_str());
+                format!("{name}: {}", types::data(&parameter.binder.typ))
+            })
+            .collect();
+        let args = match args.is_empty() {
+            true => "{}".to_string(),
+            false => format!("{{ {} }}", args.join(", ")),
+        };
+        out.line(format!(
+            "function {function}(args /*: {args} */) /*: Html */ {{"
+        ));
+        out.nest(|out| {
+            for parameter in &entry.parameters {
+                let var = parameter.binder.var;
+                let name = js_string(parameter.name.as_str());
+                let typ = types::data(&parameter.binder.typ);
+                out.line(format!(
+                    "const {var} /*: Tracked<{typ}> */ = $memo(() => args[{name}]);"
+                ));
+            }
+            write_block(out, program, &analysis, &entry.body, true, "return");
+        });
+        out.line("}");
+    }
     out.finish()
+}
+
+pub fn args_json(args: &[(AttributeName, Value<'_>)]) -> String {
+    let mut out = String::from("{");
+    for (index, (name, value)) in args.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str(&js_string(name.as_str()));
+        out.push(':');
+        value_json(value, &mut out);
+    }
+    out.push('}');
+    out
+}
+
+fn value_json(value: &Value<'_>, out: &mut String) {
+    let fields = |out: &mut String, fields: &[(FieldName, Value<'_>)]| {
+        for (index, (name, value)) in fields.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str(&js_string(name.as_str()));
+            out.push(':');
+            value_json(value, out);
+        }
+    };
+    let elements = |out: &mut String, elements: &mut dyn Iterator<Item = &Value<'_>>| {
+        out.push('[');
+        for (index, element) in elements.enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            value_json(element, out);
+        }
+        out.push(']');
+    };
+    match value {
+        Value::String(string) => out.push_str(&js_string(string)),
+        Value::Bool(bool) => out.push_str(&bool.to_string()),
+        Value::Int(int) => out.push_str(&int.to_string()),
+        Value::Float(float) if float.is_finite() => out.push_str(&format!("{float:?}")),
+        Value::Float(_) => panic!("JSON has no non-finite numbers"),
+        Value::Array(array) => elements(out, &mut array.iter()),
+        Value::Tuple(tuple) => elements(out, &mut tuple.iter()),
+        Value::Record(record) => {
+            out.push('{');
+            fields(out, record);
+            out.push('}');
+        }
+        Value::Enum(variant, variant_fields) => {
+            out.push_str(&format!("{{\"_tag\":{}", js_string(variant.as_str())));
+            if !variant_fields.is_empty() {
+                out.push(',');
+            }
+            fields(out, variant_fields);
+            out.push('}');
+        }
+        Value::Option(None) => out.push_str("null"),
+        Value::Option(Some(inner)) => {
+            out.push_str("{\"some\":");
+            value_json(inner, out);
+            out.push('}');
+        }
+        Value::Html(_) | Value::Closure(_) => panic!("a page argument is data"),
+    }
 }
 
 fn read(analysis: &Analysis, var: ValueId) -> String {
@@ -551,7 +623,7 @@ mod tests {
             // Chosen before the Flat program, which may use up the bytes.
             let choices: [u8; 10] = u.arbitrary()?;
             let flat = random_program_with_test_view(u);
-            let js = emit(&flat, entry);
+            let js = emit(&flat, &[("entry", entry)]);
             let mut runtime = match PageRuntime::open(&flat, entry, HashMap::new()) {
                 Ok(runtime) => runtime,
                 Err(
@@ -596,8 +668,12 @@ mod tests {
 
     fn typecheck(program: &FlatProgram) -> Result<(), String> {
         let dir = tempfile::TempDir::new().unwrap();
-        let js = emit(program, EntrypointId::new(0));
-        std::fs::write(dir.path().join(".flowconfig"), include_str!(".flowconfig")).unwrap();
+        let js = emit(program, &[("entry", EntrypointId::new(0))]);
+        std::fs::write(
+            dir.path().join(".flowconfig"),
+            include_str!("../../../../../.flowconfig"),
+        )
+        .unwrap();
         std::fs::write(dir.path().join("runtime.js"), super::super::RUNTIME).unwrap();
         std::fs::write(dir.path().join("program.js"), js).unwrap();
         let flow_temp_dir = tempfile::TempDir::new().unwrap();
@@ -621,7 +697,7 @@ mod tests {
             let flat = random_program_with_test_view(u);
             let flat = if optimize { optimize_flat(flat) } else { flat };
             if let Err(errors) = typecheck(&flat) {
-                let js = emit(&flat, EntrypointId::new(0));
+                let js = emit(&flat, &[("entry", EntrypointId::new(0))]);
                 panic!("{errors}\noptimize: {optimize}\n\nFlat:\n{flat}\nJS:\n{js}");
             }
             Ok(())
@@ -630,7 +706,7 @@ mod tests {
     }
 
     fn check(program: FlatProgram, expected: Expect) {
-        let js = emit(&program, EntrypointId::new(0));
+        let js = emit(&program, &[("entry", EntrypointId::new(0))]);
         expected.assert_eq(&format!("-- flat --\n{program}\n-- js --\n{js}"));
     }
 

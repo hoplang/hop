@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style id="hop-css"></style>
+</head>
+<body>
+<div id="app"></div>
+<hop-dev id="hop-dev">
+  <template shadowrootmode="open">
+    <style>
+      :host {
+        all: initial !important;
+      }
+      [popover] {
+        margin: 0;
+        border: 0;
+        box-sizing: border-box;
+      }
+      #error-overlay {
+        inset: 0;
+        width: auto;
+        height: auto;
+        padding: 16px;
+        overflow: auto;
+        background: rgb(24 24 24 / 0.94);
+        color: #f4f4f4;
+        white-space: pre-wrap;
+        font: 13px/1.5 ui-monospace, monospace;
+      }
+      #connection-status {
+        inset: auto 8px 8px auto;
+        padding: 4px 8px;
+        border-radius: 4px;
+        background: #b00020;
+        color: #fff;
+        font: 12px sans-serif;
+      }
+    </style>
+    <pre id="error-overlay" popover="manual"></pre>
+    <div id="connection-status" popover="manual">hop dev: disconnected</div>
+  </template>
+</hop-dev>
+<script type="application/json" id="event-source-url">{{event_source_url}}</script>
+<script>{{shell_js}}</script>
+</body>
+</html>

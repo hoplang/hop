@@ -8,6 +8,7 @@ use crate::ir::flat_program::FlatProgram;
 use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::EvalError;
 use crate::ir::runtime::random::random_value;
+use crate::ir::runtime::value::Value;
 use crate::ir::{DocumentShell, TailwindInjection, optimize_flat};
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::type_name::TypeName;
@@ -99,13 +100,11 @@ impl Session {
     pub fn evaluate_page_with_random_values(
         &self,
         page: &str,
-        seed: u64,
+        seed: u32,
         generated_tailwind_css: Option<&str>,
         skip_optimization: bool,
         asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
     ) -> Result<String, EvaluatePageError> {
-        let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
-
         let page_name = TypeName::new(CheapString::new(page.to_string())).map_err(|e| {
             EvaluatePageError::InvalidPageName {
                 page: page.to_string(),
@@ -113,39 +112,18 @@ impl Session {
             }
         })?;
 
-        let page_decl = self
-            .typed_modules
-            .values()
-            .find_map(|module| {
-                module
-                    .page_declarations()
-                    .iter()
-                    .find(|ep| ep.name == page_name)
-            })
-            .ok_or_else(|| EvaluatePageError::PageNotFound {
+        let declared = (self.typed_modules.values())
+            .any(|module| (module.page_declarations().iter()).any(|page| page.name == page_name));
+        if !declared {
+            return Err(EvaluatePageError::PageNotFound {
                 page: page.to_string(),
                 available: self.page_names(),
-            })?;
+            });
+        }
 
         let args = |program: &FlatProgram, pages: &[IrPage]| {
-            let page = pages
-                .iter()
-                .find(|page| page.name == page_name)
-                .expect("the program compiles the page");
-            let parameters = &program.entrypoints[page.body.index()].parameters;
-            page_decl
-                .params
-                .iter()
-                .map(|param| {
-                    let name: AttributeName = param.var_name.clone().into();
-                    let parameter = parameters
-                        .iter()
-                        .find(|parameter| parameter.name == name)
-                        .expect("the body declares every parameter of the page");
-                    let value = random_value(&mut rng, &parameter.binder.typ, &program.types);
-                    (name, value)
-                })
-                .collect()
+            let args = self.random_page_args(&page_name, program, pages, seed);
+            args.into_iter().collect()
         };
 
         self.evaluate_page_with(
@@ -155,6 +133,35 @@ impl Session {
             skip_optimization,
             asset_path_rewriter,
         )
+    }
+
+    pub(super) fn random_page_args(
+        &self,
+        page_name: &TypeName,
+        program: &FlatProgram,
+        pages: &[IrPage],
+        seed: u32,
+    ) -> Vec<(AttributeName, Value<'static>)> {
+        let mut rng = Xoshiro256PlusPlus::seed_from_u64(u64::from(seed));
+        let page_decl = (self.typed_modules.values())
+            .find_map(|module| {
+                (module.page_declarations().iter()).find(|page| page.name == *page_name)
+            })
+            .expect("the session declares the page");
+        let page = (pages.iter())
+            .find(|page| page.name == *page_name)
+            .expect("the program compiles the page");
+        let parameters = &program.entrypoints[page.body.index()].parameters;
+        (page_decl.params.iter())
+            .map(|param| {
+                let name: AttributeName = param.var_name.clone().into();
+                let parameter = (parameters.iter())
+                    .find(|parameter| parameter.name == name)
+                    .expect("the body declares every parameter of the page");
+                let value = random_value(&mut rng, &parameter.binder.typ, &program.types);
+                (name, value)
+            })
+            .collect()
     }
 }
 
