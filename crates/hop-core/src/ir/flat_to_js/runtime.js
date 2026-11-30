@@ -41,7 +41,7 @@ type Value =
   | Option<Value>
   | ReadonlyArray<Value>
   | { readonly [key: string]: Value }
-  | Fn<empty, Value>
+  | Fn<empty, Pure>
   | RenderFn<empty, Reactive>;
 type StorableValue =
   | string
@@ -74,10 +74,10 @@ type Scope = {
   readonly nodes: Array<Observer>,
 };
 type Key = string | number;
-type Pure = Value | Html | null;
+type Pure = Value | Html;
 type Reactive = Tracked<Value> | Html;
 export opaque type Arm<out R extends Reactive> = Readonly<[(data: Source<any>) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
-export opaque type Fn<in P extends ReadonlyArray<Pure>, out R extends Value> = (...args: P) => R;
+export opaque type Fn<in P extends ReadonlyArray<Pure>, out R extends Pure> = (...args: P) => R;
 export opaque type RenderFn<in P extends ReadonlyArray<Reactive>, out R extends Reactive> = Readonly<
   [(captures: Source<any>, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
@@ -344,7 +344,7 @@ function keep/*:: <K, D, R> */(
   return region;
 }
 
-/*:: export */ function $closure/*:: <C, P extends ReadonlyArray<Pure>, R extends Value> */(
+/*:: export */ function $closure/*:: <C, P extends ReadonlyArray<Pure>, R extends Pure> */(
   fn /*: (captures: C, ...args: P) => R */,
   captures /*: C */,
 ) /*: Fn<P, R> */ {
@@ -358,7 +358,7 @@ function keep/*:: <K, D, R> */(
   return [fn, captures];
 }
 
-/*:: export */ function $apply/*:: <P extends ReadonlyArray<Pure>, R extends Value> */(
+/*:: export */ function $apply/*:: <P extends ReadonlyArray<Pure>, R extends Pure> */(
   closure /*: Fn<P, R> */,
   ...args /*: P */
 ) /*: R */ {
@@ -401,6 +401,12 @@ const clicks /*: WeakMap<DomNode, Tracked<Fn<[], Unit>>> */ = new WeakMap();
   if (children) node.append(...flatten(children));
   if (onClick) clicks.set(node, onClick);
   return node;
+}
+
+/*:: export */ function $show(html /*: Tracked<Html> */) /*: Region */ {
+  const region = new Region();
+  effect(() => setRegion(region, html()));
+  return region;
 }
 
 /*:: export */ function $text(data /*: string */) /*: DomText */ {

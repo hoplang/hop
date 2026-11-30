@@ -11,24 +11,20 @@ pub struct Analysis {
     pub data_types: HashMap<ValueId, FlatDataType>,
 }
 
-pub fn is_reactive(modifier: IrModifier, result: &FlatType) -> bool {
-    modifier == IrModifier::Render || *result == FlatType::Html
-}
-
 pub fn analyze(program: &FlatProgram) -> Analysis {
     let mut analysis = Analysis::default();
     for function in &program.functions {
         if function.modifier == IrModifier::Test {
             continue;
         }
-        let reactive = is_reactive(function.modifier, &function.return_type);
+        let reactive = function.modifier == IrModifier::Render;
         for parameter in &function.parameters {
             analysis.bind(parameter.binder.var, &parameter.binder.typ, reactive);
         }
         analysis.block(&function.body, reactive);
     }
     for lambda in &program.lambdas {
-        let reactive = is_reactive(lambda.modifier, &lambda.return_type);
+        let reactive = lambda.modifier == IrModifier::Render;
         for capture in &lambda.captures {
             analysis.bind(capture.var, &capture.typ, reactive);
         }
@@ -58,7 +54,7 @@ impl Analysis {
             self.accessors.insert(var);
         }
         if let FlatDataType::Function(signature) = typ
-            && is_reactive(signature.modifier, &signature.result)
+            && signature.modifier == IrModifier::Render
         {
             self.render_closures.insert(var);
         }

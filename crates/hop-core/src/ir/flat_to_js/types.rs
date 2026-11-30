@@ -1,9 +1,8 @@
 use crate::display::join;
 use crate::ir::flat_program::FlatProgram;
-use crate::ir::flat_type::{FlatDataType, FlatType};
+use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
 
-use super::analysis::is_reactive;
 use super::printer::Printer;
 
 pub fn data(typ: &FlatDataType) -> String {
@@ -18,7 +17,7 @@ pub fn data(typ: &FlatDataType) -> String {
         }
         FlatDataType::Record(name) | FlatDataType::Enum(name) => format!("T_{name}"),
         FlatDataType::Function(signature) => {
-            let reactive = is_reactive(signature.modifier, &signature.result);
+            let reactive = signature.modifier == IrModifier::Render;
             let parameters = (signature.parameters.iter()).map(|p| value(p, reactive));
             format!(
                 "{}<[{}], {}>",
@@ -34,8 +33,7 @@ pub fn value(typ: &FlatType, reactive: bool) -> String {
     match (typ, reactive) {
         (FlatType::Data(typ), true) => format!("Tracked<{}>", data(typ)),
         (FlatType::Data(typ), false) => data(typ),
-        (FlatType::Html, true) => "Html".to_string(),
-        (FlatType::Html, false) => "Html | null".to_string(),
+        (FlatType::Html, _) => "Html".to_string(),
     }
 }
 
