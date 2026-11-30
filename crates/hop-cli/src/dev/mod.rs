@@ -1,4 +1,4 @@
-use crate::build::compute_hashed_filenames;
+use crate::build::{HashedFilename, compute_hashed_filenames};
 use crate::project::{Project, should_skip_directory};
 use anyhow::Result;
 use axum::Router;
@@ -83,7 +83,7 @@ struct Build {
     error: Option<String>,
     css: String,
     asset_urls: Arc<HashMap<RootRelativeFilePath, String>>,
-    asset_files: Arc<HashMap<String, PathBuf>>,
+    asset_files: Arc<HashMap<HashedFilename, PathBuf>>,
 }
 
 struct Builder {
@@ -93,7 +93,7 @@ struct Builder {
     css: String,
     tailwind_input: Option<(String, String)>,
     asset_urls: Arc<HashMap<RootRelativeFilePath, String>>,
-    asset_files: Arc<HashMap<String, PathBuf>>,
+    asset_files: Arc<HashMap<HashedFilename, PathBuf>>,
 }
 
 impl Builder {
@@ -181,7 +181,7 @@ impl Builder {
         );
         self.asset_urls = Arc::new(
             (hashed_filenames.into_iter())
-                .map(|(path, name)| (path, format!("/assets/{name}")))
+                .map(|(path, name)| (path, format!("/assets/{}", name.as_str())))
                 .collect(),
         );
 
@@ -343,12 +343,17 @@ async fn events(
 }
 
 async fn asset(AxumState(dev): AxumState<Arc<Dev>>, Path(file): Path<String>) -> Response {
-    let path = dev.latest.borrow().asset_files.get(&file).cloned();
+    let path = dev.latest.borrow().asset_files.get(file.as_str()).cloned();
     let Some(path) = path else {
         return (StatusCode::NOT_FOUND, "no such asset").into_response();
     };
     match tokio::fs::read(&path).await {
         Ok(bytes) => {
+            let name = path.file_name().and_then(|name| name.to_str());
+            if HashedFilename::new(name.unwrap_or_default(), &bytes).as_str() != file {
+                let message = "the asset changed since the last build";
+                return (StatusCode::NOT_FOUND, message).into_response();
+            }
             let content_type = mime_guess::from_path(&path).first_or_octet_stream();
             ([(header::CONTENT_TYPE, content_type.to_string())], bytes).into_response()
         }

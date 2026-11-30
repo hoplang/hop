@@ -98,6 +98,7 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
     let filename_replacements: HashMap<RootRelativeFilePath, String> = hashed_filenames
         .iter()
         .map(|(asset_path, filename)| {
+            let filename = filename.as_str();
             let url = match config.assets_production_prefix() {
                 Some(p) => format!("/{p}/{filename}"),
                 None => format!("/{filename}"),
@@ -230,23 +231,37 @@ fn sanitize_filename_part(part: &str) -> String {
     out
 }
 
-/// Derive the output filename for an asset: the sanitized stem, a content
-/// hash, and the sanitized extension, e.g. `My Logo.svg` -> `My-Logo-<hash>.svg`.
-fn hashed_output_filename(filename: &str, hash: &str) -> String {
-    let p = Path::new(filename);
-    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    let stem = match sanitize_filename_part(stem) {
-        s if s.is_empty() => "asset".to_string(),
-        s => s,
-    };
-    let ext = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(sanitize_filename_part)
-        .filter(|e| !e.is_empty());
-    match ext {
-        Some(ext) => format!("{stem}-{hash}.{ext}"),
-        None => format!("{stem}-{hash}"),
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct HashedFilename(String);
+
+impl HashedFilename {
+    pub(crate) fn new(filename: &str, content: &[u8]) -> HashedFilename {
+        let hash = format!("{:08x}", crc32fast::hash(content));
+        let p = Path::new(filename);
+        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let stem = match sanitize_filename_part(stem) {
+            s if s.is_empty() => "asset".to_string(),
+            s => s,
+        };
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(sanitize_filename_part)
+            .filter(|e| !e.is_empty());
+        HashedFilename(match ext {
+            Some(ext) => format!("{stem}-{hash}.{ext}"),
+            None => format!("{stem}-{hash}"),
+        })
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::borrow::Borrow<str> for HashedFilename {
+    fn borrow(&self) -> &str {
+        &self.0
     }
 }
 
@@ -260,7 +275,7 @@ fn hashed_output_filename(filename: &str, hash: &str) -> String {
 pub(crate) fn compute_hashed_filenames(
     asset_paths: &BTreeSet<RootRelativeFilePath>,
     project: &Project,
-) -> Result<BTreeMap<RootRelativeFilePath, String>> {
+) -> Result<BTreeMap<RootRelativeFilePath, HashedFilename>> {
     let mut hashed_filenames = BTreeMap::new();
     for asset_path in asset_paths {
         let full_path = project.root().resolve(asset_path);
@@ -269,10 +284,9 @@ pub(crate) fn compute_hashed_filenames(
             anyhow::anyhow!("Failed to read asset {:?} for hashing: {}", full_path, e)
         })?;
 
-        let hash = format!("{:08x}", crc32fast::hash(&bytes));
         hashed_filenames.insert(
             asset_path.clone(),
-            hashed_output_filename(asset_path.file_name(), &hash),
+            HashedFilename::new(asset_path.file_name(), &bytes),
         );
     }
 
@@ -282,7 +296,7 @@ pub(crate) fn compute_hashed_filenames(
 fn copy_assets(
     project: &Project,
     dest_root: &Path,
-    hashed_filenames: &BTreeMap<RootRelativeFilePath, String>,
+    hashed_filenames: &BTreeMap<RootRelativeFilePath, HashedFilename>,
 ) -> Result<()> {
     fs::create_dir_all(dest_root).map_err(|e| {
         anyhow::anyhow!(
@@ -294,7 +308,7 @@ fn copy_assets(
 
     for (asset_path, hashed_filename) in hashed_filenames {
         let src = project.root().resolve(asset_path);
-        let dst = dest_root.join(hashed_filename);
+        let dst = dest_root.join(hashed_filename.as_str());
 
         fs::copy(&src, &dst)
             .map_err(|e| anyhow::anyhow!("Failed to copy asset {:?} to {:?}: {}", src, dst, e))?;
@@ -974,31 +988,17 @@ mod tests {
 
     #[test]
     fn output_filenames_are_sanitized() {
+        let name = |filename| HashedFilename::new(filename, b"").0;
+        assert_eq!(name("logo.svg"), "logo-00000000.svg");
+        assert_eq!(name("My Logo.svg"), "My-Logo-00000000.svg");
         assert_eq!(
-            hashed_output_filename("logo.svg", "abcd1234"),
-            "logo-abcd1234.svg"
+            name("Inter Variable (v3).woff2"),
+            "Inter-Variable-v3-00000000.woff2"
         );
-        assert_eq!(
-            hashed_output_filename("My Logo.svg", "abcd1234"),
-            "My-Logo-abcd1234.svg"
-        );
-        assert_eq!(
-            hashed_output_filename("Inter Variable (v3).woff2", "abcd1234"),
-            "Inter-Variable-v3-abcd1234.woff2"
-        );
-        assert_eq!(
-            hashed_output_filename("ünicode#1.svg", "abcd1234"),
-            "nicode-1-abcd1234.svg"
-        );
-        assert_eq!(
-            hashed_output_filename("README", "abcd1234"),
-            "README-abcd1234"
-        );
-        assert_eq!(hashed_output_filename(" ", "abcd1234"), "asset-abcd1234");
-        assert_eq!(
-            hashed_output_filename(".hidden.svg", "abcd1234"),
-            ".hidden-abcd1234.svg"
-        );
+        assert_eq!(name("ünicode#1.svg"), "nicode-1-00000000.svg");
+        assert_eq!(name("README"), "README-00000000");
+        assert_eq!(name(" "), "asset-00000000");
+        assert_eq!(name(".hidden.svg"), ".hidden-00000000.svg");
     }
 
     #[test]
