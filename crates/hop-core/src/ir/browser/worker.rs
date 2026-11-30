@@ -8,7 +8,7 @@ use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_to_js::{RUNTIME, emit};
 use crate::ir::runtime::page_runtime::PageRuntime;
-use crate::session::page_js::PAGE;
+use crate::ir::runtime::state::{IterationKey, Step};
 
 const LIMIT: Duration = Duration::from_millis(250);
 
@@ -31,7 +31,9 @@ impl Worker {
     pub fn mount(&mut self, program: &FlatProgram, entrypoint: EntrypointId) -> Result<(), String> {
         self.labels.clear();
         let source = serde_json::json!(format!(
-            "{RUNTIME}\n{}\n{PAGE}\nreturn mountPage(container, args, null, body);\n",
+            "{RUNTIME}\n{}\nlet root = null;\n\
+             const mounted = $mount(container, () => {{ root = currentScope; return body({{}}); }});\n\
+             return {{ mounted, root }};\n",
             emit(program, &[("body", entrypoint)])
         ));
         let mounted = (self.chromium.evaluate(&format!("harness.mount({source})")))
@@ -82,6 +84,39 @@ impl Worker {
             ));
         }
         self.labels.extend(labels);
-        Ok(())
+        let cells: Vec<serde_json::Value> = (runtime.cells().into_iter())
+            .map(|(path, var)| {
+                let path: Vec<String> = path.iter().map(step_key).collect();
+                serde_json::json!([path, var.index()])
+            })
+            .collect();
+        let elements: Vec<serde_json::Value> = (runtime.elements().into_iter())
+            .map(|(path, var)| {
+                let path: Vec<String> = path.iter().map(step_key).collect();
+                serde_json::json!([path, var.index()])
+            })
+            .collect();
+        (self.chromium)
+            .evaluate(&format!(
+                "harness.checkScopes({}, {})",
+                serde_json::json!(cells),
+                serde_json::json!(elements)
+            ))
+            .map(drop)
+    }
+}
+
+fn step_key(step: &Step) -> String {
+    match step {
+        Step::Call(var) => var.index().to_string(),
+        Step::Arm(var, arm) => format!("{}:{arm}", var.index()),
+        Step::Apply(var, lambda) => format!("{}:{}", var.index(), lambda.index()),
+        Step::Iteration(var, key, occurrence) => {
+            let key = match key {
+                IterationKey::Int(int) => serde_json::json!(int),
+                IterationKey::String(string) => serde_json::json!(&**string),
+            };
+            format!("{}:{}", var.index(), serde_json::json!([key, occurrence]))
+        }
     }
 }

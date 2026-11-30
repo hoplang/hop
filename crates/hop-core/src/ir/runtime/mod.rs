@@ -6,7 +6,7 @@ pub mod flat_evaluator;
 #[cfg(test)]
 pub mod page_runtime;
 pub mod random;
-mod state;
+pub(crate) mod state;
 pub mod test_run;
 pub mod value;
 #[cfg(test)]

@@ -78,6 +78,27 @@ impl<'a> PageRuntime<'a> {
         &self.html
     }
 
+    #[cfg(test)]
+    pub fn cells(
+        &self,
+    ) -> Vec<(
+        Vec<crate::ir::runtime::state::Step>,
+        crate::ir::value_id::ValueId,
+    )> {
+        self.state.cell_paths()
+    }
+
+    #[cfg(test)]
+    pub fn elements(
+        &self,
+    ) -> Vec<(
+        Vec<crate::ir::runtime::state::Step>,
+        crate::ir::value_id::ValueId,
+    )> {
+        let shown = self.shown.iter();
+        (self.state).element_paths(shown.map(|shown| self.labels.identity(shown.label)))
+    }
+
     /// The markup of the latest render, as written to a page.
     pub fn markup(&self) -> String {
         let mut markup = String::new();

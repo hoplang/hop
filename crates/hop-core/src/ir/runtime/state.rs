@@ -209,6 +209,41 @@ impl IterationKey {
 mod test_support {
     use super::*;
 
+    impl<'a> State<'a> {
+        pub fn cell_paths(&self) -> Vec<(Vec<Step>, ValueId)> {
+            let paths = self.region_paths();
+            (self.cells.keys())
+                .map(|cell| (paths[&cell.region].clone(), cell.var))
+                .collect()
+        }
+
+        pub fn element_paths(
+            &self,
+            elements: impl IntoIterator<Item = ElementId>,
+        ) -> Vec<(Vec<Step>, ValueId)> {
+            let paths = self.region_paths();
+            (elements.into_iter())
+                .map(|element| (paths[&element.region].clone(), element.var))
+                .collect()
+        }
+
+        fn region_paths(&self) -> BTreeMap<RegionId, Vec<Step>> {
+            let mut paths = BTreeMap::new();
+            let mut regions = vec![(RegionId::ROOT, Vec::new())];
+            while let Some((region, path)) = regions.pop() {
+                for ((parent, step), child) in &*self.region_tree {
+                    if *parent == region {
+                        let mut path = path.clone();
+                        path.push(step.clone());
+                        regions.push((*child, path));
+                    }
+                }
+                paths.insert(region, path);
+            }
+            paths
+        }
+    }
+
     impl PartialEq for State<'_> {
         fn eq(&self, other: &Self) -> bool {
             self.region_tree == other.region_tree

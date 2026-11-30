@@ -26,7 +26,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
     out.line("import {");
     out.nest(|out| {
         out.line("$memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,");
-        out.line("$renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,");
+        out.line("$renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,");
         out.line("$elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,");
     });
     out.line("} from \"./runtime\";");
@@ -219,6 +219,7 @@ fn write_binding(
     reactive: bool,
 ) {
     let var = binding.binder.var;
+    let site = var.index();
     let html = binding.binder.typ == FlatType::Html;
     let lift = |code: String| match (reactive, html) {
         (true, true) => format!("$show($memo(() => {code}))"),
@@ -238,7 +239,7 @@ fn write_binding(
                 .find(|function| function.function.id == *id)
                 .expect("the program declares the callee");
             let code = match callee.modifier == IrModifier::Render {
-                true => format!("f{id}({})", join(args, ", ")),
+                true => format!("$call({site}, () => f{id}({}))", join(args, ", ")),
                 false => {
                     let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
                     lift(format!("f{id}({args})"))
@@ -248,21 +249,22 @@ fn write_binding(
         }
         FlatOp::Lambda(id, captures) => {
             let captures = join(captures.iter().map(|c| read(analysis, *c)), ", ");
-            let build = match &binding.binder.typ {
+            let code = match &binding.binder.typ {
                 FlatType::Data(FlatDataType::Function(signature))
                     if signature.modifier == IrModifier::Render =>
                 {
-                    "$renderClosure"
+                    format!("$renderClosure({}, {id}, [{captures}])", id.index())
                 }
-                _ => "$closure",
+                _ => format!("$closure({id}, [{captures}])"),
             };
-            let code = format!("{build}({id}, [{captures}])");
             out.line(format!("const {binder} = {};", lift(code)));
         }
         FlatOp::Apply(closure, args) if reactive && analysis.render_closures.contains(closure) => {
             let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
             let render = if html { "$render" } else { "$renderValue" };
-            out.line(format!("const {binder} = {render}({closure}{args});"));
+            out.line(format!(
+                "const {binder} = {render}({site}, {closure}{args});"
+            ));
         }
         FlatOp::Apply(closure, args) => {
             let args: String = args
@@ -276,7 +278,7 @@ fn write_binding(
             write_match(out, program, analysis, binding, match_, reactive);
         }
         FlatOp::Cell(initial) => {
-            out.line(format!("const {binder} = $cell(() => {{"));
+            out.line(format!("const {binder} = $cell({site}, () => {{"));
             out.nest(|out| write_block(out, program, analysis, initial, false, "return"));
             out.line("});");
         }
@@ -315,7 +317,7 @@ fn write_binding(
             let or_null =
                 |name: Option<ValueId>| name.map_or("null".to_string(), |name| name.to_string());
             out.line(format!(
-                "const {binder} = $elem({}, [{}], {}, {});",
+                "const {binder} = $elem({site}, {}, [{}], {}, {});",
                 js_string(element.element.as_str()),
                 join(attributes, ", "),
                 or_null(element.children),
@@ -327,7 +329,7 @@ fn write_binding(
                 Some(binder) => binder.var.to_string(),
                 None => "_".to_string(),
             };
-            out.line(format!("const {binder} = $loop({},", for_.array));
+            out.line(format!("const {binder} = $loop({site}, {},", for_.array));
             out.nest(|out| {
                 match &for_.key {
                     Some(key) => {
@@ -402,7 +404,7 @@ fn write_match(
         false => match_.subject.to_string(),
     };
     let leaf = |arm: usize, args: String| match reactive {
-        true => format!("$arm({var}a{arm}, [{args}])"),
+        true => format!("$arm({arm}, {var}a{arm}, [{args}])"),
         false => format!("{var}a{arm}({args})"),
     };
     let paths = &mut HashMap::from([(CaseVar(0), subject)]);
@@ -426,7 +428,10 @@ fn write_match(
                 FlatType::Html => "$match",
                 FlatType::Data(_) => "$matchValue",
             };
-            out.line(format!("const {var} /*: {result} */ = {match_fn}(() => {{"));
+            out.line(format!(
+                "const {var} /*: {result} */ = {match_fn}({}, () => {{",
+                var.index()
+            ));
             out.nest(|out| {
                 bind_subject(out);
                 write(out, "return");
@@ -736,7 +741,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -769,13 +774,13 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
                 function entry(args /*: {} */) /*: Html */ {
                   const v0 /*: Html */ = $text("hello");
-                  const v1 /*: Html */ = $elem("p", [], v0, null);
+                  const v1 /*: Html */ = $elem(1, "p", [], v0, null);
                   return v1;
                 }
             "#]],
@@ -806,7 +811,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -841,7 +846,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -881,7 +886,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -932,7 +937,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -940,7 +945,7 @@ mod tests {
                   const v0 /*: Tracked<string> */ = $memo(() => args["href"]);
                   const v1 /*: Tracked<boolean> */ = $memo(() => args["disabled"]);
                   const v2 /*: Html */ = $text("Home");
-                  const v3 /*: Html */ = $elem("a", [$attrConstant("class", "link"), $attrValue("href", v0), $attrPresence("disabled", v1)], v2, null);
+                  const v3 /*: Html */ = $elem(3, "a", [$attrConstant("class", "link"), $attrValue("href", v0), $attrPresence("disabled", v1)], v2, null);
                   return v3;
                 }
             "#]],
@@ -981,18 +986,18 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
                 function f0(v0 /*: Tracked<string> */) /*: Html */ {
                   const v1 /*: Html */ = $dynText(v0);
-                  const v2 /*: Html */ = $elem("p", [], v1, null);
+                  const v2 /*: Html */ = $elem(2, "p", [], v1, null);
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v3 /*: Tracked<string> */ = $memo(() => args["name"]);
-                  const v4 /*: Html */ = f0(v3);
+                  const v4 /*: Html */ = $call(4, () => f0(v3));
                   return v4;
                 }
             "#]],
@@ -1035,7 +1040,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -1049,11 +1054,11 @@ mod tests {
                     const v2 /*: Html */ = $text("off");
                     return v2;
                   };
-                  const v3 /*: Html */ = $match(() => {
+                  const v3 /*: Html */ = $match(3, () => {
                     const v3s = v0();
                     return (
-                      v3s ? $arm(v3a0, []) :
-                      $arm(v3a1, [])
+                      v3s ? $arm(0, v3a0, []) :
+                      $arm(1, v3a1, [])
                     );
                   });
                   return v3;
@@ -1094,20 +1099,20 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
                 function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: Tracked<ReadonlyArray<string>> */ = $memo(() => args["items"]);
-                  const v4 /*: Html */ = $loop(v0,
+                  const v4 /*: Html */ = $loop(4, v0,
                     null,
                     (v1) => {
                       const v2 /*: Html */ = $dynText(v1);
-                      const v3 /*: Html */ = $elem("li", [], v2, null);
+                      const v3 /*: Html */ = $elem(3, "li", [], v2, null);
                       return v3;
                     });
-                  const v5 /*: Html */ = $elem("ul", [], v4, null);
+                  const v5 /*: Html */ = $elem(5, "ul", [], v4, null);
                   return v5;
                 }
             "#]],
@@ -1167,7 +1172,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -1184,7 +1189,7 @@ mod tests {
                   return v10;
                 }
                 function entry(args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $cell(() => {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $cell(1, () => {
                     const v0 /*: number */ = 0;
                     return v0;
                   });
@@ -1192,7 +1197,7 @@ mod tests {
                   const v3 /*: Tracked<string> */ = $memo(() => String(v2()));
                   const v4 /*: Html */ = $dynText(v3);
                   const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $memo(() => $closure(l1, [v1()]));
-                  const v13 /*: Html */ = $elem("button", [], v4, v12);
+                  const v13 /*: Html */ = $elem(13, "button", [], v4, v12);
                   return v13;
                 }
             "#]],
@@ -1234,20 +1239,20 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
                 function l0(captures /*: Source<[string]> */) /*: Html */ {
                   const v3 /*: Tracked<string> */ = $memo(() => captures()[0]);
                   const v1 /*: Html */ = $dynText(v3);
-                  const v2 /*: Html */ = $elem("b", [], v1, null);
+                  const v2 /*: Html */ = $elem(2, "b", [], v1, null);
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: Tracked<string> */ = $memo(() => args["name"]);
-                  const v4 /*: Tracked<RenderFn<[], Html>> */ = $memo(() => $renderClosure(l0, [v0()]));
-                  const v5 /*: Html */ = $render(v4);
+                  const v4 /*: Tracked<RenderFn<[], Html>> */ = $memo(() => $renderClosure(0, l0, [v0()]));
+                  const v5 /*: Html */ = $render(5, v4);
                   return v5;
                 }
             "#]],
@@ -1306,7 +1311,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -1367,7 +1372,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -1420,13 +1425,13 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: Tracked<string> */ = $memo(() => args["name"]);
-                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $cell(() => {
+                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $cell(3, () => {
                     const v1 /*: Html */ = $text(v0());
                     const v2 /*: number */ = 0;
                     return v2;
@@ -1497,7 +1502,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -1620,7 +1625,7 @@ mod tests {
                 import type { Fn, Html, Option, RenderFn, Source, Tracked } from "./runtime";
                 import {
                   $memo, $arm, $match, $matchValue, $render, $renderValue, $loop, $closure,
-                  $renderClosure, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
+                  $renderClosure, $call, $apply, $cell, $attrConstant, $attrValue, $attrPresence,
                   $elem, $text, $dynText, $show, $range, $arrayGet, $floatToInt, $unreachable,
                 } from "./runtime";
                 */
@@ -1670,16 +1675,16 @@ mod tests {
                     const v11 /*: Html */ = $dynText(v10);
                     return v11;
                   };
-                  const v12 /*: Html */ = $match(() => {
+                  const v12 /*: Html */ = $match(12, () => {
                     const v12s = v6();
                     return (
                       v12s._tag === "A" ? (
-                        v12s["value"] ? $arm(v12a0, []) :
-                        $arm(v12a2, [])
+                        v12s["value"] ? $arm(0, v12a0, []) :
+                        $arm(2, v12a2, [])
                       ) :
                       v12s._tag === "B" ? (
-                        v12s["value"]._tag === "None" ? $arm(v12a2, []) :
-                        $arm(v12a1, [])
+                        v12s["value"]._tag === "None" ? $arm(2, v12a2, []) :
+                        $arm(1, v12a1, [])
                       ) :
                       $unreachable(v12s)
                     );

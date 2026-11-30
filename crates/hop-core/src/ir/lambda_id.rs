@@ -1,6 +1,12 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LambdaId(usize);
 
+impl LambdaId {
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LambdaIdCounter(usize);
 
