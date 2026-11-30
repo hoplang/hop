@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use chromium_runner::Chromium;
 
-use super::dom_tree::{DomNode, dom_tree};
+use super::node_tree::{Node, node_tree};
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_to_js::{RUNTIME, emit};
@@ -64,9 +64,9 @@ impl Worker {
             "harness.serializeDom({})",
             serde_json::json!(labels)
         ))?;
-        let (got, before): (Vec<DomNode>, Vec<Option<usize>>) =
+        let (got, before): (Vec<Node>, Vec<Option<usize>>) =
             serde_json::from_str(&shown).expect("the harness gives what the page shows");
-        let expected = dom_tree(runtime.html());
+        let expected = node_tree(runtime.html());
         if expected != got {
             return Err(format!(
                 "the runtime and the page disagree\n runtime: {expected:?}\n    page: {got:?}"
