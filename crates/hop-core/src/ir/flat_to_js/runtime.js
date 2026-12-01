@@ -434,6 +434,7 @@ function elem(
 ) /*: DomElement */ {
   const own = currentScope;
   ASSERT(own !== null, "an element is bound outside a scope");
+  ASSERT(!listener, "an element is bound while a computation runs");
   ASSERT(!own.elements.has(site), "two elements of the same binding");
   const node = document.createElement(tag);
   own.elements.set(site, node);
