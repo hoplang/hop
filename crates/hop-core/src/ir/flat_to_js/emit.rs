@@ -213,7 +213,6 @@ fn write_binding(
     reactive: bool,
 ) {
     let var = binding.binder.var;
-    let site = var.index();
     let html = binding.binder.typ == FlatType::Html;
     let lift = |code: String| match (reactive, html) {
         (true, true) => format!("$.show($.memo(() => {code}))"),
@@ -233,7 +232,7 @@ fn write_binding(
                 .find(|function| function.function.id == *id)
                 .expect("the program declares the callee");
             let code = match callee.modifier == IrModifier::Render {
-                true => format!("$.call({site}, () => f{id}({}))", join(args, ", ")),
+                true => format!("$.call(() => f{id}({}))", join(args, ", ")),
                 false => {
                     let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
                     lift(format!("f{id}({args})"))
@@ -256,9 +255,7 @@ fn write_binding(
         FlatOp::Apply(closure, args) if reactive && analysis.render_closures.contains(closure) => {
             let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
             let render = if html { "$.render" } else { "$.renderValue" };
-            out.line(format!(
-                "const {binder} = {render}({site}, {closure}{args});"
-            ));
+            out.line(format!("const {binder} = {render}({closure}{args});"));
         }
         FlatOp::Apply(closure, args) => {
             let args: String = args
@@ -272,7 +269,7 @@ fn write_binding(
             write_match(out, program, analysis, binding, match_, reactive);
         }
         FlatOp::Cell(initial) => {
-            out.line(format!("const {binder} = $.cell({site}, () => {{"));
+            out.line(format!("const {binder} = $.cell(() => {{"));
             out.nest(|out| write_block(out, program, analysis, initial, false, "return"));
             out.line("});");
         }
@@ -311,7 +308,7 @@ fn write_binding(
             let or_null =
                 |name: Option<ValueId>| name.map_or("null".to_string(), |name| name.to_string());
             out.line(format!(
-                "const {binder} = $.elem({site}, {}, [{}], {}, {});",
+                "const {binder} = $.elem({}, [{}], {}, {});",
                 js_string(element.element.as_str()),
                 join(attributes, ", "),
                 or_null(element.children),
@@ -323,7 +320,7 @@ fn write_binding(
                 Some(binder) => binder.var.to_string(),
                 None => "_".to_string(),
             };
-            out.line(format!("const {binder} = $.loop({site}, {},", for_.array));
+            out.line(format!("const {binder} = $.loop({},", for_.array));
             out.nest(|out| {
                 match &for_.key {
                     Some(key) => {
@@ -423,8 +420,7 @@ fn write_match(
                 FlatType::Data(_) => "$.matchValue",
             };
             out.line(format!(
-                "const {var} /*: {result} */ = {match_fn}({}, () => {{",
-                var.index()
+                "const {var} /*: {result} */ = {match_fn}(() => {{"
             ));
             out.nest(|out| {
                 bind_subject(out);
@@ -769,7 +765,7 @@ mod tests {
                 /*:: declare var $: Runtime; */
                 function entry(args /*: {} */) /*: Html */ {
                   const v0 /*: Html */ = $.text("hello");
-                  const v1 /*: Html */ = $.elem(1, "p", [], v0, null);
+                  const v1 /*: Html */ = $.elem("p", [], v0, null);
                   return v1;
                 }
             "#]],
@@ -910,7 +906,7 @@ mod tests {
                   const v0 /*: Tracked<string> */ = $.memo(() => args["href"]);
                   const v1 /*: Tracked<boolean> */ = $.memo(() => args["disabled"]);
                   const v2 /*: Html */ = $.text("Home");
-                  const v3 /*: Html */ = $.elem(3, "a", [$.attrConstant("class", "link"), $.attrValue("href", v0), $.attrPresence("disabled", v1)], v2, null);
+                  const v3 /*: Html */ = $.elem("a", [$.attrConstant("class", "link"), $.attrValue("href", v0), $.attrPresence("disabled", v1)], v2, null);
                   return v3;
                 }
             "#]],
@@ -951,12 +947,12 @@ mod tests {
                 /*:: declare var $: Runtime; */
                 function f0(v0 /*: Tracked<string> */) /*: Html */ {
                   const v1 /*: Html */ = $.dynText(v0);
-                  const v2 /*: Html */ = $.elem(2, "p", [], v1, null);
+                  const v2 /*: Html */ = $.elem("p", [], v1, null);
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v3 /*: Tracked<string> */ = $.memo(() => args["name"]);
-                  const v4 /*: Html */ = $.call(4, () => f0(v3));
+                  const v4 /*: Html */ = $.call(() => f0(v3));
                   return v4;
                 }
             "#]],
@@ -1007,7 +1003,7 @@ mod tests {
                     const v2 /*: Html */ = $.text("off");
                     return v2;
                   };
-                  const v3 /*: Html */ = $.match(3, () => {
+                  const v3 /*: Html */ = $.match(() => {
                     const v3s = v0();
                     return (
                       v3s ? $.arm(0, v3a0, []) :
@@ -1052,14 +1048,14 @@ mod tests {
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: Tracked<ReadonlyArray<string>> */ = $.memo(() => args["items"]);
-                  const v4 /*: Html */ = $.loop(4, v0,
+                  const v4 /*: Html */ = $.loop(v0,
                     null,
                     (v1) => {
                       const v2 /*: Html */ = $.dynText(v1);
-                      const v3 /*: Html */ = $.elem(3, "li", [], v2, null);
+                      const v3 /*: Html */ = $.elem("li", [], v2, null);
                       return v3;
                     });
-                  const v5 /*: Html */ = $.elem(5, "ul", [], v4, null);
+                  const v5 /*: Html */ = $.elem("ul", [], v4, null);
                   return v5;
                 }
             "#]],
@@ -1130,7 +1126,7 @@ mod tests {
                   return v10;
                 }
                 function entry(args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(1, () => {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
                     const v0 /*: number */ = 0;
                     return v0;
                   });
@@ -1138,7 +1134,7 @@ mod tests {
                   const v3 /*: Tracked<string> */ = $.memo(() => String(v2()));
                   const v4 /*: Html */ = $.dynText(v3);
                   const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(() => $.closure(l1, [v1()]));
-                  const v13 /*: Html */ = $.elem(13, "button", [], v4, v12);
+                  const v13 /*: Html */ = $.elem("button", [], v4, v12);
                   return v13;
                 }
             "#]],
@@ -1181,13 +1177,13 @@ mod tests {
                 function l0(captures /*: Source<[string]> */) /*: Html */ {
                   const v3 /*: Tracked<string> */ = $.memo(() => captures()[0]);
                   const v1 /*: Html */ = $.dynText(v3);
-                  const v2 /*: Html */ = $.elem(2, "b", [], v1, null);
+                  const v2 /*: Html */ = $.elem("b", [], v1, null);
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: Tracked<string> */ = $.memo(() => args["name"]);
                   const v4 /*: Tracked<RenderFn<[], Html>> */ = $.memo(() => $.renderClosure(0, l0, [v0()]));
-                  const v5 /*: Html */ = $.render(5, v4);
+                  const v5 /*: Html */ = $.render(v4);
                   return v5;
                 }
             "#]],
@@ -1348,7 +1344,7 @@ mod tests {
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: Tracked<string> */ = $.memo(() => args["name"]);
-                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(3, () => {
+                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
                     const v1 /*: Html */ = $.text(v0());
                     const v2 /*: number */ = 0;
                     return v2;
@@ -1580,7 +1576,7 @@ mod tests {
                     const v11 /*: Html */ = $.dynText(v10);
                     return v11;
                   };
-                  const v12 /*: Html */ = $.match(12, () => {
+                  const v12 /*: Html */ = $.match(() => {
                     const v12s = v6();
                     return (
                       v12s._tag === "A" ? (
@@ -1752,15 +1748,15 @@ mod tests {
             ],
             expect![[r#"
                 step                    tr  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                compile                  0     964       102101      1515         +316      +48200            +1           +0
-                mount                    0    1069        64168       280         +550      +36176          +155           +5
-                create 10 rows          10    7760       456261      1636        +3748     +245632          +983          +42
+                compile                  0     959       101022      1507         +315      +47704            +1           +0
+                mount                    0    1041        62304       276         +528      +34544          +151           +5
+                create 10 rows          10    7323       433363      1526        +3512     +230336          +941          +42
                 update every 10th row   10     613        32999        24          +10        +760            +2           +1
-                select row 2            10     608        32749        36          +16       +1336            +3           +1
-                create 100 rows        100   75221      4435416     15796       +33298    +2182096         +8730         +360
+                select row 2            10     593        31941        32          +14       +1216            +2           +1
+                create 100 rows        100   70911      4210726     14707       +31228    +2048896         +8370         +360
                 update every 10th row  100    3964       217052        25           +0       +1880            +0           +0
-                select row 2           100    3301       176317        38          +12       +1920            +2           +1
-                clear                    0   13752       770693        24       -37006    -2421320         -9700         -400
+                select row 2           100    3289       175709        34          +12       +1920            +2           +1
+                clear                    0   13652       761085        24       -34706    -2273320         -9300         -400
 
                 step                   nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
                 compile                            0               0              0                 0            0      0

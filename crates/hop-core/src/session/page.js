@@ -1,14 +1,11 @@
 // @flow strict
 
 /*::
-import type { DomElement, Html, Runtime, Scope } from "../ir/flat_to_js/runtime";
+import type { DomElement, Html, Runtime } from "../ir/flat_to_js/runtime";
 declare var $: Runtime;
 declare var document: { readonly head: DomElement, ... };
 
-export type Page = {
-  unmount(): void,
-  readonly roots: { readonly head: Scope | null, readonly body: Scope },
-};
+export type Page = { unmount(): void };
 */
 
 function mountPage/*:: <A> */(
@@ -24,6 +21,5 @@ function mountPage/*:: <A> */(
       headMount?.unmount();
       bodyMount.unmount();
     },
-    roots: { head: headMount?.root ?? null, body: bodyMount.root },
   };
 }

@@ -186,49 +186,23 @@ const harness = {
     page = { container, root, observer, labels: new WeakMap() };
   },
 
-  checkScopes(
-    cells /*: ReadonlyArray<Readonly<[ReadonlyArray<string>, number]>> */,
-    elements /*: ReadonlyArray<Readonly<[ReadonlyArray<string>, number]>> */,
-  ) {
+  checkScopes() {
     if (!page) throw new Error("no page is mounted");
-    const { container, root } = page;
-    const shown /*: Set<string> */ = new Set();
-    const bound /*: Map<unknown, string> */ = new Map();
-    const walk = (scope /*: Scope */, path /*: ReadonlyArray<string> */) /*: void */ => {
-      for (const site of scope.cells.keys()) shown.add(JSON.stringify([path, site]));
-      for (const [site, node] of scope.elements) bound.set(node, JSON.stringify([path, site]));
-      const where = JSON.stringify(path);
+    const walk = (scope /*: Scope */) /*: void */ => {
       for (const node of scope.nodes) {
-        if (node.disposed) throw new Error(`the live scope ${where} has a disposed computation`);
+        if (node.disposed) throw new Error("a live scope has a disposed computation");
         for (const observer of node.observers) {
-          if (observer.disposed) throw new Error(`a disposed computation observes one in ${where}`);
+          if (observer.disposed) throw new Error("a disposed computation observes a live one");
         }
         for (const source /*: unknown */ of node.sources) {
           if (typeof source === "object" && source !== null && source.disposed === true) {
-            throw new Error(`a computation in ${where} reads a disposed one`);
+            throw new Error("a live computation reads a disposed one");
           }
         }
       }
-      for (const [step, child] of scope.children) walk(child, [...path, step]);
+      for (const child of scope.children) walk(child);
     };
-    walk(root, []);
-    const kept = new Set(cells.map(([path, site]) => JSON.stringify([path, site])));
-    for (const key of kept) {
-      if (!shown.has(key)) throw new Error(`the page has no cell ${key}, which the runtime has`);
-    }
-    for (const key of shown) {
-      if (!kept.has(key)) throw new Error(`the page has a cell ${key}, which the runtime has not`);
-    }
-    const keys = [...container.querySelectorAll("*")].map(
-      (node) => bound.get(node) ?? "an element no scope binds",
-    );
-    const expected = elements.map(([path, site]) => JSON.stringify([path, site]));
-    for (let index = 0; index < Math.max(keys.length, expected.length); index++) {
-      const [got, want] = [keys[index] ?? "none", expected[index] ?? "none"];
-      if (got !== want) {
-        throw new Error(`the element ${index} is ${got} on the page and ${want} in the runtime`);
-      }
-    }
+    walk(page.root);
   },
 
   elementIsDisabled(index /*: number */) /*: boolean */ {

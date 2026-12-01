@@ -72,15 +72,9 @@ interface Observer {
 }
 export type Scope = {
   readonly parent: Scope | null,
-  readonly step: string,
-  readonly children: Map<string, Scope>,
-  readonly cells: Map<number, Stored>,
-  readonly elements: Map<number, DomElement>,
+  readonly children: Set<Scope>,
   readonly nodes: Array<Observer>,
 };
-interface Stored {
-  readonly value: StorableValue;
-}
 type Key = string | number;
 type Pure = Value | Html;
 type Reactive = Tracked<Value> | Html;
@@ -234,19 +228,11 @@ function flush() /*: void */ {
   running = null;
 }
 
-function enter(step /*: string */) /*: Scope */ {
+function enter() /*: Scope */ {
   const parent = currentScope;
   ASSERT(parent !== null, "a region is entered outside a scope");
-  ASSERT(!parent.children.has(step), "two regions at the same step");
-  const own /*: Scope */ = {
-    parent,
-    step,
-    children: new Map(),
-    cells: new Map(),
-    elements: new Map(),
-    nodes: [],
-  };
-  parent.children.set(step, own);
+  const own /*: Scope */ = { parent, children: new Set(), nodes: [] };
+  parent.children.add(own);
   return own;
 }
 
@@ -262,8 +248,8 @@ function within/*:: <T> */(own /*: Scope */, fn /*: () => T */) /*: T */ {
 }
 
 function dispose(own /*: Scope */) /*: void */ {
-  own.parent?.children.delete(own.step);
-  for (const child of own.children.values()) dispose(child);
+  own.parent?.children.delete(own);
+  for (const child of own.children) dispose(child);
   for (const node of own.nodes) {
     node.disposed = true;
     for (const source of node.sources) source.observers.delete(node);
@@ -282,38 +268,35 @@ function arm/*:: <D extends ReadonlyArray<Value>, R extends Reactive> */(index /
   return [index, make, data];
 }
 
-function match(site /*: number */, select /*: () => Arm<Html> */) /*: Region */ {
+function match(select /*: () => Arm<Html> */) /*: Region */ {
   const region = new Region();
-  keep(site, select, (make, data) => make(data), (html) => setRegion(region, html));
+  keep(select, (make, data) => make(data), (html) => setRegion(region, html));
   return region;
 }
 
-function matchValue/*:: <V extends Value> */(site /*: number */, select /*: () => Arm<Tracked<V>> */) /*: Memo<V> */ {
-  const kept = keep(site, select, (make, data) => make(data), () => {});
+function matchValue/*:: <V extends Value> */(select /*: () => Arm<Tracked<V>> */) /*: Memo<V> */ {
+  const kept = keep(select, (make, data) => make(data), () => {});
   return memo(() => read(kept)());
 }
 
 function render/*:: <P extends ReadonlyArray<Reactive>> */(
-  site /*: number */,
   closure /*: Tracked<RenderFn<P, Html>> */,
   ...args /*: P */
 ) /*: Region */ {
   const region = new Region();
-  keep(site, closure, (fn, captures) => fn(captures, ...args), (html) => setRegion(region, html));
+  keep(closure, (fn, captures) => fn(captures, ...args), (html) => setRegion(region, html));
   return region;
 }
 
 function renderValue/*:: <P extends ReadonlyArray<Reactive>, V extends Value> */(
-  site /*: number */,
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
 ) /*: Memo<V> */ {
-  const kept = keep(site, closure, (fn, captures) => fn(captures, ...args), () => {});
+  const kept = keep(closure, (fn, captures) => fn(captures, ...args), () => {});
   return memo(() => read(kept)());
 }
 
 function keep/*:: <K, D, R> */(
-  site /*: number */,
   select /*: () => Readonly<[number, K, D]> */,
   make /*: (key: K, data: Source<D>) => R */,
   made /*: (result: R) => void */,
@@ -328,7 +311,7 @@ function keep/*:: <K, D, R> */(
     }
     if (live) dispose(live.scope);
     const data = signal(value);
-    const own = enter(`${site}:${id}`);
+    const own = enter();
     const result = within(own, () => make(key, () => read(data)));
     live = { id, data, scope: own, result };
     made(result);
@@ -337,7 +320,6 @@ function keep/*:: <K, D, R> */(
 }
 
 function loop/*:: <T extends Value> */(
-  site /*: number */,
   array /*: Tracked<ReadonlyArray<T>> */,
   key /*: ((item: Source<T>) => Key) | null */,
   body /*: (item: Source<T>) => Html */,
@@ -349,13 +331,12 @@ function loop/*:: <T extends Value> */(
     const html /*: Array<Html> */ = [];
     array().forEach((value, index) => {
       const id = key ? key(() => value) : index;
-      const occurrence = next.get(id)?.length ?? 0;
       let item = items.get(id)?.shift();
       if (item) {
         write(item.value, value);
       } else {
         const own = signal(value);
-        const scope = enter(`${site}:${JSON.stringify([id, occurrence])}`);
+        const scope = enter();
         item = { value: own, scope, result: within(scope, () => body(() => read(own))) };
       }
       const same = next.get(id);
@@ -385,8 +366,8 @@ function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyAr
   return [lambda, fn, captures];
 }
 
-function call/*:: <R extends Reactive> */(site /*: number */, call /*: () => R */) /*: R */ {
-  return within(enter(String(site)), call);
+function call/*:: <R extends Reactive> */(call /*: () => R */) /*: R */ {
+  return within(enter(), call);
 }
 
 function apply/*:: <P extends ReadonlyArray<Pure>, R extends Pure> */(
@@ -396,12 +377,8 @@ function apply/*:: <P extends ReadonlyArray<Pure>, R extends Pure> */(
   return closure(...args);
 }
 
-function cell/*:: <T extends StorableValue> */(site /*: number */, initial /*: () => T */) /*: Memo<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
-  const own = currentScope;
-  ASSERT(own !== null, "a cell is bound outside a scope");
-  ASSERT(!own.cells.has(site), "two cells of the same binding");
+function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Memo<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
   const value /*: Signal<T> */ = signal(initial());
-  own.cells.set(site, value);
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
     write(value, apply(update, value.value));
     return [];
@@ -426,18 +403,13 @@ function attrPresence(name /*: string */, present /*: Tracked<boolean> */) /*: A
 const clicks /*: WeakMap<DomNode, Tracked<Fn<[], Unit>>> */ = new WeakMap();
 
 function elem(
-  site /*: number */,
   tag /*: string */,
   attributes /*: ReadonlyArray<Attribute> */,
   children /*: Html | null */,
   onClick /*: Tracked<Fn<[], Unit>> | null */,
 ) /*: DomElement */ {
-  const own = currentScope;
-  ASSERT(own !== null, "an element is bound outside a scope");
   ASSERT(!listener, "an element is bound while a computation runs");
-  ASSERT(!own.elements.has(site), "two elements of the same binding");
   const node = document.createElement(tag);
-  own.elements.set(site, node);
   for (const attribute of attributes) attribute(node);
   if (children) node.append(...flatten(children));
   if (onClick) clicks.set(node, onClick);
@@ -571,14 +543,7 @@ function unreachable(value /*: empty */) /*: empty */ {
 }
 
 function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted */ {
-  const root /*: Scope */ = {
-    parent: null,
-    step: "",
-    children: new Map(),
-    cells: new Map(),
-    elements: new Map(),
-    nodes: [],
-  };
+  const root /*: Scope */ = { parent: null, children: new Set(), nodes: [] };
   const result = within(root, entry);
   const region = new Region();
   region.html = result;
