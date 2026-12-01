@@ -1685,13 +1685,13 @@ mod tests {
         check_allocations(
             indoc! {r#"
                 record Table {
-                  base: Int,
-                  blocks: Int,
+                  start: Int,
+                  count: Int,
                   version: Int,
                 }
 
-                fn label(id: Int, j: Int, version: Int) -> String {
-                  match j == 0 && version > 0 {
+                fn label(id: Int, version: Int) -> String {
+                  match (id - 1).is_multiple_of(10) && version > 0 {
                     true => "item " + id.to_string() + " !!! " + version.to_string(),
                     false => "item " + id.to_string(),
                   }
@@ -1699,22 +1699,22 @@ mod tests {
 
                 page Test {
                   fn body() -> Html {
-                    let (table, set_table) = state!(Table {base: 0, blocks: 0, version: 0});
+                    let (table, set_table) = state!(Table {start: 0, count: 0, version: 0});
                     let (selected, set_selected) = state!(0);
                     let create_10 = mut fn() {
-                      set_table(fn(t) { Table {base: t.base + t.blocks, blocks: 1, version: 0} })
+                      set_table(fn(t) { Table {start: t.start + t.count, count: 10, version: 0} })
                     };
                     let create_100 = mut fn() {
-                      set_table(fn(t) { Table {base: t.base + t.blocks, blocks: 10, version: 0} })
+                      set_table(fn(t) { Table {start: t.start + t.count, count: 100, version: 0} })
                     };
                     let update = mut fn() {
                       set_table(fn(t) { Table {...t, version: t.version + 1} })
                     };
                     let clear = mut fn() {
-                      set_table(fn(t) { Table {...t, base: t.base + t.blocks, blocks: 0} })
+                      set_table(fn(t) { Table {...t, start: t.start + t.count, count: 0} })
                     };
-                    let first = table.base;
-                    let last = table.base + table.blocks - 1;
+                    let first = table.start + 1;
+                    let last = table.start + table.count;
                     let version = table.version;
 
                     <div>
@@ -1724,19 +1724,15 @@ mod tests {
                       <button on:click={clear}>clear</button>
                       <table>
                         <tbody>
-                          {for b in first..=last key b {
-                            for j in 0..=9 key j {
-                              let id = b * 10 + j + 1;
-
-                              <tr class={match selected == id {true => "danger", false => ""}}>
-                                <td class="col-md-1">{id.to_string()}</td>
-                                <td class="col-md-4">
-                                  <a on:click={mut fn() { set_selected(fn(_) { id }) }}>
-                                    {label(id, j, version)}
-                                  </a>
-                                </td>
-                              </tr>
-                            }
+                          {for id in first..=last key id {
+                            <tr class={match selected == id {true => "danger", false => ""}}>
+                              <td class="col-md-1">{id.to_string()}</td>
+                              <td class="col-md-4">
+                                <a on:click={mut fn() { set_selected(fn(_) { id }) }}>
+                                  {label(id, version)}
+                                </a>
+                              </td>
+                            </tr>
                           }}
                         </tbody>
                       </table>
@@ -1756,26 +1752,26 @@ mod tests {
             ],
             expect![[r#"
                 step                    tr  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                compile                  0    1088       116849      1706         +354      +56144            +1           +0
+                compile                  0     964       102101      1515         +316      +48200            +1           +0
                 mount                    0    1069        64168       280         +550      +36176          +155           +5
-                create 10 rows          10    9726       578878      2048        +4947     +325648         +1272          +46
-                update every 10th row   10     633        34599        24          +10        +760            +2           +1
+                create 10 rows          10    7760       456261      1636        +3748     +245632          +983          +42
+                update every 10th row   10     613        32999        24          +10        +760            +2           +1
                 select row 2            10     608        32749        36          +16       +1336            +3           +1
-                create 100 rows        100   94703      5642210     20071       +43675    +2866864        +11313         +396
-                update every 10th row  100    4164       233052        25           +0       +1880            +0           +0
+                create 100 rows        100   75221      4435416     15796       +33298    +2182096         +8730         +360
+                update every 10th row  100    3964       217052        25           +0       +1880            +0           +0
                 select row 2           100    3301       176317        38          +12       +1920            +2           +1
-                clear                    0   17762      1003141        24       -48536    -3183048        -12570         -440
+                clear                    0   13752       770693        24       -37006    -2421320         -9700         -400
 
                 step                   nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
                 compile                            0               0              0                 0            0      0
                 mount                             15              15              0                 0            0      1
-                create 10 rows                    62              62              0                30           20     20
+                create 10 rows                    60              60              0                30           20     17
                 update every 10th row              0               0              0                 0            1      2
                 select row 2                       0               0              0                 1            0      6
-                create 100 rows                  620             620             12               300          200    149
+                create 100 rows                  600             600             10               300          200    117
                 update every 10th row              0               0              0                 0           10      2
                 select row 2                       0               0              0                 1            0      6
-                clear                              0               0            120                 0            0    127
+                clear                              0               0            100                 0            0    107
             "#]],
         );
     }
