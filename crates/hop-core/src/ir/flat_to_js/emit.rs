@@ -605,17 +605,23 @@ fn js_string(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::document::CheapString;
+    use crate::document::Document;
     use crate::hop::typing::{NumericType, Ty};
     use crate::ir::browser::worker::Worker;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_program_generator::random_program_with_test_view;
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
     use crate::ir::optimize_flat;
+    use crate::ir::quick_browser::{QuickBrowser, Usage};
     use crate::ir::runtime::EvalError;
     use crate::ir::runtime::page_runtime::PageRuntime;
+    use crate::root_contained_file_path::RootContainedFilePath;
+    use crate::session::Session;
     use crate::symbols::attribute_name::AttributeName;
     use expect_test::{Expect, expect};
+    use indoc::indoc;
     use std::collections::HashMap;
+    use tabular::{Row, Table};
 
     const MAX_SEED_BYTES: u32 = 16_384;
 
@@ -1589,6 +1595,156 @@ mod tests {
                   });
                   return v12;
                 }
+            "#]],
+        );
+    }
+
+    fn check_allocations(
+        source: &str,
+        counted: &str,
+        clicks: &[(&str, &str, usize)],
+        expected: Expect,
+    ) {
+        let document_id = RootContainedFilePath::new("main.hop").unwrap();
+        let mut session = Session::new();
+        session.update_hop_document(
+            &document_id,
+            Document::new(document_id.clone(), source.to_string()),
+        );
+        let diagnostics = session.diagnostics();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let js = session.compile_page_js("Test", None).unwrap();
+        let browser = QuickBrowser::new();
+        let mut table = Table::new("{:<}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}");
+        table.add_row(Row::from_cells([
+            "step",
+            counted,
+            "allocs",
+            "alloc bytes",
+            "reallocs",
+            "live allocs",
+            "live bytes",
+            "live objects",
+            "live arrays",
+        ]));
+        let mut show = |step: &str, usage: Usage| {
+            let count: i64 = browser.eval(&format!("fakeDom.count({counted:?})"));
+            let Usage {
+                allocations,
+                allocated_bytes,
+                reallocations,
+                live_allocations,
+                live_bytes,
+                live_objects,
+                live_arrays,
+            } = usage;
+            table.add_row(
+                Row::new()
+                    .with_cell(step)
+                    .with_cell(count)
+                    .with_cell(allocations)
+                    .with_cell(allocated_bytes)
+                    .with_cell(reallocations)
+                    .with_cell(format!("{live_allocations:+}"))
+                    .with_cell(format!("{live_bytes:+}"))
+                    .with_cell(format!("{live_objects:+}"))
+                    .with_cell(format!("{live_arrays:+}")),
+            );
+        };
+        show("compile", browser.compile(&js));
+        show("mount", browser.mount());
+        for (name, tag, index) in clicks {
+            browser.eval::<()>(&format!("fakeDom.target({tag:?}, {index})"));
+            show(name, browser.measure("fakeDom.click()"));
+        }
+        expected.assert_eq(&table.to_string());
+    }
+
+    #[test]
+    fn allocations_of_rows() {
+        check_allocations(
+            indoc! {r#"
+                record Table {
+                  base: Int,
+                  blocks: Int,
+                  version: Int,
+                }
+
+                fn label(id: Int, j: Int, version: Int) -> String {
+                  match j == 0 && version > 0 {
+                    true => "item " + id.to_string() + " !!! " + version.to_string(),
+                    false => "item " + id.to_string(),
+                  }
+                }
+
+                page Test {
+                  fn body() -> Html {
+                    let (table, set_table) = state!(Table {base: 0, blocks: 0, version: 0});
+                    let (selected, set_selected) = state!(0);
+                    let create_10 = mut fn() {
+                      set_table(fn(t) { Table {base: t.base + t.blocks, blocks: 1, version: 0} })
+                    };
+                    let create_100 = mut fn() {
+                      set_table(fn(t) { Table {base: t.base + t.blocks, blocks: 10, version: 0} })
+                    };
+                    let update = mut fn() {
+                      set_table(fn(t) { Table {...t, version: t.version + 1} })
+                    };
+                    let clear = mut fn() {
+                      set_table(fn(t) { Table {...t, base: t.base + t.blocks, blocks: 0} })
+                    };
+                    let first = table.base;
+                    let last = table.base + table.blocks - 1;
+                    let version = table.version;
+
+                    <div>
+                      <button on:click={create_10}>create 10</button>
+                      <button on:click={create_100}>create 100</button>
+                      <button on:click={update}>update</button>
+                      <button on:click={clear}>clear</button>
+                      <table>
+                        <tbody>
+                          {for b in first..=last key b {
+                            for j in 0..=9 key j {
+                              let id = b * 10 + j + 1;
+
+                              <tr class={match selected == id {true => "danger", false => ""}}>
+                                <td class="col-md-1">{id.to_string()}</td>
+                                <td class="col-md-4">
+                                  <a on:click={mut fn() { set_selected(fn(_) { id }) }}>
+                                    {label(id, j, version)}
+                                  </a>
+                                </td>
+                              </tr>
+                            }
+                          }}
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                }
+            "#},
+            "tr",
+            &[
+                ("create 10 rows", "button", 0),
+                ("update every 10th row", "button", 2),
+                ("select row 2", "a", 1),
+                ("create 100 rows", "button", 1),
+                ("update every 10th row", "button", 2),
+                ("select row 2", "a", 1),
+                ("clear", "button", 3),
+            ],
+            expect![[r#"
+                step                    tr  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
+                compile                  0    1089       117873      1706         +354      +56656            +1           +0
+                mount                    0    1069        64168       280         +550      +36176          +155           +5
+                create 10 rows          10    9726       578878      2048        +4947     +325648         +1272          +46
+                update every 10th row   10     633        34599        24          +10        +760            +2           +1
+                select row 2            10     608        32749        36          +16       +1336            +3           +1
+                create 100 rows        100   94703      5642210     20071       +43675    +2866864        +11313         +396
+                update every 10th row  100    4164       233052        25           +0       +1880            +0           +0
+                select row 2           100    3301       176317        38          +12       +1920            +2           +1
+                clear                    0   17762      1003141        24       -48536    -3183048        -12570         -440
             "#]],
         );
     }

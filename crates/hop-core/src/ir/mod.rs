@@ -35,6 +35,8 @@ pub mod flat_to_js;
 #[cfg(test)]
 pub mod flat_type_declarations_builder;
 pub mod flat_typecheck;
+#[cfg(test)]
+pub(crate) mod quick_browser;
 
 pub mod runtime;
 mod transpile;
