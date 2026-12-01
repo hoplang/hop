@@ -1,43 +1,86 @@
 // @flow strict
 
+const ops = {
+  created: 0,
+  inserted: 0,
+  removed: 0,
+  attributes: 0,
+  texts: 0,
+  reads: 0,
+};
+
 class Node {
-  parentNode /*: Node | null */ = null;
-  firstChild /*: Node | null */ = null;
-  lastChild /*: Node | null */ = null;
-  nextSibling /*: Node | null */ = null;
-  previousSibling /*: Node | null */ = null;
+  _parent /*: Node | null */ = null;
+  _first /*: Node | null */ = null;
+  _last /*: Node | null */ = null;
+  _next /*: Node | null */ = null;
+  _previous /*: Node | null */ = null;
+
+  // flowlint-next-line unsafe-getters-setters:off
+  get parentNode() /*: Node | null */ {
+    ops.reads++;
+    return this._parent;
+  }
+
+  // flowlint-next-line unsafe-getters-setters:off
+  get nextSibling() /*: Node | null */ {
+    ops.reads++;
+    return this._next;
+  }
 
   insertBefore(node /*: Node */, before /*: Node | null */) /*: Node */ {
-    node.parentNode?.removeChild(node);
-    const previous = before ? before.previousSibling : this.lastChild;
-    node.parentNode = this;
-    node.nextSibling = before;
-    node.previousSibling = previous;
-    if (previous) previous.nextSibling = node;
-    else this.firstChild = node;
-    if (before) before.previousSibling = node;
-    else this.lastChild = node;
-    return node;
+    ops.inserted++;
+    return this._insert(node, before);
   }
 
   removeChild(child /*: Node */) /*: Node */ {
-    if (child.previousSibling) child.previousSibling.nextSibling = child.nextSibling;
-    else this.firstChild = child.nextSibling;
-    if (child.nextSibling) child.nextSibling.previousSibling = child.previousSibling;
-    else this.lastChild = child.previousSibling;
-    child.parentNode = null;
-    child.nextSibling = null;
-    child.previousSibling = null;
+    ops.removed++;
+    return this._remove(child);
+  }
+
+  _insert(node /*: Node */, before /*: Node | null */) /*: Node */ {
+    node._parent?._remove(node);
+    const previous = before ? before._previous : this._last;
+    node._parent = this;
+    node._next = before;
+    node._previous = previous;
+    if (previous) previous._next = node;
+    else this._first = node;
+    if (before) before._previous = node;
+    else this._last = node;
+    return node;
+  }
+
+  _remove(child /*: Node */) /*: Node */ {
+    if (child._previous) child._previous._next = child._next;
+    else this._first = child._next;
+    if (child._next) child._next._previous = child._previous;
+    else this._last = child._previous;
+    child._parent = null;
+    child._next = null;
+    child._previous = null;
     return child;
   }
 }
 
 class Text extends Node {
-  data /*: string */;
+  _data /*: string */;
 
   constructor(data /*: string */) {
     super();
-    this.data = data;
+    this._data = data;
+  }
+
+  // flowlint-next-line unsafe-getters-setters:off
+  get data() /*: string */ {
+    ops.reads++;
+    return this._data;
+  }
+
+  // flowlint-next-line unsafe-getters-setters:off
+  set data(data /*: string */) /*: void */ {
+    ops.texts++;
+    this._data = data;
   }
 }
 
@@ -60,19 +103,26 @@ class Element extends Node {
   append(...nodes /*: Array<Node | string> */) /*: void */ {
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
-      this.insertBefore(typeof node === "string" ? new Text(node) : node, null);
+      if (typeof node === "string") ops.created++;
+      ops.inserted++;
+      this._insert(typeof node === "string" ? new Text(node) : node, null);
     }
   }
 
   setAttribute(name /*: string */, value /*: string */) /*: void */ {
+    ops.attributes++;
     const attributes = this.attributes ?? new Map();
     attributes.set(name, value);
     this.attributes = attributes;
   }
 
   toggleAttribute(name /*: string */, force /*: boolean */) /*: boolean */ {
-    if (force) this.setAttribute(name, "");
-    else this.attributes?.delete(name);
+    ops.attributes++;
+    if (force) {
+      const attributes = this.attributes ?? new Map();
+      attributes.set(name, "");
+      this.attributes = attributes;
+    } else this.attributes?.delete(name);
     return force;
   }
 
@@ -90,9 +140,18 @@ class Element extends Node {
 
 const document = {
   head: new Element("head"),
-  createTextNode: (data /*: string */) /*: Text */ => new Text(data),
-  createComment: (data /*: string */) /*: Comment */ => new Comment(),
-  createElement: (tag /*: string */) /*: Element */ => new Element(tag),
+  createTextNode: (data /*: string */) /*: Text */ => {
+    ops.created++;
+    return new Text(data);
+  },
+  createComment: (data /*: string */) /*: Comment */ => {
+    ops.created++;
+    return new Comment();
+  },
+  createElement: (tag /*: string */) /*: Element */ => {
+    ops.created++;
+    return new Element(tag);
+  },
 };
 
 const fakeContainer = new Element("body");
@@ -100,7 +159,7 @@ const fakeContainer = new Element("body");
 function fakeElements(tag /*: string */) /*: Array<Element> */ {
   const out /*: Array<Element> */ = [];
   const walk = (node /*: Node */) /*: void */ => {
-    for (let child = node.firstChild; child; child = child.nextSibling) {
+    for (let child = node._first; child; child = child._next) {
       if (child instanceof Element && child.localName === tag) out.push(child);
       walk(child);
     }
@@ -113,6 +172,7 @@ let fakeTarget /*: Element | null */ = null;
 
 const fakeDom = {
   container: fakeContainer,
+  ops,
 
   target(tag /*: string */, index /*: number */) /*: void */ {
     fakeTarget = fakeElements(tag)[index] ?? null;
@@ -129,5 +189,14 @@ const fakeDom = {
 
   count(tag /*: string */) /*: number */ {
     return fakeElements(tag).length;
+  },
+
+  reset() /*: void */ {
+    ops.created = 0;
+    ops.inserted = 0;
+    ops.removed = 0;
+    ops.attributes = 0;
+    ops.texts = 0;
+    ops.reads = 0;
   },
 };

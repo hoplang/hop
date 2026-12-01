@@ -1627,7 +1627,26 @@ mod tests {
             "live objects",
             "live arrays",
         ]));
+        let mut dom = Table::new("{:<}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}");
+        let ops = [
+            ("created", "nodes created"),
+            ("inserted", "nodes inserted"),
+            ("removed", "nodes removed"),
+            ("attributes", "attribute writes"),
+            ("texts", "text writes"),
+            ("reads", "reads"),
+        ];
+        dom.add_row(
+            (ops.iter()).fold(Row::new().with_cell("step"), |row, (_, label)| {
+                row.with_cell(label)
+            }),
+        );
         let mut show = |step: &str, usage: Usage| {
+            let row = ops.iter().fold(Row::new().with_cell(step), |row, (op, _)| {
+                row.with_cell(browser.eval::<i64>(&format!("fakeDom.ops.{op}")))
+            });
+            dom.add_row(row);
+            browser.eval::<()>("fakeDom.reset()");
             let count: i64 = browser.eval(&format!("fakeDom.count({counted:?})"));
             let Usage {
                 allocations,
@@ -1657,7 +1676,7 @@ mod tests {
             browser.eval::<()>(&format!("fakeDom.target({tag:?}, {index})"));
             show(name, browser.measure("fakeDom.click()"));
         }
-        expected.assert_eq(&table.to_string());
+        expected.assert_eq(&format!("{table}\n{dom}"));
     }
 
     #[test]
@@ -1736,7 +1755,7 @@ mod tests {
             ],
             expect![[r#"
                 step                    tr  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                compile                  0    1089       117873      1706         +354      +56656            +1           +0
+                compile                  0    1088       116849      1706         +354      +56144            +1           +0
                 mount                    0    1069        64168       280         +550      +36176          +155           +5
                 create 10 rows          10    9726       578878      2048        +4947     +325648         +1272          +46
                 update every 10th row   10     633        34599        24          +10        +760            +2           +1
@@ -1745,6 +1764,17 @@ mod tests {
                 update every 10th row  100    4164       233052        25           +0       +1880            +0           +0
                 select row 2           100    3301       176317        38          +12       +1920            +2           +1
                 clear                    0   17762      1003141        24       -48536    -3183048        -12570         -440
+
+                step                   nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
+                compile                            0               0              0                 0            0      0
+                mount                             15              15              0                 0            0      1
+                create 10 rows                    62              62              0                30           20     20
+                update every 10th row              0               0              0                 0            1      2
+                select row 2                       0               0              0                 1            0      6
+                create 100 rows                  620             620             12               300          200    149
+                update every 10th row              0               0              0                 0           10      2
+                select row 2                       0               0              0                 1            0      6
+                clear                              0               0            120                 0            0    127
             "#]],
         );
     }
