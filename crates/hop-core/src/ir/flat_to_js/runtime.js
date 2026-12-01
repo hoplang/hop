@@ -67,6 +67,7 @@ interface Observer {
   computing: boolean;
   readonly sources: Set<Readable>;
   readonly observers: Set<Observer>;
+  refresh(): void;
   update(): void;
 }
 export type Scope = {
@@ -266,6 +267,7 @@ function dispose(own /*: Scope */) /*: void */ {
   for (const node of own.nodes) {
     node.disposed = true;
     for (const source of node.sources) source.observers.delete(node);
+    for (const observer of node.observers) observer.sources.delete(node);
   }
 }
 

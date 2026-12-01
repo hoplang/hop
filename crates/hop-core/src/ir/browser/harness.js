@@ -194,9 +194,21 @@ const harness = {
     const { container, root } = page;
     const shown /*: Set<string> */ = new Set();
     const bound /*: Map<unknown, string> */ = new Map();
-    const walk = (scope /*: Scope */, path /*: ReadonlyArray<string> */) => {
+    const walk = (scope /*: Scope */, path /*: ReadonlyArray<string> */) /*: void */ => {
       for (const site of scope.cells.keys()) shown.add(JSON.stringify([path, site]));
       for (const [site, node] of scope.elements) bound.set(node, JSON.stringify([path, site]));
+      const where = JSON.stringify(path);
+      for (const node of scope.nodes) {
+        if (node.disposed) throw new Error(`the live scope ${where} has a disposed computation`);
+        for (const observer of node.observers) {
+          if (observer.disposed) throw new Error(`a disposed computation observes one in ${where}`);
+        }
+        for (const source /*: unknown */ of node.sources) {
+          if (typeof source === "object" && source !== null && source.disposed === true) {
+            throw new Error(`a computation in ${where} reads a disposed one`);
+          }
+        }
+      }
       for (const [step, child] of scope.children) walk(child, [...path, step]);
     };
     walk(root, []);
