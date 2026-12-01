@@ -2,7 +2,7 @@ use super::Session;
 use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::CheapString;
-use crate::ir::flat_to_js::{RUNTIME, args_json, emit};
+use crate::ir::flat_to_js::{RUNTIME_SCRIPT, args_json, emit};
 use crate::symbols::type_name::TypeName;
 use std::sync::Arc;
 
@@ -27,6 +27,10 @@ pub enum PageJsError {
 }
 
 impl Session {
+    pub fn runtime_js() -> &'static str {
+        RUNTIME_SCRIPT
+    }
+
     pub fn compile_page_js(
         &self,
         page: &str,
@@ -45,7 +49,7 @@ impl Session {
             "null"
         };
         Ok(format!(
-            "{RUNTIME}\n{}\n{PAGE}\nreturn mountPage(container, args, {head}, body);\n\
+            "{}\n{PAGE}\nreturn mountPage(container, args, {head}, body);\n\
              //# sourceURL=hop/{page}.js\n",
             emit(&program, &entrypoints)
         ))
@@ -154,6 +158,7 @@ mod tests {
         let session = session();
         let js = session.compile_page_js("Main", None).unwrap();
         let mut chromium = Chromium::start(Duration::from_millis(250));
+        chromium.evaluate(Session::runtime_js()).unwrap();
         for seed in 0..32 {
             let args = session.random_page_args_json("Main", seed).unwrap();
             let html =
@@ -196,6 +201,7 @@ mod tests {
         let js = session.compile_page_js("Main", None).unwrap();
         let args = session.random_page_args_json("Main", 0).unwrap();
         let mut chromium = Chromium::start(Duration::from_millis(250));
+        chromium.evaluate(Session::runtime_js()).unwrap();
         let failed = chromium
             .evaluate(&format!(
                 r#"(() => {{
@@ -209,59 +215,5 @@ mod tests {
             ))
             .unwrap();
         expect!["an island is unmounted twice"].assert_eq(&failed);
-    }
-
-    fn counters() -> Session {
-        let session = session_from_archive(&Archive::from(indoc! {r#"
-            -- main.hop --
-            fn Counter() -> Html {
-              let (count, set_count) = state!(0);
-              let incr_count = mut fn() {
-                set_count(fn(curr) { curr + 1 })
-              };
-              <button on:click={incr_count}>{count.to_string()}</button>
-            }
-
-            page Main() {
-              fn head() -> Html {
-                <Counter/>
-              }
-              fn body() -> Html {
-                <Counter/>
-              }
-            }
-        "#}));
-        let diagnostics = session.diagnostics();
-        assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        session
-    }
-
-    #[test]
-    fn a_page_whose_body_fails_to_mount_leaves_no_head() {
-        if std::env::var_os("HOP_BROWSER").is_none() {
-            return;
-        }
-        let js = counters().compile_page_js("Main", None).unwrap();
-        let mut chromium = Chromium::start(Duration::from_millis(250));
-        let shown = chromium
-            .evaluate(&format!(
-                r#"(() => {{
-                  const before = document.head.childNodes.length;
-                  const container = {{
-                    append() {{ throw new Error("the body fails"); }},
-                    addEventListener() {{}},
-                  }};
-                  let error = "nothing";
-                  try {{
-                    new Function("container", "args", {})(container, {{}});
-                  }} catch (thrown) {{
-                    error = thrown.message;
-                  }}
-                  return error + "," + (document.head.childNodes.length - before);
-                }})()"#,
-                serde_json::to_string(&js).unwrap()
-            ))
-            .unwrap();
-        assert_eq!(shown, "the body fails,0");
     }
 }

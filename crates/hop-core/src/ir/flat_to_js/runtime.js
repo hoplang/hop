@@ -89,7 +89,7 @@ export opaque type RenderFn<in P extends ReadonlyArray<Reactive>, out R extends 
 >;
 export opaque type Attribute = (node: DomElement) => void;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
-export type Mounted = { unmount(): void };
+export type Mounted = { unmount(): void, readonly root: Scope };
 export type { DomElement };
 */
 
@@ -210,10 +210,6 @@ function mark(node /*: Observer */, state /*: typeof CHECK | typeof DIRTY */) /*
   for (const observer of node.observers) mark(observer, CHECK);
 }
 
-function memo/*:: <T> */(fn /*: () => T */) /*: Computation<T> */ {
-  return new Computation(fn, false);
-}
-
 function effect/*:: <T> */(fn /*: () => T */) /*: Computation<T> */ {
   const node = new Computation(fn, true);
   node.update();
@@ -274,27 +270,27 @@ function dispose(own /*: Scope */) /*: void */ {
 
 /* Public API */
 
-/*:: export */ function $memo/*:: <T> */(fn /*: () => T */) /*: Memo<T> */ {
-  const node = memo(fn);
+function memo/*:: <T> */(fn /*: () => T */) /*: Memo<T> */ {
+  const node = new Computation(fn, false);
   return () => read(node);
 }
 
-/*:: export */ function $arm/*:: <D extends ReadonlyArray<Value>, R extends Reactive> */(index /*: number */, make /*: (data: Source<D>) => R */, data /*: D */) /*: Arm<R> */ {
+function arm/*:: <D extends ReadonlyArray<Value>, R extends Reactive> */(index /*: number */, make /*: (data: Source<D>) => R */, data /*: D */) /*: Arm<R> */ {
   return [index, make, data];
 }
 
-/*:: export */ function $match(site /*: number */, select /*: () => Arm<Html> */) /*: Region */ {
+function match(site /*: number */, select /*: () => Arm<Html> */) /*: Region */ {
   const region = new Region();
   keep(site, select, (make, data) => make(data), (html) => setRegion(region, html));
   return region;
 }
 
-/*:: export */ function $matchValue/*:: <V extends Value> */(site /*: number */, select /*: () => Arm<Tracked<V>> */) /*: Memo<V> */ {
+function matchValue/*:: <V extends Value> */(site /*: number */, select /*: () => Arm<Tracked<V>> */) /*: Memo<V> */ {
   const kept = keep(site, select, (make, data) => make(data), () => {});
-  return $memo(() => read(kept)());
+  return memo(() => read(kept)());
 }
 
-/*:: export */ function $render/*:: <P extends ReadonlyArray<Reactive>> */(
+function render/*:: <P extends ReadonlyArray<Reactive>> */(
   site /*: number */,
   closure /*: Tracked<RenderFn<P, Html>> */,
   ...args /*: P */
@@ -304,13 +300,13 @@ function dispose(own /*: Scope */) /*: void */ {
   return region;
 }
 
-/*:: export */ function $renderValue/*:: <P extends ReadonlyArray<Reactive>, V extends Value> */(
+function renderValue/*:: <P extends ReadonlyArray<Reactive>, V extends Value> */(
   site /*: number */,
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
 ) /*: Memo<V> */ {
   const kept = keep(site, closure, (fn, captures) => fn(captures, ...args), () => {});
-  return $memo(() => read(kept)());
+  return memo(() => read(kept)());
 }
 
 function keep/*:: <K, D, R> */(
@@ -337,7 +333,7 @@ function keep/*:: <K, D, R> */(
   });
 }
 
-/*:: export */ function $loop/*:: <T extends Value> */(
+function loop/*:: <T extends Value> */(
   site /*: number */,
   array /*: Tracked<ReadonlyArray<T>> */,
   key /*: ((item: Source<T>) => Key) | null */,
@@ -371,14 +367,14 @@ function keep/*:: <K, D, R> */(
   return region;
 }
 
-/*:: export */ function $closure/*:: <C, P extends ReadonlyArray<Pure>, R extends Pure> */(
+function closure/*:: <C, P extends ReadonlyArray<Pure>, R extends Pure> */(
   fn /*: (captures: C, ...args: P) => R */,
   captures /*: C */,
 ) /*: Fn<P, R> */ {
   return (...args) => fn(captures, ...args);
 }
 
-/*:: export */ function $renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyArray<Reactive>, R extends Reactive> */(
+function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyArray<Reactive>, R extends Reactive> */(
   lambda /*: number */,
   fn /*: (captures: Source<C>, ...args: P) => R */,
   captures /*: C */,
@@ -386,39 +382,39 @@ function keep/*:: <K, D, R> */(
   return [lambda, fn, captures];
 }
 
-/*:: export */ function $call/*:: <R extends Reactive> */(site /*: number */, call /*: () => R */) /*: R */ {
+function call/*:: <R extends Reactive> */(site /*: number */, call /*: () => R */) /*: R */ {
   return within(enter(String(site)), call);
 }
 
-/*:: export */ function $apply/*:: <P extends ReadonlyArray<Pure>, R extends Pure> */(
+function apply/*:: <P extends ReadonlyArray<Pure>, R extends Pure> */(
   closure /*: Fn<P, R> */,
   ...args /*: P */
 ) /*: R */ {
   return closure(...args);
 }
 
-/*:: export */ function $cell/*:: <T extends StorableValue> */(site /*: number */, initial /*: () => T */) /*: Memo<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
+function cell/*:: <T extends StorableValue> */(site /*: number */, initial /*: () => T */) /*: Memo<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
   const own = currentScope;
   ASSERT(own !== null, "a cell is bound outside a scope");
   ASSERT(!own.cells.has(site), "two cells of the same binding");
   const value /*: Signal<T> */ = signal(initial());
   own.cells.set(site, value);
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
-    write(value, $apply(update, value.value));
+    write(value, apply(update, value.value));
     return [];
   };
-  return $memo(() => [read(value), setter]);
+  return memo(() => [read(value), setter]);
 }
 
-/*:: export */ function $attrConstant(name /*: string */, value /*: string | null */) /*: Attribute */ {
+function attrConstant(name /*: string */, value /*: string | null */) /*: Attribute */ {
   return (node) => node.setAttribute(name, value ?? "");
 }
 
-/*:: export */ function $attrValue(name /*: string */, value /*: Tracked<string> */) /*: Attribute */ {
+function attrValue(name /*: string */, value /*: Tracked<string> */) /*: Attribute */ {
   return (node) => effect(() => node.setAttribute(name, value()));
 }
 
-/*:: export */ function $attrPresence(name /*: string */, present /*: Tracked<boolean> */) /*: Attribute */ {
+function attrPresence(name /*: string */, present /*: Tracked<boolean> */) /*: Attribute */ {
   return (node) => effect(() => {
     node.toggleAttribute(name, present());
   });
@@ -426,7 +422,7 @@ function keep/*:: <K, D, R> */(
 
 const clicks /*: WeakMap<DomNode, Tracked<Fn<[], Unit>>> */ = new WeakMap();
 
-/*:: export */ function $elem(
+function elem(
   site /*: number */,
   tag /*: string */,
   attributes /*: ReadonlyArray<Attribute> */,
@@ -444,17 +440,17 @@ const clicks /*: WeakMap<DomNode, Tracked<Fn<[], Unit>>> */ = new WeakMap();
   return node;
 }
 
-/*:: export */ function $show(html /*: Tracked<Html> */) /*: Region */ {
+function show(html /*: Tracked<Html> */) /*: Region */ {
   const region = new Region();
   effect(() => setRegion(region, html()));
   return region;
 }
 
-/*:: export */ function $text(data /*: string */) /*: DomText */ {
+function text(data /*: string */) /*: DomText */ {
   return document.createTextNode(data);
 }
 
-/*:: export */ function $dynText(data /*: Tracked<string> */) /*: DomText */ {
+function dynText(data /*: Tracked<string> */) /*: DomText */ {
   const node = document.createTextNode("");
   effect(() => {
     node.data = data();
@@ -546,27 +542,27 @@ function lis(positions /*: Array<number> */) /*: Array<boolean> */ {
   return stay;
 }
 
-/*:: export */ function $range(from /*: number */, to /*: number */) /*: Array<number> */ {
+function range(from /*: number */, to /*: number */) /*: Array<number> */ {
   const out /*: Array<number> */ = [];
   for (let i = from; i <= to; i++) out.push(i);
   return out;
 }
 
-/*:: export */ function $arrayGet/*:: <T extends Value> */(array /*: ReadonlyArray<T> */, index /*: number */) /*: Option<T> */ {
+function arrayGet/*:: <T extends Value> */(array /*: ReadonlyArray<T> */, index /*: number */) /*: Option<T> */ {
   const item = array[index];
   return item === undefined ? { _tag: "None" } : { _tag: "Some", value: item };
 }
 
-/*:: export */ function $floatToInt(value /*: number */) /*: number */ {
+function floatToInt(value /*: number */) /*: number */ {
   if (Number.isNaN(value)) return 0;
   return Math.max(-2147483648, Math.min(2147483647, Math.trunc(value)));
 }
 
-/*:: export */ function $unreachable(value /*: empty */) /*: empty */ {
+function unreachable(value /*: empty */) /*: empty */ {
   ASSERT(false, "entered unreachable code");
 }
 
-/*:: export */ function $mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted */ {
+function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted */ {
   const root /*: Scope */ = {
     parent: null,
     step: "",
@@ -581,7 +577,7 @@ function lis(positions /*: Array<number> */) /*: Array<boolean> */ {
   container.append(...flatten(region));
   const onClick = (event /*: DomEvent */) => {
     ASSERT(event.target instanceof Node, "a click has no target node");
-    $click(container, event.target);
+    dispatchClick(container, event.target);
   };
   container.addEventListener("click", onClick);
   let mounted = true;
@@ -597,17 +593,49 @@ function lis(positions /*: Array<number> */) /*: Array<boolean> */ {
         node = next;
       }
     },
+    root,
   };
 }
 
-function $click(container /*: DomElement */, target /*: DomNode */) /*: void */ {
+function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: void */ {
   const handlers /*: Array<Fn<[], Unit>> */ = [];
   for (let node /*: DomNode | null */ = target; node !== container; node = node.parentNode) {
     ASSERT(node !== null, "a click target is outside the container");
     const click = clicks.get(node);
     if (click) handlers.push(click());
   }
-  for (const handler of handlers) $apply(handler);
+  for (const handler of handlers) apply(handler);
   flush();
   place();
 }
+
+const $ = {
+  memo,
+  arm,
+  match,
+  matchValue,
+  render,
+  renderValue,
+  loop,
+  closure,
+  renderClosure,
+  call,
+  apply,
+  cell,
+  attrConstant,
+  attrValue,
+  attrPresence,
+  elem,
+  show,
+  text,
+  dynText,
+  range,
+  arrayGet,
+  floatToInt,
+  unreachable,
+  mount,
+};
+
+/*::
+export type Runtime = typeof $;
+*/

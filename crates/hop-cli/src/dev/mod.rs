@@ -56,6 +56,7 @@ pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
         .route("/", get(index))
         .route("/{page}", get(shell))
         .route("/events", get(events))
+        .route("/hop/runtime.js", get(runtime))
         .route("/assets/{file}", get(asset))
         .with_state(Arc::new(Dev { latest }));
     axum::serve(listener, app).await?;
@@ -283,6 +284,11 @@ async fn index(AxumState(dev): AxumState<Arc<Dev>>) -> Html<String> {
 #[derive(Deserialize)]
 struct PageQuery {
     seed: Option<u32>,
+}
+
+async fn runtime() -> impl IntoResponse {
+    let content_type = (header::CONTENT_TYPE, "text/javascript; charset=utf-8");
+    ([content_type], Session::runtime_js())
 }
 
 async fn shell(Path(page): Path<String>, Query(query): Query<PageQuery>) -> Html<String> {

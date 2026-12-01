@@ -14,6 +14,7 @@ declare class DomElement extends DomNode {
   textContent: string;
   readonly shadowRoot: DomShadowRoot | null;
   replaceWith(node: DomNode): void;
+  append(...nodes: ReadonlyArray<DomNode>): void;
   setAttribute(name: string, value: string): void;
   togglePopover(force: boolean): boolean;
 }
@@ -30,6 +31,7 @@ declare class EventSource {
   onerror: ((event: DomEvent) => void) | null;
 }
 declare var document: {
+  readonly documentElement: DomElement,
   getElementById(id: string): DomElement | null,
   createElement(tag: string): DomElement,
   ...
@@ -44,11 +46,11 @@ declare var window: {
 */
 
 /*::
-import type { Mounted } from "../../../hop-core/src/ir/flat_to_js/runtime";
+import type { Page } from "../../../hop-core/src/session/page";
 type LoadFn = (
   container: DomElement,
   args: unknown,
-) => Mounted;
+) => Page;
 
 type Snapshot = {
   readonly css: string,
@@ -67,11 +69,12 @@ type View = {
   css: string | null,
   version: string | null,
   container: DomElement,
-  mounted: Mounted | null,
+  mounted: Page | null,
 };
 */
 
 function main() {
+  const panicked = registerPanicHandler();
   const ui = elementById(document, "hop-dev").shadowRoot;
   if (!ui) throw new Error("the shell has no #hop-dev with a shadow root");
   const connectionStatus = elementById(ui, "connection-status");
@@ -87,14 +90,30 @@ function main() {
     mounted: null,
   };
 
-  window.addEventListener("error", (event) => {
-    showError(view, event.error === undefined ? event.message : describe(event.error));
-  });
-
   const source = new EventSource(eventSourceUrl);
   source.onopen = () => connectionStatus.togglePopover(false);
   source.onerror = () => connectionStatus.togglePopover(true);
-  source.onmessage = (message) => apply(view, JSON.parse(message.data));
+  source.onmessage = (message) => {
+    if (!panicked()) apply(view, JSON.parse(message.data));
+  };
+}
+
+function registerPanicHandler() /*: () => boolean */ {
+  let panicked = false;
+  window.addEventListener("error", (event) => {
+    if (panicked) return;
+    panicked = true;
+    const error = event.error === undefined ? event.message : describe(event.error);
+    const pre = document.createElement("pre");
+    pre.setAttribute("style", "white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace");
+    pre.textContent = `hop dev stopped: the page threw. Reload to start over.\n\n${error}`;
+    const body = document.createElement("body");
+    body.append(pre);
+    const html = document.createElement("html");
+    html.append(body);
+    document.documentElement.replaceWith(html);
+  });
+  return () => panicked;
 }
 
 function apply(view /*: View */, snapshot /*: Snapshot */) {
@@ -111,13 +130,7 @@ function apply(view /*: View */, snapshot /*: Snapshot */) {
   if (page.version !== view.version) {
     const container = document.createElement("div");
     container.setAttribute("id", "app");
-    let mounted;
-    try {
-      mounted = load(page.js)(container, page.args);
-    } catch (error) {
-      showError(view, describe(error));
-      return;
-    }
+    const mounted = load(page.js)(container, page.args);
     before = view.mounted;
     const [x, y] = [window.scrollX, window.scrollY];
     view.container.replaceWith(container);

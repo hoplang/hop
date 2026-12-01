@@ -10,7 +10,7 @@ use crate::session::Session;
 use expect_test::{Expect, expect};
 use indoc::indoc;
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 enum Event {
     Click(usize),
@@ -51,7 +51,12 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
         let js = emit(program, &[("entry", page.body)]);
         format!("optimized: {optimized}\n\nFlat:\n{program}\nJS:\n{js}")
     };
-    let mut browser = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut browser = BROWSER.lock().unwrap_or_else(|poisoned| {
+        BROWSER.clear_poison();
+        let mut browser = poisoned.into_inner();
+        *browser = None;
+        browser
+    });
     let worker = browser.get_or_insert_with(Worker::start);
     let mut runtime = PageRuntime::open(program, page.body, HashMap::new()).unwrap();
     (worker.mount(program, page.body))

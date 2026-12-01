@@ -167,12 +167,13 @@ function checkClick(records /*: ReadonlyArray<DomMutationRecord> */) {
 let page /*: Page | null */ = null;
 
 const harness = {
-  mount(source /*: string */) {
+  mount(
+    mount /*: (container: DomElement, entry: () => unknown) => { readonly root: Scope, ... } */,
+    body /*: (args: {}) => unknown */,
+  ) {
     const container = document.createElement("div");
     document.body.replaceChildren(container);
-    const mount /*: (container: DomElement) => { readonly root: Scope, ... } */ =
-      new Function("container", source) /*:: as any */; // flowlint-line unclear-type:off
-    const { root } = mount(container);
+    const { root } = mount(container, () => body({}));
     const observer = new MutationObserver(() => {});
     observer.observe(container, {
       subtree: true,
