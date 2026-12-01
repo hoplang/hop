@@ -1751,6 +1751,19 @@ impl Transpiler for RustTranspiler {
     fn transpile_int_to_float<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a> {
         arena.text(name_ident(value)).append(arena.text(" as f64"))
     }
+
+    fn transpile_int_is_multiple_of<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        value: ValueId,
+        divisor: ValueId,
+    ) -> Doc<'a> {
+        arena.text(format!(
+            "{}.unsigned_abs().is_multiple_of({}.unsigned_abs())",
+            name_ident(value),
+            name_ident(divisor)
+        ))
+    }
 }
 
 #[cfg(test)]

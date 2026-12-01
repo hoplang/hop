@@ -562,6 +562,10 @@ function floatToInt(value /*: number */) /*: number */ {
   return Math.max(-2147483648, Math.min(2147483647, Math.trunc(value)));
 }
 
+function isMultipleOf(value /*: number */, divisor /*: number */) /*: boolean */ {
+  return divisor === 0 ? value === 0 : value % divisor === 0;
+}
+
 function unreachable(value /*: empty */) /*: empty */ {
   ASSERT(false, "entered unreachable code");
 }
@@ -636,6 +640,7 @@ const $ = {
   range,
   arrayGet,
   floatToInt,
+  isMultipleOf,
   unreachable,
   mount,
 };

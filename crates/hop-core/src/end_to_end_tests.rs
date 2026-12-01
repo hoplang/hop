@@ -2075,6 +2075,35 @@ fn int_arithmetic_wraps_at_bounds() {
 
 #[test]
 #[ignore]
+fn int_is_multiple_of() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let min = -2147483648;
+                <>
+                  {for value in [min, -6, 0, 6, 7] {
+                    <>
+                      {for divisor in [min, -1, 0, 3] {
+                        match value.is_multiple_of(divisor) {
+                          true => <>t</>,
+                          false => <>f</>,
+                        }
+                      }}
+                      |
+                    </>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "ttff|ftft|tttt|ftft|ftff|",
+    );
+}
+
+#[test]
+#[ignore]
 fn float_to_int() {
     check(
         indoc! {r#"

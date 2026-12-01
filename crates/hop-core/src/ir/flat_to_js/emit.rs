@@ -579,6 +579,7 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         IrDataOp::IntToString(a) => format!("String({})", r(a)),
         IrDataOp::FloatToInt(a) => format!("$.floatToInt({})", r(a)),
         IrDataOp::IntToFloat(a) => r(a),
+        IrDataOp::IntIsMultipleOf(a, b) => format!("$.isMultipleOf({}, {})", r(a), r(b)),
         IrDataOp::FieldAccess(a, field) => format!("{}[{}]", r(a), js_string(field.as_str())),
         IrDataOp::TupleIndex(a, index) => format!("{}[{index}]", r(a)),
     }

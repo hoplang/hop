@@ -59,6 +59,10 @@ pub enum IrDataOp {
     FloatToInt(ValueId),
     /// `Int -> Float`.
     IntToFloat(ValueId),
+    /// Whether the first is a multiple of the second. Only 0 is a multiple
+    /// of 0, and every Int is a multiple of -1, including `i32::MIN`.
+    /// `(Int, Int) -> Bool`.
+    IntIsMultipleOf(ValueId, ValueId),
     FieldAccess(ValueId, FieldName),
     TupleIndex(ValueId, usize),
 }
@@ -106,7 +110,8 @@ impl IrDataOp {
             | IrDataOp::LessThan(_, left, right)
             | IrDataOp::LessThanOrEqual(_, left, right)
             | IrDataOp::ArrayFromRange(left, right)
-            | IrDataOp::ArrayGet(left, right) => {
+            | IrDataOp::ArrayGet(left, right)
+            | IrDataOp::IntIsMultipleOf(left, right) => {
                 f(*left);
                 f(*right);
             }
@@ -155,7 +160,8 @@ impl IrDataOp {
             | IrDataOp::LessThan(_, left, right)
             | IrDataOp::LessThanOrEqual(_, left, right)
             | IrDataOp::ArrayFromRange(left, right)
-            | IrDataOp::ArrayGet(left, right) => {
+            | IrDataOp::ArrayGet(left, right)
+            | IrDataOp::IntIsMultipleOf(left, right) => {
                 f(left);
                 f(right);
             }
@@ -238,6 +244,9 @@ mod test_support {
                 IrDataOp::IntToString(operand) => write!(f, "int_to_string({operand})"),
                 IrDataOp::FloatToInt(operand) => write!(f, "float_to_int({operand})"),
                 IrDataOp::IntToFloat(operand) => write!(f, "int_to_float({operand})"),
+                IrDataOp::IntIsMultipleOf(value, divisor) => {
+                    write!(f, "int_is_multiple_of({value}, {divisor})")
+                }
             }
         }
     }

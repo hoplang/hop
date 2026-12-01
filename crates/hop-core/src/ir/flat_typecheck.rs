@@ -564,6 +564,9 @@ impl<'a> Checker<'a> {
             IrDataOp::IntToFloat(operand) => {
                 all(&[*operand], FlatType::INT)? && *declared == FlatDataType::Float
             }
+            IrDataOp::IntIsMultipleOf(value, divisor) => {
+                all(&[*value, *divisor], FlatType::INT)? && *declared == FlatDataType::Bool
+            }
             IrDataOp::FieldAccess(object, field) => match self.data(*object)? {
                 Some(FlatDataType::Record(name)) => self
                     .declarations

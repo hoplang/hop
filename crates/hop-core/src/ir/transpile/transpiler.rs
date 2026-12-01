@@ -347,6 +347,12 @@ pub trait Transpiler {
     fn transpile_int_to_string<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_float_to_int<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_int_to_float<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
+    fn transpile_int_is_multiple_of<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        value: ValueId,
+        divisor: ValueId,
+    ) -> Doc<'a>;
     /// The expression for an op, given the type of the let that holds it.
     fn transpile_op<'a>(
         &mut self,
@@ -486,6 +492,9 @@ pub trait Transpiler {
             }
             WriterOp::Data(IrDataOp::IntToFloat(operand)) => {
                 self.transpile_int_to_float(arena, *operand)
+            }
+            WriterOp::Data(IrDataOp::IntIsMultipleOf(value, divisor)) => {
+                self.transpile_int_is_multiple_of(arena, *value, *divisor)
             }
             WriterOp::Call(function, args) => {
                 self.transpile_function_call_value(arena, function, args)

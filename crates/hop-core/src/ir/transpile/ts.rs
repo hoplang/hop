@@ -1479,6 +1479,19 @@ impl Transpiler for TsTranspiler {
         arena.text(name_ident(value))
     }
 
+    fn transpile_int_is_multiple_of<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        value: ValueId,
+        divisor: ValueId,
+    ) -> Doc<'a> {
+        let value = name_ident(value);
+        let divisor = name_ident(divisor);
+        arena.text(format!(
+            "{divisor} === 0 ? {value} === 0 : {value} % {divisor} === 0"
+        ))
+    }
+
     fn transpile_bool_type<'a>(&mut self, arena: &'a Arena<'a>) -> Doc<'a> {
         arena.text("boolean")
     }

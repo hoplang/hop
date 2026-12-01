@@ -1393,6 +1393,7 @@ pub fn typecheck_expr(
                     (1, Some(Type::Data(inner.as_ref().clone())))
                 }
                 (Type::Data(DataType::Array(_)), "get") => (1, Some(Type::INT)),
+                (Type::Data(DataType::Int), "is_multiple_of") => (1, Some(Type::INT)),
                 _ => (0, None),
             };
             let mut typed_args = Vec::with_capacity(args.len());
@@ -1486,6 +1487,35 @@ pub fn typecheck_expr(
                         value: Box::new(typed_receiver),
                     }),
                 ),
+                (Type::Data(DataType::Int), "is_multiple_of") => {
+                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
+                        ([divisor], Some(typed_divisor)) => {
+                            if typed_divisor.typ() != Type::INT {
+                                errors.push(TypeError::new(
+                                    TypeErrorKind::TypeMismatch {
+                                        context: TypeMismatchContext::MethodArgument,
+                                        expected: Type::INT,
+                                        found: typed_divisor.typ(),
+                                    },
+                                    divisor.range().clone(),
+                                ));
+                                None
+                            } else {
+                                Some(TypedExpr::IntIsMultipleOf {
+                                    value: Box::new(typed_receiver),
+                                    divisor: Box::new(typed_divisor),
+                                })
+                            }
+                        }
+                        _ => None,
+                    };
+                    (
+                        HoverAnnotation::IntIsMultipleOf {
+                            range: method_range.clone(),
+                        },
+                        typed,
+                    )
+                }
                 (Type::Data(DataType::Float), "to_int") => (
                     HoverAnnotation::FloatToInt {
                         range: method_range.clone(),
@@ -5806,6 +5836,60 @@ mod tests {
                 error: Method 'to_float' is not available on type String
                 name.to_float()
                 ^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    // Int is_multiple_of tests
+
+    #[test]
+    fn accepts_is_multiple_of_on_int() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("count", Ty::Int)],
+            "count.is_multiple_of(3)",
+            expect!["Bool"],
+        );
+    }
+
+    #[test]
+    fn rejects_is_multiple_of_with_float_divisor() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("count", Ty::Int)],
+            "count.is_multiple_of(1.5)",
+            expect![[r#"
+                error: Expected Int got Float
+                count.is_multiple_of(1.5)
+                                     ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_is_multiple_of_without_arguments() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("count", Ty::Int)],
+            "count.is_multiple_of()",
+            expect![[r#"
+                error: Method 'is_multiple_of' expects 1 argument(s), got 0
+                count.is_multiple_of()
+                ^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_is_multiple_of_on_float() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("price", Ty::Float)],
+            "price.is_multiple_of(2)",
+            expect![[r#"
+                error: Method 'is_multiple_of' is not available on type Float
+                price.is_multiple_of(2)
+                ^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }

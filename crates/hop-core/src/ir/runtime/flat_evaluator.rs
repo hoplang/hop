@@ -688,6 +688,12 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
         IrDataOp::IntToString(operand) => Value::String(env[operand].as_int().to_string().into()),
         IrDataOp::FloatToInt(operand) => Value::Int(env[operand].as_float() as i32),
         IrDataOp::IntToFloat(operand) => Value::Float(env[operand].as_int() as f64),
+        IrDataOp::IntIsMultipleOf(value, divisor) => Value::Bool(
+            env[value]
+                .as_int()
+                .unsigned_abs()
+                .is_multiple_of(env[divisor].as_int().unsigned_abs()),
+        ),
     })
 }
 
@@ -860,8 +866,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2097136 allocations
-            program evaluation: 20331 allocations
+            program generation: 2800790 allocations
+            program evaluation: 34881 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

@@ -633,6 +633,19 @@ impl<'a> Evaluator<'a> {
                         }
                         _ => None,
                     },
+                    IrDataOp::IntIsMultipleOf(value, divisor) => {
+                        match (self.values.get(value), self.values.get(divisor)) {
+                            (
+                                Some(IrDataOp::IntLiteral(value)),
+                                Some(IrDataOp::IntLiteral(divisor)),
+                            ) => Some(IrDataOp::BoolLiteral(
+                                value
+                                    .unsigned_abs()
+                                    .is_multiple_of(divisor.unsigned_abs()),
+                            )),
+                            _ => None,
+                        }
+                    }
                     IrDataOp::StringIsEmpty(operand) => match self.values.get(operand) {
                         Some(IrDataOp::StringLiteral(value)) => {
                             Some(IrDataOp::BoolLiteral(value.as_str().is_empty()))

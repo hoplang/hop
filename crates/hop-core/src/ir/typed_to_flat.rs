@@ -1156,6 +1156,10 @@ impl<'a> Compiler<'a> {
             TypedExpr::IntToFloat { value } => {
                 FlatOp::Data(IrDataOp::IntToFloat(self.compile_expr(value)))
             }
+            TypedExpr::IntIsMultipleOf { value, divisor } => {
+                let value = self.compile_expr(value);
+                FlatOp::Data(IrDataOp::IntIsMultipleOf(value, self.compile_expr(divisor)))
+            }
         };
         self.push(typ, op)
     }

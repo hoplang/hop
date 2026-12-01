@@ -231,6 +231,9 @@ pub enum TypedExpr {
     /// Int to float conversion, e.g. count.to_float()
     IntToFloat { value: Box<Self> },
 
+    /// Int divisibility test, e.g. count.is_multiple_of(3)
+    IntIsMultipleOf { value: Box<Self>, divisor: Box<Self> },
+
     /// Concatenation of Html
     HtmlConcat { parts: Vec<Self> },
 
@@ -410,7 +413,8 @@ impl TypedExpr {
             | TypedExpr::ArrayIsEmpty { .. }
             | TypedExpr::StringIsEmpty { .. }
             | TypedExpr::OptionIsSome { .. }
-            | TypedExpr::OptionIsNone { .. } => Type::BOOL,
+            | TypedExpr::OptionIsNone { .. }
+            | TypedExpr::IntIsMultipleOf { .. } => Type::BOOL,
 
             TypedExpr::ArrayLength { .. } | TypedExpr::FloatToInt { .. } => Type::INT,
 
@@ -557,6 +561,9 @@ impl Display for TypedExpr {
             TypedExpr::IntToString { value } => write!(f, "{value}.to_string()"),
             TypedExpr::FloatToInt { value } => write!(f, "{value}.to_int()"),
             TypedExpr::IntToFloat { value } => write!(f, "{value}.to_float()"),
+            TypedExpr::IntIsMultipleOf { value, divisor } => {
+                write!(f, "{value}.is_multiple_of({divisor})")
+            }
             TypedExpr::HtmlConcat { parts } => write_lines(f, "concat(", parts, ")"),
             TypedExpr::HtmlText { value } => write!(f, "text({:?})", value.as_str()),
             TypedExpr::HtmlEscape { expr } => write!(f, "escape({expr})"),

@@ -37,6 +37,9 @@ pub enum HoverAnnotation {
     IntToFloat {
         range: DocumentRange,
     },
+    IntIsMultipleOf {
+        range: DocumentRange,
+    },
     FloatToInt {
         range: DocumentRange,
     },
@@ -72,6 +75,7 @@ impl HoverAnnotation {
             HoverAnnotation::StringIsEmpty { range } => range,
             HoverAnnotation::IntToString { range } => range,
             HoverAnnotation::IntToFloat { range } => range,
+            HoverAnnotation::IntIsMultipleOf { range } => range,
             HoverAnnotation::FloatToInt { range } => range,
             HoverAnnotation::OptionIsSome { range } => range,
             HoverAnnotation::OptionIsNone { range } => range,
@@ -134,6 +138,11 @@ impl Display for HoverAnnotation {
                 f,
                 "Int::to_float() -> Float",
                 "Returns the same value as a float.",
+            ),
+            HoverAnnotation::IntIsMultipleOf { .. } => format_builtin(
+                f,
+                "Int::is_multiple_of(divisor: Int) -> Bool",
+                "Returns `true` if the integer is a multiple of `divisor`. Only 0 is a multiple of 0.",
             ),
             HoverAnnotation::FloatToInt { .. } => format_builtin(
                 f,
