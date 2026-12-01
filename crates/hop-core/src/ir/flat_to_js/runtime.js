@@ -16,6 +16,7 @@ declare class DomText extends DomNode {
 }
 declare class DomComment extends DomNode {}
 declare class DomElement extends DomNode {
+  readonly localName: string;
   append(...nodes: Array<DomNode | string>): void;
   setAttribute(name: string, value: string): void;
   toggleAttribute(name: string, force: boolean): boolean;

@@ -1,7 +1,9 @@
 // @flow strict
 
 /*::
-declare class DomEvent {}
+declare class DomEvent {
+  readonly target: unknown;
+}
 declare class DomErrorEvent extends DomEvent {
   readonly message: string;
   readonly error: unknown;
@@ -34,9 +36,12 @@ declare var document: {
   readonly documentElement: DomElement,
   getElementById(id: string): DomElement | null,
   createElement(tag: string): DomElement,
+  addEventListener(type: "click", listener: (event: DomEvent) => void): void,
   ...
 };
+declare var console: { log(...data: ReadonlyArray<unknown>): void, ... };
 declare var window: {
+  hop: { scopes(): void },
   readonly scrollX: number,
   readonly scrollY: number,
   scrollTo(x: number, y: number): void,
@@ -47,6 +52,7 @@ declare var window: {
 
 /*::
 import type { Page } from "../../../hop-core/src/session/page";
+import type { Scope } from "../../../hop-core/src/ir/flat_to_js/runtime";
 type LoadFn = (
   container: DomElement,
   args: unknown,
@@ -63,9 +69,17 @@ type Snapshot = {
       }
     | { readonly type: "failed", readonly error: string },
 };
+type ScopeJson = {
+  readonly step: string,
+  readonly cells: { readonly [site: string]: unknown },
+  readonly elements: { readonly [site: string]: string },
+  readonly computations: number,
+  readonly children: ReadonlyArray<ScopeJson>,
+};
 type View = {
   readonly style: DomElement,
   readonly errorOverlay: DomElement,
+  readonly scopesPanel: DomElement,
   css: string | null,
   version: string | null,
   container: DomElement,
@@ -75,7 +89,8 @@ type View = {
 
 function main() {
   const panicked = registerPanicHandler();
-  const ui = elementById(document, "hop-dev").shadowRoot;
+  const host = elementById(document, "hop-dev");
+  const ui = host.shadowRoot;
   if (!ui) throw new Error("the shell has no #hop-dev with a shadow root");
   const connectionStatus = elementById(ui, "connection-status");
   const eventSourceUrlScript = elementById(document, "event-source-url");
@@ -84,11 +99,20 @@ function main() {
   const view /*: View */ = {
     style: elementById(document, "hop-css"),
     errorOverlay: elementById(ui, "error-overlay"),
+    scopesPanel: elementById(ui, "scopes-panel"),
     css: null,
     version: null,
     container: elementById(document, "app"),
     mounted: null,
   };
+  window.hop = {
+    scopes() {
+      console.log(scopesText(view.mounted));
+    },
+  };
+  document.addEventListener("click", (event) => {
+    if (event.target !== host) view.scopesPanel.textContent = scopesText(view.mounted);
+  });
 
   const source = new EventSource(eventSourceUrl);
   source.onopen = () => connectionStatus.togglePopover(false);
@@ -138,6 +162,7 @@ function apply(view /*: View */, snapshot /*: Snapshot */) {
     view.mounted = mounted;
     view.version = page.version;
     window.scrollTo(x, y);
+    view.scopesPanel.textContent = scopesText(mounted);
   }
   view.errorOverlay.togglePopover(false);
   before?.unmount();
@@ -151,6 +176,22 @@ function load(js /*: string */) /*: LoadFn */ {
 function showError(view /*: View */, text /*: string */) {
   view.errorOverlay.textContent = text;
   view.errorOverlay.togglePopover(true);
+}
+
+function scopesText(page /*: Page | null */) /*: string */ {
+  if (!page) return "no page is mounted";
+  const { head, body } = page.roots;
+  return JSON.stringify({ head: head ? scopeJson(head) : null, body: scopeJson(body) }, null, 2);
+}
+
+function scopeJson(scope /*: Scope */) /*: ScopeJson */ {
+  return {
+    step: scope.step,
+    cells: Object.fromEntries([...scope.cells].map(([site, cell]) => [site, cell.value])),
+    elements: Object.fromEntries([...scope.elements].map(([site, element]) => [site, element.localName])),
+    computations: scope.nodes.length,
+    children: [...scope.children.values()].map(scopeJson),
+  };
 }
 
 function describe(error /*: unknown */) /*: string */ {

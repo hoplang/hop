@@ -37,9 +37,34 @@
         color: #fff;
         font: 12px sans-serif;
       }
+      #scopes-toggle {
+        position: fixed;
+        left: 8px;
+        bottom: 8px;
+        z-index: 2147483647;
+        padding: 4px 8px;
+        border: 0;
+        border-radius: 4px;
+        background: #333;
+        color: #fff;
+        font: 12px sans-serif;
+        cursor: pointer;
+      }
+      #scopes-panel {
+        inset: 0 0 0 auto;
+        width: min(420px, 100vw);
+        height: auto;
+        padding: 12px;
+        overflow: auto;
+        background: rgb(24 24 24 / 0.94);
+        color: #f4f4f4;
+        font: 12px/1.4 ui-monospace, monospace;
+      }
     </style>
     <pre id="error-overlay" popover="manual"></pre>
     <div id="connection-status" popover="manual">hop dev: disconnected</div>
+    <button id="scopes-toggle" popovertarget="scopes-panel">scopes</button>
+    <pre id="scopes-panel" popover="manual"></pre>
   </template>
 </hop-dev>
 <script type="application/json" id="event-source-url">{{event_source_url}}</script>
