@@ -286,6 +286,22 @@ fn write_binding(
             let code = format!("$.apply({}{args})", read(analysis, *closure));
             out.line(format!("const {binder} = {};", lift(code)));
         }
+        FlatOp::Match(match_) if reactive && analysis.data_matches.contains(&var) => {
+            let mut sources = Vec::new();
+            if analysis.accessors.contains(&match_.subject) {
+                sources.push(match_.subject);
+            }
+            for arm in &match_.arms {
+                analysis.sources(&arm.body, &mut sources);
+            }
+            let sources = join(sources, ", ");
+            out.line(format!("const {binder} = $.memo([{sources}], () => {{"));
+            out.nest(|out| {
+                write_match(out, program, analysis, binding, match_, false);
+                out.line(format!("return {var};"));
+            });
+            out.line("});");
+        }
         FlatOp::Match(match_) => {
             write_match(out, program, analysis, binding, match_, reactive);
         }
@@ -1195,6 +1211,181 @@ mod tests {
     }
 
     #[test]
+    fn match_in_render_code_that_gives_data() {
+        check(
+            FlatProgramBuilder::new()
+                .render_function(
+                    "Label",
+                    [("on", Ty::Bool), ("name", Ty::String)],
+                    Ty::Html,
+                    |t| {
+                        let label = t.match_(t.param("on"), |m| {
+                            m.arm(Pat::True, |t, _| {
+                                t.string_concat([t.str("on "), t.param("name")])
+                            });
+                            m.arm(Pat::False, |t, _| t.str("off"));
+                        });
+                        t.escape(label)
+                    },
+                )
+                .entrypoint("Test", [("on", Ty::Bool), ("name", Ty::String)], |t| {
+                    t.call("Label", [t.param("on"), t.param("name")])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                render fn Label@f0(
+                  on@v0: Bool,
+                  name@v1: String,
+                ) -> Html {
+                  let v5: String = match v0 {
+                    true => {
+                      let v2: String = "on "
+                      let v3: String = string_concat(v2, v1)
+                      v3
+                    }
+                    false => {
+                      let v4: String = "off"
+                      v4
+                    }
+                  }
+                  let v6: Html = escape(v5)
+                  v6
+                }
+                entrypoint Test@e0(
+                  on@v7: Bool,
+                  name@v8: String,
+                ) -> Html {
+                  let v9: Html = f0(v7, v8)
+                  v9
+                }
+
+                -- js --
+                // @flow strict
+                /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: declare var $: Runtime; */
+                function f0(v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
+                  const v5 /*: Tracked<string> */ = $.memo([v0, v1], () => {
+                    const v5s /*: boolean */ = $.read(v0);
+                    let v5 /*: string */;
+                    if (v5s) {
+                      const v2 /*: string */ = "on ";
+                      const v3 /*: string */ = ("" + v2 + $.read(v1));
+                      v5 = v3;
+                    } else {
+                      const v4 /*: string */ = "off";
+                      v5 = v4;
+                    }
+                    return v5;
+                  });
+                  const v6 /*: Html */ = $.dynText(v5);
+                  return v6;
+                }
+                function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
+                  const v7 /*: boolean */ = args["on"];
+                  const v8 /*: string */ = args["name"];
+                  const v9 /*: Html */ = $.call(() => f0($.constant(v7), $.constant(v8)));
+                  return v9;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn match_in_render_code_that_applies_a_render_closure_it_binds() {
+        check(
+            FlatProgramBuilder::new()
+                .render_function(
+                    "Count",
+                    [("count", Ty::option(Ty::render_function([], Ty::Int)))],
+                    Ty::Html,
+                    |t| {
+                        let count = t.match_(t.param("count"), |m| {
+                            m.arm(Pat::some(Pat::bind("f")), |t, b| {
+                                t.apply(b.binding("f"), [])
+                            });
+                            m.arm(Pat::None, |t, _| t.int(0));
+                        });
+                        t.escape(t.int_to_string(count))
+                    },
+                )
+                .entrypoint("Test", [], |t| {
+                    let one = t.render_lambda([], |t, _| t.int(1));
+                    t.call("Count", [t.some(one)])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                render fn Count@f0(
+                  count@v0: Option[render () -> Int],
+                ) -> Html {
+                  let v4: Int = match v0 {
+                    Some(v1: render () -> Int) => {
+                      let v2: Int = v1()
+                      v2
+                    }
+                    None => {
+                      let v3: Int = 0
+                      v3
+                    }
+                  }
+                  let v5: String = int_to_string(v4)
+                  let v6: Html = escape(v5)
+                  v6
+                }
+                render lambda l0[]() -> Int {
+                  let v7: Int = 1
+                  v7
+                }
+                entrypoint Test@e0() -> Html {
+                  let v8: render () -> Int = l0[]
+                  let v9: Option[render () -> Int] = Some(v8)
+                  let v10: Html = f0(v9)
+                  v10
+                }
+
+                -- js --
+                // @flow strict
+                /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: declare var $: Runtime; */
+                function f0(v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
+                  const v4a0 = (b /*: Tracked<[RenderFn<[], Tracked<number>>]> */) /*: Tracked<number> */ => {
+                    const v1 /*: Tracked<RenderFn<[], Tracked<number>>> */ = $.memo([b], () => $.read(b)[0]);
+                    const v2 /*: Tracked<number> */ = $.renderValue(v1);
+                    return v2;
+                  };
+                  const v4a1 = (b /*: Tracked<[]> */) /*: Tracked<number> */ => {
+                    const v3 /*: number */ = 0;
+                    return $.constant(v3);
+                  };
+                  const v4 /*: Tracked<number> */ = $.matchValue([v0], () => {
+                    const v4s /*: Option<RenderFn<[], Tracked<number>>> */ = $.read(v0);
+                    return (
+                      v4s._tag === "None" ? $.arm(1, v4a1, []) :
+                      $.arm(0, v4a0, [v4s.value])
+                    );
+                  });
+                  const v5 /*: Tracked<string> */ = $.memo([v4], () => String($.read(v4)));
+                  const v6 /*: Html */ = $.dynText(v5);
+                  return v6;
+                }
+                function l0(captures /*: Tracked<[]> */) /*: Tracked<number> */ {
+                  const v7 /*: number */ = 1;
+                  return $.constant(v7);
+                }
+                function entry(args /*: {} */) /*: Html */ {
+                  const v8 /*: RenderFn<[], Tracked<number>> */ = $.renderClosure(0, l0, []);
+                  const v9 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v8});
+                  const v10 /*: Html */ = $.call(() => f0($.constant(v9)));
+                  return v10;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn keyed_loop_whose_key_captures_a_tracked_value() {
         check(
             FlatProgramBuilder::new()
@@ -1984,22 +2175,22 @@ mod tests {
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
                 mount                     647        40624       260         +379      +24392          +129          +45
-                create 10 rows           3661       219651      1153        +2029     +128176          +673         +252
+                create 10 rows           2901       175571      1032        +1488      +96296          +493         +192
                 update every 10th row     147         7479        24           +8        +584            +2           +1
-                select row 2              168         8837        26          +14       +1000            +5           +1
-                create 100 rows         34413      2078542     10819       +18308    +1158040         +6082        +2321
-                update every 10th row     364        17348        25           +0       +1880            +0           +0
-                select row 2              159         8237        28           +8       +1520            +2           +1
-                clear                     197        10301        23       -20302    -1275552         -6742        -2571
+                select row 2              124         6365        17           +8        +400            +2           +1
+                create 100 rows         26819      1638142      9619       +13452     +872440         +4464        +1781
+                update every 10th row     364        17348        27           +0       +2120            +0           +0
+                select row 2              124         6365        20           +8        +400            +2           +1
+                clear                     197        10301        23       -14901     -957832         -4942        -1971
 
                 computation            checked clean  marked  run  run unchanged
                 mount                              0       0    9              0
-                create 10 rows                     1      11   93              2
+                create 10 rows                     1      11   83              2
                 update every 10th row             13      32   19             13
-                select row 2                      27      44   17              9
-                create 100 rows                    0      32  812              1
+                select row 2                      18      34   16              9
+                create 100 rows                    0      32  712              1
                 update every 10th row             95     212  117             94
-                select row 2                     297     404  107            100
+                select row 2                     198     304  106            100
                 clear                              0     212   11              2
 
                 dom                    attribute written  node created  node inserted  node read  node removed  text written
@@ -2016,10 +2207,10 @@ mod tests {
                 mount                       0             0
                 create 10 rows              1             0
                 update every 10th row      11             0
-                select row 2               20             0
+                select row 2               10             0
                 create 100 rows            11            10
                 update every 10th row     101             0
-                select row 2              200             0
+                select row 2              100             0
                 clear                     101           100
             "#]],
         );

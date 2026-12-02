@@ -2007,6 +2007,47 @@ fn state_of_a_closure_in_an_option_starts_over_when_the_option_holds_another_lam
 }
 
 #[test]
+fn a_match_that_gives_data_applies_a_render_closure_it_binds() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (on, set_on) = state!(true);
+                let toggle = mut fn() { set_on(fn(curr) { !curr }) };
+                let counter = match on {
+                  true => Some(render fn() -> Int {
+                    let (count, _) = state!(1);
+                    count
+                  }),
+                  false => None,
+                };
+                let count = match counter {
+                  Some(f) => f(),
+                  None => 0,
+                };
+                <>
+                  <button on:click={toggle}>toggle</button>
+                  <p>{count.to_string()}</p>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>toggle</button>
+            <p@e2>1</p>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <p@e2>0</p>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <p@e2>1</p>
+        "#]],
+    );
+}
+
+#[test]
 fn each_call_of_a_render_fn_that_returns_a_state_has_a_state_of_its_own() {
     check(
         indoc! {r#"

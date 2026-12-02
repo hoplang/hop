@@ -149,6 +149,8 @@ class Computation/*:: <T> */ {
       }
     }
     if (this.state === DIRTY) {
+      const sources = this.sources;
+      for (let i = 0; i < sources.length; i++) sources[i].refresh();
       COUNT("computation run");
       const value = this.fn();
       if (value !== this.value) {

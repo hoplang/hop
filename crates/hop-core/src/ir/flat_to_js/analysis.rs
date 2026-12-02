@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatFor, FlatOp, FlatProgram};
+use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatFor, FlatMatchArm, FlatOp, FlatProgram};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::function_id::FunctionId;
 use crate::ir::value_id::ValueId;
@@ -11,6 +11,7 @@ pub struct Analysis {
     pub statics: HashSet<ValueId>,
     pub render_closures: HashSet<ValueId>,
     pub data_types: HashMap<ValueId, FlatDataType>,
+    pub data_matches: HashSet<ValueId>,
     render_functions: HashSet<FunctionId>,
 }
 
@@ -76,14 +77,21 @@ impl Analysis {
             match &binding.op {
                 FlatOp::Match(match_) => {
                     let fixed = reactive && !self.accessors.contains(&match_.subject);
+                    let data = reactive
+                        && !fixed
+                        && matches!(binding.binder.typ, FlatType::Data(_))
+                        && (match_.arms.iter()).all(|arm| self.only_data(arm));
+                    if data {
+                        self.data_matches.insert(binding.binder.var);
+                    }
                     for arm in &match_.arms {
                         (arm.pattern).for_each_binding(&mut |binder| {
                             if fixed {
                                 self.statics.insert(binder.var);
                             }
-                            self.bind_data(binder.var, &binder.typ, reactive && !fixed);
+                            self.bind_data(binder.var, &binder.typ, reactive && !fixed && !data);
                         });
-                        self.block(&arm.body, reactive);
+                        self.block(&arm.body, reactive && !data);
                     }
                 }
                 FlatOp::Cell(initial) => self.block(initial, false),
@@ -116,6 +124,54 @@ impl Analysis {
             }
             self.bind(binding.binder.var, &binding.binder.typ, reactive);
         }
+    }
+
+    fn only_data(&self, arm: &FlatMatchArm) -> bool {
+        let data = |typ: &FlatDataType| {
+            !matches!(typ, FlatDataType::Function(signature)
+                if signature.modifier == IrModifier::Render)
+        };
+        let mut binds_data = true;
+        (arm.pattern).for_each_binding(&mut |binder| binds_data &= data(&binder.typ));
+        binds_data
+            && (arm.body.bindings.iter()).all(|binding| {
+                let FlatType::Data(typ) = &binding.binder.typ else {
+                    return false;
+                };
+                data(typ)
+                    && match &binding.op {
+                        FlatOp::Data(_) | FlatOp::Lambda(..) => true,
+                        FlatOp::Call(id, _) => !self.render_functions.contains(id),
+                        FlatOp::Apply(closure, _) => !self.render_closures.contains(closure),
+                        FlatOp::Match(match_) => {
+                            (match_.arms.iter()).all(|arm| self.only_data(arm))
+                        }
+                        FlatOp::Cell(_)
+                        | FlatOp::AssertEq(..)
+                        | FlatOp::HtmlText(_)
+                        | FlatOp::HtmlEscape(_)
+                        | FlatOp::HtmlConcat(_)
+                        | FlatOp::HtmlElement(_)
+                        | FlatOp::HtmlFor(_) => false,
+                    }
+            })
+    }
+
+    pub fn sources(&self, block: &FlatBlock, out: &mut Vec<ValueId>) {
+        let note = |out: &mut Vec<ValueId>, var: ValueId| {
+            if self.accessors.contains(&var) && !out.contains(&var) {
+                out.push(var);
+            }
+        };
+        for binding in &block.bindings {
+            binding.op.for_each_operand(&mut |var| note(out, var));
+            if let FlatOp::Match(match_) = &binding.op {
+                for arm in &match_.arms {
+                    self.sources(&arm.body, out);
+                }
+            }
+        }
+        note(out, block.result);
     }
 
     pub fn static_loop(&self, for_: &FlatFor) -> bool {
