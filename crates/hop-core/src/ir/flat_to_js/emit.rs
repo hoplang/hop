@@ -26,7 +26,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
     );
     out.line("/*:: declare var $: Runtime; */");
     types::write_declarations(program, &mut out);
-    for (index, (root, element)) in analysis.templates.iter().enumerate() {
+    for (index, (root, element)) in analysis.templates.roots.iter().enumerate() {
         out.line(format!(
             "const t{index} /*: () => DomElement */ = $.template({});",
             template::shape(&analysis, *root, element)
@@ -173,7 +173,7 @@ fn value_json(value: &Value<'_>, out: &mut String) {
 }
 
 pub(super) fn read(analysis: &Analysis, var: ValueId) -> String {
-    if analysis.accessors.contains(&var) {
+    if analysis.reactivity.accessors.contains(&var) {
         format!("$.read({var})")
     } else {
         format!("{var}")
@@ -181,7 +181,7 @@ pub(super) fn read(analysis: &Analysis, var: ValueId) -> String {
 }
 
 pub(super) fn tracked(analysis: &Analysis, var: ValueId) -> String {
-    if analysis.statics.contains(&var) {
+    if analysis.reactivity.statics.contains(&var) {
         format!("$.constant({var})")
     } else {
         format!("{var}")
@@ -217,12 +217,12 @@ fn write_binding(
     let html = binding.binder.typ == FlatType::Html;
     let mut sources = Vec::new();
     binding.op.for_each_operand(&mut |operand| {
-        if analysis.accessors.contains(&operand) && !sources.contains(&operand) {
+        if analysis.reactivity.accessors.contains(&operand) && !sources.contains(&operand) {
             sources.push(operand);
         }
     });
     let reactive_binder =
-        reactive && !analysis.statics.contains(&var) && !(html && sources.is_empty());
+        reactive && !analysis.reactivity.statics.contains(&var) && !(html && sources.is_empty());
     let sources = join(sources, ", ");
     let lift = |code: String| match (reactive_binder, html) {
         (true, true) => format!("$.show($.memo([{sources}], () => {code}))"),
@@ -253,7 +253,7 @@ fn write_binding(
             };
             out.line(format!("const {binder} = {code};"));
         }
-        FlatOp::Lambda(id, captures) if analysis.render_closures.contains(&var) => {
+        FlatOp::Lambda(id, captures) if analysis.types.render_closures.contains(&var) => {
             let captures = join(captures.iter().map(|c| read(analysis, *c)), ", ");
             let code = format!("$.renderClosure({}, {id}, [{captures}])", id.index());
             out.line(format!("const {binder} = {};", lift(code)));
@@ -292,7 +292,9 @@ fn write_binding(
             out.nest(|out| write_block(out, program, analysis, &lambda.body, false, "return"));
             out.line(tail);
         }
-        FlatOp::Apply(closure, args) if reactive && analysis.render_closures.contains(closure) => {
+        FlatOp::Apply(closure, args)
+            if reactive && analysis.types.render_closures.contains(closure) =>
+        {
             let args: String = (args.iter())
                 .map(|arg| format!(", {}", tracked(analysis, *arg)))
                 .collect();
@@ -305,13 +307,13 @@ fn write_binding(
             let code = format!("{}({args})", read(analysis, *closure));
             out.line(format!("const {binder} = {};", lift(code)));
         }
-        FlatOp::Match(match_) if reactive && analysis.data_matches.contains(&var) => {
+        FlatOp::Match(match_) if reactive && analysis.reactivity.data_matches.contains(&var) => {
             let mut sources = Vec::new();
-            if analysis.accessors.contains(&match_.subject) {
+            if analysis.reactivity.accessors.contains(&match_.subject) {
                 sources.push(match_.subject);
             }
             for arm in &match_.arms {
-                analysis.sources(&arm.body, &mut sources);
+                analysis.reactivity.sources(&arm.body, &mut sources);
             }
             let sources = join(sources, ", ");
             out.line(format!("const {binder} = $.memo([{sources}], () => {{"));
@@ -334,14 +336,14 @@ fn write_binding(
         | FlatOp::HtmlEscape(_)
         | FlatOp::HtmlConcat(_)
         | FlatOp::HtmlElement(_)
-            if analysis.templated.contains_key(&var) => {}
+            if analysis.templates.parts.contains_key(&var) => {}
         FlatOp::HtmlText(text) => {
             out.line(format!(
                 "const {var} /*: DomText */ = $.text({});",
                 js_string(text.as_str())
             ));
         }
-        FlatOp::HtmlEscape(string) if reactive && !analysis.statics.contains(string) => {
+        FlatOp::HtmlEscape(string) if reactive && !analysis.reactivity.statics.contains(string) => {
             out.line(format!("const {var} /*: DomText */ = $.dynText({string});"));
         }
         FlatOp::HtmlEscape(string) => {
@@ -355,7 +357,7 @@ fn write_binding(
             out.line(format!("const {binder} = [{}];", join(parts, ", ")));
         }
         FlatOp::HtmlElement(element) => template::write(out, analysis, var, element),
-        FlatOp::HtmlFor(for_) if analysis.static_loop(for_) => {
+        FlatOp::HtmlFor(for_) if analysis.reactivity.static_loop(for_) => {
             let item = match &for_.var {
                 Some(binder) => binder.var.to_string(),
                 None => "_".to_string(),
@@ -371,7 +373,7 @@ fn write_binding(
         }
         FlatOp::HtmlFor(for_) => {
             let (item, plain) = match &for_.var {
-                Some(binder) if analysis.statics.contains(&binder.var) => (
+                Some(binder) if analysis.reactivity.statics.contains(&binder.var) => (
                     format!("{}s", binder.var),
                     Some(format!(
                         "const {} /*: {} */ = $.read({}s);",
@@ -408,10 +410,10 @@ fn write_match(
     let IrBinder { var, typ } = &binding.binder;
     let result = types::value(typ, reactive);
     let patterns: Vec<_> = match_.arms.iter().map(|arm| arm.pattern.clone()).collect();
-    let subject_type = analysis.data_types[&match_.subject].clone();
+    let subject_type = analysis.types.data[&match_.subject].clone();
     let subject_annotation = types::data(&subject_type);
     let decision = compile_decision_tree(&program.types, &patterns, subject_type);
-    let accessor = analysis.accessors.contains(&match_.subject);
+    let accessor = analysis.reactivity.accessors.contains(&match_.subject);
     let tracked_arms = reactive && accessor;
     let subject = format!("{var}s");
     let bind_subject = |out: &mut Printer| {

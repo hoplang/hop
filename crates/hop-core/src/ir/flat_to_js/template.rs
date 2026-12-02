@@ -44,7 +44,7 @@ pub fn write(out: &mut Printer, analysis: &Analysis, root: ValueId, element: &Fl
     let builder = Builder::new(analysis, root, element);
     out.line(format!(
         "const {root} /*: DomElement */ = t{}();",
-        analysis.template_indices[&root]
+        analysis.templates.indices[&root]
     ));
     let mut walked = vec![false; builder.nodes.len()];
     walked[0] = true;
@@ -113,11 +113,11 @@ impl<'a> Builder<'a> {
                     let value = value.as_ref().map_or("", |value| value.as_str());
                     attributes.push((name, value.to_string()));
                 }
-                FlatAttribute::Value(value) => match self.analysis.literals.get(value) {
+                FlatAttribute::Value(value) => match self.analysis.templates.literals.get(value) {
                     Some(IrDataOp::StringLiteral(text)) => {
                         attributes.push((name, text.as_str().to_string()));
                     }
-                    _ if self.analysis.accessors.contains(value) => {
+                    _ if self.analysis.reactivity.accessors.contains(value) => {
                         let node = self.name(index);
                         (self.fills).push(format!("$.attrValue({node}, {quoted}, {value});"));
                     }
@@ -126,13 +126,14 @@ impl<'a> Builder<'a> {
                         (self.fills).push(format!("{node}.setAttribute({quoted}, {value});"));
                     }
                 },
-                FlatAttribute::Presence(value) => match self.analysis.literals.get(value) {
+                FlatAttribute::Presence(value) => match self.analysis.templates.literals.get(value)
+                {
                     Some(IrDataOp::BoolLiteral(present)) => {
                         if *present {
                             attributes.push((name, String::new()));
                         }
                     }
-                    _ if self.analysis.accessors.contains(value) => {
+                    _ if self.analysis.reactivity.accessors.contains(value) => {
                         let node = self.name(index);
                         (self.fills).push(format!("$.attrPresence({node}, {quoted}, {value});"));
                     }
@@ -157,22 +158,22 @@ impl<'a> Builder<'a> {
         let mut parts = Vec::new();
         let mut pending = vec![children];
         while let Some(var) = pending.pop() {
-            match self.analysis.templated.get(&var) {
+            match self.analysis.templates.parts.get(&var) {
                 Some(FlatOp::HtmlConcat(concatenated)) => pending.extend(concatenated.iter().rev()),
                 Some(_) => parts.push(Part::Node(var)),
                 None => parts.push(Part::Hole(var)),
             }
         }
         if let [Part::Node(only)] = parts.as_slice()
-            && let FlatOp::HtmlEscape(string) = &self.analysis.templated[only]
+            && let FlatOp::HtmlEscape(string) = &self.analysis.templates.parts[only]
             && !matches!(
-                self.analysis.literals.get(string),
+                self.analysis.templates.literals.get(string),
                 Some(IrDataOp::StringLiteral(_))
             )
         {
             let node = self.name(index);
             self.fills
-                .push(match self.analysis.accessors.contains(string) {
+                .push(match self.analysis.reactivity.accessors.contains(string) {
                     true => format!("$.content({node}, {string});"),
                     false => format!("{node}.textContent = {};", read(self.analysis, *string)),
                 });
@@ -198,7 +199,7 @@ impl<'a> Builder<'a> {
     }
 
     fn html(&mut self, var: ValueId, parent: usize) {
-        match &self.analysis.templated[&var] {
+        match &self.analysis.templates.parts[&var] {
             FlatOp::HtmlText(text) => {
                 self.node(
                     Shape::Text(text.as_str().to_string()),
@@ -206,7 +207,7 @@ impl<'a> Builder<'a> {
                     Some(var),
                 );
             }
-            FlatOp::HtmlEscape(string) => match self.analysis.literals.get(string) {
+            FlatOp::HtmlEscape(string) => match self.analysis.templates.literals.get(string) {
                 Some(IrDataOp::StringLiteral(text)) => {
                     let text = text.as_str().to_string();
                     self.node(Shape::Text(text), Some(parent), Some(var));
@@ -214,7 +215,7 @@ impl<'a> Builder<'a> {
                 _ => {
                     let index = self.node(Shape::Text(String::new()), Some(parent), Some(var));
                     let node = self.name(index);
-                    match self.analysis.accessors.contains(string) {
+                    match self.analysis.reactivity.accessors.contains(string) {
                         true => self.fills.push(format!("$.bindText({node}, {string});")),
                         false => {
                             let value = read(self.analysis, *string);

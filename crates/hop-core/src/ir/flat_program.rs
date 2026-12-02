@@ -216,6 +216,32 @@ impl FlatPattern {
     }
 }
 
+impl FlatBlock {
+    pub fn for_each_block(&self, f: &mut impl FnMut(&FlatBlock)) {
+        f(self);
+        for binding in &self.bindings {
+            match &binding.op {
+                FlatOp::Match(match_) => {
+                    for arm in &match_.arms {
+                        arm.body.for_each_block(f);
+                    }
+                }
+                FlatOp::Cell(initial) => initial.for_each_block(f),
+                FlatOp::HtmlFor(for_) => for_.body.for_each_block(f),
+                FlatOp::Data(_)
+                | FlatOp::Call(..)
+                | FlatOp::Lambda(..)
+                | FlatOp::Apply(..)
+                | FlatOp::AssertEq(..)
+                | FlatOp::HtmlText(_)
+                | FlatOp::HtmlEscape(_)
+                | FlatOp::HtmlConcat(_)
+                | FlatOp::HtmlElement(_) => {}
+            }
+        }
+    }
+}
+
 impl FlatOp {
     pub fn for_each_operand(&self, f: &mut impl FnMut(ValueId)) {
         match self {
