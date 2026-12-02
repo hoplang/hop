@@ -6,6 +6,7 @@ use crate::ir::value_id::ValueId;
 use super::analysis::Analysis;
 use super::emit::{js_string, read};
 use super::printer::Printer;
+use super::types;
 
 enum Shape {
     Element(String, Vec<(String, String)>),
@@ -53,7 +54,9 @@ pub fn write(out: &mut Printer, analysis: &Analysis, root: ValueId, element: &Fl
         }
     }
     for fill in &builder.fills {
-        out.line(fill);
+        for line in fill.lines() {
+            out.line(line);
+        }
     }
 }
 
@@ -95,6 +98,22 @@ impl<'a> Builder<'a> {
         index
     }
 
+    fn sink(&mut self, value: ValueId, write: impl Fn(&str) -> String) {
+        let analysis = self.analysis;
+        if !analysis.folds.is_folded(value) {
+            let write = write(&format!("$.read({value})"));
+            self.fills
+                .push(format!("$.effect([{value}], () => {{ {write}; }});"));
+            return;
+        }
+        let sources = join(analysis.reactivity.sources(value), ", ");
+        let typ = types::data(analysis.types.data_type(value));
+        let write = write("next");
+        self.fills.push(format!(
+            "$.effect([{sources}], (last /*: {typ} | void */) => {{\n  const next = {value}();\n  if (next !== last) {write};\n  return next;\n}});"
+        ));
+    }
+
     fn name(&mut self, index: usize) -> String {
         self.nodes[index].named = true;
         self.nodes[index].name.clone()
@@ -119,7 +138,9 @@ impl<'a> Builder<'a> {
                     }
                     None if analysis.reactivity.is_tracked(*value) => {
                         let node = self.name(index);
-                        (self.fills).push(format!("$.attrValue({node}, {quoted}, {value});"));
+                        self.sink(*value, |data| {
+                            format!("{node}.setAttribute({quoted}, {data})")
+                        });
                     }
                     _ => {
                         let node = self.name(index);
@@ -134,7 +155,9 @@ impl<'a> Builder<'a> {
                     }
                     None if analysis.reactivity.is_tracked(*value) => {
                         let node = self.name(index);
-                        (self.fills).push(format!("$.attrPresence({node}, {quoted}, {value});"));
+                        self.sink(*value, |present| {
+                            format!("{node}.toggleAttribute({quoted}, {present})")
+                        });
                     }
                     _ => {
                         let node = self.name(index);
@@ -167,11 +190,13 @@ impl<'a> Builder<'a> {
             && analysis.templates.string_literal(*string).is_none()
         {
             let node = self.name(index);
-            self.fills
-                .push(match analysis.reactivity.is_tracked(*string) {
-                    true => format!("$.content({node}, {string});"),
-                    false => format!("{node}.textContent = {};", read(self.analysis, *string)),
-                });
+            match analysis.reactivity.is_tracked(*string) {
+                true => self.sink(*string, |data| format!("$.setContent({node}, {data})")),
+                false => {
+                    let data = read(analysis, *string);
+                    self.fills.push(format!("{node}.textContent = {data};"));
+                }
+            }
             return;
         }
         if let [Part::Hole(html)] = parts.as_slice() {
@@ -212,7 +237,7 @@ impl<'a> Builder<'a> {
                     let index = self.node(Shape::Text(String::new()), Some(parent), Some(var));
                     let node = self.name(index);
                     match analysis.reactivity.is_tracked(*string) {
-                        true => self.fills.push(format!("$.bindText({node}, {string});")),
+                        true => self.sink(*string, |data| format!("{node}.data = {data}")),
                         false => {
                             let value = read(self.analysis, *string);
                             self.fills.push(format!("{node}.data = {value};"));

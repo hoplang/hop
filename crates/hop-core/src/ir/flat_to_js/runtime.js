@@ -132,7 +132,7 @@ class Signal/*:: <T> */ {
 
 class Computation/*:: <T> */ {
   /*:: readonly */ sources /*: ReadonlyArray<Observable<unknown>> */;
-  /*:: readonly */ fn /*: () => T */;
+  /*:: readonly */ fn /*: (last: T | void) => T */;
   /*:: readonly */ effect /*: boolean */;
   value /*: T */;
   state /*: ComputationState */ = DIRTY;
@@ -140,7 +140,7 @@ class Computation/*:: <T> */ {
   deadObserverCount /*: number */ = 0;
   /*:: readonly */ id /*: number */ = nextId++;
 
-  constructor(sources /*: ReadonlyArray<Observable<unknown>> */, fn /*: () => T */, effect /*: boolean */) {
+  constructor(sources /*: ReadonlyArray<Observable<unknown>> */, fn /*: (last: T | void) => T */, effect /*: boolean */) {
     ASSERT(currentScope !== null, "a computation is created outside a scope");
     this.sources = sources;
     this.fn = fn;
@@ -166,7 +166,7 @@ class Computation/*:: <T> */ {
       const sources = this.sources;
       for (let i = 0; i < sources.length; i++) sources[i].refresh();
       COUNT("computation run");
-      const value = this.fn();
+      const value = this.fn(this.value);
       if (value !== this.value) {
         this.value = value;
         const observers = this.observers;
@@ -213,7 +213,7 @@ function mark(node /*: Observer */, state /*: typeof CHECK | typeof DIRTY */) /*
   for (let i = 0; i < observers.length; i++) mark(observers[i], CHECK);
 }
 
-function effect/*:: <T> */(sources /*: ReadonlyArray<Observable<unknown>> */, fn /*: () => T */) /*: Computation<T> */ {
+function effect/*:: <T> */(sources /*: ReadonlyArray<Tracked<unknown>> */, fn /*: (last: T | void) => T */) /*: Computation<T> */ {
   const node = new Computation(sources, fn, true);
   node.update();
   return node;
@@ -421,16 +421,6 @@ function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Track
   return memo([value], () => [read(value), setter]);
 }
 
-function attrValue(node /*: DomElement */, name /*: string */, value /*: Tracked<string> */) /*: void */ {
-  effect([value], () => node.setAttribute(name, read(value)));
-}
-
-function attrPresence(node /*: DomElement */, name /*: string */, present /*: Tracked<boolean> */) /*: void */ {
-  effect([present], () => {
-    node.toggleAttribute(name, read(present));
-  });
-}
-
 const clickHandler /*: symbol */ = Symbol();
 
 function template(shape /*: ElementShape */) /*: () => DomElement */ {
@@ -483,31 +473,10 @@ function text(data /*: string */) /*: DomText */ {
   return document.createTextNode(data);
 }
 
-function dynText(data /*: Tracked<string> */) /*: DomText */ {
-  const node = document.createTextNode("");
-  bindText(node, data);
-  return node;
-}
-
-function content(node /*: DomElement */, data /*: Tracked<string> */) /*: void */ {
-  let text /*: DomText | null */ = null;
-  effect([data], () => {
-    const value = read(data);
-    if (text !== null) {
-      text.data = value;
-      return;
-    }
-    node.textContent = value;
-    const child = node.firstChild;
-    ASSERT(child === null || child instanceof Text, "the content of an element is a text");
-    text = child;
-  });
-}
-
-function bindText(node /*: DomText */, data /*: Tracked<string> */) /*: void */ {
-  effect([data], () => {
-    node.data = read(data);
-  });
+function setContent(node /*: DomElement */, data /*: string */) /*: void */ {
+  const child = node.firstChild;
+  if (child instanceof Text) child.data = data;
+  else node.textContent = data;
 }
 
 class Region {
@@ -692,6 +661,7 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
 const $ = {
   read,
   memo,
+  effect,
   constant,
   arm,
   match,
@@ -702,8 +672,6 @@ const $ = {
   renderClosure,
   call,
   cell,
-  attrValue,
-  attrPresence,
   template,
   child,
   next,
@@ -711,13 +679,11 @@ const $ = {
   Text,
   Comment,
   click,
-  bindText,
-  content,
   fill,
   insert,
   show,
   text,
-  dynText,
+  setContent,
   range,
   arrayGet,
   floatToInt,

@@ -216,16 +216,19 @@ fn write_binding(
     let var = binding.binder.var;
     let html = binding.binder.typ == FlatType::Html;
     let computation = analysis.reactivity.computation(var);
+    let folded = analysis.folds.is_folded(var);
     let sources = || join(analysis.reactivity.sources(var), ", ");
     let lift = |code: String| match computation {
         Some(Computation::Show) => format!("$.show($.memo([{}], () => {code}))", sources()),
+        Some(Computation::Memo) if folded => format!("() => {code}"),
         Some(Computation::Memo) => format!("$.memo([{}], () => {code})", sources()),
         None => code,
     };
-    let binder = format!(
-        "{var} /*: {} */",
-        types::value(&binding.binder.typ, analysis.reactivity.is_tracked(var))
-    );
+    let annotation = match &binding.binder.typ {
+        FlatType::Data(typ) if folded => format!("() => {}", types::data(typ)),
+        typ => types::value(typ, analysis.reactivity.is_tracked(var)),
+    };
+    let binder = format!("{var} /*: {annotation} */");
     match &binding.op {
         FlatOp::Data(op) => {
             out.line(format!("const {binder} = {};", lift(data_op(analysis, op))));
@@ -296,12 +299,15 @@ fn write_binding(
             out.line(format!("const {binder} = {};", lift(code)));
         }
         FlatOp::Match(match_) if analysis.reactivity.match_kind(var) == MatchKind::Data => {
-            out.line(format!("const {binder} = $.memo([{}], () => {{", sources()));
+            match folded {
+                true => out.line(format!("const {binder} = () => {{")),
+                false => out.line(format!("const {binder} = $.memo([{}], () => {{", sources())),
+            }
             out.nest(|out| {
                 write_match(out, program, analysis, binding, match_, false);
                 out.line(format!("return {var};"));
             });
-            out.line("});");
+            out.line(if folded { "};" } else { "});" });
         }
         FlatOp::Match(match_) => {
             write_match(out, program, analysis, binding, match_, reactive);
@@ -324,7 +330,10 @@ fn write_binding(
             ));
         }
         FlatOp::HtmlEscape(string) if reactive && analysis.reactivity.is_tracked(*string) => {
-            out.line(format!("const {var} /*: DomText */ = $.dynText({string});"));
+            out.line(format!("const {var} /*: DomText */ = $.text(\"\");"));
+            out.line(format!(
+                "$.effect([{string}], () => {{ {var}.data = $.read({string}); }});"
+            ));
         }
         FlatOp::HtmlEscape(string) => {
             let string = read(analysis, *string);
@@ -1139,7 +1148,7 @@ mod tests {
                 const t0 /*: () => DomElement */ = $.template(["p", [], []]);
                 function f0(v0 /*: Tracked<string> */) /*: Html */ {
                   const v2 /*: DomElement */ = t0();
-                  $.content(v2, v0);
+                  $.effect([v0], () => { $.setContent(v2, $.read(v0)); });
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
@@ -1271,7 +1280,8 @@ mod tests {
                     }
                     return v5;
                   });
-                  const v6 /*: DomText */ = $.dynText(v5);
+                  const v6 /*: DomText */ = $.text("");
+                  $.effect([v5], () => { v6.data = $.read(v5); });
                   return v6;
                 }
                 function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
@@ -1279,6 +1289,132 @@ mod tests {
                   const v8 /*: string */ = args["name"];
                   const v9 /*: Html */ = $.call(() => f0($.constant(v7), $.constant(v8)));
                   return v9;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn memos_that_only_a_sink_reads_fold_into_it() {
+        check(
+            FlatProgramBuilder::new()
+                .render_function(
+                    "Row",
+                    [("on", Ty::Bool), ("name", Ty::String)],
+                    Ty::Html,
+                    |t| {
+                        let class = t.match_(t.param("on"), |m| {
+                            m.arm(Pat::True, |t, _| t.str("danger"));
+                            m.arm(Pat::False, |t, _| t.str(""));
+                        });
+                        let hidden = t.not(t.param("on"));
+                        let label = t.string_concat([t.str("item "), t.param("name")]);
+                        let title = t.string_concat([t.str("about "), t.param("name")]);
+                        let heading = t.element("b", [], Some(t.escape(title)));
+                        t.element(
+                            "li",
+                            [
+                                t.attr_value("class", class),
+                                t.attr_presence("hidden", hidden),
+                            ],
+                            Some(t.html_concat([heading, t.escape(label)])),
+                        )
+                    },
+                )
+                .entrypoint("Test", [("on", Ty::Bool), ("name", Ty::String)], |t| {
+                    t.call("Row", [t.param("on"), t.param("name")])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                render fn Row@f0(
+                  on@v0: Bool,
+                  name@v1: String,
+                ) -> Html {
+                  let v4: String = match v0 {
+                    true => {
+                      let v2: String = "danger"
+                      v2
+                    }
+                    false => {
+                      let v3: String = ""
+                      v3
+                    }
+                  }
+                  let v5: Bool = bool_not(v0)
+                  let v6: String = "item "
+                  let v7: String = string_concat(v6, v1)
+                  let v8: String = "about "
+                  let v9: String = string_concat(v8, v1)
+                  let v10: Html = escape(v9)
+                  let v11: Html = element("b", {}, v10)
+                  let v12: Html = escape(v7)
+                  let v13: Html = concat(v11, v12)
+                  let v14: Html = element("li", {class: v4, hidden: v5}, v13)
+                  v14
+                }
+                entrypoint Test@e0(
+                  on@v15: Bool,
+                  name@v16: String,
+                ) -> Html {
+                  let v17: Html = f0(v15, v16)
+                  v17
+                }
+
+                -- js --
+                // @flow strict
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["li", [], [["b", [], []], ""]]);
+                function f0(v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
+                  const v4 /*: () => string */ = () => {
+                    const v4s /*: boolean */ = $.read(v0);
+                    let v4 /*: string */;
+                    if (v4s) {
+                      const v2 /*: string */ = "danger";
+                      v4 = v2;
+                    } else {
+                      const v3 /*: string */ = "";
+                      v4 = v3;
+                    }
+                    return v4;
+                  };
+                  const v5 /*: () => boolean */ = () => (!$.read(v0));
+                  const v6 /*: string */ = "item ";
+                  const v7 /*: () => string */ = () => ("" + v6 + $.read(v1));
+                  const v8 /*: string */ = "about ";
+                  const v9 /*: () => string */ = () => ("" + v8 + $.read(v1));
+                  const v14 /*: DomElement */ = t0();
+                  const v11 /*: DomElement */ = $.child(v14, $.Element);
+                  const v12 /*: DomText */ = $.next(v11, $.Text);
+                  $.effect([v0], (last /*: string | void */) => {
+                    const next = v4();
+                    if (next !== last) v14.setAttribute("class", next);
+                    return next;
+                  });
+                  $.effect([v0], (last /*: boolean | void */) => {
+                    const next = v5();
+                    if (next !== last) v14.toggleAttribute("hidden", next);
+                    return next;
+                  });
+                  $.effect([v1], (last /*: string | void */) => {
+                    const next = v9();
+                    if (next !== last) $.setContent(v11, next);
+                    return next;
+                  });
+                  $.effect([v1], (last /*: string | void */) => {
+                    const next = v7();
+                    if (next !== last) v12.data = next;
+                    return next;
+                  });
+                  return v14;
+                }
+                function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
+                  const v15 /*: boolean */ = args["on"];
+                  const v16 /*: string */ = args["name"];
+                  const v17 /*: Html */ = $.call(() => f0($.constant(v15), $.constant(v16)));
+                  return v17;
                 }
             "#]],
         );
@@ -1360,7 +1496,8 @@ mod tests {
                     );
                   });
                   const v5 /*: Tracked<string> */ = $.memo([v4], () => String($.read(v4)));
-                  const v6 /*: DomText */ = $.dynText(v5);
+                  const v6 /*: DomText */ = $.text("");
+                  $.effect([v5], () => { v6.data = $.read(v5); });
                   return v6;
                 }
                 function l0(captures /*: Tracked<[]> */) /*: Tracked<number> */ {
@@ -1606,7 +1743,7 @@ mod tests {
                   const v7 /*: string */ = String(v6);
                   const v16 /*: Html */ = $.loop(v3, null, (v13) => {
                     const v15 /*: DomElement */ = t1();
-                    $.content(v15, v13);
+                    $.effect([v13], () => { $.setContent(v15, $.read(v13)); });
                     return v15;
                   });
                   const v18 /*: Fn<[], Readonly<[]>> */ = () /*: Readonly<[]> */ => {
@@ -1622,10 +1759,10 @@ mod tests {
                   const v22n7 /*: DomComment */ = $.next(v12, $.Comment);
                   const v22n8 /*: DomComment */ = $.next(v22n7, $.Comment);
                   const v20 /*: DomElement */ = $.next(v22n8, $.Element);
-                  $.attrValue(v22, "title", v0);
-                  $.attrPresence(v22, "hidden", v1);
+                  $.effect([v0], () => { v22.setAttribute("title", $.read(v0)); });
+                  $.effect([v1], () => { v22.toggleAttribute("hidden", $.read(v1)); });
                   v8.data = v7;
-                  $.bindText(v9, v2);
+                  $.effect([v2], () => { v9.data = $.read(v2); });
                   $.insert(v22, v22n7, v22n8, v16);
                   $.click(v20, v18);
                   return v22;
@@ -1747,7 +1884,7 @@ mod tests {
                     return v0;
                   });
                   const v2 /*: Tracked<number> */ = $.memo([v1], () => $.read(v1)[0]);
-                  const v3 /*: Tracked<string> */ = $.memo([v2], () => String($.read(v2)));
+                  const v3 /*: () => string */ = () => String($.read(v2));
                   const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo([v1], () => ((v11 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => () /*: Readonly<[]> */ => {
                     const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
                       const v6 /*: number */ = 1;
@@ -1760,7 +1897,11 @@ mod tests {
                   })($.read(v1)));
                   const v13 /*: DomElement */ = t0();
                   $.click(v13, v12);
-                  $.content(v13, v3);
+                  $.effect([v2], (last /*: string | void */) => {
+                    const next = v3();
+                    if (next !== last) $.setContent(v13, next);
+                    return next;
+                  });
                   return v13;
                 }
             "#]],
@@ -1826,7 +1967,7 @@ mod tests {
                     return v0;
                   });
                   const v2 /*: Tracked<number> */ = $.memo([v1], () => $.read(v1)[0]);
-                  const v3 /*: Tracked<string> */ = $.memo([v2], () => String($.read(v2)));
+                  const v3 /*: () => string */ = () => String($.read(v2));
                   const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
                   const v12 /*: Fn<[], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
                     const v9 /*: Fn<[number], number> */ = (v6 /*: number */) /*: number */ => {
@@ -1839,7 +1980,11 @@ mod tests {
                   })(v5);
                   const v13 /*: DomElement */ = t0();
                   $.click(v13, v12);
-                  $.content(v13, v3);
+                  $.effect([v2], (last /*: string | void */) => {
+                    const next = v3();
+                    if (next !== last) $.setContent(v13, next);
+                    return next;
+                  });
                   return v13;
                 }
             "#]],
@@ -1883,7 +2028,7 @@ mod tests {
                 function l0(captures /*: Tracked<[string]> */) /*: Html */ {
                   const v3 /*: Tracked<string> */ = $.memo([captures], () => $.read(captures)[0]);
                   const v2 /*: DomElement */ = t0();
-                  $.content(v2, v3);
+                  $.effect([v3], () => { $.setContent(v2, $.read(v3)); });
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
@@ -2444,31 +2589,31 @@ mod tests {
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
                 mount                     627        41024       251         +323      +20528          +109          +45
-                create 10 rows           1910       125891       791        +1184      +77048          +381         +130
+                create 10 rows           1670       109491       651        +1004      +65288          +321          +90
                 update every 10th row      63         3975        23           +0        +200            +0           +0
                 select row 2               41         2957        16           +0          +0            +0           +0
-                create 100 rows         17992      1181534      7179       +10596     +686160         +3413        +1210
+                create 100 rows         15592      1017534      5779        +9346     +607360         +2983         +850
                 update every 10th row     289        14260        26           +0       +2120            +0           +0
                 select row 2               41         2957        19           +0          +0            +0           +0
-                clear                      68         4381        20       -11743     -754856         -3780        -1340
+                clear                      68         4381        20       -10313     -664296         -3290         -940
 
                 computation            checked clean  marked  run  run unchanged
                 mount                              0       0   10              0
-                create 10 rows                     1       9   60              2
-                update every 10th row             13      30   17             12
-                select row 2                      18      32   14              9
-                create 100 rows                    0      30  510              0
-                update every 10th row             94     210  116             93
-                select row 2                     198     302  104             99
-                clear                              0     210    9              1
+                create 10 rows                     1       9   40              2
+                update every 10th row              4      20   16              3
+                select row 2                       9      22   13              9
+                create 100 rows                    0      20  310              0
+                update every 10th row              4     110  106              3
+                select row 2                      99     202  103             99
+                clear                              0     110    9              1
 
                 dom                    attribute written  content written  element cleared  node cloned  node created  node inserted  node read  text written
                 mount                                  0                0                0            1            13             13          6             0
                 create 10 rows                        12               20                0           10             4             13         44             0
-                update every 10th row                  0                0                0            0             0              0          2             1
+                update every 10th row                  0                0                0            0             0              0          3             1
                 select row 2                           1                0                0            0             0              0          6             0
                 create 100 rows                      100              200                1          100             0            100        414             0
-                update every 10th row                  0                0                0            0             0              0          2            10
+                update every 10th row                  0                0                0            0             0              0         12            10
                 select row 2                           1                0                0            0             0              0          6             0
                 clear                                  0                0                1            0             0              0          4             0
 
@@ -2510,16 +2655,16 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount    7295       532723      4168        +4179     +296808         +1427         +407
+                mount    6095       450323      3567        +3279     +240008         +1127         +207
                 bump      143         7317        33           +5       +2600            +2           +0
 
                 computation  marked  run
-                mount             0  202
-                bump            202  202
+                mount             0  102
+                bump            102  102
 
                 dom    attribute written  content written  node cloned  node created  node inserted  node read  text written
                 mount                  1              200          101             9            108        302             0
-                bump                   0                0            0             0              0          2           100
+                bump                   0                0            0             0              0        102           100
 
                 effect  queued
                 mount        0
