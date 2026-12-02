@@ -2259,11 +2259,11 @@ mod tests {
             ],
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount                     593        37552       249         +337      +21960          +117          +44
-                create 10 rows           2415       148035       861        +1244      +80824          +412         +151
+                mount                     569        36720       242         +337      +21960          +117          +44
+                create 10 rows           2295       143875       851        +1244      +80824          +412         +151
                 update every 10th row      91         5463        23           +4        +392            +1           +0
                 select row 2               70         4501        16           +5        +256            +1           +0
-                create 100 rows         22463      1380926      7918       +11238     +731048         +3723        +1410
+                create 100 rows         21263      1339326      7818       +11238     +731048         +3723        +1410
                 update every 10th row     309        15292        26           +0       +2120            +0           +0
                 select row 2               70         4501        19           +5        +256            +1           +0
                 clear                     141         8285        22       -12449     -801256         -4121        -1560
@@ -2326,7 +2326,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount    9540       609611      4254        +4098     +290520         +1434         +411
+                mount    8628       577995      4139        +4098     +290520         +1434         +411
                 bump      184         9805        32          +17       +3280            +7           +0
 
                 computation  marked  run

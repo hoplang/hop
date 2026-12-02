@@ -431,10 +431,7 @@ function elem(
 ) /*: DomElement */ {
   const node = document.createElement(tag);
   for (let i = 0; i < attributes.length; i++) attributes[i](node);
-  if (children) {
-    const nodes = flatten(children);
-    for (let i = 0; i < nodes.length; i++) node.appendChild(nodes[i]);
-  }
+  if (children) append(node, children);
   if (onClick) clicks.set(node, onClick);
   return node;
 }
@@ -461,6 +458,15 @@ class Region {
   /*:: readonly */ start /*: DomComment */ = document.createComment("");
   /*:: readonly */ end /*: DomComment */ = document.createComment("");
   html /*: Html */ = [];
+}
+
+function append(parent /*: DomElement */, html /*: Html */) /*: void */ {
+  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) append(parent, html[i]);
+  else if (html instanceof Region) {
+    parent.appendChild(html.start);
+    append(parent, html.html);
+    parent.appendChild(html.end);
+  } else parent.appendChild(html);
 }
 
 function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<DomNode> */ {
@@ -570,8 +576,7 @@ function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted
   const result = within(root, entry);
   const region = new Region();
   region.html = result;
-  const nodes = flatten(region);
-  for (let i = 0; i < nodes.length; i++) container.appendChild(nodes[i]);
+  append(container, region);
   const onClick = (event /*: DomEvent */) => {
     ASSERT(event.target instanceof Node, "a click has no target node");
     dispatchClick(container, event.target);
