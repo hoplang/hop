@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatFor, FlatMatchArm, FlatOp, FlatProgram};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::function_id::FunctionId;
+use crate::ir::lambda_id::LambdaId;
 use crate::ir::value_id::ValueId;
 
 #[derive(Default)]
@@ -13,6 +14,8 @@ pub struct Analysis {
     pub data_types: HashMap<ValueId, FlatDataType>,
     pub data_matches: HashSet<ValueId>,
     render_functions: HashSet<FunctionId>,
+    identity_lambdas: HashSet<LambdaId>,
+    injective_keys: HashSet<ValueId>,
 }
 
 pub fn analyze(program: &FlatProgram) -> Analysis {
@@ -20,6 +23,14 @@ pub fn analyze(program: &FlatProgram) -> Analysis {
         render_functions: (program.functions.iter())
             .filter(|function| function.modifier == IrModifier::Render)
             .map(|function| function.function.id)
+            .collect(),
+        identity_lambdas: (program.lambdas.iter())
+            .filter(|lambda| {
+                lambda.body.bindings.is_empty()
+                    && matches!(lambda.parameters.as_slice(), [parameter]
+                        if parameter.var == lambda.body.result)
+            })
+            .map(|lambda| lambda.id)
             .collect(),
         ..Analysis::default()
     };
@@ -74,6 +85,11 @@ impl Analysis {
 
     fn block(&mut self, block: &FlatBlock, reactive: bool) {
         for binding in &block.bindings {
+            if let FlatOp::Lambda(id, _) = &binding.op
+                && self.identity_lambdas.contains(id)
+            {
+                self.injective_keys.insert(binding.binder.var);
+            }
             match &binding.op {
                 FlatOp::Match(match_) => {
                     let fixed = reactive && !self.accessors.contains(&match_.subject);
@@ -96,7 +112,8 @@ impl Analysis {
                 }
                 FlatOp::Cell(initial) => self.block(initial, false),
                 FlatOp::HtmlFor(for_) => {
-                    let fixed = self.static_loop(for_);
+                    let fixed = self.static_loop(for_)
+                        || (for_.key).is_some_and(|key| self.injective_keys.contains(&key));
                     if let Some(binder) = &for_.var {
                         if fixed {
                             self.statics.insert(binder.var);

@@ -373,9 +373,18 @@ fn write_binding(
             out.line("});");
         }
         FlatOp::HtmlFor(for_) => {
-            let item = match &for_.var {
-                Some(binder) => binder.var.to_string(),
-                None => "_".to_string(),
+            let (item, plain) = match &for_.var {
+                Some(binder) if analysis.statics.contains(&binder.var) => (
+                    format!("{}s", binder.var),
+                    Some(format!(
+                        "const {} /*: {} */ = $.read({}s);",
+                        binder.var,
+                        types::data(&binder.typ),
+                        binder.var
+                    )),
+                ),
+                Some(binder) => (binder.var.to_string(), None),
+                None => ("_".to_string(), None),
             };
             let key = (for_.key).map_or("null".to_string(), |key| tracked(analysis, key));
             out.line(format!(
@@ -383,6 +392,7 @@ fn write_binding(
                 tracked(analysis, for_.array)
             ));
             out.nest(|out| {
+                plain.iter().for_each(|line| out.line(line));
                 write_block(out, program, analysis, &for_.body, true, "return");
             });
             out.line("});");
@@ -1454,6 +1464,76 @@ mod tests {
     }
 
     #[test]
+    fn keyed_loop_whose_items_are_their_own_keys() {
+        check(
+            FlatProgramBuilder::new()
+                .render_function("Items", [("ids", Ty::array(Ty::Int))], Ty::Html, |t| {
+                    let items = t
+                        .html_for_keyed(t.param("ids"), |_, id| id)
+                        .body(|t, id| t.element("li", [], Some(t.escape(t.int_to_string(id)))));
+                    t.element("ul", [], Some(items))
+                })
+                .entrypoint("Test", [("ids", Ty::array(Ty::Int))], |t| {
+                    t.call("Items", [t.param("ids")])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                render fn Items@f0(
+                  ids@v0: Array[Int],
+                ) -> Html {
+                  let v2: (Int) -> Int = l0[]
+                  let v7: Html = for v3: Int in v0 key v2 {
+                    let v4: String = int_to_string(v3)
+                    let v5: Html = escape(v4)
+                    let v6: Html = element("li", {}, v5)
+                    v6
+                  }
+                  let v8: Html = element("ul", {}, v7)
+                  v8
+                }
+                lambda l0[](
+                  v1: Int,
+                ) -> Int {
+                  v1
+                }
+                entrypoint Test@e0(
+                  ids@v9: Array[Int],
+                ) -> Html {
+                  let v10: Html = f0(v9)
+                  v10
+                }
+
+                -- js --
+                // @flow strict
+                /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: declare var $: Runtime; */
+                function f0(v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
+                  const v2 /*: Fn<[number], number> */ = $.closure(l0, []);
+                  const v7 /*: Html */ = $.loop(v0, $.constant(v2), (v3s) => {
+                    const v3 /*: number */ = $.read(v3s);
+                    const v4 /*: string */ = String(v3);
+                    const v5 /*: Html */ = $.text(v4);
+                    const v6 /*: Html */ = $.elem("li", [], v5, null);
+                    return v6;
+                  });
+                  const v8 /*: Html */ = $.elem("ul", [], v7, null);
+                  return v8;
+                }
+                function l0(captures /*: [] */, v1 /*: number */) /*: number */ {
+                  return v1;
+                }
+                function entry(args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
+                  const v9 /*: ReadonlyArray<number> */ = args["ids"];
+                  const v10 /*: Html */ = $.call(() => f0($.constant(v9)));
+                  return v10;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn loop_over_array() {
         check(
             FlatProgramBuilder::new()
@@ -2175,30 +2255,30 @@ mod tests {
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
                 mount                     647        40624       260         +379      +24392          +129          +45
-                create 10 rows           2901       175571      1032        +1488      +96296          +493         +192
+                create 10 rows           2581       154771       872        +1248      +81096          +413         +152
                 update every 10th row     147         7479        24           +8        +584            +2           +1
                 select row 2              124         6365        17           +8        +400            +2           +1
-                create 100 rows         26819      1638142      9619       +13452     +872440         +4464        +1781
+                create 100 rows         23619      1430142      8019       +11242     +732040         +3724        +1411
                 update every 10th row     364        17348        27           +0       +2120            +0           +0
                 select row 2              124         6365        20           +8        +400            +2           +1
-                clear                     197        10301        23       -14901     -957832         -4942        -1971
+                clear                     197        10301        23       -12451     -802232         -4122        -1561
 
                 computation            checked clean  marked  run  run unchanged
                 mount                              0       0    9              0
-                create 10 rows                     1      11   83              2
+                create 10 rows                     1      11   63              2
                 update every 10th row             13      32   19             13
                 select row 2                      18      34   16              9
-                create 100 rows                    0      32  712              1
+                create 100 rows                    0      32  512              1
                 update every 10th row             95     212  117             94
                 select row 2                     198     304  106            100
                 clear                              0     212   11              2
 
                 dom                    attribute written  node created  node inserted  node read  node removed  text written
                 mount                                  0            15             15          1             0             0
-                create 10 rows                        30            60             60         17             0            20
+                create 10 rows                        30            60             60         17             0            10
                 update every 10th row                  0             0              0          2             0             1
                 select row 2                           1             0              0          6             0             0
-                create 100 rows                      300           600            600        117            10           200
+                create 100 rows                      300           600            600        117            10           100
                 update every 10th row                  0             0              0          2             0            10
                 select row 2                           1             0              0          6             0             0
                 clear                                  0             0              0        107           100             0
