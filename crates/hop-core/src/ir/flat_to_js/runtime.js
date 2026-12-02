@@ -44,8 +44,8 @@ type Value =
   | Option<Value>
   | ReadonlyArray<Value>
   | { readonly [key: string]: Value }
-  | Fn<empty, Pure>
-  | RenderFn<empty, Reactive>;
+  | Fn<empty, PureValue>
+  | RenderFn<empty, ReactiveValue>;
 type StorableValue =
   | string
   | number
@@ -53,19 +53,19 @@ type StorableValue =
   | Option<StorableValue>
   | ReadonlyArray<StorableValue>
   | { readonly [key: string]: StorableValue };
-interface Readable<out T> {
+interface Observable<out T> {
   readonly value: T;
   readonly observers: Array<Observer>;
   deadObserverCount: number;
   refresh(): void;
 }
-export opaque type Tracked<out T> = Readable<T>;
+export opaque type Tracked<out T> = Observable<T>;
 type ComputationState = 0 | 1 | 2 | 3;
-interface Observer extends Readable<unknown> {
+interface Observer extends Observable<unknown> {
   state: ComputationState;
   readonly effect: boolean;
   readonly id: number;
-  readonly sources: ReadonlyArray<Readable<unknown>>;
+  readonly sources: ReadonlyArray<Observable<unknown>>;
   update(): void;
 }
 export type Scope = {
@@ -74,11 +74,11 @@ export type Scope = {
   readonly nodes: Array<Observer>,
 };
 type Key = string | number;
-type Pure = Value | Html;
-type Reactive = Tracked<Value> | Html;
-export opaque type Arm<out R extends Reactive> = Readonly<[number, (data: Tracked<any>) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
-export type Fn<in P extends ReadonlyArray<Pure>, out R extends Pure> = (...args: P) => R;
-export opaque type RenderFn<in P extends ReadonlyArray<Reactive>, out R extends Reactive> = Readonly<
+type PureValue = Value | Html;
+type ReactiveValue = Tracked<Value> | Html;
+export opaque type Arm<out R extends ReactiveValue> = Readonly<[number, (data: Tracked<any>) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
+export type Fn<in P extends ReadonlyArray<PureValue>, out R extends PureValue> = (...args: P) => R;
+export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R extends ReactiveValue> = Readonly<
   [number, (captures: Tracked<any>, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
@@ -118,7 +118,7 @@ class Signal/*:: <T> */ {
 }
 
 class Computation/*:: <T> */ {
-  /*:: readonly */ sources /*: ReadonlyArray<Readable<unknown>> */;
+  /*:: readonly */ sources /*: ReadonlyArray<Observable<unknown>> */;
   /*:: readonly */ fn /*: () => T */;
   /*:: readonly */ effect /*: boolean */;
   value /*: T */;
@@ -127,7 +127,7 @@ class Computation/*:: <T> */ {
   deadObserverCount /*: number */ = 0;
   /*:: readonly */ id /*: number */ = nextId++;
 
-  constructor(sources /*: ReadonlyArray<Readable<unknown>> */, fn /*: () => T */, effect /*: boolean */) {
+  constructor(sources /*: ReadonlyArray<Observable<unknown>> */, fn /*: () => T */, effect /*: boolean */) {
     ASSERT(currentScope !== null, "a computation is created outside a scope");
     this.sources = sources;
     this.fn = fn;
@@ -200,7 +200,7 @@ function mark(node /*: Observer */, state /*: typeof CHECK | typeof DIRTY */) /*
   for (let i = 0; i < observers.length; i++) mark(observers[i], CHECK);
 }
 
-function effect/*:: <T> */(sources /*: ReadonlyArray<Readable<unknown>> */, fn /*: () => T */) /*: Computation<T> */ {
+function effect/*:: <T> */(sources /*: ReadonlyArray<Observable<unknown>> */, fn /*: () => T */) /*: Computation<T> */ {
   const node = new Computation(sources, fn, true);
   node.update();
   return node;
@@ -271,7 +271,7 @@ function constant/*:: <T> */(value /*: T */) /*: Tracked<T> */ {
   return signal(value);
 }
 
-function arm/*:: <D extends ReadonlyArray<Value>, R extends Reactive> */(index /*: number */, make /*: (data: Tracked<D>) => R */, data /*: D */) /*: Arm<R> */ {
+function arm/*:: <D extends ReadonlyArray<Value>, R extends ReactiveValue> */(index /*: number */, make /*: (data: Tracked<D>) => R */, data /*: D */) /*: Arm<R> */ {
   return [index, make, data];
 }
 
@@ -288,7 +288,7 @@ function matchValue/*:: <V extends Value> */(
   return keepValue(sources, select, (make, data) => make(data));
 }
 
-function render/*:: <P extends ReadonlyArray<Reactive>> */(
+function render/*:: <P extends ReadonlyArray<ReactiveValue>> */(
   closure /*: Tracked<RenderFn<P, Html>> */,
   ...args /*: P */
 ) /*: Region */ {
@@ -297,7 +297,7 @@ function render/*:: <P extends ReadonlyArray<Reactive>> */(
   return region;
 }
 
-function renderValue/*:: <P extends ReadonlyArray<Reactive>, V extends Value> */(
+function renderValue/*:: <P extends ReadonlyArray<ReactiveValue>, V extends Value> */(
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
 ) /*: Tracked<V> */ {
@@ -309,7 +309,7 @@ function keepValue/*:: <K, D, V> */(
   select /*: () => Readonly<[number, K, D]> */,
   make /*: (key: K, data: Tracked<D>) => Tracked<V> */,
 ) /*: Tracked<V> */ {
-  const followed /*: Array<Readable<unknown>> */ = [];
+  const followed /*: Array<Observable<unknown>> */ = [];
   const kept /*: Computation<Tracked<V>> */ = keep(sources, select, make, (result) => {
     if (followed.length === 0 || result === followed[1]) return;
     ASSERT(kept.observers.length === 1, "keep has an observer other than its follower");
@@ -387,7 +387,7 @@ function loop/*:: <T extends Value> */(
   return region;
 }
 
-function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyArray<Reactive>, R extends Reactive> */(
+function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyArray<ReactiveValue>, R extends ReactiveValue> */(
   lambda /*: number */,
   fn /*: (captures: Tracked<C>, ...args: P) => R */,
   captures /*: C */,
@@ -395,7 +395,7 @@ function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyAr
   return [lambda, fn, captures];
 }
 
-function call/*:: <R extends Reactive> */(call /*: () => R */) /*: R */ {
+function call/*:: <R extends ReactiveValue> */(call /*: () => R */) /*: R */ {
   return within(enter(currentScope), call);
 }
 
