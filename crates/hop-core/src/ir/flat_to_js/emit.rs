@@ -2296,14 +2296,14 @@ mod tests {
             ],
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount                     535        35408       246         +338      +22088          +117          +44
-                create 10 rows           1816       121915       835        +1236      +80344          +408         +151
+                mount                     525        34992       245         +329      +21648          +116          +44
+                create 10 rows           1793       120675       834        +1214      +78960          +407         +151
                 update every 10th row      71         4431        23           +4        +392            +1           +0
                 select row 2               50         3469        16           +5        +256            +1           +0
-                create 100 rows         17199      1159246      7787       +11240     +731168         +3724        +1410
+                create 100 rows         16999      1148846      7784       +11060     +719472         +3724        +1410
                 update every 10th row     289        14260        26           +0       +2120            +0           +0
                 select row 2               50         3469        19           +5        +256            +1           +0
-                clear                      76         4837        20       -12449     -801256         -4121        -1560
+                clear                      76         4837        20       -12249     -789256         -4121        -1560
 
                 computation            checked clean  marked  run  run unchanged
                 mount                              0       0    9              0
@@ -2363,8 +2363,8 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount    6414       485499      4141        +4098     +290520         +1434         +411
-                bump      155         8173        32          +11       +2920            +4           +0
+                mount    6410       485395      4141        +4095     +290488         +1433         +411
+                bump      152         7973        32           +9       +2800            +3           +0
 
                 computation  marked  run
                 mount             0  202

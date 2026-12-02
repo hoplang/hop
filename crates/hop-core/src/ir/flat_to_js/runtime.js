@@ -11,6 +11,7 @@ declare class DomNode extends DomEventTarget {
   readonly firstChild: DomNode | null;
   insertBefore(node: DomNode, before: DomNode | null): DomNode;
   removeChild(child: DomNode): DomNode;
+  [key: symbol]: Tracked<Fn<[], Unit>> | void;
 }
 declare class DomText extends DomNode {
   data: string;
@@ -418,11 +419,11 @@ function attrPresence(node /*: DomElement */, name /*: string */, present /*: Tr
   });
 }
 
-const clicks /*: WeakMap<DomNode, Tracked<Fn<[], Unit>>> */ = new WeakMap();
+const clickHandler /*: symbol */ = Symbol();
 
 function elem(tag /*: string */, onClick /*: Tracked<Fn<[], Unit>> | null */) /*: DomElement */ {
   const node = document.createElement(tag);
-  if (onClick) clicks.set(node, onClick);
+  if (onClick) node[clickHandler] = onClick;
   return node;
 }
 
@@ -596,7 +597,7 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
   const handlers /*: Array<Fn<[], Unit>> */ = [];
   for (let node /*: DomNode | null */ = target; node !== container; node = node.parentNode) {
     ASSERT(node !== null, "a click target is outside the container");
-    const click = clicks.get(node);
+    const click = node[clickHandler];
     if (click) handlers.push(read(click));
   }
   for (const handler of handlers) handler();
