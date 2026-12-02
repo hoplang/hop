@@ -6,7 +6,7 @@ mod types;
 use crate::ir::flat_program::{FlatBlock, FlatProgram};
 use crate::ir::flat_type::IrModifier;
 
-pub use reactivity::Reactivity;
+pub use reactivity::{LoopKind, MatchKind, Reactivity};
 pub use templates::Templates;
 pub use types::Types;
 

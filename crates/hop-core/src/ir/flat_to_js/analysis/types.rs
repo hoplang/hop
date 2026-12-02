@@ -9,9 +9,23 @@ use super::for_each_block;
 
 #[derive(Default)]
 pub struct Types {
-    pub render_functions: HashSet<FunctionId>,
-    pub render_closures: HashSet<ValueId>,
-    pub data: HashMap<ValueId, FlatDataType>,
+    render_functions: HashSet<FunctionId>,
+    render_closures: HashSet<ValueId>,
+    data: HashMap<ValueId, FlatDataType>,
+}
+
+impl Types {
+    pub fn is_render_function(&self, id: FunctionId) -> bool {
+        self.render_functions.contains(&id)
+    }
+
+    pub fn is_render_closure(&self, var: ValueId) -> bool {
+        self.render_closures.contains(&var)
+    }
+
+    pub fn data_type(&self, var: ValueId) -> &FlatDataType {
+        &self.data[&var]
+    }
 }
 
 pub fn analyze(program: &FlatProgram) -> Types {

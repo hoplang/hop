@@ -1,7 +1,6 @@
 use crate::display::join;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::FlatOp;
-use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::value_id::ValueId;
 
 use super::analysis::Analysis;
@@ -44,7 +43,7 @@ pub fn write(out: &mut Printer, analysis: &Analysis, root: ValueId, element: &Fl
     let builder = Builder::new(analysis, root, element);
     out.line(format!(
         "const {root} /*: DomElement */ = t{}();",
-        analysis.templates.indices[&root]
+        analysis.templates.index(root)
     ));
     let mut walked = vec![false; builder.nodes.len()];
     walked[0] = true;
@@ -102,6 +101,7 @@ impl<'a> Builder<'a> {
     }
 
     fn element(&mut self, var: ValueId, element: &FlatHtmlElement, parent: Option<usize>) {
+        let analysis = self.analysis;
         let tag = element.element.as_str().to_string();
         let index = self.node(Shape::Element(tag, Vec::new()), parent, Some(var));
         let mut attributes = Vec::new();
@@ -113,11 +113,11 @@ impl<'a> Builder<'a> {
                     let value = value.as_ref().map_or("", |value| value.as_str());
                     attributes.push((name, value.to_string()));
                 }
-                FlatAttribute::Value(value) => match self.analysis.templates.literals.get(value) {
-                    Some(IrDataOp::StringLiteral(text)) => {
+                FlatAttribute::Value(value) => match analysis.templates.string_literal(*value) {
+                    Some(text) => {
                         attributes.push((name, text.as_str().to_string()));
                     }
-                    _ if self.analysis.reactivity.accessors.contains(value) => {
+                    None if analysis.reactivity.is_tracked(*value) => {
                         let node = self.name(index);
                         (self.fills).push(format!("$.attrValue({node}, {quoted}, {value});"));
                     }
@@ -126,14 +126,13 @@ impl<'a> Builder<'a> {
                         (self.fills).push(format!("{node}.setAttribute({quoted}, {value});"));
                     }
                 },
-                FlatAttribute::Presence(value) => match self.analysis.templates.literals.get(value)
-                {
-                    Some(IrDataOp::BoolLiteral(present)) => {
-                        if *present {
+                FlatAttribute::Presence(value) => match analysis.templates.bool_literal(*value) {
+                    Some(present) => {
+                        if present {
                             attributes.push((name, String::new()));
                         }
                     }
-                    _ if self.analysis.reactivity.accessors.contains(value) => {
+                    None if analysis.reactivity.is_tracked(*value) => {
                         let node = self.name(index);
                         (self.fills).push(format!("$.attrPresence({node}, {quoted}, {value});"));
                     }
@@ -157,22 +156,19 @@ impl<'a> Builder<'a> {
         let mut parts = Vec::new();
         let mut pending = vec![children];
         while let Some(var) = pending.pop() {
-            match self.analysis.templates.parts.get(&var) {
+            match analysis.templates.part(var) {
                 Some(FlatOp::HtmlConcat(concatenated)) => pending.extend(concatenated.iter().rev()),
                 Some(_) => parts.push(Part::Node(var)),
                 None => parts.push(Part::Hole(var)),
             }
         }
         if let [Part::Node(only)] = parts.as_slice()
-            && let FlatOp::HtmlEscape(string) = &self.analysis.templates.parts[only]
-            && !matches!(
-                self.analysis.templates.literals.get(string),
-                Some(IrDataOp::StringLiteral(_))
-            )
+            && let Some(FlatOp::HtmlEscape(string)) = analysis.templates.part(*only)
+            && analysis.templates.string_literal(*string).is_none()
         {
             let node = self.name(index);
             self.fills
-                .push(match self.analysis.reactivity.accessors.contains(string) {
+                .push(match analysis.reactivity.is_tracked(*string) {
                     true => format!("$.content({node}, {string});"),
                     false => format!("{node}.textContent = {};", read(self.analysis, *string)),
                 });
@@ -198,23 +194,24 @@ impl<'a> Builder<'a> {
     }
 
     fn html(&mut self, var: ValueId, parent: usize) {
-        match &self.analysis.templates.parts[&var] {
-            FlatOp::HtmlText(text) => {
+        let analysis = self.analysis;
+        match analysis.templates.part(var) {
+            Some(FlatOp::HtmlText(text)) => {
                 self.node(
                     Shape::Text(text.as_str().to_string()),
                     Some(parent),
                     Some(var),
                 );
             }
-            FlatOp::HtmlEscape(string) => match self.analysis.templates.literals.get(string) {
-                Some(IrDataOp::StringLiteral(text)) => {
+            Some(FlatOp::HtmlEscape(string)) => match analysis.templates.string_literal(*string) {
+                Some(text) => {
                     let text = text.as_str().to_string();
                     self.node(Shape::Text(text), Some(parent), Some(var));
                 }
-                _ => {
+                None => {
                     let index = self.node(Shape::Text(String::new()), Some(parent), Some(var));
                     let node = self.name(index);
-                    match self.analysis.reactivity.accessors.contains(string) {
+                    match analysis.reactivity.is_tracked(*string) {
                         true => self.fills.push(format!("$.bindText({node}, {string});")),
                         false => {
                             let value = read(self.analysis, *string);
@@ -223,7 +220,7 @@ impl<'a> Builder<'a> {
                     }
                 }
             },
-            FlatOp::HtmlElement(element) => self.element(var, element, Some(parent)),
+            Some(FlatOp::HtmlElement(element)) => self.element(var, element, Some(parent)),
             _ => unreachable!("a template holds texts and elements"),
         }
     }

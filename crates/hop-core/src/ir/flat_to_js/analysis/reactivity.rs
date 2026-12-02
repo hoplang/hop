@@ -1,17 +1,68 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatFor, FlatMatchArm, FlatOp, FlatProgram};
+use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatMatchArm, FlatOp, FlatProgram};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::value_id::ValueId;
 
 use super::types::Types;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MatchKind {
+    Plain,
+    Data,
+    Fixed,
+    Tracked,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LoopKind {
+    Static,
+    StaticItems,
+    TrackedItems,
+}
+
 #[derive(Default)]
 pub struct Reactivity {
-    pub accessors: HashSet<ValueId>,
-    pub statics: HashSet<ValueId>,
-    pub data_matches: HashSet<ValueId>,
+    tracked: HashSet<ValueId>,
+    statics: HashSet<ValueId>,
+    matches: HashMap<ValueId, MatchKind>,
+    loops: HashMap<ValueId, LoopKind>,
+}
+
+impl Reactivity {
+    pub fn is_tracked(&self, var: ValueId) -> bool {
+        self.tracked.contains(&var)
+    }
+
+    pub fn is_static(&self, var: ValueId) -> bool {
+        self.statics.contains(&var)
+    }
+
+    pub fn match_kind(&self, var: ValueId) -> MatchKind {
+        self.matches[&var]
+    }
+
+    pub fn loop_kind(&self, var: ValueId) -> LoopKind {
+        self.loops[&var]
+    }
+
+    pub fn sources(&self, block: &FlatBlock, out: &mut Vec<ValueId>) {
+        let note = |out: &mut Vec<ValueId>, var: ValueId| {
+            if self.is_tracked(var) && !out.contains(&var) {
+                out.push(var);
+            }
+        };
+        for binding in &block.bindings {
+            binding.op.for_each_operand(&mut |var| note(out, var));
+            if let FlatOp::Match(match_) = &binding.op {
+                for arm in &match_.arms {
+                    self.sources(&arm.body, out);
+                }
+            }
+        }
+        note(out, block.result);
+    }
 }
 
 pub fn analyze(
@@ -51,30 +102,6 @@ pub fn analyze(
     pass.reactivity
 }
 
-impl Reactivity {
-    pub fn sources(&self, block: &FlatBlock, out: &mut Vec<ValueId>) {
-        let note = |out: &mut Vec<ValueId>, var: ValueId| {
-            if self.accessors.contains(&var) && !out.contains(&var) {
-                out.push(var);
-            }
-        };
-        for binding in &block.bindings {
-            binding.op.for_each_operand(&mut |var| note(out, var));
-            if let FlatOp::Match(match_) = &binding.op {
-                for arm in &match_.arms {
-                    self.sources(&arm.body, out);
-                }
-            }
-        }
-        note(out, block.result);
-    }
-
-    pub fn static_loop(&self, for_: &FlatFor) -> bool {
-        !self.accessors.contains(&for_.array)
-            && (for_.key).is_none_or(|key| !self.accessors.contains(&key))
-    }
-}
-
 struct Pass<'a> {
     types: &'a Types,
     injective_keys: &'a HashSet<ValueId>,
@@ -85,7 +112,7 @@ struct Pass<'a> {
 impl Pass<'_> {
     fn bind(&mut self, var: ValueId, typ: &FlatType, reactive: bool) {
         if reactive && matches!(typ, FlatType::Data(_)) {
-            self.reactivity.accessors.insert(var);
+            self.reactivity.tracked.insert(var);
         }
     }
 
@@ -93,21 +120,25 @@ impl Pass<'_> {
         for binding in &block.bindings {
             match &binding.op {
                 FlatOp::Match(match_) => {
-                    let fixed = reactive && !self.reactivity.accessors.contains(&match_.subject);
+                    let fixed = reactive && !self.reactivity.is_tracked(match_.subject);
                     let data = reactive
                         && !fixed
                         && matches!(binding.binder.typ, FlatType::Data(_))
                         && (match_.arms.iter()).all(|arm| self.only_data(arm));
-                    if data {
-                        self.reactivity.data_matches.insert(binding.binder.var);
-                    }
+                    let kind = match (reactive, fixed, data) {
+                        (false, _, _) => MatchKind::Plain,
+                        (true, _, true) => MatchKind::Data,
+                        (true, true, false) => MatchKind::Fixed,
+                        (true, false, false) => MatchKind::Tracked,
+                    };
+                    self.reactivity.matches.insert(binding.binder.var, kind);
                     for arm in &match_.arms {
                         (arm.pattern).for_each_binding(&mut |binder| {
                             if fixed {
                                 self.reactivity.statics.insert(binder.var);
                             }
-                            if reactive && !fixed && !data {
-                                self.reactivity.accessors.insert(binder.var);
+                            if kind == MatchKind::Tracked {
+                                self.reactivity.tracked.insert(binder.var);
                             }
                         });
                         self.block(&arm.body, reactive && !data);
@@ -118,13 +149,21 @@ impl Pass<'_> {
                     self.block(initial, false);
                 }
                 FlatOp::HtmlFor(for_) => {
-                    let fixed = self.reactivity.static_loop(for_)
-                        || (for_.key).is_some_and(|key| self.injective_keys.contains(&key));
+                    let kind = if !self.reactivity.is_tracked(for_.array)
+                        && (for_.key).is_none_or(|key| !self.reactivity.is_tracked(key))
+                    {
+                        LoopKind::Static
+                    } else if (for_.key).is_some_and(|key| self.injective_keys.contains(&key)) {
+                        LoopKind::StaticItems
+                    } else {
+                        LoopKind::TrackedItems
+                    };
+                    self.reactivity.loops.insert(binding.binder.var, kind);
                     if let Some(binder) = &for_.var {
-                        if fixed {
-                            self.reactivity.statics.insert(binder.var);
+                        if kind == LoopKind::TrackedItems {
+                            self.reactivity.tracked.insert(binder.var);
                         } else {
-                            self.reactivity.accessors.insert(binder.var);
+                            self.reactivity.statics.insert(binder.var);
                         }
                     }
                     self.block(&for_.body, true);
@@ -170,8 +209,8 @@ impl Pass<'_> {
                 data(typ)
                     && match &binding.op {
                         FlatOp::Data(_) | FlatOp::Lambda(..) => true,
-                        FlatOp::Call(id, _) => !self.types.render_functions.contains(id),
-                        FlatOp::Apply(closure, _) => !self.types.render_closures.contains(closure),
+                        FlatOp::Call(id, _) => !self.types.is_render_function(*id),
+                        FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
                         FlatOp::Match(match_) => {
                             (match_.arms.iter()).all(|arm| self.only_data(arm))
                         }
@@ -192,13 +231,13 @@ impl Pass<'_> {
         }
         let pure = match &binding.op {
             FlatOp::Data(_) | FlatOp::Lambda(..) => true,
-            FlatOp::Call(id, _) => !self.types.render_functions.contains(id),
-            FlatOp::Apply(closure, _) => !self.types.render_closures.contains(closure),
+            FlatOp::Call(id, _) => !self.types.is_render_function(*id),
+            FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
             _ => false,
         };
         let mut constant = pure;
         (binding.op).for_each_operand(&mut |operand| {
-            constant &= !self.reactivity.accessors.contains(&operand);
+            constant &= !self.reactivity.is_tracked(operand);
         });
         constant
     }

@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::document::CheapString;
 use crate::ir::flat_html_element::FlatHtmlElement;
 use crate::ir::flat_program::{FlatOp, FlatProgram};
 use crate::ir::ir_data_op::IrDataOp;
@@ -9,10 +10,33 @@ use super::for_each_block;
 
 #[derive(Default)]
 pub struct Templates {
-    pub parts: HashMap<ValueId, FlatOp>,
-    pub roots: Vec<(ValueId, FlatHtmlElement)>,
-    pub indices: HashMap<ValueId, usize>,
-    pub literals: HashMap<ValueId, IrDataOp>,
+    parts: HashMap<ValueId, FlatOp>,
+    roots: Vec<(ValueId, FlatHtmlElement)>,
+    indices: HashMap<ValueId, usize>,
+    strings: HashMap<ValueId, CheapString>,
+    bools: HashMap<ValueId, bool>,
+}
+
+impl Templates {
+    pub fn roots(&self) -> &[(ValueId, FlatHtmlElement)] {
+        &self.roots
+    }
+
+    pub fn index(&self, root: ValueId) -> usize {
+        self.indices[&root]
+    }
+
+    pub fn part(&self, var: ValueId) -> Option<&FlatOp> {
+        self.parts.get(&var)
+    }
+
+    pub fn string_literal(&self, var: ValueId) -> Option<&CheapString> {
+        self.strings.get(&var)
+    }
+
+    pub fn bool_literal(&self, var: ValueId) -> Option<bool> {
+        self.bools.get(&var).copied()
+    }
 }
 
 pub fn analyze(program: &FlatProgram) -> Templates {
@@ -34,8 +58,11 @@ pub fn analyze(program: &FlatProgram) -> Templates {
                         consumers.insert(*part, var);
                     }
                 }
-                FlatOp::Data(op @ (IrDataOp::StringLiteral(_) | IrDataOp::BoolLiteral(_))) => {
-                    templates.literals.insert(var, op.clone());
+                FlatOp::Data(IrDataOp::StringLiteral(text)) => {
+                    templates.strings.insert(var, text.clone());
+                }
+                FlatOp::Data(IrDataOp::BoolLiteral(value)) => {
+                    templates.bools.insert(var, *value);
                 }
                 _ => {}
             }
