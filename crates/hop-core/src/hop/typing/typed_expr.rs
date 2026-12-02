@@ -232,7 +232,10 @@ pub enum TypedExpr {
     IntToFloat { value: Box<Self> },
 
     /// Int divisibility test, e.g. count.is_multiple_of(3)
-    IntIsMultipleOf { value: Box<Self>, divisor: Box<Self> },
+    IntIsMultipleOf {
+        value: Box<Self>,
+        divisor: Box<Self>,
+    },
 
     /// Concatenation of Html
     HtmlConcat { parts: Vec<Self> },

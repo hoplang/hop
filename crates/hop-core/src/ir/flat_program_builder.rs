@@ -814,7 +814,9 @@ impl<'a> FlatBlockBuilder<'a> {
             panic!();
         };
         let typ = *element_type;
-        let key = self.lambda([FlatType::Data(typ.clone())], |t, params| key_fn(t, params[0]));
+        let key = self.lambda([FlatType::Data(typ.clone())], |t, params| {
+            key_fn(t, params[0])
+        });
         let var = self.program.binder(FlatType::Data(typ.clone()));
         KeyedFor {
             builder: self,

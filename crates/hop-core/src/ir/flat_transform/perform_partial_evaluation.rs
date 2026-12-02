@@ -637,9 +637,7 @@ impl<'a> Evaluator<'a> {
                                 Some(IrDataOp::IntLiteral(value)),
                                 Some(IrDataOp::IntLiteral(divisor)),
                             ) => Some(IrDataOp::BoolLiteral(
-                                value
-                                    .unsigned_abs()
-                                    .is_multiple_of(divisor.unsigned_abs()),
+                                value.unsigned_abs().is_multiple_of(divisor.unsigned_abs()),
                             )),
                             _ => None,
                         }
