@@ -58,9 +58,9 @@ interface Readable<out T> {
   refresh(): void;
 }
 export opaque type Tracked<out T> = Readable<T>;
-type State = 0 | 1 | 2 | 3;
+type ComputationState = 0 | 1 | 2 | 3;
 interface Observer extends Readable<unknown> {
-  state: State;
+  state: ComputationState;
   readonly effect: boolean;
   readonly id: number;
   computing: boolean;
@@ -122,7 +122,7 @@ class Computation/*:: <T> */ {
   /*:: readonly */ effect /*: boolean */;
   /*:: readonly */ scope /*: Scope */;
   value /*: T */;
-  state /*: State */ = DIRTY;
+  state /*: ComputationState */ = DIRTY;
   /*:: readonly */ observers /*: Array<Observer> */ = [];
   deadObserverCount /*: number */ = 0;
   /*:: readonly */ id /*: number */ = nextId++;
