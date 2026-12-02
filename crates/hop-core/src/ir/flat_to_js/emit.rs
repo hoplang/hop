@@ -1648,7 +1648,7 @@ mod tests {
                   v8.data = v7;
                   $.bindText(v9, v2);
                   $.insert(v22, v22n7, v22n8, v16);
-                  $.click(v20, $.constant(v18));
+                  $.click(v20, v18);
                   return v22;
                 }
                 function entry(args /*: { "title": string, "hidden": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
@@ -1779,6 +1779,85 @@ mod tests {
                     const v10 /*: Readonly<[]> */ = v9(v8);
                     return v10;
                   })($.read(v1)));
+                  const v13 /*: DomElement */ = t0();
+                  $.click(v13, v12);
+                  $.content(v13, v3);
+                  return v13;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn counter_whose_handler_captures_the_setter() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [], |t| {
+                    let count = t.cell(|t| t.int(0));
+                    let shown = t.escape(t.int_to_string(t.tuple_index(count, 0)));
+                    let set_count = t.tuple_index(count, 1);
+                    let bump = t.event_handler(|t| {
+                        let increment = t.lambda([FlatType::INT], |t, params| {
+                            t.add(NumericType::Int, params[0], t.int(1))
+                        });
+                        t.apply(set_count, [increment])
+                    });
+                    t.element_on_click("button", [], bump, Some(shown))
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                lambda l0[](
+                  v6: Int,
+                ) -> Int {
+                  let v7: Int = 1
+                  let v8: Int = int_add(v6, v7)
+                  v8
+                }
+                mut lambda l1[
+                  v11: mut ((Int) -> Int) -> Tuple[],
+                ]() -> Tuple[] {
+                  let v9: (Int) -> Int = l0[]
+                  let v10: Tuple[] = v11(v9)
+                  v10
+                }
+                entrypoint Test@e0() -> Html {
+                  let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                    let v0: Int = 0
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: String = int_to_string(v2)
+                  let v4: Html = escape(v3)
+                  let v5: mut ((Int) -> Int) -> Tuple[] = tuple_index(v1, 1)
+                  let v12: mut () -> Tuple[] = l1[v5]
+                  let v13: Html = element("button", {}, v4) on_click v12
+                  v13
+                }
+
+                -- js --
+                // @flow strict
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["button", [], []]);
+                function entry(args /*: {} */) /*: Html */ {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
+                    const v0 /*: number */ = 0;
+                    return v0;
+                  });
+                  const v2 /*: Tracked<number> */ = $.memo([v1], () => $.read(v1)[0]);
+                  const v3 /*: Tracked<string> */ = $.memo([v2], () => String($.read(v2)));
+                  const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
+                  const v12 /*: Fn<[], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
+                    const v9 /*: Fn<[number], number> */ = (v6 /*: number */) /*: number */ => {
+                      const v7 /*: number */ = 1;
+                      const v8 /*: number */ = ((v6 + v7) | 0);
+                      return v8;
+                    };
+                    const v10 /*: Readonly<[]> */ = v11(v9);
+                    return v10;
+                  })(v5);
                   const v13 /*: DomElement */ = t0();
                   $.click(v13, v12);
                   $.content(v13, v3);
@@ -2385,24 +2464,24 @@ mod tests {
             ],
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount                     678        44808       293         +366      +23472          +128          +56
-                create 10 rows           1972       130883       857        +1242      +81120          +413         +151
-                update every 10th row      71         4431        23           +4        +392            +1           +0
-                select row 2               50         3469        16           +5        +256            +1           +0
-                create 100 rows         18500      1225990      7785       +11150     +726160         +3724        +1410
+                mount                     627        41024       251         +323      +20528          +109          +45
+                create 10 rows           1910       125891       791        +1184      +77048          +381         +130
+                update every 10th row      63         3975        23           +0        +200            +0           +0
+                select row 2               41         2957        16           +0          +0            +0           +0
+                create 100 rows         17992      1181534      7179       +10596     +686160         +3413        +1210
                 update every 10th row     289        14260        26           +0       +2120            +0           +0
-                select row 2               50         3469        19           +5        +256            +1           +0
-                clear                      76         4837        20       -12349     -796456         -4121        -1560
+                select row 2               41         2957        19           +0          +0            +0           +0
+                clear                      68         4381        20       -11743     -754856         -3780        -1340
 
                 computation            checked clean  marked  run  run unchanged
-                mount                              0       0    9              0
-                create 10 rows                     1      11   63              2
-                update every 10th row             13      32   19             13
-                select row 2                      18      34   16              9
-                create 100 rows                    0      32  512              1
-                update every 10th row             95     212  117             94
-                select row 2                     198     304  106            100
-                clear                              0     212   11              2
+                mount                              0       0   10              0
+                create 10 rows                     1       9   60              2
+                update every 10th row             13      30   17             12
+                select row 2                      18      32   14              9
+                create 100 rows                    0      30  510              0
+                update every 10th row             94     210  116             93
+                select row 2                     198     302  104             99
+                clear                              0     210    9              1
 
                 dom                    attribute written  content written  element cleared  node cloned  node created  node inserted  node read  text written
                 mount                                  0                0                0            1            13             13          6             0
@@ -2452,12 +2531,12 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount    7317       534219      4181        +4197     +297912         +1434         +411
-                bump      151         7773        33           +9       +2792            +3           +0
+                mount    7295       532723      4168        +4179     +296808         +1427         +407
+                bump      143         7317        33           +5       +2600            +2           +0
 
                 computation  marked  run
                 mount             0  202
-                bump            204  204
+                bump            202  202
 
                 dom    attribute written  content written  node cloned  node created  node inserted  node read  text written
                 mount                  1              200          101             9            108        302             0

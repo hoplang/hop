@@ -12,7 +12,7 @@ declare class DomNode extends DomEventTarget {
   cloneNode(deep: boolean): DomNode;
   insertBefore(node: DomNode, before: DomNode | null): DomNode;
   removeChild(child: DomNode): DomNode;
-  [key: symbol]: Tracked<Fn<[], Unit>> | void;
+  [key: symbol]: Tracked<Fn<[], Unit>> | Fn<[], Unit> | void;
 }
 declare class DomText extends DomNode {
   data: string;
@@ -469,7 +469,7 @@ function next/*:: <T> */(node /*: DomNode */, kind /*: Class<T> */) /*: T */ {
   return found;
 }
 
-function click(node /*: DomElement */, onClick /*: Tracked<Fn<[], Unit>> */) /*: void */ {
+function click(node /*: DomElement */, onClick /*: Tracked<Fn<[], Unit>> | Fn<[], Unit> */) /*: void */ {
   node[clickHandler] = onClick;
 }
 
@@ -682,7 +682,8 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
   for (let node /*: DomNode | null */ = target; node !== container; node = node.parentNode) {
     ASSERT(node !== null, "a click target is outside the container");
     const click = node[clickHandler];
-    if (click) handlers.push(read(click));
+    if (typeof click === "function") handlers.push(click);
+    else if (click) handlers.push(read(click));
   }
   for (const handler of handlers) handler();
   flush();

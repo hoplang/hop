@@ -5,7 +5,7 @@ use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::value_id::ValueId;
 
 use super::analysis::Analysis;
-use super::emit::{js_string, read, tracked};
+use super::emit::{js_string, read};
 use super::printer::Printer;
 
 enum Shape {
@@ -149,7 +149,6 @@ impl<'a> Builder<'a> {
         }
         if let Some(handler) = element.on_click {
             let node = self.name(index);
-            let handler = tracked(self.analysis, handler);
             self.fills.push(format!("$.click({node}, {handler});"));
         }
         let Some(children) = element.children else {

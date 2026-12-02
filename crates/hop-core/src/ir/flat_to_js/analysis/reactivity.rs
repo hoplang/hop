@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatFor, FlatMatchArm, FlatOp, FlatProgram};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
+use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::value_id::ValueId;
 
 use super::types::Types;
@@ -21,6 +22,7 @@ pub fn analyze(
     let mut pass = Pass {
         types,
         injective_keys,
+        cells: HashSet::new(),
         reactivity: Reactivity::default(),
     };
     for function in &program.functions {
@@ -76,6 +78,7 @@ impl Reactivity {
 struct Pass<'a> {
     types: &'a Types,
     injective_keys: &'a HashSet<ValueId>,
+    cells: HashSet<ValueId>,
     reactivity: Reactivity,
 }
 
@@ -110,7 +113,10 @@ impl Pass<'_> {
                         self.block(&arm.body, reactive && !data);
                     }
                 }
-                FlatOp::Cell(initial) => self.block(initial, false),
+                FlatOp::Cell(initial) => {
+                    self.cells.insert(binding.binder.var);
+                    self.block(initial, false);
+                }
                 FlatOp::HtmlFor(for_) => {
                     let fixed = self.reactivity.static_loop(for_)
                         || (for_.key).is_some_and(|key| self.injective_keys.contains(&key));
@@ -122,6 +128,12 @@ impl Pass<'_> {
                         }
                     }
                     self.block(&for_.body, true);
+                }
+                FlatOp::Data(IrDataOp::TupleIndex(cell, 1))
+                    if reactive && self.cells.contains(cell) =>
+                {
+                    self.reactivity.statics.insert(binding.binder.var);
+                    continue;
                 }
                 FlatOp::Data(_) | FlatOp::Call(..) | FlatOp::Lambda(..) | FlatOp::Apply(..)
                     if reactive && self.computes_constant(binding) =>
