@@ -342,6 +342,20 @@ fn write_binding(
                 or_null(element.on_click),
             ));
         }
+        FlatOp::HtmlFor(for_) if analysis.static_loop(for_) => {
+            let item = match &for_.var {
+                Some(binder) => binder.var.to_string(),
+                None => "_".to_string(),
+            };
+            out.line(format!(
+                "const {binder} = {}.map(({item}) => {{",
+                for_.array
+            ));
+            out.nest(|out| {
+                write_block(out, program, analysis, &for_.body, true, "return");
+            });
+            out.line("});");
+        }
         FlatOp::HtmlFor(for_) => {
             let item = match &for_.var {
                 Some(binder) => binder.var.to_string(),
@@ -375,33 +389,30 @@ fn write_match(
     let subject_annotation = types::data(&subject_type);
     let decision = compile_decision_tree(&program.types, &patterns, subject_type);
     let accessor = analysis.accessors.contains(&match_.subject);
-    let alias = accessor || !reactive;
-    let subject = match alias {
-        true => format!("{var}s"),
-        false => match_.subject.to_string(),
-    };
+    let tracked_arms = reactive && accessor;
+    let subject = format!("{var}s");
     let bind_subject = |out: &mut Printer| {
-        if alias {
-            let read = read(analysis, match_.subject);
-            out.line(format!(
-                "const {var}s /*: {subject_annotation} */ = {read};"
-            ));
-        }
+        let read = read(analysis, match_.subject);
+        out.line(format!(
+            "const {var}s /*: {subject_annotation} */ = {read};"
+        ));
     };
     let mut leaves = vec![0; match_.arms.len()];
     count_leaves(&decision, &mut leaves);
-    if !reactive && leaves.iter().all(|count| *count <= 1) {
+    if !tracked_arms && leaves.iter().all(|count| *count <= 1) {
         bind_subject(out);
         out.line(format!("let {var} /*: {result} */;"));
         let paths = &mut HashMap::from([(CaseVar(0), subject)]);
-        statements(out, program, analysis, binding, match_, &decision, paths);
+        statements(
+            out, program, analysis, binding, match_, &decision, paths, reactive,
+        );
         return;
     }
     let mut binders = Vec::new();
     for (index, arm) in match_.arms.iter().enumerate() {
         let mut binds = Vec::new();
         (arm.pattern).for_each_binding(&mut |binder| binds.push(binder.clone()));
-        match reactive {
+        match tracked_arms {
             true => {
                 let tuple = join(binds.iter().map(|binder| types::data(&binder.typ)), ", ");
                 out.line(format!(
@@ -425,13 +436,13 @@ fn write_match(
                     "const {var}a{index} = ({}) /*: {result} */ => {{",
                     join(parameters, ", ")
                 ));
-                out.nest(|out| write_block(out, program, analysis, &arm.body, false, "return"));
+                out.nest(|out| write_block(out, program, analysis, &arm.body, reactive, "return"));
             }
         }
         out.line("};");
         binders.push(binds.into_iter().map(|binder| binder.var).collect());
     }
-    let leaf = |arm: usize, args: String| match reactive {
+    let leaf = |arm: usize, args: String| match tracked_arms {
         true => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
         false => format!("{var}a{arm}({args})"),
     };
@@ -445,18 +456,15 @@ fn write_match(
             out.line(");");
         }
     };
-    match reactive {
+    match tracked_arms {
         true => {
             let match_fn = match typ {
                 FlatType::Html => "$.match",
                 FlatType::Data(_) => "$.matchValue",
             };
-            let sources = match accessor {
-                true => match_.subject.to_string(),
-                false => String::new(),
-            };
             out.line(format!(
-                "const {var} /*: {result} */ = {match_fn}([{sources}], () => {{"
+                "const {var} /*: {result} */ = {match_fn}([{}], () => {{",
+                match_.subject
             ));
             out.nest(|out| {
                 bind_subject(out);
@@ -508,10 +516,15 @@ fn statements(
     match_: &FlatMatch,
     decision: &Decision<IrBinder<FlatDataType>, FlatDataType>,
     paths: &mut HashMap<CaseVar, String>,
+    reactive: bool,
 ) {
     let var = binding.binder.var;
     let nested = |out: &mut Printer, decision, paths: &mut HashMap<CaseVar, String>| {
-        out.nest(|out| statements(out, program, analysis, binding, match_, decision, paths));
+        out.nest(|out| {
+            statements(
+                out, program, analysis, binding, match_, decision, paths, reactive,
+            );
+        });
     };
     match decision {
         Decision::Success(body) => {
@@ -533,7 +546,7 @@ fn statements(
                 program,
                 analysis,
                 &arm.body,
-                false,
+                reactive,
                 &format!("{var} ="),
             );
         }
@@ -543,14 +556,18 @@ fn statements(
                 let name = js_string(field.field_name.as_str());
                 paths.insert(field.var.id, format!("{path}[{name}]"));
             }
-            statements(out, program, analysis, binding, match_, &case.body, paths);
+            statements(
+                out, program, analysis, binding, match_, &case.body, paths, reactive,
+            );
         }
         Decision::SwitchTuple { variable, case } => {
             let path = paths[&variable.id].clone();
             for (index, element) in case.elements.iter().enumerate() {
                 paths.insert(element.id, format!("{path}[{index}]"));
             }
-            statements(out, program, analysis, binding, match_, &case.body, paths);
+            statements(
+                out, program, analysis, binding, match_, &case.body, paths, reactive,
+            );
         }
         Decision::SwitchBool {
             variable,
@@ -1162,20 +1179,15 @@ mod tests {
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "on": boolean } */) /*: Html */ {
                   const v0 /*: boolean */ = args["on"];
-                  const v3a0 = (b /*: Tracked<[]> */) /*: Html */ => {
+                  const v3s /*: boolean */ = v0;
+                  let v3 /*: Html */;
+                  if (v3s) {
                     const v1 /*: Html */ = $.text("on");
-                    return v1;
-                  };
-                  const v3a1 = (b /*: Tracked<[]> */) /*: Html */ => {
+                    v3 = v1;
+                  } else {
                     const v2 /*: Html */ = $.text("off");
-                    return v2;
-                  };
-                  const v3 /*: Html */ = $.match([], () => {
-                    return (
-                      v0 ? $.arm(0, v3a0, []) :
-                      $.arm(1, v3a1, [])
-                    );
-                  });
+                    v3 = v2;
+                  }
                   return v3;
                 }
             "#]],
@@ -1238,8 +1250,8 @@ mod tests {
                   const v0 /*: string */ = args["prefix"];
                   const v1 /*: ReadonlyArray<string> */ = args["items"];
                   const v5 /*: Fn<[string], string> */ = $.closure(l0, [v0]);
-                  const v9 /*: Html */ = $.loop($.constant(v1), $.constant(v5), (v6) => {
-                    const v7 /*: Html */ = $.dynText(v6);
+                  const v9 /*: Html */ = v1.map((v6) => {
+                    const v7 /*: Html */ = $.text(v6);
                     const v8 /*: Html */ = $.elem("li", [], v7, null);
                     return v8;
                   });
@@ -1282,8 +1294,8 @@ mod tests {
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<string> */ = args["items"];
-                  const v4 /*: Html */ = $.loop($.constant(v0), null, (v1) => {
-                    const v2 /*: Html */ = $.dynText(v1);
+                  const v4 /*: Html */ = v0.map((v1) => {
+                    const v2 /*: Html */ = $.text(v1);
                     const v3 /*: Html */ = $.elem("li", [], v2, null);
                     return v3;
                   });
@@ -1786,33 +1798,32 @@ mod tests {
                 }
                 function entry(args /*: { "item": T_Item } */) /*: Html */ {
                   const v6 /*: T_Item */ = args["item"];
-                  const v12a0 = (b /*: Tracked<[]> */) /*: Html */ => {
+                  const v12a0 = () /*: Html */ => {
                     const v7 /*: Html */ = $.text("A");
                     return v7;
                   };
-                  const v12a1 = (b /*: Tracked<[]> */) /*: Html */ => {
+                  const v12a1 = () /*: Html */ => {
                     const v8 /*: Html */ = $.text("B");
                     return v8;
                   };
-                  const v12a2 = (b /*: Tracked<[]> */) /*: Html */ => {
+                  const v12a2 = () /*: Html */ => {
                     const v9 /*: number */ = f0(v6);
                     const v10 /*: string */ = String(v9);
                     const v11 /*: Html */ = $.text(v10);
                     return v11;
                   };
-                  const v12 /*: Html */ = $.match([], () => {
-                    return (
-                      v6._tag === "A" ? (
-                        v6["value"] ? $.arm(0, v12a0, []) :
-                        $.arm(2, v12a2, [])
-                      ) :
-                      v6._tag === "B" ? (
-                        v6["value"]._tag === "None" ? $.arm(2, v12a2, []) :
-                        $.arm(1, v12a1, [])
-                      ) :
-                      $.unreachable(v6)
-                    );
-                  });
+                  const v12s /*: T_Item */ = v6;
+                  const v12 /*: Html */ = (
+                    v12s._tag === "A" ? (
+                      v12s["value"] ? v12a0() :
+                      v12a2()
+                    ) :
+                    v12s._tag === "B" ? (
+                      v12s["value"]._tag === "None" ? v12a2() :
+                      v12a1()
+                    ) :
+                    $.unreachable(v12s)
+                  );
                   return v12;
                 }
             "#]],
@@ -1991,6 +2002,44 @@ mod tests {
                 update every 10th row              0               0              0                 0           10      2
                 select row 2                       0               0              0                 1            0      6
                 clear                              0               0            100                 0            0    107
+            "#]],
+        );
+    }
+
+    #[test]
+    fn allocations_of_a_loop_over_a_range() {
+        check_allocations(
+            indoc! {r#"
+                page Test {
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    let bump = mut fn() { set_count(fn(c) { c + 1 }) };
+                    <div>
+                      <button on:click={bump}>bump</button>
+                      <ul>
+                        {for i in 1..=100 {
+                          <li class="item">
+                            <span>{"item " + i.to_string()}</span>
+                            <span>{count.to_string()}</span>
+                          </li>
+                        }}
+                      </ul>
+                    </div>
+                  }
+                }
+            "#},
+            "li",
+            &[("bump", "button", 0)],
+            expect![[r#"
+                step      li  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
+                compile    0     267        28753       443          +92      +13912            +1           +0
+                mount    100    9549       609995      4251        +4115     +294760         +1439         +412
+                bump     100     242        11821        32          +23       +3488            +9           +1
+
+                step     nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
+                compile              0               0              0                 0            0      0
+                mount              506             506              0               100          100      0
+                bump                 0               0              0                 0          100      2
             "#]],
         );
     }

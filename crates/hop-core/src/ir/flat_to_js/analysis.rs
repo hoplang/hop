@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatOp, FlatProgram};
+use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatFor, FlatOp, FlatProgram};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::function_id::FunctionId;
 use crate::ir::value_id::ValueId;
@@ -75,17 +75,25 @@ impl Analysis {
         for binding in &block.bindings {
             match &binding.op {
                 FlatOp::Match(match_) => {
+                    let fixed = reactive && !self.accessors.contains(&match_.subject);
                     for arm in &match_.arms {
                         (arm.pattern).for_each_binding(&mut |binder| {
-                            self.bind_data(binder.var, &binder.typ, reactive);
+                            if fixed {
+                                self.statics.insert(binder.var);
+                            }
+                            self.bind_data(binder.var, &binder.typ, reactive && !fixed);
                         });
                         self.block(&arm.body, reactive);
                     }
                 }
                 FlatOp::Cell(initial) => self.block(initial, false),
                 FlatOp::HtmlFor(for_) => {
+                    let fixed = self.static_loop(for_);
                     if let Some(binder) = &for_.var {
-                        self.bind_data(binder.var, &binder.typ, true);
+                        if fixed {
+                            self.statics.insert(binder.var);
+                        }
+                        self.bind_data(binder.var, &binder.typ, !fixed);
                     }
                     self.block(&for_.body, true);
                 }
@@ -108,6 +116,11 @@ impl Analysis {
             }
             self.bind(binding.binder.var, &binding.binder.typ, reactive);
         }
+    }
+
+    pub fn static_loop(&self, for_: &FlatFor) -> bool {
+        !self.accessors.contains(&for_.array)
+            && (for_.key).is_none_or(|key| !self.accessors.contains(&key))
     }
 
     fn computes_constant(&self, binding: &FlatBinding) -> bool {
