@@ -1983,14 +1983,14 @@ mod tests {
             expect![[r#"
                 step                    tr  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
                 compile                  0     863        97110      1414         +294      +46104            +1           +0
-                mount                    0     646        40560       256         +378      +24280          +129          +45
-                create 10 rows          10    3652       218939      1149        +2021     +127392          +674         +252
+                mount                    0     647        40624       256         +379      +24344          +129          +45
+                create 10 rows          10    3662       219507      1149        +2031     +128032          +674         +252
                 update every 10th row   10     147         7479        24           +8        +584            +2           +1
                 select row 2            10     168         8837        26          +14       +1000            +5           +1
-                create 100 rows        100   34313      2072934     10819       +19728    +1247320         +6582        +2491
+                create 100 rows        100   34413      2078542     10819       +18308    +1158040         +6082        +2321
                 update every 10th row  100     364        17348        25           +0       +1880            +0           +0
                 select row 2           100     159         8237        28           +8       +1520            +2           +1
-                clear                    0     197        10293        23       -21712    -1364192         -7242        -2741
+                clear                    0     197        10301        23       -20302    -1275552         -6742        -2571
 
                 step                   nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
                 compile                            0               0              0                 0            0      0
@@ -2033,7 +2033,7 @@ mod tests {
             expect![[r#"
                 step      li  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
                 compile    0     267        28753       443          +92      +13912            +1           +0
-                mount    100    9549       609995      4251        +4115     +294760         +1439         +412
+                mount    100    9549       609995      4251        +4105     +290824         +1436         +411
                 bump     100     242        11821        32          +23       +3488            +9           +1
 
                 step     nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads

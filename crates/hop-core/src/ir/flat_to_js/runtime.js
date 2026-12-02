@@ -117,7 +117,6 @@ class Computation/*:: <T> */ {
   /*:: readonly */ sources /*: ReadonlyArray<Readable<unknown>> */;
   /*:: readonly */ fn /*: () => T */;
   /*:: readonly */ effect /*: boolean */;
-  /*:: readonly */ scope /*: Scope */;
   value /*: T */;
   state /*: ComputationState */ = DIRTY;
   /*:: readonly */ observers /*: Array<Observer> */ = [];
@@ -129,7 +128,6 @@ class Computation/*:: <T> */ {
     this.sources = sources;
     this.fn = fn;
     this.effect = effect;
-    this.scope = currentScope;
     currentScope.nodes.push(this);
     for (let i = 0; i < sources.length; i++) sources[i].observers.push(this);
   }
@@ -145,10 +143,7 @@ class Computation/*:: <T> */ {
       for (let i = 0; this.state === CHECK && i < sources.length; i++) sources[i].refresh();
     }
     if (this.state === DIRTY) {
-      const outerScope = currentScope;
-      currentScope = this.scope;
       const value = this.fn();
-      currentScope = outerScope;
       if (value !== this.value) {
         this.value = value;
         const observers = this.observers;
@@ -210,8 +205,7 @@ function flush() /*: void */ {
   }
 }
 
-function enter() /*: Scope */ {
-  const parent = currentScope;
+function enter(parent /*: Scope | null */) /*: Scope */ {
   ASSERT(parent !== null, "a region is entered outside a scope");
   const own /*: Scope */ = { parent, children: new Set(), nodes: [] };
   parent.children.add(own);
@@ -321,6 +315,7 @@ function keep/*:: <K, D, R> */(
   make /*: (key: K, data: Tracked<D>) => R */,
   made /*: (result: R) => void */,
 ) /*: Computation<R> */ {
+  const parent = currentScope;
   let live /*: { readonly id: number, readonly data: Signal<D>, readonly scope: Scope, readonly result: R } | null */ = null;
   return effect(sources, () => {
     const selected = select();
@@ -333,7 +328,7 @@ function keep/*:: <K, D, R> */(
     }
     if (live) dispose(live.scope);
     const data = signal(value);
-    const own = enter();
+    const own = enter(parent);
     const result = within(own, () => make(selected[1], data));
     live = { id, data, scope: own, result };
     made(result);
@@ -347,6 +342,7 @@ function loop/*:: <T extends Value> */(
   body /*: (item: Tracked<T>) => Html */,
 ) /*: Region */ {
   const region = new Region();
+  const parent = currentScope;
   let items /*: Map<Key, Array<{ readonly value: Signal<T>, readonly scope: Scope, readonly result: Html }>> */ = new Map();
   effect(key ? [array, key] : [array], () => {
     const next /*: typeof items */ = new Map();
@@ -359,7 +355,7 @@ function loop/*:: <T extends Value> */(
         write(item.value, value);
       } else {
         const own = signal(value);
-        const scope = enter();
+        const scope = enter(parent);
         item = { value: own, scope, result: within(scope, () => body(own)) };
       }
       const same = next.get(id);
@@ -390,7 +386,7 @@ function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyAr
 }
 
 function call/*:: <R extends Reactive> */(call /*: () => R */) /*: R */ {
-  return within(enter(), call);
+  return within(enter(currentScope), call);
 }
 
 function apply/*:: <P extends ReadonlyArray<Pure>, R extends Pure> */(
