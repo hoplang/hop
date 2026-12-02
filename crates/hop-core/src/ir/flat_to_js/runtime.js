@@ -79,7 +79,6 @@ export type Fn<in P extends ReadonlyArray<Pure>, out R extends Pure> = (...args:
 export opaque type RenderFn<in P extends ReadonlyArray<Reactive>, out R extends Reactive> = Readonly<
   [number, (captures: Tracked<any>, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
-export opaque type Attribute = (node: DomElement) => void;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
 export type Mounted = { unmount(): void, readonly root: Scope };
 export type { DomElement };
@@ -407,16 +406,12 @@ function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Track
   return memo([value], () => [read(value), setter]);
 }
 
-function attrConstant(name /*: string */, value /*: string | null */) /*: Attribute */ {
-  return (node) => node.setAttribute(name, value ?? "");
+function attrValue(node /*: DomElement */, name /*: string */, value /*: Tracked<string> */) /*: void */ {
+  effect([value], () => node.setAttribute(name, read(value)));
 }
 
-function attrValue(name /*: string */, value /*: Tracked<string> */) /*: Attribute */ {
-  return (node) => effect([value], () => node.setAttribute(name, read(value)));
-}
-
-function attrPresence(name /*: string */, present /*: Tracked<boolean> */) /*: Attribute */ {
-  return (node) => effect([present], () => {
+function attrPresence(node /*: DomElement */, name /*: string */, present /*: Tracked<boolean> */) /*: void */ {
+  effect([present], () => {
     node.toggleAttribute(name, read(present));
   });
 }
@@ -425,12 +420,10 @@ const clicks /*: WeakMap<DomNode, Tracked<Fn<[], Unit>>> */ = new WeakMap();
 
 function elem(
   tag /*: string */,
-  attributes /*: ReadonlyArray<Attribute> */,
   children /*: Html | null */,
   onClick /*: Tracked<Fn<[], Unit>> | null */,
 ) /*: DomElement */ {
   const node = document.createElement(tag);
-  for (let i = 0; i < attributes.length; i++) attributes[i](node);
   if (children) append(node, children);
   if (onClick) clicks.set(node, onClick);
   return node;
@@ -624,7 +617,6 @@ const $ = {
   renderClosure,
   call,
   cell,
-  attrConstant,
   attrValue,
   attrPresence,
   elem,
