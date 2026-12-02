@@ -9,6 +9,7 @@ declare class DomNode extends DomEventTarget {
   readonly parentNode: DomNode | null;
   readonly nextSibling: DomNode | null;
   readonly firstChild: DomNode | null;
+  cloneNode(deep: boolean): DomNode;
   insertBefore(node: DomNode, before: DomNode | null): DomNode;
   removeChild(child: DomNode): DomNode;
   [key: symbol]: Tracked<Fn<[], Unit>> | void;
@@ -27,6 +28,9 @@ declare class DomElement extends DomNode {
   removeEventListener(type: string, listener: (event: DomEvent) => void): void;
 }
 declare var Node: typeof DomNode;
+declare var Element: Class<DomElement>;
+declare var Text: Class<DomText>;
+declare var Comment: Class<DomComment>;
 declare var document: {
   createTextNode(data: string): DomText,
   createComment(data: string): DomComment,
@@ -62,6 +66,9 @@ interface Observable<out T> {
 }
 export opaque type Tracked<out T> = Observable<T>;
 type ComputationState = 0 | 1 | 2 | 3;
+type Markers = { readonly kind: 0, readonly start: DomComment, readonly end: DomComment };
+type Owner = { readonly kind: 1, readonly element: DomElement };
+type Anchor = Markers | Owner;
 interface Observer extends Observable<unknown> {
   state: ComputationState;
   readonly effect: boolean;
@@ -84,7 +91,9 @@ export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R ext
 >;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
 export type Mounted = { unmount(): void, readonly root: Scope };
-export type { DomElement, DomText };
+export type { DomComment, DomElement, DomText };
+type ElementShape = Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>]>;
+type Shape = ElementShape | string | null;
 */
 
 function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond */ {
@@ -100,6 +109,9 @@ const CLEAN = 0;
 const CHECK = 1;
 const DIRTY = 2;
 const DEAD = 3;
+
+const MARKERS = 0;
+const OWNER = 1;
 
 let currentScope /*: Scope | null */ = null;
 const queue /*: Array<Observer> */ = [];
@@ -421,10 +433,44 @@ function attrPresence(node /*: DomElement */, name /*: string */, present /*: Tr
 
 const clickHandler /*: symbol */ = Symbol();
 
-function elem(tag /*: string */, onClick /*: Tracked<Fn<[], Unit>> | null */) /*: DomElement */ {
-  const node = document.createElement(tag);
-  if (onClick) node[clickHandler] = onClick;
+function template(shape /*: ElementShape */) /*: () => DomElement */ {
+  let made /*: DomElement | null */ = null;
+  return () => {
+    if (made === null) made = buildElement(shape);
+    const clone = made.cloneNode(true);
+    ASSERT(clone instanceof Element, "a template clones to an element");
+    return clone;
+  };
+}
+
+function buildElement(shape /*: ElementShape */) /*: DomElement */ {
+  const node = document.createElement(shape[0]);
+  const attributes = shape[1];
+  for (let i = 0; i < attributes.length; i += 2) node.setAttribute(attributes[i], attributes[i + 1]);
+  const children = shape[2];
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (child === null) node.appendChild(document.createComment(""));
+    else if (typeof child === "string") node.appendChild(document.createTextNode(child));
+    else node.appendChild(buildElement(child));
+  }
   return node;
+}
+
+function child/*:: <T> */(node /*: DomNode */, kind /*: Class<T> */) /*: T */ {
+  const found = node.firstChild;
+  ASSERT(found instanceof kind, "a clone has the shape of its template");
+  return found;
+}
+
+function next/*:: <T> */(node /*: DomNode */, kind /*: Class<T> */) /*: T */ {
+  const found = node.nextSibling;
+  ASSERT(found instanceof kind, "a clone has the shape of its template");
+  return found;
+}
+
+function click(node /*: DomElement */, onClick /*: Tracked<Fn<[], Unit>> */) /*: void */ {
+  node[clickHandler] = onClick;
 }
 
 function show(html /*: Tracked<Html> */) /*: Region */ {
@@ -439,53 +485,90 @@ function text(data /*: string */) /*: DomText */ {
 
 function dynText(data /*: Tracked<string> */) /*: DomText */ {
   const node = document.createTextNode("");
-  effect([data], () => {
-    node.data = read(data);
-  });
+  bindText(node, data);
   return node;
 }
 
+function content(node /*: DomElement */, data /*: Tracked<string> */) /*: void */ {
+  let text /*: DomText | null */ = null;
+  effect([data], () => {
+    const value = read(data);
+    if (text !== null) {
+      text.data = value;
+      return;
+    }
+    node.textContent = value;
+    const child = node.firstChild;
+    ASSERT(child === null || child instanceof Text, "the content of an element is a text");
+    text = child;
+  });
+}
+
+function bindText(node /*: DomText */, data /*: Tracked<string> */) /*: void */ {
+  effect([data], () => {
+    node.data = read(data);
+  });
+}
+
 class Region {
-  /*:: readonly */ start /*: DomComment */ = document.createComment("");
-  /*:: readonly */ end /*: DomComment */ = document.createComment("");
-  owner /*: DomElement | null */ = null;
+  anchor /*: Anchor | null */ = null;
   html /*: Html */ = [];
 }
 
-function append(parent /*: DomElement */, html /*: Html */) /*: void */ {
-  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) append(parent, html[i]);
+function markersOf(region /*: Region */) /*: Markers */ {
+  const anchor = region.anchor;
+  if (anchor !== null && anchor.kind === MARKERS) return anchor;
+  const markers /*: Markers */ = { kind: MARKERS, start: document.createComment(""), end: document.createComment("") };
+  region.anchor = markers;
+  return markers;
+}
+
+function put(parent /*: DomNode */, html /*: Html */, before /*: DomNode | null */) /*: void */ {
+  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) put(parent, html[i], before);
   else if (html instanceof Region) {
-    parent.appendChild(html.start);
-    append(parent, html.html);
-    parent.appendChild(html.end);
-  } else parent.appendChild(html);
+    const { start, end } = markersOf(html);
+    parent.insertBefore(start, before);
+    put(parent, html.html, before);
+    parent.insertBefore(end, before);
+  } else parent.insertBefore(html, before);
 }
 
 function fill(parent /*: DomElement */, html /*: Html */) /*: void */ {
   if (html instanceof Region) {
-    html.owner = parent;
-    append(parent, html.html);
-  } else append(parent, html);
+    html.anchor = { kind: OWNER, element: parent };
+    put(parent, html.html, null);
+  } else put(parent, html, null);
+}
+
+function insert(parent /*: DomElement */, start /*: DomComment */, end /*: DomComment */, html /*: Html */) /*: void */ {
+  if (html instanceof Region) {
+    html.anchor = { kind: MARKERS, start, end };
+    put(parent, html.html, end);
+  } else put(parent, html, end);
 }
 
 function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<DomNode> */ {
   if (Array.isArray(html)) for (let i = 0; i < html.length; i++) flatten(html[i], out);
   else if (html instanceof Region) {
-    out.push(html.start);
+    const { start, end } = markersOf(html);
+    out.push(start);
     flatten(html.html, out);
-    out.push(html.end);
+    out.push(end);
   } else out.push(html);
   return out;
 }
 
 function setRegion(region /*: Region */, html /*: Html */) /*: void */ {
   region.html = html;
-  const { start, owner } = region;
-  const parent = owner ?? region.end.parentNode;
+  const anchor = region.anchor;
+  if (anchor === null) return;
+  const owner = anchor.kind === OWNER ? anchor.element : null;
+  const start = anchor.kind === MARKERS ? anchor.start : null;
+  const end = anchor.kind === MARKERS ? anchor.end : null;
+  const parent = owner ?? end?.parentNode ?? null;
   if (parent === null) return;
   const nodes = flatten(html);
-  const end = owner !== null ? null : region.end;
-  let first = owner !== null ? owner.firstChild : start.nextSibling;
+  let first = start !== null ? start.nextSibling : parent.firstChild;
   const wanted = new Set(nodes);
   let keeps = owner === null;
   if (owner !== null && nodes.length > 0) {
@@ -501,7 +584,7 @@ function setRegion(region /*: Region */, html /*: Html */) /*: void */ {
     if (!wanted.has(node)) parent.removeChild(node);
     node = next;
   }
-  first = owner !== null ? owner.firstChild : start.nextSibling;
+  first = start !== null ? start.nextSibling : parent.firstChild;
   if (first === end) {
     for (let i = 0; i < nodes.length; i++) parent.insertBefore(nodes[i], end);
     return;
@@ -570,7 +653,7 @@ function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted
   const result = within(root, entry);
   const region = new Region();
   region.html = result;
-  append(container, region);
+  put(container, region, null);
   const onClick = (event /*: DomEvent */) => {
     ASSERT(event.target instanceof Node, "a click has no target node");
     dispatchClick(container, event.target);
@@ -583,8 +666,9 @@ function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted
       mounted = false;
       dispose(root);
       container.removeEventListener("click", onClick);
-      for (let node /*: DomNode | null */ = region.start; node !== null; ) {
-        const next /*: DomNode | null */ = node === region.end ? null : node.nextSibling;
+      const { start, end } = markersOf(region);
+      for (let node /*: DomNode | null */ = start; node !== null; ) {
+        const next /*: DomNode | null */ = node === end ? null : node.nextSibling;
         container.removeChild(node);
         node = next;
       }
@@ -619,9 +703,17 @@ const $ = {
   cell,
   attrValue,
   attrPresence,
-  elem,
-  append,
+  template,
+  child,
+  next,
+  Element,
+  Text,
+  Comment,
+  click,
+  bindText,
+  content,
   fill,
+  insert,
   show,
   text,
   dynText,

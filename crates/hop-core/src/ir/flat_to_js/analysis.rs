@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::ir::flat_html_element::FlatHtmlElement;
 use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatFor, FlatMatchArm, FlatOp, FlatProgram};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::function_id::FunctionId;
+use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::lambda_id::LambdaId;
 use crate::ir::value_id::ValueId;
 
@@ -13,8 +15,10 @@ pub struct Analysis {
     pub render_closures: HashSet<ValueId>,
     pub data_types: HashMap<ValueId, FlatDataType>,
     pub data_matches: HashSet<ValueId>,
-    pub nodes: HashSet<ValueId>,
-    pub element_concats: HashMap<ValueId, Vec<ValueId>>,
+    pub templated: HashMap<ValueId, FlatOp>,
+    pub templates: Vec<(ValueId, FlatHtmlElement)>,
+    pub template_indices: HashMap<ValueId, usize>,
+    pub literals: HashMap<ValueId, IrDataOp>,
     render_functions: HashSet<FunctionId>,
     identity_lambdas: HashSet<LambdaId>,
     injective_keys: HashSet<ValueId>,
@@ -96,29 +100,41 @@ impl Analysis {
                         consumers.insert(children, var);
                     }
                     elements.insert(var);
-                    self.nodes.insert(var);
                 }
                 FlatOp::HtmlConcat(parts) => {
                     for part in parts {
                         consumers.insert(*part, var);
                     }
                 }
-                FlatOp::HtmlText(_) | FlatOp::HtmlEscape(_) => {
-                    self.nodes.insert(var);
+                FlatOp::Data(op @ (IrDataOp::StringLiteral(_) | IrDataOp::BoolLiteral(_))) => {
+                    self.literals.insert(var, op.clone());
                 }
                 _ => {}
             }
         }
         for binding in &block.bindings {
-            if let FlatOp::HtmlConcat(parts) = &binding.op {
+            if let FlatOp::HtmlText(_)
+            | FlatOp::HtmlEscape(_)
+            | FlatOp::HtmlConcat(_)
+            | FlatOp::HtmlElement(_) = &binding.op
+            {
                 let mut consumer = consumers.get(&binding.binder.var);
                 while let Some(var) = consumer {
                     if elements.contains(var) {
-                        (self.element_concats).insert(binding.binder.var, parts.clone());
+                        (self.templated).insert(binding.binder.var, binding.op.clone());
                         break;
                     }
                     consumer = consumers.get(var);
                 }
+            }
+        }
+        for binding in &block.bindings {
+            if let FlatOp::HtmlElement(element) = &binding.op
+                && !self.templated.contains_key(&binding.binder.var)
+            {
+                let var = binding.binder.var;
+                self.template_indices.insert(var, self.templates.len());
+                self.templates.push((var, element.clone()));
             }
         }
         for binding in &block.bindings {

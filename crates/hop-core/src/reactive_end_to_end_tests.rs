@@ -775,6 +775,53 @@ fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
 }
 
 #[test]
+fn a_loop_that_moves_from_all_an_element_holds_to_among_siblings_updates_where_it_moved() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (wrap, set_wrap) = state!(true);
+                let (ids, set_ids) = state!([1]);
+                let toggle = mut fn() { set_wrap(fn(curr) { !curr }) };
+                let add = mut fn() { set_ids(fn(_) { [1, 2] }) };
+                let items = for id in ids key id {
+                  <i>{id.to_string()}</i>
+                };
+                <>
+                  <button on:click={toggle}>toggle</button>
+                  <button on:click={add}>add</button>
+                  {match wrap {
+                    true => <p>{items}</p>,
+                    false => <>{items}<b>end</b></>,
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <button@e1>toggle</button>
+            <button@e2>add</button>
+            <p@e3>
+              <i@e4>1</i>
+            </p>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <button@e2>add</button>
+            <i@e4>1</i>
+            <b@e5>end</b>
+            -- click button@e2 --
+            <button@e1>toggle</button>
+            <button@e2>add</button>
+            <i@e4>1</i>
+            <i@e6>2</i>
+            <b@e5>end</b>
+        "#]],
+    );
+}
+
+#[test]
 fn the_iterations_of_a_repeated_key_follow_the_order_they_take_it_in() {
     check(
         indoc! {r#"

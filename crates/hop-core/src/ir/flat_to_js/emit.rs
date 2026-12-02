@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use crate::display::join;
 use crate::hop::typing::{CaseVar, Decision, NumericType, compile_decision_tree};
 use crate::ir::entrypoint_id::EntrypointId;
-use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatProgram};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
@@ -15,6 +14,7 @@ use crate::symbols::field_name::FieldName;
 
 use super::analysis::{Analysis, analyze};
 use super::printer::Printer;
+use super::template;
 use super::types;
 
 pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> String {
@@ -22,10 +22,16 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
     let mut out = Printer::default();
     out.line("// @flow strict");
     out.line(
-        "/*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from \"./runtime\"; */",
+        "/*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from \"./runtime\"; */",
     );
     out.line("/*:: declare var $: Runtime; */");
     types::write_declarations(program, &mut out);
+    for (index, (root, element)) in analysis.templates.iter().enumerate() {
+        out.line(format!(
+            "const t{index} /*: () => DomElement */ = $.template({});",
+            template::shape(&analysis, *root, element)
+        ));
+    }
     for function in &program.functions {
         if function.modifier == IrModifier::Test {
             continue;
@@ -166,7 +172,7 @@ fn value_json(value: &Value<'_>, out: &mut String) {
     }
 }
 
-fn read(analysis: &Analysis, var: ValueId) -> String {
+pub(super) fn read(analysis: &Analysis, var: ValueId) -> String {
     if analysis.accessors.contains(&var) {
         format!("$.read({var})")
     } else {
@@ -174,7 +180,7 @@ fn read(analysis: &Analysis, var: ValueId) -> String {
     }
 }
 
-fn tracked(analysis: &Analysis, var: ValueId) -> String {
+pub(super) fn tracked(analysis: &Analysis, var: ValueId) -> String {
     if analysis.statics.contains(&var) {
         format!("$.constant({var})")
     } else {
@@ -324,6 +330,11 @@ fn write_binding(
             out.line("});");
         }
         FlatOp::AssertEq(..) => unreachable!("only a test asserts"),
+        FlatOp::HtmlText(_)
+        | FlatOp::HtmlEscape(_)
+        | FlatOp::HtmlConcat(_)
+        | FlatOp::HtmlElement(_)
+            if analysis.templated.contains_key(&var) => {}
         FlatOp::HtmlText(text) => {
             out.line(format!(
                 "const {var} /*: DomText */ = $.text({});",
@@ -340,60 +351,10 @@ fn write_binding(
         FlatOp::HtmlElement(_) | FlatOp::HtmlFor(_) if !reactive => {
             unreachable!("only render code binds an element or renders a loop")
         }
-        FlatOp::HtmlConcat(_) if analysis.element_concats.contains_key(&var) => {}
         FlatOp::HtmlConcat(parts) => {
             out.line(format!("const {binder} = [{}];", join(parts, ", ")));
         }
-        FlatOp::HtmlElement(element) => {
-            let or_null = |name: Option<ValueId>| {
-                name.map_or("null".to_string(), |name| tracked(analysis, name))
-            };
-            out.line(format!(
-                "const {var} /*: DomElement */ = $.elem({}, {});",
-                js_string(element.element.as_str()),
-                or_null(element.on_click),
-            ));
-            let mut pending: Vec<ValueId> = element.children.into_iter().collect();
-            let mut parts = Vec::new();
-            while let Some(part) = pending.pop() {
-                match analysis.element_concats.get(&part) {
-                    Some(inner) => pending.extend(inner.iter().rev()),
-                    None => parts.push(part),
-                }
-            }
-            match parts.as_slice() {
-                [part] if !analysis.nodes.contains(part) => {
-                    out.line(format!("$.fill({var}, {part});"));
-                }
-                _ => {
-                    for part in parts {
-                        out.line(match analysis.nodes.contains(&part) {
-                            true => format!("{var}.appendChild({part});"),
-                            false => format!("$.append({var}, {part});"),
-                        });
-                    }
-                }
-            }
-            for (name, attribute) in &element.attributes {
-                let name = js_string(name.as_str());
-                out.line(match attribute {
-                    FlatAttribute::Constant(value) => {
-                        let value = value.as_ref().map_or("", |value| value.as_str());
-                        format!("{var}.setAttribute({name}, {});", js_string(value))
-                    }
-                    FlatAttribute::Value(value) if analysis.accessors.contains(value) => {
-                        format!("$.attrValue({var}, {name}, {value});")
-                    }
-                    FlatAttribute::Value(value) => format!("{var}.setAttribute({name}, {value});"),
-                    FlatAttribute::Presence(value) if analysis.accessors.contains(value) => {
-                        format!("$.attrPresence({var}, {name}, {value});")
-                    }
-                    FlatAttribute::Presence(value) => {
-                        format!("{var}.toggleAttribute({name}, {value});")
-                    }
-                });
-            }
-        }
+        FlatOp::HtmlElement(element) => template::write(out, analysis, var, element),
         FlatOp::HtmlFor(for_) if analysis.static_loop(for_) => {
             let item = match &for_.var {
                 Some(binder) => binder.var.to_string(),
@@ -827,7 +788,7 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
     }
 }
 
-fn js_string(text: &str) -> String {
+pub(super) fn js_string(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
         match c {
@@ -851,6 +812,7 @@ mod tests {
     use crate::document::Document;
     use crate::hop::typing::{NumericType, Ty};
     use crate::ir::browser::worker::Worker;
+    use crate::ir::flat_html_element::FlatAttribute;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_program_generator::random_program_with_test_view;
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
@@ -980,7 +942,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: {} */) /*: Html */ {
                   const v0 /*: DomText */ = $.text("hello");
@@ -1007,12 +969,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["p", [], ["hello"]]);
                 function entry(args /*: {} */) /*: Html */ {
-                  const v0 /*: DomText */ = $.text("hello");
-                  const v1 /*: DomElement */ = $.elem("p", null);
-                  v1.appendChild(v0);
+                  const v1 /*: DomElement */ = t0();
                   return v1;
                 }
             "#]],
@@ -1039,7 +1000,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
@@ -1068,7 +1029,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: {} */) /*: Html */ {
                   const v0 /*: number */ = 1;
@@ -1102,7 +1063,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
@@ -1147,15 +1108,13 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["a", ["class", "link"], ["Home"]]);
                 function entry(args /*: { "href": string, "disabled": boolean } */) /*: Html */ {
                   const v0 /*: string */ = args["href"];
                   const v1 /*: boolean */ = args["disabled"];
-                  const v2 /*: DomText */ = $.text("Home");
-                  const v3 /*: DomElement */ = $.elem("a", null);
-                  v3.appendChild(v2);
-                  v3.setAttribute("class", "link");
+                  const v3 /*: DomElement */ = t0();
                   v3.setAttribute("href", v0);
                   v3.toggleAttribute("disabled", v1);
                   return v3;
@@ -1194,12 +1153,12 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["p", [], []]);
                 function f0(v0 /*: Tracked<string> */) /*: Html */ {
-                  const v1 /*: DomText */ = $.dynText(v0);
-                  const v2 /*: DomElement */ = $.elem("p", null);
-                  v2.appendChild(v1);
+                  const v2 /*: DomElement */ = t0();
+                  $.content(v2, v0);
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
@@ -1243,7 +1202,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "on": boolean } */) /*: Html */ {
                   const v0 /*: boolean */ = args["on"];
@@ -1315,7 +1274,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function f0(v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
                   const v5 /*: Tracked<string> */ = $.memo([v0, v1], () => {
@@ -1400,7 +1359,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function f0(v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
                   const v4a0 = (b /*: Tracked<[RenderFn<[], Tracked<number>>]> */) /*: Tracked<number> */ => {
@@ -1482,8 +1441,10 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
+                const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 function entry(args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: string */ = args["prefix"];
                   const v1 /*: ReadonlyArray<string> */ = args["items"];
@@ -1492,12 +1453,11 @@ mod tests {
                     return v3;
                   })(v0);
                   const v9 /*: Html */ = v1.map((v6) => {
-                    const v7 /*: DomText */ = $.text(v6);
-                    const v8 /*: DomElement */ = $.elem("li", null);
-                    v8.appendChild(v7);
+                    const v8 /*: DomElement */ = t1();
+                    v8.textContent = v6;
                     return v8;
                   });
-                  const v10 /*: DomElement */ = $.elem("ul", null);
+                  const v10 /*: DomElement */ = t0();
                   $.fill(v10, v9);
                   return v10;
                 }
@@ -1549,8 +1509,10 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
+                const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 function f0(v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
                   const v2 /*: Fn<[number], number> */ = (v1 /*: number */) /*: number */ => {
                     return v1;
@@ -1558,12 +1520,11 @@ mod tests {
                   const v7 /*: Html */ = $.loop(v0, $.constant(v2), (v3s) => {
                     const v3 /*: number */ = $.read(v3s);
                     const v4 /*: string */ = String(v3);
-                    const v5 /*: DomText */ = $.text(v4);
-                    const v6 /*: DomElement */ = $.elem("li", null);
-                    v6.appendChild(v5);
+                    const v6 /*: DomElement */ = t1();
+                    v6.textContent = v4;
                     return v6;
                   });
-                  const v8 /*: DomElement */ = $.elem("ul", null);
+                  const v8 /*: DomElement */ = t0();
                   $.fill(v8, v7);
                   return v8;
                 }
@@ -1571,6 +1532,130 @@ mod tests {
                   const v9 /*: ReadonlyArray<number> */ = args["ids"];
                   const v10 /*: Html */ = $.call(() => f0($.constant(v9)));
                   return v10;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn template_of_an_element_with_mixed_children() {
+        let parameters = [
+            ("title", Ty::String),
+            ("hidden", Ty::Bool),
+            ("name", Ty::String),
+            ("items", Ty::array(Ty::String)),
+        ];
+        check(
+            FlatProgramBuilder::new()
+                .render_function("Panel", parameters.clone(), Ty::Html, |t| {
+                    let heading = t.element("h1", [], Some(t.text("Items")));
+                    let count = t.escape(t.int_to_string(t.int(1)));
+                    let name = t.escape(t.param("name"));
+                    let line =
+                        t.element("p", [], Some(t.html_concat([count, t.text(" of "), name])));
+                    let items = t.html_for(t.param("items"), |t, item| {
+                        t.element("li", [], Some(t.escape(item)))
+                    });
+                    let go = t.event_handler(|t| t.tuple([]));
+                    let button = t.element_on_click("button", [], go, Some(t.text("go")));
+                    let attributes = [
+                        t.attr_value("title", t.param("title")),
+                        t.attr_presence("hidden", t.param("hidden")),
+                    ];
+                    let children = t.html_concat([heading, line, items, button]);
+                    t.element("section", attributes, Some(children))
+                })
+                .entrypoint("Test", parameters, |t| {
+                    let args = ["title", "hidden", "name", "items"].map(|name| t.param(name));
+                    t.call("Panel", args)
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                render fn Panel@f0(
+                  title@v0: String,
+                  hidden@v1: Bool,
+                  name@v2: String,
+                  items@v3: Array[String],
+                ) -> Html {
+                  let v4: Html = text("Items")
+                  let v5: Html = element("h1", {}, v4)
+                  let v6: Int = 1
+                  let v7: String = int_to_string(v6)
+                  let v8: Html = escape(v7)
+                  let v9: Html = escape(v2)
+                  let v10: Html = text(" of ")
+                  let v11: Html = concat(v8, v10, v9)
+                  let v12: Html = element("p", {}, v11)
+                  let v16: Html = for v13: String in v3 {
+                    let v14: Html = escape(v13)
+                    let v15: Html = element("li", {}, v14)
+                    v15
+                  }
+                  let v18: mut () -> Tuple[] = l0[]
+                  let v19: Html = text("go")
+                  let v20: Html = element("button", {}, v19) on_click v18
+                  let v21: Html = concat(v5, v12, v16, v20)
+                  let v22: Html = element("section", {title: v0, hidden: v1}, v21)
+                  v22
+                }
+                mut lambda l0[]() -> Tuple[] {
+                  let v17: Tuple[] = ()
+                  v17
+                }
+                entrypoint Test@e0(
+                  title@v23: String,
+                  hidden@v24: Bool,
+                  name@v25: String,
+                  items@v26: Array[String],
+                ) -> Html {
+                  let v27: Html = f0(v23, v24, v25, v26)
+                  v27
+                }
+
+                -- js --
+                // @flow strict
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["section", [], [["h1", [], ["Items"]], ["p", [], ["", " of ", ""]], null, null, ["button", [], ["go"]]]]);
+                const t1 /*: () => DomElement */ = $.template(["li", [], []]);
+                function f0(v0 /*: Tracked<string> */, v1 /*: Tracked<boolean> */, v2 /*: Tracked<string> */, v3 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
+                  const v6 /*: number */ = 1;
+                  const v7 /*: string */ = String(v6);
+                  const v16 /*: Html */ = $.loop(v3, null, (v13) => {
+                    const v15 /*: DomElement */ = t1();
+                    $.content(v15, v13);
+                    return v15;
+                  });
+                  const v18 /*: Fn<[], Readonly<[]>> */ = () /*: Readonly<[]> */ => {
+                    const v17 /*: Readonly<[]> */ = [];
+                    return v17;
+                  };
+                  const v22 /*: DomElement */ = t0();
+                  const v5 /*: DomElement */ = $.child(v22, $.Element);
+                  const v12 /*: DomElement */ = $.next(v5, $.Element);
+                  const v8 /*: DomText */ = $.child(v12, $.Text);
+                  const v10 /*: DomText */ = $.next(v8, $.Text);
+                  const v9 /*: DomText */ = $.next(v10, $.Text);
+                  const v22n7 /*: DomComment */ = $.next(v12, $.Comment);
+                  const v22n8 /*: DomComment */ = $.next(v22n7, $.Comment);
+                  const v20 /*: DomElement */ = $.next(v22n8, $.Element);
+                  $.attrValue(v22, "title", v0);
+                  $.attrPresence(v22, "hidden", v1);
+                  v8.data = v7;
+                  $.bindText(v9, v2);
+                  $.insert(v22, v22n7, v22n8, v16);
+                  $.click(v20, $.constant(v18));
+                  return v22;
+                }
+                function entry(args /*: { "title": string, "hidden": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
+                  const v23 /*: string */ = args["title"];
+                  const v24 /*: boolean */ = args["hidden"];
+                  const v25 /*: string */ = args["name"];
+                  const v26 /*: ReadonlyArray<string> */ = args["items"];
+                  const v27 /*: Html */ = $.call(() => f0($.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26)));
+                  return v27;
                 }
             "#]],
         );
@@ -1604,17 +1689,18 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
+                const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<string> */ = args["items"];
                   const v4 /*: Html */ = v0.map((v1) => {
-                    const v2 /*: DomText */ = $.text(v1);
-                    const v3 /*: DomElement */ = $.elem("li", null);
-                    v3.appendChild(v2);
+                    const v3 /*: DomElement */ = t1();
+                    v3.textContent = v1;
                     return v3;
                   });
-                  const v5 /*: DomElement */ = $.elem("ul", null);
+                  const v5 /*: DomElement */ = t0();
                   $.fill(v5, v4);
                   return v5;
                 }
@@ -1671,8 +1757,9 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 function entry(args /*: {} */) /*: Html */ {
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
                     const v0 /*: number */ = 0;
@@ -1680,7 +1767,6 @@ mod tests {
                   });
                   const v2 /*: Tracked<number> */ = $.memo([v1], () => $.read(v1)[0]);
                   const v3 /*: Tracked<string> */ = $.memo([v2], () => String($.read(v2)));
-                  const v4 /*: DomText */ = $.dynText(v3);
                   const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo([v1], () => ((v11 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => () /*: Readonly<[]> */ => {
                     const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
                       const v6 /*: number */ = 1;
@@ -1691,8 +1777,9 @@ mod tests {
                     const v10 /*: Readonly<[]> */ = v9(v8);
                     return v10;
                   })($.read(v1)));
-                  const v13 /*: DomElement */ = $.elem("button", v12);
-                  v13.appendChild(v4);
+                  const v13 /*: DomElement */ = t0();
+                  $.click(v13, v12);
+                  $.content(v13, v3);
                   return v13;
                 }
             "#]],
@@ -1730,13 +1817,13 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
+                const t0 /*: () => DomElement */ = $.template(["b", [], []]);
                 function l0(captures /*: Tracked<[string]> */) /*: Html */ {
                   const v3 /*: Tracked<string> */ = $.memo([captures], () => $.read(captures)[0]);
-                  const v1 /*: DomText */ = $.dynText(v3);
-                  const v2 /*: DomElement */ = $.elem("b", null);
-                  v2.appendChild(v1);
+                  const v2 /*: DomElement */ = t0();
+                  $.content(v2, v3);
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
@@ -1797,7 +1884,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function f0(v0 /*: boolean */, v1 /*: Html */, v2 /*: Html */) /*: Html */ {
                   const v3s /*: boolean */ = v0;
@@ -1849,7 +1936,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
@@ -1894,7 +1981,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
@@ -1965,7 +2052,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function f0(v0 /*: Html */) /*: number */ {
                   const v1 /*: number */ = 0;
@@ -2082,7 +2169,7 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
                 function f0(v0 /*: T_Item */) /*: number */ {
@@ -2296,14 +2383,14 @@ mod tests {
             ],
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount                     525        34992       245         +329      +21648          +116          +44
-                create 10 rows           1793       120675       834        +1214      +78960          +407         +151
+                mount                     678        44808       293         +366      +23472          +128          +56
+                create 10 rows           1972       130883       857        +1242      +81120          +413         +151
                 update every 10th row      71         4431        23           +4        +392            +1           +0
                 select row 2               50         3469        16           +5        +256            +1           +0
-                create 100 rows         16999      1148846      7784       +11060     +719472         +3724        +1410
+                create 100 rows         18500      1225990      7785       +11150     +726160         +3724        +1410
                 update every 10th row     289        14260        26           +0       +2120            +0           +0
                 select row 2               50         3469        19           +5        +256            +1           +0
-                clear                      76         4837        20       -12249     -789256         -4121        -1560
+                clear                      76         4837        20       -12349     -796456         -4121        -1560
 
                 computation            checked clean  marked  run  run unchanged
                 mount                              0       0    9              0
@@ -2315,15 +2402,15 @@ mod tests {
                 select row 2                     198     304  106            100
                 clear                              0     212   11              2
 
-                dom                    attribute written  element cleared  node created  node inserted  node read  text written
-                mount                                  0                0            15             13          1             0
-                create 10 rows                        30                0            60             60          4            10
-                update every 10th row                  0                0             0              0          2             1
-                select row 2                           1                0             0              0          6             0
-                create 100 rows                      300                1           600            600         14           100
-                update every 10th row                  0                0             0              0          2            10
-                select row 2                           1                0             0              0          6             0
-                clear                                  0                1             0              0          4             0
+                dom                    attribute written  content written  element cleared  node cloned  node created  node inserted  node read  text written
+                mount                                  0                0                0            1            13             13          6             0
+                create 10 rows                        12               20                0           10             4             13         44             0
+                update every 10th row                  0                0                0            0             0              0          2             1
+                select row 2                           1                0                0            0             0              0          6             0
+                create 100 rows                      100              200                1          100             0            100        414             0
+                update every 10th row                  0                0                0            0             0              0          2            10
+                select row 2                           1                0                0            0             0              0          6             0
+                clear                                  0                0                1            0             0              0          4             0
 
                 effect                 queued  skipped dead
                 mount                       0             0
@@ -2363,16 +2450,16 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount    6410       485395      4141        +4095     +290488         +1433         +411
-                bump      152         7973        32           +9       +2800            +3           +0
+                mount    7317       534219      4181        +4197     +297912         +1434         +411
+                bump      151         7773        33           +9       +2792            +3           +0
 
                 computation  marked  run
                 mount             0  202
                 bump            204  204
 
-                dom    attribute written  node created  node inserted  node read  text written
-                mount                100           506            506          0           100
-                bump                   0             0              0          2           100
+                dom    attribute written  content written  node cloned  node created  node inserted  node read  text written
+                mount                  1              200          101             9            108        302             0
+                bump                   0                0            0             0              0          2           100
 
                 effect  queued
                 mount        0

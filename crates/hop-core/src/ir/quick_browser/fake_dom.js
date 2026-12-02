@@ -31,6 +31,15 @@ class Node {
     return this._first;
   }
 
+  cloneNode(deep /*: boolean */) /*: Node */ {
+    countHook("dom node cloned");
+    return this._clone(deep);
+  }
+
+  _clone(deep /*: boolean */) /*: Node */ {
+    throw new Error("a node of this kind is not cloned");
+  }
+
   insertBefore(node /*: Node */, before /*: Node | null */) /*: Node */ {
     countHook("dom node inserted");
     return this._insert(node, before);
@@ -85,9 +94,17 @@ class Text extends Node {
     countHook("dom text written");
     this._data = data;
   }
+
+  _clone(deep /*: boolean */) /*: Node */ {
+    return new Text(this._data);
+  }
 }
 
-class Comment extends Node {}
+class Comment extends Node {
+  _clone(deep /*: boolean */) /*: Node */ {
+    return new Comment();
+  }
+}
 
 /*::
 type Listener = (event: { readonly target: Node }) => void;
@@ -108,11 +125,18 @@ class Element extends Node {
     return this._insert(node, null);
   }
 
+  _clone(deep /*: boolean */) /*: Node */ {
+    const clone = new Element(this.localName);
+    if (this.attributes) clone.attributes = new Map(this.attributes);
+    if (deep) for (let child = this._first; child; child = child._next) clone._insert(child._clone(true), null);
+    return clone;
+  }
+
   // flowlint-next-line unsafe-getters-setters:off
   set textContent(text /*: string */) /*: void */ {
-    if (text !== "") throw new Error("the fake DOM only clears an element through textContent");
-    countHook("dom element cleared");
+    countHook(text === "" ? "dom element cleared" : "dom content written");
     while (this._first) this._remove(this._first);
+    if (text !== "") this._insert(new Text(text), null);
   }
 
   setAttribute(name /*: string */, value /*: string */) /*: void */ {

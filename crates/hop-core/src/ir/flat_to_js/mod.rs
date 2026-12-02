@@ -1,6 +1,7 @@
 mod analysis;
 mod emit;
 mod printer;
+mod template;
 mod types;
 
 pub use emit::{args_json, emit};
