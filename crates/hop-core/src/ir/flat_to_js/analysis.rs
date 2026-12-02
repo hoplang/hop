@@ -1,18 +1,27 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::ir::flat_program::{FlatBlock, FlatOp, FlatProgram};
+use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatOp, FlatProgram};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
+use crate::ir::function_id::FunctionId;
 use crate::ir::value_id::ValueId;
 
 #[derive(Default)]
 pub struct Analysis {
     pub accessors: HashSet<ValueId>,
+    pub statics: HashSet<ValueId>,
     pub render_closures: HashSet<ValueId>,
     pub data_types: HashMap<ValueId, FlatDataType>,
+    render_functions: HashSet<FunctionId>,
 }
 
 pub fn analyze(program: &FlatProgram) -> Analysis {
-    let mut analysis = Analysis::default();
+    let mut analysis = Analysis {
+        render_functions: (program.functions.iter())
+            .filter(|function| function.modifier == IrModifier::Render)
+            .map(|function| function.function.id)
+            .collect(),
+        ..Analysis::default()
+    };
     for function in &program.functions {
         if function.modifier == IrModifier::Test {
             continue;
@@ -35,7 +44,8 @@ pub fn analyze(program: &FlatProgram) -> Analysis {
     }
     for entry in &program.entrypoints {
         for parameter in &entry.parameters {
-            analysis.bind_data(parameter.binder.var, &parameter.binder.typ, true);
+            analysis.statics.insert(parameter.binder.var);
+            analysis.bind_data(parameter.binder.var, &parameter.binder.typ, false);
         }
         analysis.block(&entry.body, true);
     }
@@ -79,6 +89,13 @@ impl Analysis {
                     }
                     self.block(&for_.body, true);
                 }
+                FlatOp::Data(_) | FlatOp::Call(..) | FlatOp::Lambda(..) | FlatOp::Apply(..)
+                    if reactive && self.computes_constant(binding) =>
+                {
+                    self.statics.insert(binding.binder.var);
+                    self.bind(binding.binder.var, &binding.binder.typ, false);
+                    continue;
+                }
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
                 | FlatOp::Lambda(..)
@@ -91,5 +108,21 @@ impl Analysis {
             }
             self.bind(binding.binder.var, &binding.binder.typ, reactive);
         }
+    }
+
+    fn computes_constant(&self, binding: &FlatBinding) -> bool {
+        if !matches!(binding.binder.typ, FlatType::Data(_)) {
+            return false;
+        }
+        let pure = match &binding.op {
+            FlatOp::Data(_) | FlatOp::Lambda(..) => true,
+            FlatOp::Call(id, _) => !self.render_functions.contains(id),
+            FlatOp::Apply(closure, _) => !self.render_closures.contains(closure),
+            _ => false,
+        };
+        let mut constant = pure;
+        (binding.op)
+            .for_each_operand(&mut |operand| constant &= !self.accessors.contains(&operand));
+        constant
     }
 }

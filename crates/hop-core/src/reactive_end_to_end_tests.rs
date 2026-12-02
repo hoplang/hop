@@ -3371,3 +3371,26 @@ fn a_match_that_changes_as_the_arm_around_it_moves_it_is_placed_once() {
         "#]],
     );
 }
+
+#[test]
+fn a_pure_function_that_makes_a_render_closure_of_data() {
+    check(
+        indoc! {r#"
+            fn make() -> render fn() -> Int {
+              render fn() -> Int { 1 }
+            }
+
+            page Test {
+              fn body() -> Html {
+                let count = make();
+                <b>{count().to_string()}</b>
+              }
+            }
+        "#},
+        &[],
+        expect![[r#"
+            -- render --
+            <b@e1>1</b>
+        "#]],
+    );
+}

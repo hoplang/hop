@@ -275,6 +275,10 @@ function memo/*:: <T> */(sources /*: ReadonlyArray<Tracked<unknown>> */, fn /*: 
   return new Computation(sources, fn, false);
 }
 
+function constant/*:: <T> */(value /*: T */) /*: Tracked<T> */ {
+  return signal(value);
+}
+
 function arm/*:: <D extends ReadonlyArray<Value>, R extends Reactive> */(index /*: number */, make /*: (data: Tracked<D>) => R */, data /*: D */) /*: Arm<R> */ {
   return [index, make, data];
 }
@@ -627,6 +631,7 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
 const $ = {
   read,
   memo,
+  constant,
   arm,
   match,
   matchValue,

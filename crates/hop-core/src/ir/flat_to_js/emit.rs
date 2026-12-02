@@ -102,9 +102,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
                 let var = parameter.binder.var;
                 let name = js_string(parameter.name.as_str());
                 let typ = types::data(&parameter.binder.typ);
-                out.line(format!(
-                    "const {var} /*: Tracked<{typ}> */ = $.memo([], () => args[{name}]);"
-                ));
+                out.line(format!("const {var} /*: {typ} */ = args[{name}];"));
             }
             write_block(out, program, &analysis, &entry.body, true, "return");
         });
@@ -187,6 +185,14 @@ fn read(analysis: &Analysis, var: ValueId) -> String {
     }
 }
 
+fn tracked(analysis: &Analysis, var: ValueId) -> String {
+    if analysis.statics.contains(&var) {
+        format!("$.constant({var})")
+    } else {
+        format!("{var}")
+    }
+}
+
 fn write_block(
     out: &mut Printer,
     program: &FlatProgram,
@@ -199,7 +205,7 @@ fn write_block(
         write_binding(out, program, analysis, binding, reactive);
     }
     let result = match reactive {
-        true => block.result.to_string(),
+        true => tracked(analysis, block.result),
         false => read(analysis, block.result),
     };
     out.line(format!("{finish} {result};"));
@@ -220,15 +226,17 @@ fn write_binding(
             sources.push(operand);
         }
     });
+    let reactive_binder =
+        reactive && !analysis.statics.contains(&var) && !(html && sources.is_empty());
     let sources = join(sources, ", ");
-    let lift = |code: String| match (reactive, html) {
+    let lift = |code: String| match (reactive_binder, html) {
         (true, true) => format!("$.show($.memo([{sources}], () => {code}))"),
         (true, false) => format!("$.memo([{sources}], () => {code})"),
         (false, _) => code,
     };
     let binder = format!(
         "{var} /*: {} */",
-        types::value(&binding.binder.typ, reactive)
+        types::value(&binding.binder.typ, reactive_binder)
     );
     match &binding.op {
         FlatOp::Data(op) => {
@@ -239,7 +247,10 @@ fn write_binding(
                 .find(|function| function.function.id == *id)
                 .expect("the program declares the callee");
             let code = match callee.modifier == IrModifier::Render {
-                true => format!("$.call(() => f{id}({}))", join(args, ", ")),
+                true => {
+                    let args = join(args.iter().map(|arg| tracked(analysis, *arg)), ", ");
+                    format!("$.call(() => f{id}({args}))")
+                }
                 false => {
                     let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
                     lift(format!("f{id}({args})"))
@@ -260,8 +271,11 @@ fn write_binding(
             out.line(format!("const {binder} = {};", lift(code)));
         }
         FlatOp::Apply(closure, args) if reactive && analysis.render_closures.contains(closure) => {
-            let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
+            let args: String = (args.iter())
+                .map(|arg| format!(", {}", tracked(analysis, *arg)))
+                .collect();
             let render = if html { "$.render" } else { "$.renderValue" };
+            let closure = tracked(analysis, *closure);
             out.line(format!("const {binder} = {render}({closure}{args});"));
         }
         FlatOp::Apply(closure, args) => {
@@ -287,7 +301,7 @@ fn write_binding(
                 js_string(text.as_str())
             ));
         }
-        FlatOp::HtmlEscape(string) if reactive => {
+        FlatOp::HtmlEscape(string) if reactive && !analysis.statics.contains(string) => {
             out.line(format!("const {binder} = $.dynText({string});"));
         }
         FlatOp::HtmlEscape(string) => {
@@ -308,12 +322,18 @@ fn write_binding(
                         format!("$.attrConstant({name}, {})", js_string(value.as_str()))
                     }
                     FlatAttribute::Constant(None) => format!("$.attrConstant({name}, null)"),
+                    FlatAttribute::Value(value) if analysis.statics.contains(value) => {
+                        format!("$.attrConstant({name}, {value})")
+                    }
                     FlatAttribute::Value(value) => format!("$.attrValue({name}, {value})"),
-                    FlatAttribute::Presence(value) => format!("$.attrPresence({name}, {value})"),
+                    FlatAttribute::Presence(value) => {
+                        format!("$.attrPresence({name}, {})", tracked(analysis, *value))
+                    }
                 }
             });
-            let or_null =
-                |name: Option<ValueId>| name.map_or("null".to_string(), |name| name.to_string());
+            let or_null = |name: Option<ValueId>| {
+                name.map_or("null".to_string(), |name| tracked(analysis, name))
+            };
             out.line(format!(
                 "const {binder} = $.elem({}, [{}], {}, {});",
                 js_string(element.element.as_str()),
@@ -327,10 +347,10 @@ fn write_binding(
                 Some(binder) => binder.var.to_string(),
                 None => "_".to_string(),
             };
-            let key = for_.key.map_or("null".to_string(), |key| key.to_string());
+            let key = (for_.key).map_or("null".to_string(), |key| tracked(analysis, key));
             out.line(format!(
                 "const {binder} = $.loop({}, {key}, ({item}) => {{",
-                for_.array
+                tracked(analysis, for_.array)
             ));
             out.nest(|out| {
                 write_block(out, program, analysis, &for_.body, true, "return");
@@ -350,6 +370,33 @@ fn write_match(
 ) {
     let IrBinder { var, typ } = &binding.binder;
     let result = types::value(typ, reactive);
+    let patterns: Vec<_> = match_.arms.iter().map(|arm| arm.pattern.clone()).collect();
+    let subject_type = analysis.data_types[&match_.subject].clone();
+    let subject_annotation = types::data(&subject_type);
+    let decision = compile_decision_tree(&program.types, &patterns, subject_type);
+    let accessor = analysis.accessors.contains(&match_.subject);
+    let alias = accessor || !reactive;
+    let subject = match alias {
+        true => format!("{var}s"),
+        false => match_.subject.to_string(),
+    };
+    let bind_subject = |out: &mut Printer| {
+        if alias {
+            let read = read(analysis, match_.subject);
+            out.line(format!(
+                "const {var}s /*: {subject_annotation} */ = {read};"
+            ));
+        }
+    };
+    let mut leaves = vec![0; match_.arms.len()];
+    count_leaves(&decision, &mut leaves);
+    if !reactive && leaves.iter().all(|count| *count <= 1) {
+        bind_subject(out);
+        out.line(format!("let {var} /*: {result} */;"));
+        let paths = &mut HashMap::from([(CaseVar(0), subject)]);
+        statements(out, program, analysis, binding, match_, &decision, paths);
+        return;
+    }
     let mut binders = Vec::new();
     for (index, arm) in match_.arms.iter().enumerate() {
         let mut binds = Vec::new();
@@ -384,14 +431,6 @@ fn write_match(
         out.line("};");
         binders.push(binds.into_iter().map(|binder| binder.var).collect());
     }
-    let patterns: Vec<_> = match_.arms.iter().map(|arm| arm.pattern.clone()).collect();
-    let subject_type = analysis.data_types[&match_.subject].clone();
-    let decision = compile_decision_tree(&program.types, &patterns, subject_type);
-    let accessor = analysis.accessors.contains(&match_.subject);
-    let subject = match accessor {
-        true => format!("{var}s"),
-        false => match_.subject.to_string(),
-    };
     let leaf = |arm: usize, args: String| match reactive {
         true => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
         false => format!("{var}a{arm}({args})"),
@@ -404,11 +443,6 @@ fn write_match(
             out.line(format!("{head} ("));
             out.nest(|out| lines.iter().for_each(|line| out.line(line)));
             out.line(");");
-        }
-    };
-    let bind_subject = |out: &mut Printer| {
-        if accessor {
-            out.line(format!("const {var}s = $.read({});", match_.subject));
         }
     };
     match reactive {
@@ -433,6 +467,137 @@ fn write_match(
         false => {
             bind_subject(out);
             write(out, &format!("const {var} /*: {result} */ ="));
+        }
+    }
+}
+
+fn count_leaves(decision: &Decision<IrBinder<FlatDataType>, FlatDataType>, leaves: &mut [usize]) {
+    match decision {
+        Decision::Success(body) => leaves[body.value] += 1,
+        Decision::SwitchRecord { case, .. } => count_leaves(&case.body, leaves),
+        Decision::SwitchTuple { case, .. } => count_leaves(&case.body, leaves),
+        Decision::SwitchBool {
+            true_case,
+            false_case,
+            ..
+        } => {
+            count_leaves(&true_case.body, leaves);
+            count_leaves(&false_case.body, leaves);
+        }
+        Decision::SwitchOption {
+            some_case,
+            none_case,
+            ..
+        } => {
+            count_leaves(&some_case.body, leaves);
+            count_leaves(&none_case.body, leaves);
+        }
+        Decision::SwitchEnum { cases, .. } => {
+            for case in cases {
+                count_leaves(&case.body, leaves);
+            }
+        }
+    }
+}
+
+fn statements(
+    out: &mut Printer,
+    program: &FlatProgram,
+    analysis: &Analysis,
+    binding: &FlatBinding,
+    match_: &FlatMatch,
+    decision: &Decision<IrBinder<FlatDataType>, FlatDataType>,
+    paths: &mut HashMap<CaseVar, String>,
+) {
+    let var = binding.binder.var;
+    let nested = |out: &mut Printer, decision, paths: &mut HashMap<CaseVar, String>| {
+        out.nest(|out| statements(out, program, analysis, binding, match_, decision, paths));
+    };
+    match decision {
+        Decision::Success(body) => {
+            let arm = &match_.arms[body.value];
+            (arm.pattern).for_each_binding(&mut |binder| {
+                let source = (body.bindings.iter())
+                    .find(|binding| binding.binder.var == binder.var)
+                    .expect("a leaf binds what the pattern of its arm binds")
+                    .source;
+                out.line(format!(
+                    "const {} /*: {} */ = {};",
+                    binder.var,
+                    types::data(&binder.typ),
+                    paths[&source]
+                ));
+            });
+            write_block(
+                out,
+                program,
+                analysis,
+                &arm.body,
+                false,
+                &format!("{var} ="),
+            );
+        }
+        Decision::SwitchRecord { variable, case } => {
+            let path = paths[&variable.id].clone();
+            for field in &case.bindings {
+                let name = js_string(field.field_name.as_str());
+                paths.insert(field.var.id, format!("{path}[{name}]"));
+            }
+            statements(out, program, analysis, binding, match_, &case.body, paths);
+        }
+        Decision::SwitchTuple { variable, case } => {
+            let path = paths[&variable.id].clone();
+            for (index, element) in case.elements.iter().enumerate() {
+                paths.insert(element.id, format!("{path}[{index}]"));
+            }
+            statements(out, program, analysis, binding, match_, &case.body, paths);
+        }
+        Decision::SwitchBool {
+            variable,
+            true_case,
+            false_case,
+        } => {
+            out.line(format!("if ({}) {{", paths[&variable.id]));
+            nested(out, &true_case.body, paths);
+            out.line("} else {");
+            nested(out, &false_case.body, paths);
+            out.line("}");
+        }
+        Decision::SwitchOption {
+            variable,
+            some_case,
+            none_case,
+        } => {
+            let path = paths[&variable.id].clone();
+            paths.insert(some_case.var.id, format!("{path}.value"));
+            out.line(format!("if ({path}._tag === \"None\") {{"));
+            nested(out, &none_case.body, paths);
+            out.line("} else {");
+            nested(out, &some_case.body, paths);
+            out.line("}");
+        }
+        Decision::SwitchEnum { variable, cases } => {
+            let path = paths[&variable.id].clone();
+            for (index, case) in cases.iter().enumerate() {
+                for field in &case.bindings {
+                    let name = js_string(field.field_name.as_str());
+                    paths.insert(field.var.id, format!("{path}[{name}]"));
+                }
+                let test = format!("{path}._tag === {}", js_string(case.variant_name.as_str()));
+                match index {
+                    0 => out.line(format!("if ({test}) {{")),
+                    _ => out.line(format!("}} else if ({test}) {{")),
+                }
+                nested(out, &case.body, paths);
+            }
+            match cases.is_empty() {
+                true => out.line(format!("{var} = $.unreachable({path});")),
+                false => {
+                    out.line("} else {");
+                    out.nest(|out| out.line(format!("{var} = $.unreachable({path});")));
+                    out.line("}");
+                }
+            }
         }
     }
 }
@@ -797,8 +962,8 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: Tracked<string> */ = $.memo([], () => args["name"]);
-                  const v1 /*: Html */ = $.dynText(v0);
+                  const v0 /*: string */ = args["name"];
+                  const v1 /*: Html */ = $.text(v0);
                   return v1;
                 }
             "#]],
@@ -826,9 +991,9 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: {} */) /*: Html */ {
-                  const v0 /*: Tracked<number> */ = $.memo([], () => 1);
-                  const v1 /*: Tracked<string> */ = $.memo([v0], () => String($.read(v0)));
-                  const v2 /*: Html */ = $.dynText(v1);
+                  const v0 /*: number */ = 1;
+                  const v1 /*: string */ = String(v0);
+                  const v2 /*: Html */ = $.text(v1);
                   return v2;
                 }
             "#]],
@@ -860,10 +1025,10 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: Tracked<string> */ = $.memo([], () => args["name"]);
-                  const v1 /*: Tracked<string> */ = $.memo([], () => "Hello, ");
-                  const v2 /*: Tracked<string> */ = $.memo([v1, v0], () => ("" + $.read(v1) + $.read(v0)));
-                  const v3 /*: Html */ = $.dynText(v2);
+                  const v0 /*: string */ = args["name"];
+                  const v1 /*: string */ = "Hello, ";
+                  const v2 /*: string */ = ("" + v1 + v0);
+                  const v3 /*: Html */ = $.text(v2);
                   return v3;
                 }
             "#]],
@@ -905,10 +1070,10 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "href": string, "disabled": boolean } */) /*: Html */ {
-                  const v0 /*: Tracked<string> */ = $.memo([], () => args["href"]);
-                  const v1 /*: Tracked<boolean> */ = $.memo([], () => args["disabled"]);
+                  const v0 /*: string */ = args["href"];
+                  const v1 /*: boolean */ = args["disabled"];
                   const v2 /*: Html */ = $.text("Home");
-                  const v3 /*: Html */ = $.elem("a", [$.attrConstant("class", "link"), $.attrValue("href", v0), $.attrPresence("disabled", v1)], v2, null);
+                  const v3 /*: Html */ = $.elem("a", [$.attrConstant("class", "link"), $.attrConstant("href", v0), $.attrPresence("disabled", $.constant(v1))], v2, null);
                   return v3;
                 }
             "#]],
@@ -953,8 +1118,8 @@ mod tests {
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
-                  const v3 /*: Tracked<string> */ = $.memo([], () => args["name"]);
-                  const v4 /*: Html */ = $.call(() => f0(v3));
+                  const v3 /*: string */ = args["name"];
+                  const v4 /*: Html */ = $.call(() => f0($.constant(v3)));
                   return v4;
                 }
             "#]],
@@ -996,7 +1161,7 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "on": boolean } */) /*: Html */ {
-                  const v0 /*: Tracked<boolean> */ = $.memo([], () => args["on"]);
+                  const v0 /*: boolean */ = args["on"];
                   const v3a0 = (b /*: Tracked<[]> */) /*: Html */ => {
                     const v1 /*: Html */ = $.text("on");
                     return v1;
@@ -1005,10 +1170,9 @@ mod tests {
                     const v2 /*: Html */ = $.text("off");
                     return v2;
                   };
-                  const v3 /*: Html */ = $.match([v0], () => {
-                    const v3s = $.read(v0);
+                  const v3 /*: Html */ = $.match([], () => {
                     return (
-                      v3s ? $.arm(0, v3a0, []) :
+                      v0 ? $.arm(0, v3a0, []) :
                       $.arm(1, v3a1, [])
                     );
                   });
@@ -1071,10 +1235,10 @@ mod tests {
                   return v3;
                 }
                 function entry(args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v0 /*: Tracked<string> */ = $.memo([], () => args["prefix"]);
-                  const v1 /*: Tracked<ReadonlyArray<string>> */ = $.memo([], () => args["items"]);
-                  const v5 /*: Tracked<Fn<[string], string>> */ = $.memo([v0], () => $.closure(l0, [$.read(v0)]));
-                  const v9 /*: Html */ = $.loop(v1, v5, (v6) => {
+                  const v0 /*: string */ = args["prefix"];
+                  const v1 /*: ReadonlyArray<string> */ = args["items"];
+                  const v5 /*: Fn<[string], string> */ = $.closure(l0, [v0]);
+                  const v9 /*: Html */ = $.loop($.constant(v1), $.constant(v5), (v6) => {
                     const v7 /*: Html */ = $.dynText(v6);
                     const v8 /*: Html */ = $.elem("li", [], v7, null);
                     return v8;
@@ -1117,8 +1281,8 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v0 /*: Tracked<ReadonlyArray<string>> */ = $.memo([], () => args["items"]);
-                  const v4 /*: Html */ = $.loop(v0, null, (v1) => {
+                  const v0 /*: ReadonlyArray<string> */ = args["items"];
+                  const v4 /*: Html */ = $.loop($.constant(v0), null, (v1) => {
                     const v2 /*: Html */ = $.dynText(v1);
                     const v3 /*: Html */ = $.elem("li", [], v2, null);
                     return v3;
@@ -1249,9 +1413,9 @@ mod tests {
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: Tracked<string> */ = $.memo([], () => args["name"]);
-                  const v4 /*: Tracked<RenderFn<[], Html>> */ = $.memo([v0], () => $.renderClosure(0, l0, [$.read(v0)]));
-                  const v5 /*: Html */ = $.render(v4);
+                  const v0 /*: string */ = args["name"];
+                  const v4 /*: RenderFn<[], Html> */ = $.renderClosure(0, l0, [v0]);
+                  const v5 /*: Html */ = $.render($.constant(v4));
                   return v5;
                 }
             "#]],
@@ -1309,23 +1473,20 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function f0(v0 /*: boolean */, v1 /*: Html */, v2 /*: Html */) /*: Html */ {
-                  const v3a0 = () /*: Html */ => {
-                    return v1;
-                  };
-                  const v3a1 = () /*: Html */ => {
-                    return v2;
-                  };
-                  const v3 /*: Html */ = (
-                    v0 ? v3a0() :
-                    v3a1()
-                  );
+                  const v3s /*: boolean */ = v0;
+                  let v3 /*: Html */;
+                  if (v3s) {
+                    v3 = v1;
+                  } else {
+                    v3 = v2;
+                  }
                   return v3;
                 }
                 function entry(args /*: { "on": boolean } */) /*: Html */ {
-                  const v4 /*: Tracked<boolean> */ = $.memo([], () => args["on"]);
+                  const v4 /*: boolean */ = args["on"];
                   const v5 /*: Html */ = $.text("yes");
                   const v6 /*: Html */ = $.text("no");
-                  const v7 /*: Html */ = $.show($.memo([v4], () => f0($.read(v4), v5, v6)));
+                  const v7 /*: Html */ = f0(v4, v5, v6);
                   return v7;
                 }
             "#]],
@@ -1369,9 +1530,9 @@ mod tests {
                   return v1;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: Tracked<string> */ = $.memo([], () => args["name"]);
-                  const v3 /*: Tracked<Fn<[], Html>> */ = $.memo([v0], () => $.closure(l0, [$.read(v0)]));
-                  const v4 /*: Html */ = $.show($.memo([v3], () => $.apply($.read(v3))));
+                  const v0 /*: string */ = args["name"];
+                  const v3 /*: Fn<[], Html> */ = $.closure(l0, [v0]);
+                  const v4 /*: Html */ = $.apply(v3);
                   return v4;
                 }
             "#]],
@@ -1411,9 +1572,9 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function entry(args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: Tracked<string> */ = $.memo([], () => args["name"]);
+                  const v0 /*: string */ = args["name"];
                   const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
-                    const v1 /*: Html */ = $.text($.read(v0));
+                    const v1 /*: Html */ = $.text(v0);
                     const v2 /*: number */ = 0;
                     return v2;
                   });
@@ -1498,10 +1659,10 @@ mod tests {
                   return v9;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
-                  const v10 /*: Tracked<string> */ = $.memo([], () => args["name"]);
-                  const v11 /*: Tracked<number> */ = $.memo([v10], () => f2($.read(v10)));
-                  const v12 /*: Tracked<string> */ = $.memo([v11], () => String($.read(v11)));
-                  const v13 /*: Html */ = $.dynText(v12);
+                  const v10 /*: string */ = args["name"];
+                  const v11 /*: number */ = f2(v10);
+                  const v12 /*: string */ = String(v11);
+                  const v13 /*: Html */ = $.text(v12);
                   return v13;
                 }
             "#]],
@@ -1600,36 +1761,31 @@ mod tests {
                 /*:: declare var $: Runtime; */
                 /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
                 function f0(v0 /*: T_Item */) /*: number */ {
-                  const v5a0 = () /*: number */ => {
-                    const v1 /*: number */ = 1;
-                    return v1;
-                  };
-                  const v5a1 = () /*: number */ => {
-                    const v2 /*: number */ = 0;
-                    return v2;
-                  };
-                  const v5a2 = (v3 /*: number */) /*: number */ => {
-                    return v3;
-                  };
-                  const v5a3 = () /*: number */ => {
-                    const v4 /*: number */ = 0;
-                    return v4;
-                  };
-                  const v5 /*: number */ = (
-                    v0._tag === "A" ? (
-                      v0["value"] ? v5a0() :
-                      v5a1()
-                    ) :
-                    v0._tag === "B" ? (
-                      v0["value"]._tag === "None" ? v5a3() :
-                      v5a2(v0["value"].value)
-                    ) :
-                    $.unreachable(v0)
-                  );
+                  const v5s /*: T_Item */ = v0;
+                  let v5 /*: number */;
+                  if (v5s._tag === "A") {
+                    if (v5s["value"]) {
+                      const v1 /*: number */ = 1;
+                      v5 = v1;
+                    } else {
+                      const v2 /*: number */ = 0;
+                      v5 = v2;
+                    }
+                  } else if (v5s._tag === "B") {
+                    if (v5s["value"]._tag === "None") {
+                      const v4 /*: number */ = 0;
+                      v5 = v4;
+                    } else {
+                      const v3 /*: number */ = v5s["value"].value;
+                      v5 = v3;
+                    }
+                  } else {
+                    v5 = $.unreachable(v5s);
+                  }
                   return v5;
                 }
                 function entry(args /*: { "item": T_Item } */) /*: Html */ {
-                  const v6 /*: Tracked<T_Item> */ = $.memo([], () => args["item"]);
+                  const v6 /*: T_Item */ = args["item"];
                   const v12a0 = (b /*: Tracked<[]> */) /*: Html */ => {
                     const v7 /*: Html */ = $.text("A");
                     return v7;
@@ -1639,23 +1795,22 @@ mod tests {
                     return v8;
                   };
                   const v12a2 = (b /*: Tracked<[]> */) /*: Html */ => {
-                    const v9 /*: Tracked<number> */ = $.memo([v6], () => f0($.read(v6)));
-                    const v10 /*: Tracked<string> */ = $.memo([v9], () => String($.read(v9)));
-                    const v11 /*: Html */ = $.dynText(v10);
+                    const v9 /*: number */ = f0(v6);
+                    const v10 /*: string */ = String(v9);
+                    const v11 /*: Html */ = $.text(v10);
                     return v11;
                   };
-                  const v12 /*: Html */ = $.match([v6], () => {
-                    const v12s = $.read(v6);
+                  const v12 /*: Html */ = $.match([], () => {
                     return (
-                      v12s._tag === "A" ? (
-                        v12s["value"] ? $.arm(0, v12a0, []) :
+                      v6._tag === "A" ? (
+                        v6["value"] ? $.arm(0, v12a0, []) :
                         $.arm(2, v12a2, [])
                       ) :
-                      v12s._tag === "B" ? (
-                        v12s["value"]._tag === "None" ? $.arm(2, v12a2, []) :
+                      v6._tag === "B" ? (
+                        v6["value"]._tag === "None" ? $.arm(2, v12a2, []) :
                         $.arm(1, v12a1, [])
                       ) :
-                      $.unreachable(v12s)
+                      $.unreachable(v6)
                     );
                   });
                   return v12;
@@ -1816,15 +1971,15 @@ mod tests {
             ],
             expect![[r#"
                 step                    tr  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                compile                  0     973       106495      1576         +320      +49656            +1           +0
-                mount                    0     670        42352       289         +395      +26848          +136          +48
-                create 10 rows          10    4462       274059      1589        +2511     +167952          +854         +342
-                update every 10th row   10     317        16759        24           +8        +584            +2           +1
-                select row 2            10     176         9485        32          +14       +1000            +5           +1
-                create 100 rows        100   42413      2624134     15219       +24628    +1652920         +8382        +3391
-                update every 10th row  100    2064       110148        25           +0       +1880            +0           +0
-                select row 2           100     167         8885        34           +8       +1520            +2           +1
-                clear                    0     197        10293        23       -27102    -1810352         -9222        -3731
+                compile                  0     863        97110      1414         +294      +46104            +1           +0
+                mount                    0     649        40760       275         +380      +25584          +130          +45
+                create 10 rows          10    3652       218939      1239        +2021     +133152          +674         +252
+                update every 10th row   10     147         7479        24           +8        +584            +2           +1
+                select row 2            10     168         8837        26          +14       +1000            +5           +1
+                create 100 rows        100   34313      2072934     11719       +19728    +1304920         +6582        +2491
+                update every 10th row  100     364        17348        25           +0       +1880            +0           +0
+                select row 2           100     159         8237        28           +8       +1520            +2           +1
+                clear                    0     197        10293        23       -21712    -1427552         -7242        -2741
 
                 step                   nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
                 compile                            0               0              0                 0            0      0
