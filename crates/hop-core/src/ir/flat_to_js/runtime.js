@@ -382,7 +382,7 @@ function loop/*:: <T extends Value> */(
       else next.set(id, [item]);
       html.push(item.result);
     });
-    for (const rest of items.values()) for (const item of rest) dispose(item.scope);
+    for (const rest of items.values()) for (let i = 0; i < rest.length; i++) dispose(rest[i].scope);
     items = next;
     setRegion(region, html);
   });
@@ -448,7 +448,7 @@ function elem(
 ) /*: DomElement */ {
   ASSERT(!current, "an element is bound while a computation runs");
   const node = document.createElement(tag);
-  for (const attribute of attributes) attribute(node);
+  for (let i = 0; i < attributes.length; i++) attributes[i](node);
   if (children) node.append(...flatten(children));
   if (onClick) clicks.set(node, onClick);
   return node;
@@ -479,7 +479,7 @@ class Region {
 }
 
 function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<DomNode> */ {
-  if (Array.isArray(html)) for (const part of html) flatten(part, out);
+  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) flatten(html[i], out);
   else if (html instanceof Region) {
     out.push(html.start);
     flatten(html.html, out);
@@ -500,7 +500,7 @@ function place() /*: void */ {
   const covered /*: Set<DomNode> */ = new Set();
   for (const region of changed) {
     const nodes = flatten(region.html);
-    for (const node of nodes) covered.add(node);
+    for (let i = 0; i < nodes.length; i++) covered.add(nodes[i]);
     placing.set(region, nodes);
   }
   for (const [region, nodes] of placing) {
