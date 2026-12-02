@@ -247,7 +247,7 @@ function within/*:: <T> */(own /*: Scope */, fn /*: () => T */) /*: T */ {
 
 function dispose(own /*: Scope */) /*: void */ {
   own.parent?.children.delete(own);
-  for (const child of own.children) dispose(child);
+  own.children.forEach(dispose);
   const nodes = own.nodes;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];

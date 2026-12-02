@@ -1820,11 +1820,11 @@ mod tests {
                 mount                    0     761        46360       296         +397      +26968          +137          +48
                 create 10 rows          10    4899       292099      1599        +2509     +167832          +853         +342
                 update every 10th row   10     317        16759        24           +8        +584            +2           +1
-                select row 2            10     177         9517        32          +12        +880            +4           +1
-                create 100 rows        100   46883      2810214     15319       +24628    +1652920         +8382        +3391
+                select row 2            10     176         9485        32          +14       +1000            +5           +1
+                create 100 rows        100   46813      2806534     15319       +24628    +1652920         +8382        +3391
                 update every 10th row  100    2064       110148        25           +0       +1880            +0           +0
-                select row 2           100     171         9117        34           +8       +1520            +2           +1
-                clear                    0     897        47093        23       -27102    -1810352         -9222        -3731
+                select row 2           100     167         8885        34           +8       +1520            +2           +1
+                clear                    0     197        10293        23       -27102    -1810352         -9222        -3731
 
                 step                   nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
                 compile                            0               0              0                 0            0      0
