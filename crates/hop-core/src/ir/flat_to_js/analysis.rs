@@ -13,6 +13,8 @@ pub struct Analysis {
     pub render_closures: HashSet<ValueId>,
     pub data_types: HashMap<ValueId, FlatDataType>,
     pub data_matches: HashSet<ValueId>,
+    pub nodes: HashSet<ValueId>,
+    pub element_concats: HashMap<ValueId, Vec<ValueId>>,
     render_functions: HashSet<FunctionId>,
     identity_lambdas: HashSet<LambdaId>,
     injective_keys: HashSet<ValueId>,
@@ -84,6 +86,41 @@ impl Analysis {
     }
 
     fn block(&mut self, block: &FlatBlock, reactive: bool) {
+        let mut consumers = HashMap::new();
+        let mut elements = HashSet::new();
+        for binding in &block.bindings {
+            let var = binding.binder.var;
+            match &binding.op {
+                FlatOp::HtmlElement(element) => {
+                    if let Some(children) = element.children {
+                        consumers.insert(children, var);
+                    }
+                    elements.insert(var);
+                    self.nodes.insert(var);
+                }
+                FlatOp::HtmlConcat(parts) => {
+                    for part in parts {
+                        consumers.insert(*part, var);
+                    }
+                }
+                FlatOp::HtmlText(_) | FlatOp::HtmlEscape(_) => {
+                    self.nodes.insert(var);
+                }
+                _ => {}
+            }
+        }
+        for binding in &block.bindings {
+            if let FlatOp::HtmlConcat(parts) = &binding.op {
+                let mut consumer = consumers.get(&binding.binder.var);
+                while let Some(var) = consumer {
+                    if elements.contains(var) {
+                        (self.element_concats).insert(binding.binder.var, parts.clone());
+                        break;
+                    }
+                    consumer = consumers.get(var);
+                }
+            }
+        }
         for binding in &block.bindings {
             if let FlatOp::Lambda(id, _) = &binding.op
                 && self.identity_lambdas.contains(id)

@@ -81,7 +81,7 @@ export opaque type RenderFn<in P extends ReadonlyArray<Reactive>, out R extends 
 >;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
 export type Mounted = { unmount(): void, readonly root: Scope };
-export type { DomElement };
+export type { DomElement, DomText };
 */
 
 function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond */ {
@@ -418,13 +418,8 @@ function attrPresence(node /*: DomElement */, name /*: string */, present /*: Tr
 
 const clicks /*: WeakMap<DomNode, Tracked<Fn<[], Unit>>> */ = new WeakMap();
 
-function elem(
-  tag /*: string */,
-  children /*: Html | null */,
-  onClick /*: Tracked<Fn<[], Unit>> | null */,
-) /*: DomElement */ {
+function elem(tag /*: string */, onClick /*: Tracked<Fn<[], Unit>> | null */) /*: DomElement */ {
   const node = document.createElement(tag);
-  if (children) append(node, children);
   if (onClick) clicks.set(node, onClick);
   return node;
 }
@@ -620,6 +615,7 @@ const $ = {
   attrValue,
   attrPresence,
   elem,
+  append,
   show,
   text,
   dynText,
