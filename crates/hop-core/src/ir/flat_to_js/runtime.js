@@ -75,7 +75,7 @@ type Key = string | number;
 type Pure = Value | Html;
 type Reactive = Tracked<Value> | Html;
 export opaque type Arm<out R extends Reactive> = Readonly<[number, (data: Tracked<any>) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
-export opaque type Fn<in P extends ReadonlyArray<Pure>, out R extends Pure> = (...args: P) => R;
+export type Fn<in P extends ReadonlyArray<Pure>, out R extends Pure> = (...args: P) => R;
 export opaque type RenderFn<in P extends ReadonlyArray<Reactive>, out R extends Reactive> = Readonly<
   [number, (captures: Tracked<any>, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
@@ -386,13 +386,6 @@ function loop/*:: <T extends Value> */(
   return region;
 }
 
-function closure/*:: <C, P extends ReadonlyArray<Pure>, R extends Pure> */(
-  fn /*: (captures: C, ...args: P) => R */,
-  captures /*: C */,
-) /*: Fn<P, R> */ {
-  return (...args) => fn(captures, ...args);
-}
-
 function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyArray<Reactive>, R extends Reactive> */(
   lambda /*: number */,
   fn /*: (captures: Tracked<C>, ...args: P) => R */,
@@ -405,17 +398,10 @@ function call/*:: <R extends Reactive> */(call /*: () => R */) /*: R */ {
   return within(enter(currentScope), call);
 }
 
-function apply/*:: <P extends ReadonlyArray<Pure>, R extends Pure> */(
-  closure /*: Fn<P, R> */,
-  ...args /*: P */
-) /*: R */ {
-  return closure(...args);
-}
-
 function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
   const value /*: Signal<T> */ = signal(initial());
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
-    write(value, apply(update, value.value));
+    write(value, update(value.value));
     return [];
   };
   return memo([value], () => [read(value), setter]);
@@ -615,7 +601,7 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
     const click = clicks.get(node);
     if (click) handlers.push(read(click));
   }
-  for (const handler of handlers) apply(handler);
+  for (const handler of handlers) handler();
   flush();
   place();
 }
@@ -630,10 +616,8 @@ const $ = {
   render,
   renderValue,
   loop,
-  closure,
   renderClosure,
   call,
-  apply,
   cell,
   attrConstant,
   attrValue,

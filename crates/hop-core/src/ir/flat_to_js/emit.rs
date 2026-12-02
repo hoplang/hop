@@ -47,38 +47,27 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
         out.line("}");
     }
     for lambda in &program.lambdas {
-        let reactive = lambda.modifier == IrModifier::Render;
+        if lambda.modifier != IrModifier::Render {
+            continue;
+        }
         let captures = types::captures(&lambda.captures);
-        let captures = match reactive {
-            true => format!("Tracked<{captures}>"),
-            false => captures,
-        };
         let parameters: String = (lambda.parameters.iter())
-            .map(|p| format!(", {} /*: {} */", p.var, types::value(&p.typ, reactive)))
+            .map(|p| format!(", {} /*: {} */", p.var, types::value(&p.typ, true)))
             .collect();
         out.line(format!(
-            "function {}(captures /*: {captures} */{parameters}) /*: {} */ {{",
+            "function {}(captures /*: Tracked<{captures}> */{parameters}) /*: {} */ {{",
             lambda.id,
-            types::value(&lambda.return_type, reactive)
+            types::value(&lambda.return_type, true)
         ));
         out.nest(|out| {
-            match reactive {
-                true => {
-                    for (index, capture) in lambda.captures.iter().enumerate() {
-                        let typ = types::value(&capture.typ, true);
-                        out.line(format!(
-                            "const {} /*: {typ} */ = $.memo([captures], () => $.read(captures)[{index}]);",
-                            capture.var
-                        ));
-                    }
-                }
-                false if !lambda.captures.is_empty() => {
-                    let names = join(lambda.captures.iter().map(|c| c.var), ", ");
-                    out.line(format!("const [{names}] = captures;"));
-                }
-                false => {}
+            for (index, capture) in lambda.captures.iter().enumerate() {
+                let typ = types::value(&capture.typ, true);
+                out.line(format!(
+                    "const {} /*: {typ} */ = $.memo([captures], () => $.read(captures)[{index}]);",
+                    capture.var
+                ));
             }
-            write_block(out, program, &analysis, &lambda.body, reactive, "return");
+            write_block(out, program, &analysis, &lambda.body, true, "return");
         });
         out.line("}");
     }
@@ -258,17 +247,44 @@ fn write_binding(
             };
             out.line(format!("const {binder} = {code};"));
         }
-        FlatOp::Lambda(id, captures) => {
+        FlatOp::Lambda(id, captures) if analysis.render_closures.contains(&var) => {
             let captures = join(captures.iter().map(|c| read(analysis, *c)), ", ");
-            let code = match &binding.binder.typ {
-                FlatType::Data(FlatDataType::Function(signature))
-                    if signature.modifier == IrModifier::Render =>
-                {
-                    format!("$.renderClosure({}, {id}, [{captures}])", id.index())
-                }
-                _ => format!("$.closure({id}, [{captures}])"),
-            };
+            let code = format!("$.renderClosure({}, {id}, [{captures}])", id.index());
             out.line(format!("const {binder} = {};", lift(code)));
+        }
+        FlatOp::Lambda(id, captures) => {
+            let lambda = (program.lambdas.iter())
+                .find(|lambda| lambda.id == *id)
+                .expect("the program declares the lambda");
+            let parameters = (lambda.parameters.iter())
+                .map(|p| format!("{} /*: {} */", p.var, types::value(&p.typ, false)));
+            let arrow = format!(
+                "({}) /*: {} */ => {{",
+                join(parameters, ", "),
+                types::value(&lambda.return_type, false)
+            );
+            let (head, tail) = match lambda.captures.is_empty() {
+                true => (arrow, "}".to_string()),
+                false => {
+                    let names = (lambda.captures.iter())
+                        .map(|c| format!("{} /*: {} */", c.var, types::value(&c.typ, false)));
+                    let values = captures.iter().map(|c| read(analysis, *c));
+                    (
+                        format!("(({}) => {arrow}", join(names, ", ")),
+                        format!("}})({})", join(values, ", ")),
+                    )
+                }
+            };
+            let (head, tail) = match reactive_binder {
+                true => (
+                    format!("const {binder} = $.memo([{sources}], () => {head}"),
+                    format!("{tail});"),
+                ),
+                false => (format!("const {binder} = {head}"), format!("{tail};")),
+            };
+            out.line(head);
+            out.nest(|out| write_block(out, program, analysis, &lambda.body, false, "return"));
+            out.line(tail);
         }
         FlatOp::Apply(closure, args) if reactive && analysis.render_closures.contains(closure) => {
             let args: String = (args.iter())
@@ -279,11 +295,8 @@ fn write_binding(
             out.line(format!("const {binder} = {render}({closure}{args});"));
         }
         FlatOp::Apply(closure, args) => {
-            let args: String = args
-                .iter()
-                .map(|arg| format!(", {}", read(analysis, *arg)))
-                .collect();
-            let code = format!("$.apply({}{args})", read(analysis, *closure));
+            let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
+            let code = format!("{}({args})", read(analysis, *closure));
             out.line(format!("const {binder} = {};", lift(code)));
         }
         FlatOp::Match(match_) if reactive && analysis.data_matches.contains(&var) => {
@@ -1442,15 +1455,13 @@ mod tests {
                 // @flow strict
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
-                function l0(captures /*: [string] */, v2 /*: string */) /*: string */ {
-                  const [v4] = captures;
-                  const v3 /*: string */ = ("" + v4 + v2);
-                  return v3;
-                }
                 function entry(args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: string */ = args["prefix"];
                   const v1 /*: ReadonlyArray<string> */ = args["items"];
-                  const v5 /*: Fn<[string], string> */ = $.closure(l0, [v0]);
+                  const v5 /*: Fn<[string], string> */ = ((v4 /*: string */) => (v2 /*: string */) /*: string */ => {
+                    const v3 /*: string */ = ("" + v4 + v2);
+                    return v3;
+                  })(v0);
                   const v9 /*: Html */ = v1.map((v6) => {
                     const v7 /*: Html */ = $.text(v6);
                     const v8 /*: Html */ = $.elem("li", [], v7, null);
@@ -1510,7 +1521,9 @@ mod tests {
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function f0(v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
-                  const v2 /*: Fn<[number], number> */ = $.closure(l0, []);
+                  const v2 /*: Fn<[number], number> */ = (v1 /*: number */) /*: number */ => {
+                    return v1;
+                  };
                   const v7 /*: Html */ = $.loop(v0, $.constant(v2), (v3s) => {
                     const v3 /*: number */ = $.read(v3s);
                     const v4 /*: string */ = String(v3);
@@ -1520,9 +1533,6 @@ mod tests {
                   });
                   const v8 /*: Html */ = $.elem("ul", [], v7, null);
                   return v8;
-                }
-                function l0(captures /*: [] */, v1 /*: number */) /*: number */ {
-                  return v1;
                 }
                 function entry(args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
                   const v9 /*: ReadonlyArray<number> */ = args["ids"];
@@ -1628,18 +1638,6 @@ mod tests {
                 // @flow strict
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
-                function l0(captures /*: [] */, v5 /*: number */) /*: number */ {
-                  const v6 /*: number */ = 1;
-                  const v7 /*: number */ = ((v5 + v6) | 0);
-                  return v7;
-                }
-                function l1(captures /*: [Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>] */) /*: Readonly<[]> */ {
-                  const [v11] = captures;
-                  const v8 /*: Fn<[number], number> */ = $.closure(l0, []);
-                  const v9 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v11[1];
-                  const v10 /*: Readonly<[]> */ = $.apply(v9, v8);
-                  return v10;
-                }
                 function entry(args /*: {} */) /*: Html */ {
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
                     const v0 /*: number */ = 0;
@@ -1648,7 +1646,16 @@ mod tests {
                   const v2 /*: Tracked<number> */ = $.memo([v1], () => $.read(v1)[0]);
                   const v3 /*: Tracked<string> */ = $.memo([v2], () => String($.read(v2)));
                   const v4 /*: Html */ = $.dynText(v3);
-                  const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo([v1], () => $.closure(l1, [$.read(v1)]));
+                  const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo([v1], () => ((v11 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => () /*: Readonly<[]> */ => {
+                    const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
+                      const v6 /*: number */ = 1;
+                      const v7 /*: number */ = ((v5 + v6) | 0);
+                      return v7;
+                    };
+                    const v9 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v11[1];
+                    const v10 /*: Readonly<[]> */ = v9(v8);
+                    return v10;
+                  })($.read(v1)));
                   const v13 /*: Html */ = $.elem("button", [], v4, v12);
                   return v13;
                 }
@@ -1807,15 +1814,13 @@ mod tests {
                 // @flow strict
                 /*:: import type { Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
-                function l0(captures /*: [string] */) /*: Html */ {
-                  const [v2] = captures;
-                  const v1 /*: Html */ = $.text(v2);
-                  return v1;
-                }
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
-                  const v3 /*: Fn<[], Html> */ = $.closure(l0, [v0]);
-                  const v4 /*: Html */ = $.apply(v3);
+                  const v3 /*: Fn<[], Html> */ = ((v2 /*: string */) => () /*: Html */ => {
+                    const v1 /*: Html */ = $.text(v2);
+                    return v1;
+                  })(v0);
+                  const v4 /*: Html */ = v3();
                   return v4;
                 }
             "#]],
@@ -2254,14 +2259,14 @@ mod tests {
             ],
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount                     647        40624       260         +379      +24392          +129          +45
-                create 10 rows           2581       154771       872        +1248      +81096          +413         +152
-                update every 10th row     147         7479        24           +8        +584            +2           +1
-                select row 2              124         6365        17           +8        +400            +2           +1
-                create 100 rows         23619      1430142      8019       +11242     +732040         +3724        +1411
-                update every 10th row     364        17348        27           +0       +2120            +0           +0
-                select row 2              124         6365        20           +8        +400            +2           +1
-                clear                     197        10301        23       -12451     -802232         -4122        -1561
+                mount                     593        37552       249         +337      +21960          +117          +44
+                create 10 rows           2415       148035       861        +1244      +80824          +412         +151
+                update every 10th row      91         5463        23           +4        +392            +1           +0
+                select row 2               70         4501        16           +5        +256            +1           +0
+                create 100 rows         22463      1380926      7918       +11238     +731048         +3723        +1410
+                update every 10th row     309        15292        26           +0       +2120            +0           +0
+                select row 2               70         4501        19           +5        +256            +1           +0
+                clear                     141         8285        22       -12449     -801256         -4121        -1560
 
                 computation            checked clean  marked  run  run unchanged
                 mount                              0       0    9              0
@@ -2321,8 +2326,8 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount    9550       610139      4256        +4105     +290936         +1436         +411
-                bump      240        11821        33          +21       +3472            +8           +1
+                mount    9540       609611      4254        +4098     +290520         +1434         +411
+                bump      184         9805        32          +17       +3280            +7           +0
 
                 computation  marked  run
                 mount             0  202

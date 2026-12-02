@@ -2048,6 +2048,39 @@ fn a_match_that_gives_data_applies_a_render_closure_it_binds() {
 }
 
 #[test]
+fn closures_that_two_calls_of_a_function_make_capture_values_of_their_own() {
+    check(
+        indoc! {r#"
+            fn adder(n: Int) -> fn(Int) -> Int {
+              fn(x) { x + n }
+            }
+
+            page Test {
+              fn body() -> Html {
+                let (n, set_n) = state!(0);
+                let bump = mut fn() { set_n(fn(curr) { curr + 1 }) };
+                let adders = [adder(1), adder(2)];
+                let sum = match adders.get(n) {
+                  Some(add) => add(10).to_string(),
+                  None => "none",
+                };
+                <button on:click={bump}>{sum}</button>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>11</button>
+            -- click button@e1 --
+            <button@e1>12</button>
+            -- click button@e1 --
+            <button@e1>none</button>
+        "#]],
+    );
+}
+
+#[test]
 fn each_call_of_a_render_fn_that_returns_a_state_has_a_state_of_its_own() {
     check(
         indoc! {r#"
