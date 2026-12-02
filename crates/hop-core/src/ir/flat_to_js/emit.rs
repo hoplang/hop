@@ -1972,14 +1972,14 @@ mod tests {
             expect![[r#"
                 step                    tr  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
                 compile                  0     863        97110      1414         +294      +46104            +1           +0
-                mount                    0     649        40760       275         +380      +25584          +130          +45
-                create 10 rows          10    3652       218939      1239        +2021     +133152          +674         +252
+                mount                    0     646        40560       256         +378      +24280          +129          +45
+                create 10 rows          10    3652       218939      1149        +2021     +127392          +674         +252
                 update every 10th row   10     147         7479        24           +8        +584            +2           +1
                 select row 2            10     168         8837        26          +14       +1000            +5           +1
-                create 100 rows        100   34313      2072934     11719       +19728    +1304920         +6582        +2491
+                create 100 rows        100   34313      2072934     10819       +19728    +1247320         +6582        +2491
                 update every 10th row  100     364        17348        25           +0       +1880            +0           +0
                 select row 2           100     159         8237        28           +8       +1520            +2           +1
-                clear                    0     197        10293        23       -21712    -1427552         -7242        -2741
+                clear                    0     197        10293        23       -21712    -1364192         -7242        -2741
 
                 step                   nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
                 compile                            0               0              0                 0            0      0

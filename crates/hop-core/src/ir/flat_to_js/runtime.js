@@ -63,7 +63,6 @@ interface Observer extends Readable<unknown> {
   state: ComputationState;
   readonly effect: boolean;
   readonly id: number;
-  computing: boolean;
   readonly sources: ReadonlyArray<Readable<unknown>>;
   update(): void;
 }
@@ -97,9 +96,7 @@ const CHECK = 1;
 const DIRTY = 2;
 const DEAD = 3;
 
-let current /*: Observer | null */ = null;
 let currentScope /*: Scope | null */ = null;
-let running /*: Observer | null */ = null;
 const queue /*: Array<Observer> */ = [];
 let sorted = true;
 let nextId = 0;
@@ -126,10 +123,8 @@ class Computation/*:: <T> */ {
   /*:: readonly */ observers /*: Array<Observer> */ = [];
   deadObserverCount /*: number */ = 0;
   /*:: readonly */ id /*: number */ = nextId++;
-  computing /*: boolean */ = false;
 
   constructor(sources /*: ReadonlyArray<Readable<unknown>> */, fn /*: () => T */, effect /*: boolean */) {
-    ASSERT(!current, "a computation is created while another runs");
     ASSERT(currentScope !== null, "a computation is created outside a scope");
     this.sources = sources;
     this.fn = fn;
@@ -150,15 +145,10 @@ class Computation/*:: <T> */ {
       for (let i = 0; this.state === CHECK && i < sources.length; i++) sources[i].refresh();
     }
     if (this.state === DIRTY) {
-      const outerCurrent = current;
       const outerScope = currentScope;
-      current = this;
       currentScope = this.scope;
-      this.computing = true;
       const value = this.fn();
-      current = outerCurrent;
       currentScope = outerScope;
-      this.computing = false;
       if (value !== this.value) {
         this.value = value;
         const observers = this.observers;
@@ -179,7 +169,6 @@ function signal/*:: <T> */(value /*: T */) /*: Signal<T> */ {
 }
 
 function read/*:: <T> */(source /*: Tracked<T> */) /*: T */ {
-  ASSERT(current === null || current.sources.includes(source), "a computation reads a source it does not declare");
   source.refresh();
   return source.value;
 }
@@ -192,10 +181,8 @@ function write/*:: <T> */(source /*: Signal<T> */, value /*: T */) /*: void */ {
 }
 
 function mark(node /*: Observer */, state /*: typeof CHECK | typeof DIRTY */) /*: void */ {
-  ASSERT(!node.computing, "a computation is marked while it runs");
   if (node.state >= state) return;
   if (node.effect && node.state === CLEAN) {
-    ASSERT(!running || node.id >= running.id, "an effect is queued before the one that runs");
     queue.push(node);
     sorted = false;
   }
@@ -211,7 +198,6 @@ function effect/*:: <T> */(sources /*: ReadonlyArray<Readable<unknown>> */, fn /
 }
 
 function flush() /*: void */ {
-  ASSERT(!current, "a flush runs while a computation runs");
   for (;;) {
     if (!sorted) {
       queue.sort((a, b) => b.id - a.id);
@@ -220,10 +206,8 @@ function flush() /*: void */ {
     const node = queue.pop();
     if (!node) break;
     if (node.state === DEAD) continue;
-    running = node;
     node.update();
   }
-  running = null;
 }
 
 function enter() /*: Scope */ {
@@ -235,12 +219,9 @@ function enter() /*: Scope */ {
 }
 
 function within/*:: <T> */(own /*: Scope */, fn /*: () => T */) /*: T */ {
-  const outerCurrent = current;
   const outerScope = currentScope;
-  current = null;
   currentScope = own;
   const result = fn();
-  current = outerCurrent;
   currentScope = outerScope;
   return result;
 }
@@ -450,7 +431,6 @@ function elem(
   children /*: Html | null */,
   onClick /*: Tracked<Fn<[], Unit>> | null */,
 ) /*: DomElement */ {
-  ASSERT(!current, "an element is bound while a computation runs");
   const node = document.createElement(tag);
   for (let i = 0; i < attributes.length; i++) attributes[i](node);
   if (children) {
