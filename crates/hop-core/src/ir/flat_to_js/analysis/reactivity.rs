@@ -22,12 +22,19 @@ pub enum LoopKind {
     TrackedItems,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Computation {
+    Memo,
+    Show,
+}
+
 #[derive(Default)]
 pub struct Reactivity {
     tracked: HashSet<ValueId>,
     statics: HashSet<ValueId>,
     matches: HashMap<ValueId, MatchKind>,
     loops: HashMap<ValueId, LoopKind>,
+    computations: HashMap<ValueId, (Computation, Vec<ValueId>)>,
 }
 
 impl Reactivity {
@@ -47,21 +54,34 @@ impl Reactivity {
         self.loops[&var]
     }
 
-    pub fn sources(&self, block: &FlatBlock, out: &mut Vec<ValueId>) {
-        let note = |out: &mut Vec<ValueId>, var: ValueId| {
-            if self.is_tracked(var) && !out.contains(&var) {
-                out.push(var);
-            }
-        };
+    pub fn computation(&self, var: ValueId) -> Option<Computation> {
+        self.computations
+            .get(&var)
+            .map(|(computation, _)| *computation)
+    }
+
+    pub fn sources(&self, var: ValueId) -> &[ValueId] {
+        &self.computations[&var].1
+    }
+
+    fn note_source(&self, var: ValueId, out: &mut Vec<ValueId>) {
+        if self.is_tracked(var) && !out.contains(&var) {
+            out.push(var);
+        }
+    }
+
+    fn block_sources(&self, block: &FlatBlock, out: &mut Vec<ValueId>) {
         for binding in &block.bindings {
-            binding.op.for_each_operand(&mut |var| note(out, var));
+            binding
+                .op
+                .for_each_operand(&mut |var| self.note_source(var, out));
             if let FlatOp::Match(match_) = &binding.op {
                 for arm in &match_.arms {
-                    self.sources(&arm.body, out);
+                    self.block_sources(&arm.body, out);
                 }
             }
         }
-        note(out, block.result);
+        self.note_source(block.result, out);
     }
 }
 
@@ -143,6 +163,15 @@ impl Pass<'_> {
                         });
                         self.block(&arm.body, reactive && !data);
                     }
+                    if data {
+                        let mut sources = Vec::new();
+                        self.reactivity.note_source(match_.subject, &mut sources);
+                        for arm in &match_.arms {
+                            self.reactivity.block_sources(&arm.body, &mut sources);
+                        }
+                        (self.reactivity.computations)
+                            .insert(binding.binder.var, (Computation::Memo, sources));
+                    }
                 }
                 FlatOp::Cell(initial) => {
                     self.cells.insert(binding.binder.var);
@@ -191,6 +220,26 @@ impl Pass<'_> {
                 | FlatOp::HtmlElement(_) => {}
             }
             self.bind(binding.binder.var, &binding.binder.typ, reactive);
+            let lifted = match &binding.op {
+                FlatOp::Data(_) | FlatOp::Lambda(..) => true,
+                FlatOp::Call(id, _) => !self.types.is_render_function(*id),
+                FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
+                _ => false,
+            };
+            if reactive && lifted {
+                let mut sources = Vec::new();
+                (binding.op)
+                    .for_each_operand(&mut |var| self.reactivity.note_source(var, &mut sources));
+                let computation = match binding.binder.typ {
+                    FlatType::Data(_) => Some(Computation::Memo),
+                    FlatType::Html if sources.is_empty() => None,
+                    FlatType::Html => Some(Computation::Show),
+                };
+                if let Some(computation) = computation {
+                    (self.reactivity.computations)
+                        .insert(binding.binder.var, (computation, sources));
+                }
+            }
         }
     }
 

@@ -12,7 +12,7 @@ use crate::ir::value_id::ValueId;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
 
-use super::analysis::{Analysis, LoopKind, MatchKind, analyze};
+use super::analysis::{Analysis, Computation, LoopKind, MatchKind, analyze};
 use super::printer::Printer;
 use super::template;
 use super::types;
@@ -215,23 +215,16 @@ fn write_binding(
 ) {
     let var = binding.binder.var;
     let html = binding.binder.typ == FlatType::Html;
-    let mut sources = Vec::new();
-    binding.op.for_each_operand(&mut |operand| {
-        if analysis.reactivity.is_tracked(operand) && !sources.contains(&operand) {
-            sources.push(operand);
-        }
-    });
-    let reactive_binder =
-        reactive && !analysis.reactivity.is_static(var) && !(html && sources.is_empty());
-    let sources = join(sources, ", ");
-    let lift = |code: String| match (reactive_binder, html) {
-        (true, true) => format!("$.show($.memo([{sources}], () => {code}))"),
-        (true, false) => format!("$.memo([{sources}], () => {code})"),
-        (false, _) => code,
+    let computation = analysis.reactivity.computation(var);
+    let sources = || join(analysis.reactivity.sources(var), ", ");
+    let lift = |code: String| match computation {
+        Some(Computation::Show) => format!("$.show($.memo([{}], () => {code}))", sources()),
+        Some(Computation::Memo) => format!("$.memo([{}], () => {code})", sources()),
+        None => code,
     };
     let binder = format!(
         "{var} /*: {} */",
-        types::value(&binding.binder.typ, reactive_binder)
+        types::value(&binding.binder.typ, analysis.reactivity.is_tracked(var))
     );
     match &binding.op {
         FlatOp::Data(op) => {
@@ -278,12 +271,12 @@ fn write_binding(
                     )
                 }
             };
-            let (head, tail) = match reactive_binder {
-                true => (
-                    format!("const {binder} = $.memo([{sources}], () => {head}"),
+            let (head, tail) = match computation {
+                Some(_) => (
+                    format!("const {binder} = $.memo([{}], () => {head}", sources()),
                     format!("{tail});"),
                 ),
-                false => (format!("const {binder} = {head}"), format!("{tail};")),
+                None => (format!("const {binder} = {head}"), format!("{tail};")),
             };
             out.line(head);
             out.nest(|out| write_block(out, program, analysis, &lambda.body, false, "return"));
@@ -303,15 +296,7 @@ fn write_binding(
             out.line(format!("const {binder} = {};", lift(code)));
         }
         FlatOp::Match(match_) if analysis.reactivity.match_kind(var) == MatchKind::Data => {
-            let mut sources = Vec::new();
-            if analysis.reactivity.is_tracked(match_.subject) {
-                sources.push(match_.subject);
-            }
-            for arm in &match_.arms {
-                analysis.reactivity.sources(&arm.body, &mut sources);
-            }
-            let sources = join(sources, ", ");
-            out.line(format!("const {binder} = $.memo([{sources}], () => {{"));
+            out.line(format!("const {binder} = $.memo([{}], () => {{", sources()));
             out.nest(|out| {
                 write_match(out, program, analysis, binding, match_, false);
                 out.line(format!("return {var};"));
