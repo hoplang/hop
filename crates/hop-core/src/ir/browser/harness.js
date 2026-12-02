@@ -127,7 +127,6 @@ function checkClick(records /*: ReadonlyArray<DomMutationRecord> */) {
   const written /*: Map<DomNode, Set<string>> */ = new Map();
   const removed /*: Map<DomChild, Readonly<[DomNode, DomChild | null, DomChild | null]>> */ =
     new Map();
-  const inserted /*: Set<DomChild> */ = new Set();
   for (const record of records) {
     const { target } = record;
     if (record.type === "childList") {
@@ -140,12 +139,10 @@ function checkClick(records /*: ReadonlyArray<DomMutationRecord> */) {
             : node.nodeType === Node.TEXT_NODE
               ? `the text ${JSON.stringify(node.data)}`
               : "a marker";
-        if (inserted.has(node)) throw new Error(`a click inserts ${what} twice`);
         const from = removed.get(node);
         if (from?.every((part, index) => part === place[index])) {
           throw new Error(`a click moves ${what} back where it was`);
         }
-        inserted.add(node);
       }
       continue;
     }

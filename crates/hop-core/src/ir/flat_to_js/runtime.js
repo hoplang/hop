@@ -8,6 +8,7 @@ declare class DomEvent {
 declare class DomNode extends DomEventTarget {
   readonly parentNode: DomNode | null;
   readonly nextSibling: DomNode | null;
+  readonly firstChild: DomNode | null;
   insertBefore(node: DomNode, before: DomNode | null): DomNode;
   removeChild(child: DomNode): DomNode;
 }
@@ -17,6 +18,7 @@ declare class DomText extends DomNode {
 declare class DomComment extends DomNode {}
 declare class DomElement extends DomNode {
   readonly localName: string;
+  textContent: string;
   appendChild(node: DomNode): DomNode;
   setAttribute(name: string, value: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
@@ -445,6 +447,7 @@ function dynText(data /*: Tracked<string> */) /*: DomText */ {
 class Region {
   /*:: readonly */ start /*: DomComment */ = document.createComment("");
   /*:: readonly */ end /*: DomComment */ = document.createComment("");
+  owner /*: DomElement | null */ = null;
   html /*: Html */ = [];
 }
 
@@ -457,6 +460,13 @@ function append(parent /*: DomElement */, html /*: Html */) /*: void */ {
   } else parent.appendChild(html);
 }
 
+function fill(parent /*: DomElement */, html /*: Html */) /*: void */ {
+  if (html instanceof Region) {
+    html.owner = parent;
+    append(parent, html.html);
+  } else append(parent, html);
+}
+
 function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<DomNode> */ {
   if (Array.isArray(html)) for (let i = 0; i < html.length; i++) flatten(html[i], out);
   else if (html instanceof Region) {
@@ -467,52 +477,47 @@ function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<Dom
   return out;
 }
 
-const changed /*: Set<Region> */ = new Set();
-
 function setRegion(region /*: Region */, html /*: Html */) /*: void */ {
-  if (region.end.parentNode) changed.add(region);
   region.html = html;
-}
-
-function place() /*: void */ {
-  const placing /*: Map<Region, Array<DomNode>> */ = new Map();
-  const covered /*: Set<DomNode> */ = new Set();
-  for (const region of changed) {
-    const nodes = flatten(region.html);
-    for (let i = 0; i < nodes.length; i++) covered.add(nodes[i]);
-    placing.set(region, nodes);
+  const { start, owner } = region;
+  const parent = owner ?? region.end.parentNode;
+  if (parent === null) return;
+  const nodes = flatten(html);
+  const end = owner !== null ? null : region.end;
+  let first = owner !== null ? owner.firstChild : start.nextSibling;
+  const wanted = new Set(nodes);
+  let keeps = owner === null;
+  if (owner !== null && nodes.length > 0) {
+    for (let node = first; node !== null && !keeps; node = node.nextSibling) keeps = wanted.has(node);
   }
-  for (const [region, nodes] of placing) {
-    const parent = region.end.parentNode;
-    if (parent === null || covered.has(region.start)) {
-      placing.delete(region);
-      continue;
-    }
-    const wanted = new Set(nodes);
-    for (let node = region.start.nextSibling; node !== region.end; ) {
-      ASSERT(node !== null, "a region's start comes after its end");
-      const next = node.nextSibling;
-      if (!wanted.has(node)) parent.removeChild(node);
-      node = next;
-    }
+  if (!keeps) {
+    if (owner !== null && first !== null) owner.textContent = "";
+    first = null;
   }
-  for (const [region, nodes] of placing) {
-    const parent = region.end.parentNode;
-    if (parent === null) continue;
-    const index /*: Map<DomNode, number> */ = new Map();
-    for (let node = region.start.nextSibling; node !== region.end; node = node.nextSibling) {
-      ASSERT(node !== null, "a region's start comes after its end");
-      index.set(node, index.size);
-    }
-    const stay = lis(nodes.map((node) => index.get(node) ?? -1));
-    let ref /*: DomNode */ = region.end;
-    for (let i = nodes.length - 1; i >= 0; i--) {
-      const node = nodes[i];
-      if (!stay[i] && node.nextSibling !== ref) parent.insertBefore(node, ref);
-      ref = node;
-    }
+  for (let node = first; node !== end; ) {
+    ASSERT(node !== null, "a region's start comes after its end");
+    const next = node.nextSibling;
+    if (!wanted.has(node)) parent.removeChild(node);
+    node = next;
   }
-  changed.clear();
+  first = owner !== null ? owner.firstChild : start.nextSibling;
+  if (first === end) {
+    for (let i = 0; i < nodes.length; i++) parent.insertBefore(nodes[i], end);
+    return;
+  }
+  const index /*: Map<DomNode, number> */ = new Map();
+  for (let node = first; node !== end; node = node.nextSibling) {
+    ASSERT(node !== null, "a region's start comes after its end");
+    index.set(node, index.size);
+  }
+  const positions = nodes.map((node) => index.get(node) ?? -1);
+  const stay = lis(positions);
+  let ref /*: DomNode | null */ = end;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const node = nodes[i];
+    if (!stay[i] && (positions[i] < 0 || node.nextSibling !== ref)) parent.insertBefore(node, ref);
+    ref = node;
+  }
 }
 
 function lis(positions /*: Array<number> */) /*: Array<boolean> */ {
@@ -596,7 +601,6 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
   }
   for (const handler of handlers) handler();
   flush();
-  place();
 }
 
 const $ = {
@@ -616,6 +620,7 @@ const $ = {
   attrPresence,
   elem,
   append,
+  fill,
   show,
   text,
   dynText,

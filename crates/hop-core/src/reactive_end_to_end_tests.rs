@@ -735,6 +735,46 @@ fn state_bound_in_a_loop_follows_its_key_and_starts_over_when_the_key_comes_back
 }
 
 #[test]
+fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (ids, set_ids) = state!([1, 2]);
+                let add = mut fn() {
+                  set_ids(fn(_) { [1, 2, 3] })
+                };
+                <>
+                  <button on:click={add}>add</button>
+                  <ul>
+                    {for id in ids key id {
+                      <li>{id.to_string()}</li>
+                    }}
+                  </ul>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>add</button>
+            <ul@e2>
+              <li@e3>1</li>
+              <li@e4>2</li>
+            </ul>
+            -- click button@e1 --
+            <button@e1>add</button>
+            <ul@e2>
+              <li@e3>1</li>
+              <li@e4>2</li>
+              <li@e5>3</li>
+            </ul>
+        "#]],
+    );
+}
+
+#[test]
 fn the_iterations_of_a_repeated_key_follow_the_order_they_take_it_in() {
     check(
         indoc! {r#"
@@ -3401,7 +3441,7 @@ fn a_match_that_changes_as_the_arm_around_it_drops_it_leaves_the_page() {
 }
 
 #[test]
-fn a_match_that_changes_as_the_arm_around_it_moves_it_is_placed_once() {
+fn a_match_that_changes_as_the_arm_around_it_moves_it_shows_its_new_arm_where_it_moves() {
     check(
         indoc! {r#"
             page Test {

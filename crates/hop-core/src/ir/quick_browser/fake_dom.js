@@ -25,6 +25,12 @@ class Node {
     return this._next;
   }
 
+  // flowlint-next-line unsafe-getters-setters:off
+  get firstChild() /*: Node | null */ {
+    countHook("dom node read");
+    return this._first;
+  }
+
   insertBefore(node /*: Node */, before /*: Node | null */) /*: Node */ {
     countHook("dom node inserted");
     return this._insert(node, before);
@@ -100,6 +106,13 @@ class Element extends Node {
   appendChild(node /*: Node */) /*: Node */ {
     countHook("dom node inserted");
     return this._insert(node, null);
+  }
+
+  // flowlint-next-line unsafe-getters-setters:off
+  set textContent(text /*: string */) /*: void */ {
+    if (text !== "") throw new Error("the fake DOM only clears an element through textContent");
+    countHook("dom element cleared");
+    while (this._first) this._remove(this._first);
   }
 
   setAttribute(name /*: string */, value /*: string */) /*: void */ {

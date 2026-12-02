@@ -354,13 +354,24 @@ fn write_binding(
                 or_null(element.on_click),
             ));
             let mut pending: Vec<ValueId> = element.children.into_iter().collect();
+            let mut parts = Vec::new();
             while let Some(part) = pending.pop() {
                 match analysis.element_concats.get(&part) {
-                    Some(parts) => pending.extend(parts.iter().rev()),
-                    None if analysis.nodes.contains(&part) => {
-                        out.line(format!("{var}.appendChild({part});"));
+                    Some(inner) => pending.extend(inner.iter().rev()),
+                    None => parts.push(part),
+                }
+            }
+            match parts.as_slice() {
+                [part] if !analysis.nodes.contains(part) => {
+                    out.line(format!("$.fill({var}, {part});"));
+                }
+                _ => {
+                    for part in parts {
+                        out.line(match analysis.nodes.contains(&part) {
+                            true => format!("{var}.appendChild({part});"),
+                            false => format!("$.append({var}, {part});"),
+                        });
                     }
-                    None => out.line(format!("$.append({var}, {part});")),
                 }
             }
             for (name, attribute) in &element.attributes {
@@ -1487,7 +1498,7 @@ mod tests {
                     return v8;
                   });
                   const v10 /*: DomElement */ = $.elem("ul", null);
-                  $.append(v10, v9);
+                  $.fill(v10, v9);
                   return v10;
                 }
             "#]],
@@ -1553,7 +1564,7 @@ mod tests {
                     return v6;
                   });
                   const v8 /*: DomElement */ = $.elem("ul", null);
-                  $.append(v8, v7);
+                  $.fill(v8, v7);
                   return v8;
                 }
                 function entry(args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
@@ -1604,7 +1615,7 @@ mod tests {
                     return v3;
                   });
                   const v5 /*: DomElement */ = $.elem("ul", null);
-                  $.append(v5, v4);
+                  $.fill(v5, v4);
                   return v5;
                 }
             "#]],
@@ -2285,14 +2296,14 @@ mod tests {
             ],
             expect![[r#"
                 step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount                     534        35312       242         +337      +21960          +117          +44
-                create 10 rows           1905       126995       851        +1244      +80824          +412         +151
-                update every 10th row      91         5463        23           +4        +392            +1           +0
-                select row 2               70         4501        16           +5        +256            +1           +0
-                create 100 rows         17363      1170526      7818       +11238     +731048         +3723        +1410
-                update every 10th row     309        15292        26           +0       +2120            +0           +0
-                select row 2               70         4501        19           +5        +256            +1           +0
-                clear                     141         8285        22       -12449     -801256         -4121        -1560
+                mount                     535        35408       246         +338      +22088          +117          +44
+                create 10 rows           1816       121915       835        +1236      +80344          +408         +151
+                update every 10th row      71         4431        23           +4        +392            +1           +0
+                select row 2               50         3469        16           +5        +256            +1           +0
+                create 100 rows         17199      1159246      7787       +11240     +731168         +3724        +1410
+                update every 10th row     289        14260        26           +0       +2120            +0           +0
+                select row 2               50         3469        19           +5        +256            +1           +0
+                clear                      76         4837        20       -12449     -801256         -4121        -1560
 
                 computation            checked clean  marked  run  run unchanged
                 mount                              0       0    9              0
@@ -2304,15 +2315,15 @@ mod tests {
                 select row 2                     198     304  106            100
                 clear                              0     212   11              2
 
-                dom                    attribute written  node created  node inserted  node read  node removed  text written
-                mount                                  0            15             15          1             0             0
-                create 10 rows                        30            60             60         17             0            10
-                update every 10th row                  0             0              0          2             0             1
-                select row 2                           1             0              0          6             0             0
-                create 100 rows                      300           600            600        117            10           100
-                update every 10th row                  0             0              0          2             0            10
-                select row 2                           1             0              0          6             0             0
-                clear                                  0             0              0        107           100             0
+                dom                    attribute written  element cleared  node created  node inserted  node read  text written
+                mount                                  0                0            15             13          1             0
+                create 10 rows                        30                0            60             60          4            10
+                update every 10th row                  0                0             0              0          2             1
+                select row 2                           1                0             0              0          6             0
+                create 100 rows                      300                1           600            600         14           100
+                update every 10th row                  0                0             0              0          2            10
+                select row 2                           1                0             0              0          6             0
+                clear                                  0                1             0              0          4             0
 
                 effect                 queued  skipped dead
                 mount                       0             0
@@ -2352,8 +2363,8 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount    6413       485403      4139        +4098     +290520         +1434         +411
-                bump      184         9805        32          +17       +3280            +7           +0
+                mount    6414       485499      4141        +4098     +290520         +1434         +411
+                bump      155         8173        32          +11       +2920            +4           +0
 
                 computation  marked  run
                 mount             0  202
