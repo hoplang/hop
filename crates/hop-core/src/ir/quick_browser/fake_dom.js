@@ -100,13 +100,9 @@ class Element extends Node {
     this.localName = localName;
   }
 
-  append(...nodes /*: Array<Node | string> */) /*: void */ {
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i];
-      if (typeof node === "string") ops.created++;
-      ops.inserted++;
-      this._insert(typeof node === "string" ? new Text(node) : node, null);
-    }
+  appendChild(node /*: Node */) /*: Node */ {
+    ops.inserted++;
+    return this._insert(node, null);
   }
 
   setAttribute(name /*: string */, value /*: string */) /*: void */ {

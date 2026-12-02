@@ -17,7 +17,7 @@ declare class DomText extends DomNode {
 declare class DomComment extends DomNode {}
 declare class DomElement extends DomNode {
   readonly localName: string;
-  append(...nodes: Array<DomNode | string>): void;
+  appendChild(node: DomNode): DomNode;
   setAttribute(name: string, value: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
@@ -449,7 +449,10 @@ function elem(
   ASSERT(!current, "an element is bound while a computation runs");
   const node = document.createElement(tag);
   for (let i = 0; i < attributes.length; i++) attributes[i](node);
-  if (children) node.append(...flatten(children));
+  if (children) {
+    const nodes = flatten(children);
+    for (let i = 0; i < nodes.length; i++) node.appendChild(nodes[i]);
+  }
   if (onClick) clicks.set(node, onClick);
   return node;
 }
@@ -585,7 +588,8 @@ function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted
   const result = within(root, entry);
   const region = new Region();
   region.html = result;
-  container.append(...flatten(region));
+  const nodes = flatten(region);
+  for (let i = 0; i < nodes.length; i++) container.appendChild(nodes[i]);
   const onClick = (event /*: DomEvent */) => {
     ASSERT(event.target instanceof Node, "a click has no target node");
     dispatchClick(container, event.target);
