@@ -437,30 +437,25 @@ fn evaluate_op<'a>(
             let mut parts = Vec::new();
             let mut occurrences: BTreeMap<IterationKey, usize> = BTreeMap::new();
             let items = env[array].clone();
+            let key = key.map(|key| env[&key].clone());
             let parent = env.freeze();
             for (index, item) in items.as_array().iter().enumerate() {
-                let mut env = Env {
+                let env = Env {
                     parent: parent.clone(),
                     bindings: loop_var
                         .iter()
                         .map(|binder| (binder.var, item.clone()))
                         .collect(),
                 };
-                let key = match key {
-                    Some(key) => {
-                        let env = Env {
-                            parent: env.freeze(),
-                            bindings: Vec::new(),
-                        };
-                        IterationKey::from_value(evaluate_block(
-                            key,
-                            env,
-                            program,
-                            Context::Pure,
-                            depth,
-                            op_count,
-                        )?)
-                    }
+                let key = match &key {
+                    Some(key) => IterationKey::from_value(evaluate_apply(
+                        key.as_closure(),
+                        vec![item.clone()],
+                        program,
+                        Context::Pure,
+                        depth,
+                        op_count,
+                    )?),
                     None => IterationKey::Int(index as i32),
                 };
                 let occurrence = occurrences.entry(key.clone()).or_default();
@@ -866,8 +861,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2800790 allocations
-            program evaluation: 34881 allocations
+            program generation: 2807125 allocations
+            program evaluation: 35317 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

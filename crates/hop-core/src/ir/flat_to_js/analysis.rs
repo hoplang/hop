@@ -77,9 +77,6 @@ impl Analysis {
                     if let Some(binder) = &for_.var {
                         self.bind_data(binder.var, &binder.typ, true);
                     }
-                    if let Some(key) = &for_.key {
-                        self.block(key, false);
-                    }
                     self.block(&for_.body, true);
                 }
                 FlatOp::Data(_)

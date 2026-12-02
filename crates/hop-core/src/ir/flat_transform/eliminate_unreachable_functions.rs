@@ -234,17 +234,21 @@ mod tests {
                 ) -> Int {
                   v0
                 }
+                lambda l0[](
+                  v2: Int,
+                ) -> Int {
+                  let v3: Int = f0(v2)
+                  v3
+                }
                 entrypoint Test@e0(
                   items@v1: Array[Int],
                 ) -> Html {
-                  let v5: Html = for v2: Int in v1 key {
-                    let v3: Int = f0(v2)
-                    v3
-                  } {
-                    let v4: Html = text("row")
-                    v4
+                  let v4: (Int) -> Int = l0[]
+                  let v7: Html = for v5: Int in v1 key v4 {
+                    let v6: Html = text("row")
+                    v6
                   }
-                  v5
+                  v7
                 }
 
                 -- after --
@@ -253,17 +257,21 @@ mod tests {
                 ) -> Int {
                   v0
                 }
+                lambda l0[](
+                  v2: Int,
+                ) -> Int {
+                  let v3: Int = f0(v2)
+                  v3
+                }
                 entrypoint Test@e0(
                   items@v1: Array[Int],
                 ) -> Html {
-                  let v5: Html = for v2: Int in v1 key {
-                    let v3: Int = f0(v2)
-                    v3
-                  } {
-                    let v4: Html = text("row")
-                    v4
+                  let v4: (Int) -> Int = l0[]
+                  let v7: Html = for v5: Int in v1 key v4 {
+                    let v6: Html = text("row")
+                    v6
                   }
-                  v5
+                  v7
                 }
             "#]],
         );

@@ -213,7 +213,7 @@ impl<'a> Inliner<'a> {
             }) => FlatOp::HtmlFor(FlatFor {
                 var,
                 array,
-                key: key.map(|key| self.block(key)),
+                key,
                 body: self.block(body),
             }),
             FlatOp::Cell(initial) => FlatOp::Cell(self.block(initial)),

@@ -121,9 +121,7 @@ fn fits(block: &FlatBlock, budget: &mut usize) -> bool {
         *budget = rest;
         match &binding.op {
             FlatOp::Match(match_) => (match_.arms.iter()).all(|arm| fits(&arm.body, budget)),
-            FlatOp::HtmlFor(for_) => {
-                (for_.key.iter()).all(|key| fits(key, budget)) && fits(&for_.body, budget)
-            }
+            FlatOp::HtmlFor(for_) => fits(&for_.body, budget),
             FlatOp::Cell(initial) => fits(initial, budget),
             _ => true,
         }
@@ -366,7 +364,7 @@ impl<'a> Evaluator<'a> {
             }) => FlatOp::HtmlFor(FlatFor {
                 var,
                 array,
-                key: key.map(|key| self.block(key)),
+                key,
                 body: self.block(body),
             }),
             FlatOp::Lambda(id, captures) => {

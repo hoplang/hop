@@ -91,7 +91,6 @@ fn eliminate_binding(
             body,
         }) => {
             let body = eliminate_block(body, live, keep);
-            let key = key.map(|key| eliminate_block(key, live, keep));
             let var = var.filter(|binder| live.contains(&binder.var));
             FlatOp::HtmlFor(FlatFor {
                 var,

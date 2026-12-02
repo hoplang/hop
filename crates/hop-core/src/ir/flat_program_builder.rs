@@ -814,8 +814,8 @@ impl<'a> FlatBlockBuilder<'a> {
             panic!();
         };
         let typ = *element_type;
+        let key = self.lambda([FlatType::Data(typ.clone())], |t, params| key_fn(t, params[0]));
         let var = self.program.binder(FlatType::Data(typ.clone()));
-        let key = self.block(|t| key_fn(t, var)).into_block();
         KeyedFor {
             builder: self,
             var: IrBinder { var, typ },
@@ -938,7 +938,7 @@ pub struct KeyedFor<'b, 'a> {
     builder: &'b FlatBlockBuilder<'a>,
     var: IrBinder<FlatDataType>,
     array: ValueId,
-    key: FlatBlock,
+    key: ValueId,
 }
 
 impl KeyedFor<'_, '_> {

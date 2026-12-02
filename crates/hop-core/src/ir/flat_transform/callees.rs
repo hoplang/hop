@@ -20,12 +20,7 @@ pub fn collect_callees(
                     collect_callees(&arm.body, lambdas, created, out);
                 }
             }
-            FlatOp::HtmlFor(FlatFor { key, body, .. }) => {
-                if let Some(key) = key {
-                    collect_callees(key, lambdas, created, out);
-                }
-                collect_callees(body, lambdas, created, out);
-            }
+            FlatOp::HtmlFor(FlatFor { body, .. }) => collect_callees(body, lambdas, created, out),
             FlatOp::Lambda(id, _) => {
                 if created.insert(*id) {
                     let lambda = lambdas.iter().find(|lambda| lambda.id == *id).unwrap();

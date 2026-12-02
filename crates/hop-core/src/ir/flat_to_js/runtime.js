@@ -51,23 +51,20 @@ type StorableValue =
   | Option<StorableValue>
   | ReadonlyArray<StorableValue>
   | { readonly [key: string]: StorableValue };
-export opaque type Memo<out T>: () => T = () => T;
-export opaque type Source<out T>: () => T = () => T;
-export type Tracked<out T> = Memo<T> | Source<T>;
-type State = 0 | 1 | 2;
-interface Readable {
-  readonly observers: Set<Observer>;
+interface Readable<out T> {
+  readonly value: T;
+  readonly observers: Array<Observer>;
+  deadObserverCount: number;
   refresh(): void;
 }
-interface Observer {
+export opaque type Tracked<out T> = Readable<T>;
+type State = 0 | 1 | 2 | 3;
+interface Observer extends Readable<unknown> {
   state: State;
   readonly effect: boolean;
   readonly id: number;
-  disposed: boolean;
   computing: boolean;
-  readonly sources: Set<Readable>;
-  readonly observers: Set<Observer>;
-  refresh(): void;
+  readonly sources: ReadonlyArray<Readable<unknown>>;
   update(): void;
 }
 export type Scope = {
@@ -78,10 +75,10 @@ export type Scope = {
 type Key = string | number;
 type Pure = Value | Html;
 type Reactive = Tracked<Value> | Html;
-export opaque type Arm<out R extends Reactive> = Readonly<[number, (data: Source<any>) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
+export opaque type Arm<out R extends Reactive> = Readonly<[number, (data: Tracked<any>) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
 export opaque type Fn<in P extends ReadonlyArray<Pure>, out R extends Pure> = (...args: P) => R;
 export opaque type RenderFn<in P extends ReadonlyArray<Reactive>, out R extends Reactive> = Readonly<
-  [number, (captures: Source<any>, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
+  [number, (captures: Tracked<any>, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
 export opaque type Attribute = (node: DomElement) => void;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
@@ -98,8 +95,9 @@ function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond */ {
 const CLEAN = 0;
 const CHECK = 1;
 const DIRTY = 2;
+const DEAD = 3;
 
-let listener /*: Observer | null */ = null;
+let current /*: Observer | null */ = null;
 let currentScope /*: Scope | null */ = null;
 let running /*: Observer | null */ = null;
 const queue /*: Array<Observer> */ = [];
@@ -108,7 +106,8 @@ let nextId = 0;
 
 class Signal/*:: <T> */ {
   value /*: T */;
-  /*:: readonly */ observers /*: Set<Observer> */ = new Set();
+  /*:: readonly */ observers /*: Array<Observer> */ = [];
+  deadObserverCount /*: number */ = 0;
 
   constructor(value /*: T */) {
     this.value = value;
@@ -118,58 +117,59 @@ class Signal/*:: <T> */ {
 }
 
 class Computation/*:: <T> */ {
+  /*:: readonly */ sources /*: ReadonlyArray<Readable<unknown>> */;
   /*:: readonly */ fn /*: () => T */;
   /*:: readonly */ effect /*: boolean */;
   /*:: readonly */ scope /*: Scope */;
   value /*: T */;
   state /*: State */ = DIRTY;
-  /*:: readonly */ sources /*: Set<Readable> */ = new Set();
-  /*:: readonly */ observers /*: Set<Observer> */ = new Set();
+  /*:: readonly */ observers /*: Array<Observer> */ = [];
+  deadObserverCount /*: number */ = 0;
   /*:: readonly */ id /*: number */ = nextId++;
-  disposed /*: boolean */ = false;
   computing /*: boolean */ = false;
 
-  constructor(fn /*: () => T */, effect /*: boolean */) {
-    ASSERT(!listener, "a computation is created while another runs");
+  constructor(sources /*: ReadonlyArray<Readable<unknown>> */, fn /*: () => T */, effect /*: boolean */) {
+    ASSERT(!current, "a computation is created while another runs");
     ASSERT(currentScope !== null, "a computation is created outside a scope");
+    this.sources = sources;
     this.fn = fn;
     this.effect = effect;
     this.scope = currentScope;
     currentScope.nodes.push(this);
+    for (let i = 0; i < sources.length; i++) sources[i].observers.push(this);
   }
 
   refresh() /*: void */ {
-    ASSERT(!this.disposed, "a disposed computation is read");
+    ASSERT(this.state !== DEAD, "a disposed computation is read");
     if (this.state !== CLEAN) this.update();
   }
 
   update() /*: void */ {
     if (this.state === CHECK) {
-      for (const source of this.sources) {
-        source.refresh();
-        if (this.state === DIRTY) break;
-      }
+      const sources = this.sources;
+      for (let i = 0; this.state === CHECK && i < sources.length; i++) sources[i].refresh();
     }
     if (this.state === DIRTY) {
-      for (const source of this.sources) source.observers.delete(this);
-      this.sources.clear();
-      const outerListener = listener;
+      const outerCurrent = current;
       const outerScope = currentScope;
-      listener = this;
+      current = this;
       currentScope = this.scope;
       this.computing = true;
       const value = this.fn();
-      listener = outerListener;
+      current = outerCurrent;
       currentScope = outerScope;
       this.computing = false;
       if (value !== this.value) {
         this.value = value;
-        for (const observer of this.observers) {
+        const observers = this.observers;
+        for (let i = 0; i < observers.length; i++) {
+          const observer = observers[i];
           ASSERT(observer.state !== CLEAN, "a clean computation observes a changed one");
-          observer.state = DIRTY;
+          if (observer.state !== DEAD) observer.state = DIRTY;
         }
       }
     }
+    ASSERT(this.state !== DEAD, "a computation is disposed while it updates");
     this.state = CLEAN;
   }
 }
@@ -178,20 +178,17 @@ function signal/*:: <T> */(value /*: T */) /*: Signal<T> */ {
   return new Signal(value);
 }
 
-function read/*:: <T> */(source /*: Signal<T> | Computation<T> */) /*: T */ {
+function read/*:: <T> */(source /*: Tracked<T> */) /*: T */ {
+  ASSERT(current === null || current.sources.includes(source), "a computation reads a source it does not declare");
   source.refresh();
-  const reader = listener;
-  if (reader) {
-    reader.sources.add(source);
-    source.observers.add(reader);
-  }
   return source.value;
 }
 
 function write/*:: <T> */(source /*: Signal<T> */, value /*: T */) /*: void */ {
   if (source.value === value) return;
   source.value = value;
-  for (const observer of source.observers) mark(observer, DIRTY);
+  const observers = source.observers;
+  for (let i = 0; i < observers.length; i++) mark(observers[i], DIRTY);
 }
 
 function mark(node /*: Observer */, state /*: typeof CHECK | typeof DIRTY */) /*: void */ {
@@ -203,17 +200,18 @@ function mark(node /*: Observer */, state /*: typeof CHECK | typeof DIRTY */) /*
     sorted = false;
   }
   node.state = state;
-  for (const observer of node.observers) mark(observer, CHECK);
+  const observers = node.observers;
+  for (let i = 0; i < observers.length; i++) mark(observers[i], CHECK);
 }
 
-function effect/*:: <T> */(fn /*: () => T */) /*: Computation<T> */ {
-  const node = new Computation(fn, true);
+function effect/*:: <T> */(sources /*: ReadonlyArray<Readable<unknown>> */, fn /*: () => T */) /*: Computation<T> */ {
+  const node = new Computation(sources, fn, true);
   node.update();
   return node;
 }
 
 function flush() /*: void */ {
-  ASSERT(!listener, "a flush runs while a computation runs");
+  ASSERT(!current, "a flush runs while a computation runs");
   for (;;) {
     if (!sorted) {
       queue.sort((a, b) => b.id - a.id);
@@ -221,7 +219,7 @@ function flush() /*: void */ {
     }
     const node = queue.pop();
     if (!node) break;
-    if (node.disposed) continue;
+    if (node.state === DEAD) continue;
     running = node;
     node.update();
   }
@@ -237,12 +235,12 @@ function enter() /*: Scope */ {
 }
 
 function within/*:: <T> */(own /*: Scope */, fn /*: () => T */) /*: T */ {
-  const outerListener = listener;
+  const outerCurrent = current;
   const outerScope = currentScope;
-  listener = null;
+  current = null;
   currentScope = own;
   const result = fn();
-  listener = outerListener;
+  current = outerCurrent;
   currentScope = outerScope;
   return result;
 }
@@ -250,33 +248,48 @@ function within/*:: <T> */(own /*: Scope */, fn /*: () => T */) /*: T */ {
 function dispose(own /*: Scope */) /*: void */ {
   own.parent?.children.delete(own);
   for (const child of own.children) dispose(child);
-  for (const node of own.nodes) {
-    node.disposed = true;
-    for (const source of node.sources) source.observers.delete(node);
-    for (const observer of node.observers) observer.sources.delete(node);
+  const nodes = own.nodes;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    node.state = DEAD;
+    const sources = node.sources;
+    for (let j = 0; j < sources.length; j++) {
+      const source = sources[j];
+      source.deadObserverCount++;
+      const observers = source.observers;
+      if (2 * source.deadObserverCount > observers.length) {
+        let live = 0;
+        for (let k = 0; k < observers.length; k++) {
+          if (observers[k].state !== DEAD) observers[live++] = observers[k];
+        }
+        observers.length = live;
+        source.deadObserverCount = 0;
+      }
+    }
   }
 }
 
 /* Public API */
 
-function memo/*:: <T> */(fn /*: () => T */) /*: Memo<T> */ {
-  const node = new Computation(fn, false);
-  return () => read(node);
+function memo/*:: <T> */(sources /*: ReadonlyArray<Tracked<unknown>> */, fn /*: () => T */) /*: Tracked<T> */ {
+  return new Computation(sources, fn, false);
 }
 
-function arm/*:: <D extends ReadonlyArray<Value>, R extends Reactive> */(index /*: number */, make /*: (data: Source<D>) => R */, data /*: D */) /*: Arm<R> */ {
+function arm/*:: <D extends ReadonlyArray<Value>, R extends Reactive> */(index /*: number */, make /*: (data: Tracked<D>) => R */, data /*: D */) /*: Arm<R> */ {
   return [index, make, data];
 }
 
-function match(select /*: () => Arm<Html> */) /*: Region */ {
+function match(sources /*: ReadonlyArray<Tracked<unknown>> */, select /*: () => Arm<Html> */) /*: Region */ {
   const region = new Region();
-  keep(select, (make, data) => make(data), (html) => setRegion(region, html));
+  keep(sources, select, (make, data) => make(data), (html) => setRegion(region, html));
   return region;
 }
 
-function matchValue/*:: <V extends Value> */(select /*: () => Arm<Tracked<V>> */) /*: Memo<V> */ {
-  const kept = keep(select, (make, data) => make(data), () => {});
-  return memo(() => read(kept)());
+function matchValue/*:: <V extends Value> */(
+  sources /*: ReadonlyArray<Tracked<unknown>> */,
+  select /*: () => Arm<Tracked<V>> */,
+) /*: Tracked<V> */ {
+  return keepValue(sources, select, (make, data) => make(data));
 }
 
 function render/*:: <P extends ReadonlyArray<Reactive>> */(
@@ -284,26 +297,50 @@ function render/*:: <P extends ReadonlyArray<Reactive>> */(
   ...args /*: P */
 ) /*: Region */ {
   const region = new Region();
-  keep(closure, (fn, captures) => fn(captures, ...args), (html) => setRegion(region, html));
+  keep([closure], () => read(closure), (fn, captures) => fn(captures, ...args), (html) => setRegion(region, html));
   return region;
 }
 
 function renderValue/*:: <P extends ReadonlyArray<Reactive>, V extends Value> */(
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
-) /*: Memo<V> */ {
-  const kept = keep(closure, (fn, captures) => fn(captures, ...args), () => {});
-  return memo(() => read(kept)());
+) /*: Tracked<V> */ {
+  return keepValue([closure], () => read(closure), (fn, captures) => fn(captures, ...args));
+}
+
+function keepValue/*:: <K, D, V> */(
+  sources /*: ReadonlyArray<Tracked<unknown>> */,
+  select /*: () => Readonly<[number, K, D]> */,
+  make /*: (key: K, data: Tracked<D>) => Tracked<V> */,
+) /*: Tracked<V> */ {
+  const followed /*: Array<Readable<unknown>> */ = [];
+  const kept /*: Computation<Tracked<V>> */ = keep(sources, select, make, (result) => {
+    if (followed.length === 0 || result === followed[1]) return;
+    ASSERT(kept.observers.length === 1, "keep has an observer other than its follower");
+    const follower = kept.observers[0];
+    const observers = followed[1].observers;
+    const index = observers.indexOf(follower);
+    ASSERT(index >= 0, "a follower is missing from the observers of what it follows");
+    observers[index] = observers[observers.length - 1];
+    observers.pop();
+    followed[1] = result;
+    result.observers.push(follower);
+  });
+  followed.push(kept, kept.value);
+  return new Computation(followed, () => read(read(kept)), false);
 }
 
 function keep/*:: <K, D, R> */(
+  sources /*: ReadonlyArray<Tracked<unknown>> */,
   select /*: () => Readonly<[number, K, D]> */,
-  make /*: (key: K, data: Source<D>) => R */,
+  make /*: (key: K, data: Tracked<D>) => R */,
   made /*: (result: R) => void */,
 ) /*: Computation<R> */ {
   let live /*: { readonly id: number, readonly data: Signal<D>, readonly scope: Scope, readonly result: R } | null */ = null;
-  return effect(() => {
-    const [id, key, value] = select();
+  return effect(sources, () => {
+    const selected = select();
+    const id = selected[0];
+    const value = selected[2];
     if (live && id === live.id) {
       const { data, result } = live;
       write(data, value);
@@ -312,7 +349,7 @@ function keep/*:: <K, D, R> */(
     if (live) dispose(live.scope);
     const data = signal(value);
     const own = enter();
-    const result = within(own, () => make(key, () => read(data)));
+    const result = within(own, () => make(selected[1], data));
     live = { id, data, scope: own, result };
     made(result);
     return result;
@@ -321,23 +358,24 @@ function keep/*:: <K, D, R> */(
 
 function loop/*:: <T extends Value> */(
   array /*: Tracked<ReadonlyArray<T>> */,
-  key /*: ((item: Source<T>) => Key) | null */,
-  body /*: (item: Source<T>) => Html */,
+  key /*: Tracked<Fn<[T], Key>> | null */,
+  body /*: (item: Tracked<T>) => Html */,
 ) /*: Region */ {
   const region = new Region();
   let items /*: Map<Key, Array<{ readonly value: Signal<T>, readonly scope: Scope, readonly result: Html }>> */ = new Map();
-  effect(() => {
+  effect(key ? [array, key] : [array], () => {
     const next /*: typeof items */ = new Map();
     const html /*: Array<Html> */ = [];
-    array().forEach((value, index) => {
-      const id = key ? key(() => value) : index;
+    const keyOf = key ? read(key) : null;
+    read(array).forEach((value, index) => {
+      const id = keyOf ? keyOf(value) : index;
       let item = items.get(id)?.shift();
       if (item) {
         write(item.value, value);
       } else {
         const own = signal(value);
         const scope = enter();
-        item = { value: own, scope, result: within(scope, () => body(() => read(own))) };
+        item = { value: own, scope, result: within(scope, () => body(own)) };
       }
       const same = next.get(id);
       if (same) same.push(item);
@@ -360,7 +398,7 @@ function closure/*:: <C, P extends ReadonlyArray<Pure>, R extends Pure> */(
 
 function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyArray<Reactive>, R extends Reactive> */(
   lambda /*: number */,
-  fn /*: (captures: Source<C>, ...args: P) => R */,
+  fn /*: (captures: Tracked<C>, ...args: P) => R */,
   captures /*: C */,
 ) /*: RenderFn<P, R> */ {
   return [lambda, fn, captures];
@@ -377,13 +415,13 @@ function apply/*:: <P extends ReadonlyArray<Pure>, R extends Pure> */(
   return closure(...args);
 }
 
-function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Memo<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
+function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
   const value /*: Signal<T> */ = signal(initial());
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
     write(value, apply(update, value.value));
     return [];
   };
-  return memo(() => [read(value), setter]);
+  return memo([value], () => [read(value), setter]);
 }
 
 function attrConstant(name /*: string */, value /*: string | null */) /*: Attribute */ {
@@ -391,12 +429,12 @@ function attrConstant(name /*: string */, value /*: string | null */) /*: Attrib
 }
 
 function attrValue(name /*: string */, value /*: Tracked<string> */) /*: Attribute */ {
-  return (node) => effect(() => node.setAttribute(name, value()));
+  return (node) => effect([value], () => node.setAttribute(name, read(value)));
 }
 
 function attrPresence(name /*: string */, present /*: Tracked<boolean> */) /*: Attribute */ {
-  return (node) => effect(() => {
-    node.toggleAttribute(name, present());
+  return (node) => effect([present], () => {
+    node.toggleAttribute(name, read(present));
   });
 }
 
@@ -408,7 +446,7 @@ function elem(
   children /*: Html | null */,
   onClick /*: Tracked<Fn<[], Unit>> | null */,
 ) /*: DomElement */ {
-  ASSERT(!listener, "an element is bound while a computation runs");
+  ASSERT(!current, "an element is bound while a computation runs");
   const node = document.createElement(tag);
   for (const attribute of attributes) attribute(node);
   if (children) node.append(...flatten(children));
@@ -418,7 +456,7 @@ function elem(
 
 function show(html /*: Tracked<Html> */) /*: Region */ {
   const region = new Region();
-  effect(() => setRegion(region, html()));
+  effect([html], () => setRegion(region, read(html)));
   return region;
 }
 
@@ -428,8 +466,8 @@ function text(data /*: string */) /*: DomText */ {
 
 function dynText(data /*: Tracked<string> */) /*: DomText */ {
   const node = document.createTextNode("");
-  effect(() => {
-    node.data = data();
+  effect([data], () => {
+    node.data = read(data);
   });
   return node;
 }
@@ -575,7 +613,7 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
   for (let node /*: DomNode | null */ = target; node !== container; node = node.parentNode) {
     ASSERT(node !== null, "a click target is outside the container");
     const click = clicks.get(node);
-    if (click) handlers.push(click());
+    if (click) handlers.push(read(click));
   }
   for (const handler of handlers) apply(handler);
   flush();
@@ -583,6 +621,7 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
 }
 
 const $ = {
+  read,
   memo,
   arm,
   match,

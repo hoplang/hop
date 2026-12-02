@@ -350,6 +350,19 @@ impl<'a> Checker<'a> {
                 let Some(FlatDataType::Array(element)) = self.data(for_.array)? else {
                     return Err(FlatTypeError::IllTypedBinding);
                 };
+                if let Some(key) = for_.key {
+                    let Some(FlatDataType::Function(signature)) = self.data(key)? else {
+                        return Err(FlatTypeError::IllTypedBinding);
+                    };
+                    if signature.modifier != IrModifier::Pure
+                        || signature.parameters != [FlatType::Data((**element).clone())]
+                    {
+                        return Err(FlatTypeError::IllTypedBinding);
+                    }
+                    if *signature.result != FlatType::INT && *signature.result != FlatType::STRING {
+                        return Err(FlatTypeError::KeyNotIntOrString);
+                    }
+                }
                 // The body runs once per element, so it reads no Html bound
                 // outside of it.
                 let outer = std::mem::take(&mut self.live);
@@ -359,18 +372,6 @@ impl<'a> Checker<'a> {
                             return Err(FlatTypeError::IllTypedBinding);
                         }
                         checker.bind(var.var, BoundType::Data(&var.typ))?;
-                    }
-                    if let Some(key) = &for_.key {
-                        checker.scoped(|checker| {
-                            for binding in &key.bindings {
-                                checker.binding(binding, IrModifier::Pure)?;
-                            }
-                            let typ = checker.read(key.result)?;
-                            if !typ.is(&FlatType::INT) && !typ.is(&FlatType::STRING) {
-                                return Err(FlatTypeError::KeyNotIntOrString);
-                            }
-                            Ok(())
-                        })?;
                     }
                     checker.block(&for_.body, BoundType::Html, modifier)
                 })?;

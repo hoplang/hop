@@ -2053,12 +2053,7 @@ mod tests {
                 .collect(),
             FlatOp::HtmlFor(for_) => {
                 let var: Vec<ValueId> = for_.var.iter().map(|binder| binder.var).collect();
-                let mut nested = Vec::new();
-                if let Some(key) = &for_.key {
-                    nested.push((var.clone(), key));
-                }
-                nested.push((var, &for_.body));
-                nested
+                vec![(var, &for_.body)]
             }
             FlatOp::Cell(initial) => vec![(Vec::new(), initial)],
             _ => Vec::new(),
@@ -2442,52 +2437,52 @@ mod tests {
 
             -- ops --
             op                   ops/program % progs  % live   % dyn
-            Apply                      311.7    93.8    96.0    82.8
-            Array                      261.7    93.8    94.7    30.4
+            Apply                      311.7    93.8    96.1    83.0
+            Array                      261.7    93.8    94.8    30.4
             ArrayEnumerate               3.2    68.8    92.2    69.9
             ArrayFromRange              18.2    93.8    92.6     0.0
-            ArrayGet                    54.8    90.6    91.6    60.8
+            ArrayGet                    54.8    90.6    91.6    60.9
             ArrayIsEmpty                 7.0    87.5    91.9    69.5
-            ArrayLength                168.5    90.6    93.3    67.7
+            ArrayLength                168.5    90.6    93.4    68.4
             BoolLiteral                 87.2    93.8    93.3     0.0
             BoolNegation                 6.2    81.2    92.4    61.6
             Call                        39.0    53.1    92.3    85.5
             Cell                       443.5    96.9    92.2    50.1
             Enum                       127.0    81.2    93.3    32.3
             Equals                       6.3    84.4    90.0    69.7
-            FieldAccess                 13.8    37.5    90.7    85.7
+            FieldAccess                 13.8    37.5    90.7    85.9
             FloatLiteral               153.0    93.8    94.0     0.0
-            FloatToInt                 161.8    90.6    93.0    54.1
+            FloatToInt                 161.8    90.6    93.1    54.4
             HtmlApply                   15.4    93.8    90.9    70.0
             HtmlFor                     19.4    90.6    91.3    64.2
             HtmlHtmlConcat             366.2    96.9    92.6    39.6
             HtmlHtmlElement            140.2    93.8    93.8    63.8
             HtmlHtmlEscape             223.5    96.9    92.2    54.9
             HtmlHtmlText                90.9    96.9    93.5     0.0
-            HtmlLambda                  87.0    93.8    93.0    35.4
+            HtmlLambda                  87.0    93.8    93.1    35.5
             IntIsMultipleOf              5.9    81.2    90.5    60.3
-            IntLiteral                 191.2    93.8    93.5     0.0
-            IntToFloat                 141.4    90.6    93.9    62.6
-            IntToString                206.6    93.8    92.3    61.6
-            Lambda                     419.9    93.8    94.3    54.1
+            IntLiteral                 191.2    93.8    93.6     0.0
+            IntToFloat                 141.4    90.6    94.1    63.1
+            IntToString                206.6    93.8    92.4    62.0
+            Lambda                     431.4    93.8    94.3    53.8
             LessThan                     5.3    78.1    91.2    69.0
             LessThanOrEqual              6.4    81.2    94.7    72.3
-            Match                      293.1    93.8    93.7    85.9
+            Match                      293.1    93.8    93.7    86.0
             MutLambda                  120.2    93.8    93.9    38.0
-            NumericAdd                 307.6    93.8    94.0    72.7
-            NumericMultiply            307.6    90.6    94.0    71.8
-            NumericNegation            307.4    90.6    94.1    60.9
-            NumericSubtract            306.5    90.6    93.1    72.5
+            NumericAdd                 307.6    93.8    94.1    72.9
+            NumericMultiply            307.6    90.6    94.1    72.0
+            NumericNegation            307.4    90.6    94.2    61.2
+            NumericSubtract            306.5    90.6    93.2    72.7
             OptionIsNone                 5.8    87.5    89.8    67.4
             OptionIsSome                 6.0    75.0    90.6    65.1
             OptionNone                  76.3    93.8    95.9     0.0
-            OptionSome                  64.8    93.8    94.6    37.6
+            OptionSome                  64.8    93.8    94.6    37.7
             Record                     141.9    68.8    95.2    34.8
-            StringConcat               208.4    93.8    91.9    49.6
+            StringConcat               208.4    93.8    92.0    50.0
             StringIsEmpty                6.1    81.2    91.8    59.7
             StringLiteral               89.0    96.9    95.3     0.0
             Tuple                      286.9    93.8    95.3    27.9
-            TupleIndex                 766.6    96.9    93.7    62.9
+            TupleIndex                 766.6    96.9    93.8    63.0
         "#]]
         .assert_eq(&report);
     }

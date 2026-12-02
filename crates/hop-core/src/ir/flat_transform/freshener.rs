@@ -91,11 +91,12 @@ impl<'a> Freshener<'a> {
                 body,
             }) => {
                 let array = self.name(*array);
+                let key = key.map(|key| self.name(key));
                 let var = var.as_ref().map(|binder| self.fresh_binder(binder));
                 FlatOp::HtmlFor(FlatFor {
                     var,
                     array,
-                    key: key.as_ref().map(|key| self.freshen_block(key)),
+                    key,
                     body: self.freshen_block(body),
                 })
             }

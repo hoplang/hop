@@ -82,8 +82,9 @@ pub enum FlatOp {
     /// `Html -> Html`, or `Html` for a void element.
     HtmlElement(FlatHtmlElement),
     /// Run a fold-map over an array, where each iteration produces a Html value.
-    /// The key, when there is one, gives each element the identity its
-    /// cells and elements keep across renders. `Array[T] -> Html`.
+    /// The key, when there is one, is a pure closure `T -> Int` or
+    /// `T -> String` that gives each element the identity its cells and
+    /// elements keep across renders. `Array[T] -> Html`.
     HtmlFor(FlatFor),
     Lambda(LambdaId, Vec<ValueId>),
     /// Invoke a closure.
@@ -94,7 +95,7 @@ pub enum FlatOp {
 pub struct FlatFor {
     pub var: Option<IrBinder<FlatDataType>>,
     pub array: ValueId,
-    pub key: Option<FlatBlock>,
+    pub key: Option<ValueId>,
     pub body: FlatBlock,
 }
 
@@ -144,9 +145,6 @@ impl FlatLambda {
                     FlatOp::HtmlFor(for_) => {
                         if let Some(binder) = &for_.var {
                             bound.insert(binder.var);
-                        }
-                        if let Some(key) = &mut for_.key {
-                            close_block(key, bound, capture);
                         }
                         close_block(&mut for_.body, bound, capture);
                     }
@@ -243,7 +241,12 @@ impl FlatOp {
                 }
             }
             FlatOp::Match(match_) => f(match_.subject),
-            FlatOp::HtmlFor(for_) => f(for_.array),
+            FlatOp::HtmlFor(for_) => {
+                f(for_.array);
+                if let Some(key) = for_.key {
+                    f(key);
+                }
+            }
             FlatOp::Apply(closure, args) => {
                 f(*closure);
                 for arg in args {
@@ -277,7 +280,12 @@ impl FlatOp {
                 }
             }
             FlatOp::Match(match_) => f(&mut match_.subject),
-            FlatOp::HtmlFor(for_) => f(&mut for_.array),
+            FlatOp::HtmlFor(for_) => {
+                f(&mut for_.array);
+                if let Some(key) = &mut for_.key {
+                    f(key);
+                }
+            }
             FlatOp::Apply(closure, args) => {
                 f(closure);
                 for arg in args {
@@ -399,9 +407,7 @@ mod test_support {
                         None => write!(f, "for _ in {array}")?,
                     }
                     if let Some(key) = key {
-                        f.write_str(" key {")?;
-                        write!(Indent::new(f), "\n{key}")?;
-                        f.write_str("\n}")?;
+                        write!(f, " key {key}")?;
                     }
                     f.write_str(" {")?;
                     write!(Indent::new(f), "\n{body}")?;

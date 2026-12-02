@@ -1003,6 +1003,29 @@ impl<'a> Compiler<'a> {
                     }
                     TypedLoopSource::RangeInclusive { .. } => FlatDataType::Int,
                 };
+                let key = key.as_ref().map(|key| {
+                    let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
+                    self.push_scope();
+                    let parameter = IrBinder {
+                        var: match var_name {
+                            Some(name) => self.bind(name),
+                            None => self.value_id_counter.next(),
+                        },
+                        typ: FlatType::Data(element_type.clone()),
+                    };
+                    self.types.insert(parameter.var, parameter.typ.clone());
+                    let body = self.compile_value_block(key);
+                    self.pop_scope();
+                    self.context = outer;
+                    let result = lower_type(self.registry, &key.typ());
+                    let typ = FlatType::Data(FlatDataType::Function(FlatSignature {
+                        modifier: IrModifier::Pure,
+                        parameters: vec![parameter.typ.clone()],
+                        result: Box::new(result.clone()),
+                    }));
+                    let op = self.close_lambda(IrModifier::Pure, vec![parameter], result, body);
+                    self.bind_html(typ, op)
+                });
                 self.push_scope();
                 let var = var_name.as_ref().map(|name| IrBinder {
                     var: self.bind(name),
@@ -1012,7 +1035,6 @@ impl<'a> Compiler<'a> {
                     self.types
                         .insert(binder.var, FlatType::Data(binder.typ.clone()));
                 }
-                let key = key.as_ref().map(|key| self.compile_value_block(key));
                 let body = self.compile_html_block(body);
                 self.pop_scope();
                 return self.push_html(FlatOp::HtmlFor(FlatFor {
@@ -2560,36 +2582,42 @@ mod tests {
             "#},
             expect![[r#"
                 render fn Counter@f0(
-                  label@v16: String,
+                  label@v18: String,
                 ) -> Html {
-                  let v18: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
-                    let v17: Int = 0
-                    v17
+                  let v20: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                    let v19: Int = 0
+                    v19
                   }
-                  let v19: Int = tuple_index(v18, 0)
-                  let v20: mut ((Int) -> Int) -> Tuple[] = tuple_index(v18, 1)
-                  let v27: mut () -> Tuple[] = l1[v20]
-                  let v28: Html = escape(v16)
-                  let v29: Html = text(" ")
-                  let v30: String = int_to_string(v19)
-                  let v31: Html = escape(v30)
-                  let v32: Html = concat(v28, v29, v31)
-                  let v33: Html = element("button", {}, v32) on_click v27
-                  v33
+                  let v21: Int = tuple_index(v20, 0)
+                  let v22: mut ((Int) -> Int) -> Tuple[] = tuple_index(v20, 1)
+                  let v29: mut () -> Tuple[] = l2[v22]
+                  let v30: Html = escape(v18)
+                  let v31: Html = text(" ")
+                  let v32: String = int_to_string(v21)
+                  let v33: Html = escape(v32)
+                  let v34: Html = concat(v30, v31, v33)
+                  let v35: Html = element("button", {}, v34) on_click v29
+                  v35
                 }
                 lambda l0[](
-                  v21: Int,
+                  v7: Item,
                 ) -> Int {
-                  let v22: Int = 1
-                  let v23: Int = int_add(v21, v22)
-                  v23
+                  let v8: Int = v7.id
+                  v8
                 }
-                mut lambda l1[
-                  v26: mut ((Int) -> Int) -> Tuple[],
-                ]() -> Tuple[] {
-                  let v24: (Int) -> Int = l0[]
-                  let v25: Tuple[] = v26(v24)
+                lambda l1[](
+                  v23: Int,
+                ) -> Int {
+                  let v24: Int = 1
+                  let v25: Int = int_add(v23, v24)
                   v25
+                }
+                mut lambda l2[
+                  v28: mut ((Int) -> Int) -> Tuple[],
+                ]() -> Tuple[] {
+                  let v26: (Int) -> Int = l1[]
+                  let v27: Tuple[] = v28(v26)
+                  v27
                 }
                 entrypoint body@e0() -> Html {
                   let v0: Int = 1
@@ -2599,19 +2627,17 @@ mod tests {
                   let v4: String = "b"
                   let v5: Item = {id: v3, label: v4}
                   let v6: Array[Item] = [v2, v5]
-                  let v13: Html = for v7: Item in v6 key {
-                    let v8: Int = v7.id
-                    v8
-                  } {
-                    let v9: String = v7.label
-                    let v10: Html = f0(v9)
-                    let v11: Html = concat(v10)
-                    let v12: Html = element("li", {}, v11)
-                    v12
+                  let v9: (Item) -> Int = l0[]
+                  let v15: Html = for v10: Item in v6 key v9 {
+                    let v11: String = v10.label
+                    let v12: Html = f0(v11)
+                    let v13: Html = concat(v12)
+                    let v14: Html = element("li", {}, v13)
+                    v14
                   }
-                  let v14: Html = concat(v13)
-                  let v15: Html = element("ul", {}, v14)
-                  v15
+                  let v16: Html = concat(v15)
+                  let v17: Html = element("ul", {}, v16)
+                  v17
                 }
                 page Test: e0
             "#]],
