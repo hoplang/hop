@@ -801,7 +801,7 @@ mod tests {
     use crate::symbols::attribute_name::AttributeName;
     use expect_test::{Expect, expect};
     use indoc::indoc;
-    use std::collections::HashMap;
+    use std::collections::{BTreeMap, BTreeSet, HashMap};
     use tabular::{Row, Table};
 
     const MAX_SEED_BYTES: u32 = 16_384;
@@ -1830,12 +1830,7 @@ mod tests {
         );
     }
 
-    fn check_allocations(
-        source: &str,
-        counted: &str,
-        clicks: &[(&str, &str, usize)],
-        expected: Expect,
-    ) {
+    fn check_costs(source: &str, clicks: &[(&str, &str, usize)], expected: Expect) {
         let document_id = RootContainedFilePath::new("main.hop").unwrap();
         let mut session = Session::new();
         session.update_hop_document(
@@ -1846,10 +1841,9 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let js = session.compile_page_js("Test", None).unwrap();
         let browser = QuickBrowser::new();
-        let mut table = Table::new("{:<}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}");
+        let mut table = Table::new("{:<}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}");
         table.add_row(Row::from_cells([
             "step",
-            counted,
             "allocs",
             "alloc bytes",
             "reallocs",
@@ -1858,27 +1852,11 @@ mod tests {
             "live objects",
             "live arrays",
         ]));
-        let mut dom = Table::new("{:<}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}");
-        let ops = [
-            ("created", "nodes created"),
-            ("inserted", "nodes inserted"),
-            ("removed", "nodes removed"),
-            ("attributes", "attribute writes"),
-            ("texts", "text writes"),
-            ("reads", "reads"),
-        ];
-        dom.add_row(
-            (ops.iter()).fold(Row::new().with_cell("step"), |row, (_, label)| {
-                row.with_cell(label)
-            }),
-        );
+        let mut counted: Vec<(String, BTreeMap<String, i64>)> = Vec::new();
         let mut show = |step: &str, usage: Usage| {
-            let row = ops.iter().fold(Row::new().with_cell(step), |row, (op, _)| {
-                row.with_cell(browser.eval::<i64>(&format!("fakeDom.ops.{op}")))
-            });
-            dom.add_row(row);
+            let counts: String = browser.eval("JSON.stringify(fakeDom.counts)");
+            counted.push((step.to_string(), serde_json::from_str(&counts).unwrap()));
             browser.eval::<()>("fakeDom.reset()");
-            let count: i64 = browser.eval(&format!("fakeDom.count({counted:?})"));
             let Usage {
                 allocations,
                 allocated_bytes,
@@ -1891,7 +1869,6 @@ mod tests {
             table.add_row(
                 Row::new()
                     .with_cell(step)
-                    .with_cell(count)
                     .with_cell(allocations)
                     .with_cell(allocated_bytes)
                     .with_cell(reallocations)
@@ -1901,18 +1878,43 @@ mod tests {
                     .with_cell(format!("{live_arrays:+}")),
             );
         };
-        show("compile", browser.compile(&js));
+        browser.compile(&js);
+        browser.eval::<()>("fakeDom.reset()");
         show("mount", browser.mount());
         for (name, tag, index) in clicks {
             browser.eval::<()>(&format!("fakeDom.target({tag:?}, {index})"));
             show(name, browser.measure("fakeDom.click()"));
         }
-        expected.assert_eq(&format!("{table}\n{dom}"));
+        let mut groups: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for name in counted.iter().flat_map(|(_, counts)| counts.keys()) {
+            let (prefix, rest) = name.split_once(' ').unwrap_or((name, ""));
+            groups.entry(prefix).or_default().insert(rest);
+        }
+        let mut out = table.to_string();
+        for (prefix, names) in groups {
+            let columns: Vec<&str> = std::iter::once("{:<}")
+                .chain(std::iter::repeat_n("{:>}", names.len()))
+                .collect();
+            let mut counts = Table::new(&columns.join("  "));
+            counts.add_row(
+                (names.iter()).fold(Row::new().with_cell(prefix), |row, name| {
+                    row.with_cell(name)
+                }),
+            );
+            for (step, step_counts) in &counted {
+                counts.add_row(names.iter().fold(Row::new().with_cell(step), |row, name| {
+                    let name = format!("{prefix} {name}");
+                    row.with_cell(step_counts.get(name.trim_end()).copied().unwrap_or(0))
+                }));
+            }
+            out.push_str(&format!("\n{counts}"));
+        }
+        expected.assert_eq(&out);
     }
 
     #[test]
-    fn allocations_of_rows() {
-        check_allocations(
+    fn costs_of_rows() {
+        check_costs(
             indoc! {r#"
                 record Table {
                   start: Int,
@@ -1970,7 +1972,6 @@ mod tests {
                   }
                 }
             "#},
-            "tr",
             &[
                 ("create 10 rows", "button", 0),
                 ("update every 10th row", "button", 2),
@@ -1981,34 +1982,52 @@ mod tests {
                 ("clear", "button", 3),
             ],
             expect![[r#"
-                step                    tr  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                compile                  0     863        97110      1414         +294      +46104            +1           +0
-                mount                    0     647        40624       256         +379      +24344          +129          +45
-                create 10 rows          10    3662       219507      1149        +2031     +128032          +674         +252
-                update every 10th row   10     147         7479        24           +8        +584            +2           +1
-                select row 2            10     168         8837        26          +14       +1000            +5           +1
-                create 100 rows        100   34413      2078542     10819       +18308    +1158040         +6082        +2321
-                update every 10th row  100     364        17348        25           +0       +1880            +0           +0
-                select row 2           100     159         8237        28           +8       +1520            +2           +1
-                clear                    0     197        10301        23       -20302    -1275552         -6742        -2571
+                step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
+                mount                     647        40624       260         +379      +24392          +129          +45
+                create 10 rows           3661       219651      1153        +2029     +128176          +673         +252
+                update every 10th row     147         7479        24           +8        +584            +2           +1
+                select row 2              168         8837        26          +14       +1000            +5           +1
+                create 100 rows         34413      2078542     10819       +18308    +1158040         +6082        +2321
+                update every 10th row     364        17348        25           +0       +1880            +0           +0
+                select row 2              159         8237        28           +8       +1520            +2           +1
+                clear                     197        10301        23       -20302    -1275552         -6742        -2571
 
-                step                   nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
-                compile                            0               0              0                 0            0      0
-                mount                             15              15              0                 0            0      1
-                create 10 rows                    60              60              0                30           20     17
-                update every 10th row              0               0              0                 0            1      2
-                select row 2                       0               0              0                 1            0      6
-                create 100 rows                  600             600             10               300          200    117
-                update every 10th row              0               0              0                 0           10      2
-                select row 2                       0               0              0                 1            0      6
-                clear                              0               0            100                 0            0    107
+                computation            checked clean  marked  run  run unchanged
+                mount                              0       0    9              0
+                create 10 rows                     1      11   93              2
+                update every 10th row             13      32   19             13
+                select row 2                      27      44   17              9
+                create 100 rows                    0      32  812              1
+                update every 10th row             95     212  117             94
+                select row 2                     297     404  107            100
+                clear                              0     212   11              2
+
+                dom                    attribute written  node created  node inserted  node read  node removed  text written
+                mount                                  0            15             15          1             0             0
+                create 10 rows                        30            60             60         17             0            20
+                update every 10th row                  0             0              0          2             0             1
+                select row 2                           1             0              0          6             0             0
+                create 100 rows                      300           600            600        117            10           200
+                update every 10th row                  0             0              0          2             0            10
+                select row 2                           1             0              0          6             0             0
+                clear                                  0             0              0        107           100             0
+
+                effect                 queued  skipped dead
+                mount                       0             0
+                create 10 rows              1             0
+                update every 10th row      11             0
+                select row 2               20             0
+                create 100 rows            11            10
+                update every 10th row     101             0
+                select row 2              200             0
+                clear                     101           100
             "#]],
         );
     }
 
     #[test]
-    fn allocations_of_a_loop_over_a_range() {
-        check_allocations(
+    fn costs_of_a_loop_over_a_range() {
+        check_costs(
             indoc! {r#"
                 page Test {
                   fn body() -> Html {
@@ -2028,18 +2047,23 @@ mod tests {
                   }
                 }
             "#},
-            "li",
             &[("bump", "button", 0)],
             expect![[r#"
-                step      li  allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                compile    0     267        28753       443          +92      +13912            +1           +0
-                mount    100    9549       609995      4251        +4105     +290824         +1436         +411
-                bump     100     242        11821        32          +23       +3488            +9           +1
+                step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
+                mount    9550       610139      4256        +4105     +290936         +1436         +411
+                bump      240        11821        33          +21       +3472            +8           +1
 
-                step     nodes created  nodes inserted  nodes removed  attribute writes  text writes  reads
-                compile              0               0              0                 0            0      0
-                mount              506             506              0               100          100      0
-                bump                 0               0              0                 0          100      2
+                computation  marked  run
+                mount             0  202
+                bump            204  204
+
+                dom    attribute written  node created  node inserted  node read  text written
+                mount                100           506            506          0           100
+                bump                   0             0              0          2           100
+
+                effect  queued
+                mount        0
+                bump       100
             "#]],
         );
     }

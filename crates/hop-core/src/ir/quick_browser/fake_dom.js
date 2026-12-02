@@ -1,13 +1,10 @@
 // @flow strict
 
-const ops = {
-  created: 0,
-  inserted: 0,
-  removed: 0,
-  attributes: 0,
-  texts: 0,
-  reads: 0,
-};
+const counts /*: { [name: string]: number } */ = {};
+
+function countHook(name /*: string */) /*: void */ {
+  counts[name] = (counts[name] ?? 0) + 1;
+}
 
 class Node {
   _parent /*: Node | null */ = null;
@@ -18,23 +15,23 @@ class Node {
 
   // flowlint-next-line unsafe-getters-setters:off
   get parentNode() /*: Node | null */ {
-    ops.reads++;
+    countHook("dom node read");
     return this._parent;
   }
 
   // flowlint-next-line unsafe-getters-setters:off
   get nextSibling() /*: Node | null */ {
-    ops.reads++;
+    countHook("dom node read");
     return this._next;
   }
 
   insertBefore(node /*: Node */, before /*: Node | null */) /*: Node */ {
-    ops.inserted++;
+    countHook("dom node inserted");
     return this._insert(node, before);
   }
 
   removeChild(child /*: Node */) /*: Node */ {
-    ops.removed++;
+    countHook("dom node removed");
     return this._remove(child);
   }
 
@@ -73,13 +70,13 @@ class Text extends Node {
 
   // flowlint-next-line unsafe-getters-setters:off
   get data() /*: string */ {
-    ops.reads++;
+    countHook("dom node read");
     return this._data;
   }
 
   // flowlint-next-line unsafe-getters-setters:off
   set data(data /*: string */) /*: void */ {
-    ops.texts++;
+    countHook("dom text written");
     this._data = data;
   }
 }
@@ -101,19 +98,19 @@ class Element extends Node {
   }
 
   appendChild(node /*: Node */) /*: Node */ {
-    ops.inserted++;
+    countHook("dom node inserted");
     return this._insert(node, null);
   }
 
   setAttribute(name /*: string */, value /*: string */) /*: void */ {
-    ops.attributes++;
+    countHook("dom attribute written");
     const attributes = this.attributes ?? new Map();
     attributes.set(name, value);
     this.attributes = attributes;
   }
 
   toggleAttribute(name /*: string */, force /*: boolean */) /*: boolean */ {
-    ops.attributes++;
+    countHook("dom attribute written");
     if (force) {
       const attributes = this.attributes ?? new Map();
       attributes.set(name, "");
@@ -137,15 +134,15 @@ class Element extends Node {
 const document = {
   head: new Element("head"),
   createTextNode: (data /*: string */) /*: Text */ => {
-    ops.created++;
+    countHook("dom node created");
     return new Text(data);
   },
   createComment: (data /*: string */) /*: Comment */ => {
-    ops.created++;
+    countHook("dom node created");
     return new Comment();
   },
   createElement: (tag /*: string */) /*: Element */ => {
-    ops.created++;
+    countHook("dom node created");
     return new Element(tag);
   },
 };
@@ -168,7 +165,7 @@ let fakeTarget /*: Element | null */ = null;
 
 const fakeDom = {
   container: fakeContainer,
-  ops,
+  counts,
 
   target(tag /*: string */, index /*: number */) /*: void */ {
     fakeTarget = fakeElements(tag)[index] ?? null;
@@ -183,16 +180,7 @@ const fakeDom = {
     for (let i = 0; i < listeners.length; i++) listeners[i]({ target });
   },
 
-  count(tag /*: string */) /*: number */ {
-    return fakeElements(tag).length;
-  },
-
   reset() /*: void */ {
-    ops.created = 0;
-    ops.inserted = 0;
-    ops.removed = 0;
-    ops.attributes = 0;
-    ops.texts = 0;
-    ops.reads = 0;
+    for (const name of Object.keys(counts)) counts[name] = 0;
   },
 };

@@ -89,6 +89,9 @@ function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond */ {
   if (!cond) throw new Error(msg);
 }
 
+/*:: declare var countHook: void | ((name: string) => void); */
+const COUNT /*: (name: string) => void */ = typeof countHook === "function" ? countHook : () => {};
+
 /* Reactivity */
 
 const CLEAN = 0;
@@ -141,8 +144,12 @@ class Computation/*:: <T> */ {
     if (this.state === CHECK) {
       const sources = this.sources;
       for (let i = 0; this.state === CHECK && i < sources.length; i++) sources[i].refresh();
+      if (this.state === CHECK) {
+        COUNT("computation checked clean");
+      }
     }
     if (this.state === DIRTY) {
+      COUNT("computation run");
       const value = this.fn();
       if (value !== this.value) {
         this.value = value;
@@ -152,6 +159,8 @@ class Computation/*:: <T> */ {
           ASSERT(observer.state !== CLEAN, "a clean computation observes a changed one");
           if (observer.state !== DEAD) observer.state = DIRTY;
         }
+      } else if (!this.effect) {
+        COUNT("computation run unchanged");
       }
     }
     ASSERT(this.state !== DEAD, "a computation is disposed while it updates");
@@ -177,7 +186,9 @@ function write/*:: <T> */(source /*: Signal<T> */, value /*: T */) /*: void */ {
 
 function mark(node /*: Observer */, state /*: typeof CHECK | typeof DIRTY */) /*: void */ {
   if (node.state >= state) return;
+  COUNT("computation marked");
   if (node.effect && node.state === CLEAN) {
+    COUNT("effect queued");
     queue.push(node);
     sorted = false;
   }
@@ -200,7 +211,10 @@ function flush() /*: void */ {
     }
     const node = queue.pop();
     if (!node) break;
-    if (node.state === DEAD) continue;
+    if (node.state === DEAD) {
+      COUNT("effect skipped dead");
+      continue;
+    }
     node.update();
   }
 }
