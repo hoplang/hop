@@ -775,6 +775,146 @@ fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
 }
 
 #[test]
+fn a_filter_that_reads_a_cell_keeps_what_passes_after_each_click() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (min, set_min) = state!(1);
+                let raise = mut fn() { set_min(fn(curr) { curr + 2 }) };
+                let big = [3, 1, 4, 1, 5].filter(fn(n) { n > min });
+                <>
+                  <button on:click={raise}>raise</button>
+                  <ul>
+                    {for n in big {
+                      <li>{n.to_string()}</li>
+                    }}
+                  </ul>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>raise</button>
+            <ul@e2>
+              <li@e3>3</li>
+              <li@e4>4</li>
+              <li@e5>5</li>
+            </ul>
+            -- click button@e1 --
+            <button@e1>raise</button>
+            <ul@e2>
+              <li@e3>4</li>
+              <li@e4>5</li>
+            </ul>
+            -- click button@e1 --
+            <button@e1>raise</button>
+            <ul@e2></ul>
+        "#]],
+    );
+}
+
+#[test]
+fn a_setter_that_filters_a_keyed_loop_removes_the_item_it_drops() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (ids, set_ids) = state!([1, 2, 3]);
+                <ul>
+                  {for id in ids key id {
+                    <li on:click={mut fn() { set_ids(fn(curr) { curr.filter(fn(n) { n != id }) }) }}>
+                      {id.to_string()}
+                    </li>
+                  }}
+                </ul>
+              }
+            }
+        "#},
+        &[Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <ul@e1>
+              <li@e2>1</li>
+              <li@e3>2</li>
+              <li@e4>3</li>
+            </ul>
+            -- click li@e3 --
+            <ul@e1>
+              <li@e2>1</li>
+              <li@e4>3</li>
+            </ul>
+        "#]],
+    );
+}
+
+#[test]
+fn a_setter_that_maps_a_keyed_loop_updates_only_the_items_it_changes() {
+    check(
+        indoc! {r#"
+            record Item {
+              id: Int,
+              label: String,
+            }
+
+            page Test {
+              fn body() -> Html {
+                let (items, set_items) = state!([
+                  Item {id: 1, label: "a"},
+                  Item {id: 2, label: "b"},
+                  Item {id: 3, label: "c"},
+                ]);
+                let mark = mut fn() {
+                  set_items(fn(curr) {
+                    curr.map(fn(item) {
+                      match item.id.is_multiple_of(2) {
+                        true => Item {...item, label: item.label + "!"},
+                        false => item,
+                      }
+                    })
+                  })
+                };
+                <>
+                  <button on:click={mark}>mark</button>
+                  <ul>
+                    {for item in items key item.id {
+                      <li>{item.label}</li>
+                    }}
+                  </ul>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>mark</button>
+            <ul@e2>
+              <li@e3>a</li>
+              <li@e4>b</li>
+              <li@e5>c</li>
+            </ul>
+            -- click button@e1 --
+            <button@e1>mark</button>
+            <ul@e2>
+              <li@e3>a</li>
+              <li@e4>b!</li>
+              <li@e5>c</li>
+            </ul>
+            -- click button@e1 --
+            <button@e1>mark</button>
+            <ul@e2>
+              <li@e3>a</li>
+              <li@e4>b!!</li>
+              <li@e5>c</li>
+            </ul>
+        "#]],
+    );
+}
+
+#[test]
 fn a_loop_that_moves_from_all_an_element_holds_to_among_siblings_updates_where_it_moved() {
     check(
         indoc! {r#"

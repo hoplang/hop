@@ -1,3 +1,4 @@
+use crate::ir::flat_program::ArrayLoopKind;
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
@@ -68,16 +69,27 @@ pub struct WriterFor {
 }
 
 #[derive(Debug)]
+pub struct WriterArrayLoop {
+    pub kind: ArrayLoopKind,
+    pub var: IrBinder<WriterType>,
+    pub array: ValueId,
+    pub body: WriterBlock,
+}
+
+#[derive(Debug)]
 pub enum WriterOp {
     Data(IrDataOp),
     Call(IrFunction, Vec<ValueId>),
     Match(WriterSwitch<WriterBlock>),
+    ArrayLoop(WriterArrayLoop),
     Lambda(IrLambda<WriterType, WriterFunctionBody>),
     Apply(ValueId, Vec<ValueId>),
 }
 
 #[cfg(test)]
 mod test_support {
+    use super::ArrayLoopKind;
+    use super::WriterArrayLoop;
     use super::WriterFor;
     use super::WriterFunctionBody;
     use super::WriterFunctionDeclaration;
@@ -128,6 +140,20 @@ mod test_support {
                     write!(f, "f{}({})", function.id, join(args, ", "))
                 }
                 WriterOp::Match(match_) => match_.write(f, |block, w| write!(w, "\n{block}")),
+                WriterOp::ArrayLoop(WriterArrayLoop {
+                    kind,
+                    var,
+                    array,
+                    body,
+                }) => {
+                    let name = match kind {
+                        ArrayLoopKind::Filter => "array_filter",
+                        ArrayLoopKind::Map => "array_map",
+                    };
+                    write!(f, "{name} {var} in {array} {{")?;
+                    write!(Indent::new(f), "\n{body}")?;
+                    f.write_str("\n}")
+                }
                 WriterOp::Lambda(lambda) => lambda.write(f, WriterFunctionBody::write),
                 WriterOp::Apply(closure, args) => write!(f, "{closure}({})", join(args, ", ")),
             }

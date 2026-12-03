@@ -8,8 +8,8 @@ use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
-    FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda, FlatMatch,
-    FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
+    FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
+    FlatMatch, FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
@@ -23,8 +23,8 @@ use crate::ir::ir_page::IrPage;
 use crate::ir::ir_parameter::IrParameter;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
 use crate::ir::writer_program::{
-    WriterBlock, WriterFor, WriterFunctionBody, WriterFunctionDeclaration, WriterOp,
-    WriterPageDeclaration, WriterProgram, WriterStmt,
+    WriterArrayLoop, WriterBlock, WriterFor, WriterFunctionBody, WriterFunctionDeclaration,
+    WriterOp, WriterPageDeclaration, WriterProgram, WriterStmt,
 };
 use crate::ir::writer_switch::{WriterEnumMatchArm, WriterEnumPattern, WriterSwitch};
 use crate::ir::writer_type::{
@@ -407,6 +407,13 @@ impl<'a> Lowerer<'a> {
                 self.read_args(args);
             }
             FlatOp::Cell(initial) => self.analyze_block(initial),
+            FlatOp::ArrayLoop(FlatArrayLoop {
+                var, array, body, ..
+            }) => {
+                self.analyze_binder(var);
+                self.read(*array, Reader::Value);
+                self.analyze_block(body);
+            }
             FlatOp::HtmlText(_)
             | FlatOp::HtmlEscape(_)
             | FlatOp::HtmlConcat(_)
@@ -463,7 +470,7 @@ impl<'a> Lowerer<'a> {
                     self.read_args(args);
                 }
                 FlatOp::Lambda(..) => unreachable!("a closure is bound, not written"),
-                FlatOp::Data(_) | FlatOp::Cell(_) | FlatOp::AssertEq(..) => {
+                FlatOp::Data(_) | FlatOp::Cell(_) | FlatOp::AssertEq(..) | FlatOp::ArrayLoop(_) => {
                     unreachable!("Html is not bound by an op of a value")
                 }
             }
@@ -707,6 +714,29 @@ impl<'a> Lowerer<'a> {
             FlatOp::Apply(closure, args) => {
                 let args = self.lower_args(args, out);
                 WriterOp::Apply(self.name(*closure), args)
+            }
+            FlatOp::ArrayLoop(FlatArrayLoop {
+                kind,
+                var,
+                array,
+                body,
+            }) => {
+                let array = self.name(*array);
+                let var = IrBinder {
+                    var: self.bind(var.var),
+                    typ: data_type(&var.typ),
+                };
+                let mut bindings = Vec::new();
+                self.lower_value_bindings(&body.bindings, &mut bindings);
+                WriterOp::ArrayLoop(WriterArrayLoop {
+                    kind: *kind,
+                    var,
+                    array,
+                    body: WriterBlock {
+                        bindings,
+                        result: self.name(body.result),
+                    },
+                })
             }
             FlatOp::HtmlText(_)
             | FlatOp::HtmlEscape(_)
@@ -1187,7 +1217,7 @@ impl<'a> Lowerer<'a> {
             }
 
             FlatOp::Lambda(..) => unreachable!("a closure is bound, not written"),
-            FlatOp::Data(_) | FlatOp::Cell(_) | FlatOp::AssertEq(..) => {
+            FlatOp::Data(_) | FlatOp::Cell(_) | FlatOp::AssertEq(..) | FlatOp::ArrayLoop(_) => {
                 unreachable!("Html is not bound by an op of a value")
             }
         }
@@ -2505,6 +2535,10 @@ mod tests {
             match &let_.op {
                 WriterOp::Data(_) | WriterOp::Call(..) | WriterOp::Apply(..) => {}
                 WriterOp::Match(switch) => self.switch(switch, Self::value_block),
+                WriterOp::ArrayLoop(loop_) => {
+                    self.binder(&loop_.var);
+                    self.value_block(&loop_.body);
+                }
                 WriterOp::Lambda(lambda) => {
                     for param in &lambda.parameters {
                         self.bind(param.var);

@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use crate::hop::typing::Pattern;
 use crate::ir::flat_program::{
-    FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda, FlatMatch,
-    FlatMatchArm, FlatOp, FlatProgram,
+    FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
+    FlatMatch, FlatMatchArm, FlatOp, FlatProgram,
 };
 use crate::ir::flat_type::IrModifier;
 use crate::ir::ir_binding::IrBinding;
@@ -96,6 +96,20 @@ fn eliminate_binding(
                 var,
                 array,
                 key,
+                body,
+            })
+        }
+        FlatOp::ArrayLoop(FlatArrayLoop {
+            kind,
+            var,
+            array,
+            body,
+        }) => {
+            let body = eliminate_block(body, live, keep);
+            FlatOp::ArrayLoop(FlatArrayLoop {
+                kind,
+                var,
+                array,
                 body,
             })
         }

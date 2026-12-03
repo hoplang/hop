@@ -31,6 +31,12 @@ pub enum HoverAnnotation {
     ArrayConcat {
         range: DocumentRange,
     },
+    ArrayFilter {
+        range: DocumentRange,
+    },
+    ArrayMap {
+        range: DocumentRange,
+    },
     StringIsEmpty {
         range: DocumentRange,
     },
@@ -76,6 +82,8 @@ impl HoverAnnotation {
             HoverAnnotation::ArrayGet { range } => range,
             HoverAnnotation::ArrayEnumerate { range } => range,
             HoverAnnotation::ArrayConcat { range } => range,
+            HoverAnnotation::ArrayFilter { range } => range,
+            HoverAnnotation::ArrayMap { range } => range,
             HoverAnnotation::StringIsEmpty { range } => range,
             HoverAnnotation::IntToString { range } => range,
             HoverAnnotation::IntToFloat { range } => range,
@@ -132,6 +140,16 @@ impl Display for HoverAnnotation {
                 f,
                 "Array::concat(other: Array[T]) -> Array[T]",
                 "Returns the elements of the array followed by the elements of `other`.",
+            ),
+            HoverAnnotation::ArrayFilter { .. } => format_builtin(
+                f,
+                "Array::filter(keep: fn(T) -> Bool) -> Array[T]",
+                "Returns the elements for which `keep` returns `true`, in order.",
+            ),
+            HoverAnnotation::ArrayMap { .. } => format_builtin(
+                f,
+                "Array::map(f: fn(T) -> U) -> Array[U]",
+                "Returns what `f` returns for each element, in order.",
             ),
             HoverAnnotation::StringIsEmpty { .. } => format_builtin(
                 f,

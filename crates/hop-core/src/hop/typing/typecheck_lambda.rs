@@ -27,7 +27,8 @@ pub fn typecheck_lambda(
     return_type: Option<&ParsedType>,
     body: &ParsedBlock,
     range: &DocumentRange,
-    expected: Option<&Type>,
+    expected_params: Option<&[Type]>,
+    expected_result: Option<&Type>,
     forwarded_params: &[VarName],
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
@@ -39,26 +40,19 @@ pub fn typecheck_lambda(
 ) -> Option<TypedExpr> {
     // A parameter without a type has no position to take it from when the
     // expected function type has another number of parameters.
-    if let Some(Type::Data(DataType::Function(function))) = expected
-        && function.parameters.len() != params.len()
+    if let Some(expected) = expected_params
+        && expected.len() != params.len()
         && params.iter().any(|param| param.var_type.is_none())
     {
         errors.push(TypeError::new(
             TypeErrorKind::LambdaParameterCountMismatch {
-                expected: Type::Data(DataType::Function(function.clone())),
+                expected: expected.len(),
                 found: params.len(),
             },
             range.clone(),
         ));
         return None;
     }
-    let (expected_params, expected_result) = match expected {
-        Some(Type::Data(DataType::Function(function))) => (
-            Some(function.parameters.as_slice()),
-            Some(function.result.as_ref()),
-        ),
-        _ => (None, None),
-    };
     let expected_params = expected_params.filter(|parameters| parameters.len() == params.len());
 
     let mut failed = false;

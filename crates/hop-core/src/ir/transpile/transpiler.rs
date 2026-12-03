@@ -6,8 +6,8 @@ use crate::ir::ir_function::IrFunction;
 use crate::ir::ir_lambda::IrLambda;
 use crate::ir::value_id::ValueId;
 use crate::ir::writer_program::{
-    WriterBlock, WriterFor, WriterFunctionBody, WriterFunctionDeclaration, WriterOp,
-    WriterPageDeclaration, WriterProgram, WriterStmt,
+    WriterArrayLoop, WriterBlock, WriterFor, WriterFunctionBody, WriterFunctionDeclaration,
+    WriterOp, WriterPageDeclaration, WriterProgram, WriterStmt,
 };
 use crate::ir::writer_switch::WriterSwitch;
 use crate::ir::writer_type::{WriterSignature, WriterType};
@@ -353,6 +353,12 @@ pub trait Transpiler {
         array: ValueId,
         element_type: &'a WriterType,
     ) -> Doc<'a>;
+    fn transpile_array_loop<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        loop_: &'a WriterArrayLoop,
+        typ: &'a WriterType,
+    ) -> Doc<'a>;
     fn transpile_string_is_empty<'a>(&mut self, arena: &'a Arena<'a>, string: ValueId) -> Doc<'a>;
     fn transpile_option_is_some<'a>(&mut self, arena: &'a Arena<'a>, option: ValueId) -> Doc<'a>;
     fn transpile_option_is_none<'a>(&mut self, arena: &'a Arena<'a>, option: ValueId) -> Doc<'a>;
@@ -518,6 +524,7 @@ pub trait Transpiler {
                 self.transpile_function_call_value(arena, function, args)
             }
             WriterOp::Match(match_) => self.transpile_match_value(arena, match_),
+            WriterOp::ArrayLoop(loop_) => self.transpile_array_loop(arena, loop_, typ),
             WriterOp::Lambda(lambda) => self.transpile_lambda(arena, lambda, typ),
             WriterOp::Apply(closure, args) => self.transpile_apply(arena, *closure, args),
         }

@@ -75,10 +75,14 @@ impl Reactivity {
             binding
                 .op
                 .for_each_operand(&mut |var| self.note_source(var, out));
-            if let FlatOp::Match(match_) = &binding.op {
-                for arm in &match_.arms {
-                    self.block_sources(&arm.body, out);
+            match &binding.op {
+                FlatOp::Match(match_) => {
+                    for arm in &match_.arms {
+                        self.block_sources(&arm.body, out);
+                    }
                 }
+                FlatOp::ArrayLoop(loop_) => self.block_sources(&loop_.body, out),
+                _ => {}
             }
         }
         self.note_source(block.result, out);
@@ -197,6 +201,22 @@ impl Pass<'_> {
                     }
                     self.block(&for_.body, true);
                 }
+                FlatOp::ArrayLoop(loop_) => {
+                    self.block(&loop_.body, false);
+                    if reactive {
+                        let mut sources = Vec::new();
+                        self.reactivity.note_source(loop_.array, &mut sources);
+                        self.reactivity.block_sources(&loop_.body, &mut sources);
+                        if sources.is_empty() {
+                            self.reactivity.statics.insert(binding.binder.var);
+                        } else {
+                            self.reactivity.tracked.insert(binding.binder.var);
+                            (self.reactivity.computations)
+                                .insert(binding.binder.var, (Computation::Memo, sources));
+                        }
+                    }
+                    continue;
+                }
                 FlatOp::Data(IrDataOp::TupleIndex(cell, 1))
                     if reactive && self.cells.contains(cell) =>
                 {
@@ -257,7 +277,7 @@ impl Pass<'_> {
                 };
                 data(typ)
                     && match &binding.op {
-                        FlatOp::Data(_) | FlatOp::Lambda(..) => true,
+                        FlatOp::Data(_) | FlatOp::Lambda(..) | FlatOp::ArrayLoop(_) => true,
                         FlatOp::Call(id, _) => !self.types.is_render_function(*id),
                         FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
                         FlatOp::Match(match_) => {

@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use crate::display::join;
 use crate::hop::typing::{CaseVar, Decision, NumericType, compile_decision_tree};
 use crate::ir::entrypoint_id::EntrypointId;
-use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatProgram};
+use crate::ir::flat_program::{
+    ArrayLoopKind, FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatProgram,
+};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_data_op::IrDataOp;
@@ -297,6 +299,32 @@ fn write_binding(
             let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
             let code = format!("{}({args})", read(analysis, *closure));
             out.line(format!("const {binder} = {};", lift(code)));
+        }
+        FlatOp::ArrayLoop(loop_) => {
+            let (method, result) = match (loop_.kind, &binding.binder.typ) {
+                (ArrayLoopKind::Filter, _) => ("filter", "boolean".to_string()),
+                (ArrayLoopKind::Map, FlatType::Data(FlatDataType::Array(result))) => {
+                    ("map", types::data(result))
+                }
+                (ArrayLoopKind::Map, typ) => unreachable!("a map gives an Array, not {typ:?}"),
+            };
+            let head = format!(
+                "{}.{method}(({} /*: {} */) /*: {result} */ => {{",
+                read(analysis, loop_.array),
+                loop_.var.var,
+                types::data(&loop_.var.typ)
+            );
+            let (head, tail) = match computation {
+                Some(_) if folded => (format!("const {binder} = () => {head}"), "});"),
+                Some(_) => (
+                    format!("const {binder} = $.memo([{}], () => {head}", sources()),
+                    "}));",
+                ),
+                None => (format!("const {binder} = {head}"), "});"),
+            };
+            out.line(head);
+            out.nest(|out| write_block(out, program, analysis, &loop_.body, false, "return"));
+            out.line(tail);
         }
         FlatOp::Match(match_) if analysis.reactivity.match_kind(var) == MatchKind::Data => {
             match folded {
@@ -802,7 +830,7 @@ mod tests {
     use super::*;
     use crate::document::CheapString;
     use crate::document::Document;
-    use crate::hop::typing::{NumericType, Ty};
+    use crate::hop::typing::{ComparableType, NumericType, Ty};
     use crate::ir::browser::worker::Worker;
     use crate::ir::flat_html_element::FlatAttribute;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
@@ -1776,6 +1804,64 @@ mod tests {
                   const v26 /*: ReadonlyArray<string> */ = args["items"];
                   const v27 /*: Html */ = $.call(() => f0($.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26)));
                   return v27;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn filter_in_render_code_recomputes_on_what_its_body_reads() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
+                    let min = t.cell(|t| t.int(1));
+                    let value = t.tuple_index(min, 0);
+                    let kept = t
+                        .array_filter(t.param("items"), |t, n| t.lt(ComparableType::Int, value, n));
+                    t.escape(t.int_to_string(t.array_length(kept)))
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0(
+                  items@v0: Array[Int],
+                ) -> Html {
+                  let v2: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                    let v1: Int = 1
+                    v1
+                  }
+                  let v3: Int = tuple_index(v2, 0)
+                  let v6: Array[Int] = array_filter v4: Int in v0 {
+                    let v5: Bool = int_lt(v3, v4)
+                    v5
+                  }
+                  let v7: Int = array_length(v6)
+                  let v8: String = int_to_string(v7)
+                  let v9: Html = escape(v8)
+                  v9
+                }
+
+                -- js --
+                // @flow strict
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
+                /*:: declare var $: Runtime; */
+                function entry(args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
+                  const v0 /*: ReadonlyArray<number> */ = args["items"];
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
+                    const v1 /*: number */ = 1;
+                    return v1;
+                  });
+                  const v3 /*: Tracked<number> */ = $.memo([v2], () => $.read(v2)[0]);
+                  const v6 /*: Tracked<ReadonlyArray<number>> */ = $.memo([v3], () => v0.filter((v4 /*: number */) /*: boolean */ => {
+                    const v5 /*: boolean */ = ($.read(v3) < v4);
+                    return v5;
+                  }));
+                  const v7 /*: Tracked<number> */ = $.memo([v6], () => $.read(v6).length);
+                  const v8 /*: Tracked<string> */ = $.memo([v7], () => String($.read(v7)));
+                  const v9 /*: DomText */ = $.text("");
+                  $.effect([v8], () => { v9.data = $.read(v8); });
+                  return v9;
                 }
             "#]],
         );

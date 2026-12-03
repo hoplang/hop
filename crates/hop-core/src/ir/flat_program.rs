@@ -86,6 +86,7 @@ pub enum FlatOp {
     /// `T -> String` that gives each element the identity its cells and
     /// elements keep across renders. `Array[T] -> Html`.
     HtmlFor(FlatFor),
+    ArrayLoop(FlatArrayLoop),
     Lambda(LambdaId, Vec<ValueId>),
     /// Invoke a closure.
     Apply(ValueId, Vec<ValueId>),
@@ -96,6 +97,20 @@ pub struct FlatFor {
     pub var: Option<IrBinder<FlatDataType>>,
     pub array: ValueId,
     pub key: Option<ValueId>,
+    pub body: FlatBlock,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayLoopKind {
+    Filter,
+    Map,
+}
+
+#[derive(Debug, Clone)]
+pub struct FlatArrayLoop {
+    pub kind: ArrayLoopKind,
+    pub var: IrBinder<FlatDataType>,
+    pub array: ValueId,
     pub body: FlatBlock,
 }
 
@@ -147,6 +162,10 @@ impl FlatLambda {
                             bound.insert(binder.var);
                         }
                         close_block(&mut for_.body, bound, capture);
+                    }
+                    FlatOp::ArrayLoop(loop_) => {
+                        bound.insert(loop_.var.var);
+                        close_block(&mut loop_.body, bound, capture);
                     }
                     FlatOp::Cell(initial) => close_block(initial, bound, capture),
                     _ => {}
@@ -228,6 +247,7 @@ impl FlatBlock {
                 }
                 FlatOp::Cell(initial) => initial.for_each_block(f),
                 FlatOp::HtmlFor(for_) => for_.body.for_each_block(f),
+                FlatOp::ArrayLoop(loop_) => loop_.body.for_each_block(f),
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
                 | FlatOp::Lambda(..)
@@ -273,6 +293,7 @@ impl FlatOp {
                     f(key);
                 }
             }
+            FlatOp::ArrayLoop(loop_) => f(loop_.array),
             FlatOp::Apply(closure, args) => {
                 f(*closure);
                 for arg in args {
@@ -312,6 +333,7 @@ impl FlatOp {
                     f(key);
                 }
             }
+            FlatOp::ArrayLoop(loop_) => f(&mut loop_.array),
             FlatOp::Apply(closure, args) => {
                 f(closure);
                 for arg in args {
@@ -324,6 +346,8 @@ impl FlatOp {
 
 #[cfg(test)]
 mod test_support {
+    use super::ArrayLoopKind;
+    use super::FlatArrayLoop;
     use super::FlatFor;
     use super::FlatFunction;
     use super::FlatLambda;
@@ -436,6 +460,20 @@ mod test_support {
                         write!(f, " key {key}")?;
                     }
                     f.write_str(" {")?;
+                    write!(Indent::new(f), "\n{body}")?;
+                    f.write_str("\n}")
+                }
+                FlatOp::ArrayLoop(FlatArrayLoop {
+                    kind,
+                    var,
+                    array,
+                    body,
+                }) => {
+                    let name = match kind {
+                        ArrayLoopKind::Filter => "array_filter",
+                        ArrayLoopKind::Map => "array_map",
+                    };
+                    write!(f, "{name} {var} in {array} {{")?;
                     write!(Indent::new(f), "\n{body}")?;
                     f.write_str("\n}")
                 }

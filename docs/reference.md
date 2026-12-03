@@ -598,6 +598,8 @@ Array[T]    is_empty()         Bool                  true if the array has no el
 Array[T]    get(i)             Option[T]             Some(x) for the element x at index i, None if i < 0 or i >= len()
 Array[T]    enumerate()        Array[Tuple[Int, T]]  each element x at index i as the pair (i, x), in order
 Array[T]    concat(a)          Array[T]              the elements followed by the elements of a
+Array[T]    filter(f)          Array[T]              the elements x for which f(x) is true, in order
+Array[T]    map(f)             Array[U]              f(x) for each element x, in order
 String      is_empty()         Bool                  true if the string is ""
 Int         to_string()        String                decimal representation, such as -42
 Int         to_float()         Float                 the same value as a float (exact, since Int is 32-bit)

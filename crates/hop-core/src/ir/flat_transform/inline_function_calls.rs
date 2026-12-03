@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::dependency_graph::DependencyGraph;
 use crate::ir::flat_program::{
-    FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda, FlatMatch,
-    FlatMatchArm, FlatOp, FlatProgram,
+    FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
+    FlatMatch, FlatMatchArm, FlatOp, FlatProgram,
 };
 use crate::ir::flat_transform::callees::collect_callees;
 use crate::ir::flat_transform::freshener::Freshener;
@@ -214,6 +214,17 @@ impl<'a> Inliner<'a> {
                 var,
                 array,
                 key,
+                body: self.block(body),
+            }),
+            FlatOp::ArrayLoop(FlatArrayLoop {
+                kind,
+                var,
+                array,
+                body,
+            }) => FlatOp::ArrayLoop(FlatArrayLoop {
+                kind,
+                var,
+                array,
                 body: self.block(body),
             }),
             FlatOp::Cell(initial) => FlatOp::Cell(self.block(initial)),

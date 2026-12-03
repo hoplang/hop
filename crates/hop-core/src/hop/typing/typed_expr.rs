@@ -212,6 +212,16 @@ pub enum TypedExpr {
     /// The Ints from start up to and including end, e.g. 1..=n
     RangeInclusive { start: Box<Self>, end: Box<Self> },
 
+    /// The elements that a function keeps, e.g. items.filter(fn(x) { x > 0 })
+    ArrayFilter { array: Box<Self>, f: Box<Self> },
+
+    /// What a function gives for each element, e.g. items.map(fn(x) { x * 2 })
+    ArrayMap {
+        array: Box<Self>,
+        f: Box<Self>,
+        typ: Type,
+    },
+
     /// Array concatenation, e.g. items.concat(more).
     ArrayConcat { left: Box<Self>, right: Box<Self> },
 
@@ -378,6 +388,7 @@ impl TypedExpr {
             | TypedExpr::OptionUnwrapOr { typ, .. }
             | TypedExpr::ArrayGet { typ, .. }
             | TypedExpr::ArrayEnumerate { typ, .. }
+            | TypedExpr::ArrayMap { typ, .. }
             | TypedExpr::State { typ, .. }
             | TypedExpr::Lambda { typ, .. }
             | TypedExpr::Apply { typ, .. }
@@ -386,6 +397,8 @@ impl TypedExpr {
             TypedExpr::Block { tail, .. } => tail.typ(),
 
             TypedExpr::ArrayConcat { left, .. } => left.typ(),
+
+            TypedExpr::ArrayFilter { array, .. } => array.typ(),
 
             TypedExpr::Range { .. } | TypedExpr::RangeInclusive { .. } => {
                 Type::array(DataType::Int)
@@ -565,6 +578,8 @@ impl Display for TypedExpr {
             TypedExpr::ArrayGet { array, index, .. } => write!(f, "{array}.get({index})"),
             TypedExpr::ArrayEnumerate { array, .. } => write!(f, "{array}.enumerate()"),
             TypedExpr::ArrayConcat { left, right } => write!(f, "{left}.concat({right})"),
+            TypedExpr::ArrayFilter { array, f: keep } => write!(f, "{array}.filter({keep})"),
+            TypedExpr::ArrayMap { array, f: map, .. } => write!(f, "{array}.map({map})"),
             TypedExpr::Range { start, end } => write!(f, "range({start}, {end})"),
             TypedExpr::RangeInclusive { start, end } => {
                 write!(f, "range_inclusive({start}, {end})")

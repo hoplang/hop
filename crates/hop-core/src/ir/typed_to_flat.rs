@@ -12,8 +12,8 @@ use crate::ir::assertion_id::AssertionId;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
-    FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda, FlatMatch,
-    FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
+    ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
+    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatSignature, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{
@@ -1116,6 +1116,57 @@ impl<'a> Compiler<'a> {
                     start,
                     self.compile_expr(end),
                 ))
+            }
+            TypedExpr::ArrayFilter { array, f } | TypedExpr::ArrayMap { array, f, .. } => {
+                let Type::Data(DataType::Array(element_type)) = array.typ() else {
+                    unreachable!("filter and map loop over an Array");
+                };
+                let (kind, result) = match (expr, &typ) {
+                    (TypedExpr::ArrayFilter { .. }, _) => (ArrayLoopKind::Filter, Type::BOOL),
+                    (_, Type::Data(DataType::Array(result))) => {
+                        (ArrayLoopKind::Map, Type::Data((**result).clone()))
+                    }
+                    _ => unreachable!("a map gives an Array"),
+                };
+                let element_type = FlatType::Data(lower_data_type(self.registry, &element_type));
+                let array = self.compile_expr(array);
+                let (var, body) = match f.as_ref() {
+                    TypedExpr::Lambda { params, body, .. } => {
+                        let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
+                        self.push_scope();
+                        let var = match &params[0].0 {
+                            Some(name) => self.bind(name),
+                            None => self.value_id_counter.next(),
+                        };
+                        self.types.insert(var, element_type.clone());
+                        let body = self.compile_value_block(body);
+                        self.pop_scope();
+                        self.context = outer;
+                        (var, body)
+                    }
+                    f => {
+                        let f = self.compile_expr(f);
+                        let var = self.value_id_counter.next();
+                        self.types.insert(var, element_type.clone());
+                        let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
+                        let body =
+                            self.data_block(|cx| cx.push(result, FlatOp::Apply(f, vec![var])));
+                        self.context = outer;
+                        (var, body)
+                    }
+                };
+                let FlatType::Data(element_type) = element_type else {
+                    unreachable!("an element is data");
+                };
+                FlatOp::ArrayLoop(FlatArrayLoop {
+                    kind,
+                    var: IrBinder {
+                        var,
+                        typ: element_type,
+                    },
+                    array,
+                    body,
+                })
             }
             TypedExpr::ArrayConcat { left, right } => {
                 let left = self.compile_expr(left);

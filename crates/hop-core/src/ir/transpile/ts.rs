@@ -4,6 +4,7 @@ use pretty::{Arena, DocAllocator};
 
 use super::Doc;
 use super::transpiler::Transpiler;
+use crate::ir::flat_program::ArrayLoopKind;
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_function::IrFunction;
@@ -11,8 +12,8 @@ use crate::ir::ir_lambda::IrLambda;
 use crate::ir::ir_parameter::IrParameter;
 use crate::ir::value_id::ValueId;
 use crate::ir::writer_program::{
-    WriterBlock, WriterFunctionBody, WriterFunctionDeclaration, WriterOp, WriterPageDeclaration,
-    WriterProgram, WriterStmt,
+    WriterArrayLoop, WriterBlock, WriterFunctionBody, WriterFunctionDeclaration, WriterOp,
+    WriterPageDeclaration, WriterProgram, WriterStmt,
 };
 use crate::ir::writer_switch::{WriterEnumMatchArm, WriterEnumPattern, WriterSwitch};
 use crate::ir::writer_type::{WriterEnum, WriterRecord, WriterResult, WriterSignature, WriterType};
@@ -1453,6 +1454,40 @@ impl Transpiler for TsTranspiler {
             name_ident(left),
             name_ident(right)
         ))
+    }
+
+    fn transpile_array_loop<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        loop_: &'a WriterArrayLoop,
+        typ: &'a WriterType,
+    ) -> Doc<'a> {
+        self.name_types.insert(loop_.var.var, loop_.var.typ.clone());
+        let (method, result) = match (loop_.kind, typ) {
+            (ArrayLoopKind::Filter, _) => ("filter", arena.text("boolean")),
+            (ArrayLoopKind::Map, WriterType::Array(result)) => {
+                ("map", self.transpile_type(arena, result))
+            }
+            (ArrayLoopKind::Map, _) => unreachable!("a map gives an Array"),
+        };
+        arena
+            .text(format!(
+                "{}.{method}(({}: ",
+                name_ident(loop_.array),
+                name_ident(loop_.var.var)
+            ))
+            .append(self.transpile_type(arena, &loop_.var.typ))
+            .append(arena.text("): "))
+            .append(result)
+            .append(arena.text(" => {"))
+            .append(
+                arena
+                    .hardline()
+                    .append(self.transpile_value_block(arena, &loop_.body))
+                    .nest(4),
+            )
+            .append(arena.hardline())
+            .append(arena.text("})"))
     }
 
     fn transpile_array_enumerate<'a>(

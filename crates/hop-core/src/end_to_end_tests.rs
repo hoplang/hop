@@ -3338,6 +3338,73 @@ fn array_concat() {
 
 #[test]
 #[ignore]
+fn array_filter() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let items = [3, -1, 4, 0, 5];
+                let min = 3;
+                let keep = fn(n: Int) { n != 4 };
+                <>
+                  {for x in items.filter(fn(n) { n >= min }) {
+                    <>{x.to_string()},</>
+                  }}
+                  |
+                  {for x in items.filter(keep) {
+                    <>{x.to_string()},</>
+                  }}
+                  |
+                  {items.filter(fn(_) { false }).len().to_string()}
+                  |
+                  {for x in (0..10).filter(fn(n) { n.is_multiple_of(3) }).filter(fn(n) { n > 0 }) {
+                    <>{x.to_string()},</>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "3,4,5,|3,-1,0,5,|0|3,6,9,",
+    );
+}
+
+#[test]
+#[ignore]
+fn array_map() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let items = [1, 2, 3];
+                let double = fn(n: Int) { n * 2 };
+                <>
+                  {for s in items.map(fn(n) { n.to_string() + "!" }) {
+                    <>{s}</>
+                  }}
+                  |
+                  {for x in items.map(double) {
+                    <>{x.to_string()},</>
+                  }}
+                  |
+                  {for x in (1..5).filter(fn(n) { n != 2 }).map(fn(n) { (n, n * n) }) {
+                    match x {
+                      (n, square) => <>{n.to_string()}={square.to_string()},</>,
+                    }
+                  }}
+                  |
+                  {[0].filter(fn(_) { false }).map(fn(n) { n + 1 }).len().to_string()}
+                </>
+              }
+            }
+        "#},
+        "1!2!3!|2,4,6,|1=1,3=9,4=16,|0",
+    );
+}
+
+#[test]
+#[ignore]
 fn array_length_simple() {
     check(
         indoc! {r#"

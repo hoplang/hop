@@ -5,8 +5,8 @@ use crate::hop::typing::{
 use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
-    FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda, FlatMatch,
-    FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
+    ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
+    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
@@ -817,6 +817,49 @@ impl<'a> FlatBlockBuilder<'a> {
             key: None,
             body,
         }))
+    }
+
+    pub fn array_filter<F>(&self, array: ValueId, body_fn: F) -> ValueId
+    where
+        F: FnOnce(&FlatBlockBuilder<'_>, ValueId) -> ValueId,
+    {
+        let typ = self.typ(array);
+        let FlatType::Data(FlatDataType::Array(element_type)) = typ.clone() else {
+            panic!();
+        };
+        let element = *element_type;
+        let var = self.program.binder(FlatType::Data(element.clone()));
+        let body = self.block(|t| body_fn(t, var)).into_block();
+        self.push(
+            typ,
+            FlatOp::ArrayLoop(FlatArrayLoop {
+                kind: ArrayLoopKind::Filter,
+                var: IrBinder { var, typ: element },
+                array,
+                body,
+            }),
+        )
+    }
+
+    pub fn array_map<F>(&self, array: ValueId, result: FlatDataType, body_fn: F) -> ValueId
+    where
+        F: FnOnce(&FlatBlockBuilder<'_>, ValueId) -> ValueId,
+    {
+        let FlatType::Data(FlatDataType::Array(element_type)) = self.typ(array) else {
+            panic!();
+        };
+        let element = *element_type;
+        let var = self.program.binder(FlatType::Data(element.clone()));
+        let body = self.block(|t| body_fn(t, var)).into_block();
+        self.push(
+            FlatType::array(result),
+            FlatOp::ArrayLoop(FlatArrayLoop {
+                kind: ArrayLoopKind::Map,
+                var: IrBinder { var, typ: element },
+                array,
+                body,
+            }),
+        )
     }
 
     pub fn html_for_keyed(

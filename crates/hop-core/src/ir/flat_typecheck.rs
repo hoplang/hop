@@ -3,7 +3,8 @@ use crate::hop::typing::{
 };
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
-    FlatBinding, FlatBlock, FlatFunction, FlatLambda, FlatMatch, FlatOp, FlatPattern, FlatProgram,
+    ArrayLoopKind, FlatBinding, FlatBlock, FlatFunction, FlatLambda, FlatMatch, FlatOp,
+    FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
@@ -377,6 +378,30 @@ impl<'a> Checker<'a> {
                 })?;
                 self.live = outer;
                 html
+            }
+            FlatOp::ArrayLoop(loop_) => {
+                let Some(array @ FlatDataType::Array(element)) = self.data(loop_.array)? else {
+                    return Err(FlatTypeError::IllTypedBinding);
+                };
+                if loop_.var.typ != **element {
+                    return Err(FlatTypeError::IllTypedBinding);
+                }
+                let result = match (loop_.kind, declared) {
+                    (ArrayLoopKind::Filter, BoundType::Data(declared)) if declared == array => {
+                        &FlatDataType::Bool
+                    }
+                    (ArrayLoopKind::Map, BoundType::Data(FlatDataType::Array(result))) => {
+                        result.as_ref()
+                    }
+                    _ => return Err(FlatTypeError::IllTypedBinding),
+                };
+                let outer = std::mem::take(&mut self.live);
+                self.scoped(|checker| {
+                    checker.bind(loop_.var.var, BoundType::Data(&loop_.var.typ))?;
+                    checker.block(&loop_.body, BoundType::Data(result), IrModifier::Pure)
+                })?;
+                self.live = outer;
+                true
             }
             FlatOp::Lambda(id, captures) => {
                 let BoundType::Data(FlatDataType::Function(signature)) = declared else {

@@ -340,8 +340,11 @@ pub enum TypeErrorKind {
     #[error("The type of parameter {name} cannot be inferred")]
     LambdaParameterNeedsType { name: String },
 
-    #[error("A lambda with {found} parameter(s) cannot have type {expected}")]
-    LambdaParameterCountMismatch { expected: Type, found: usize },
+    #[error("Expected a lambda with {expected} parameter(s), found {found}")]
+    LambdaParameterCountMismatch { expected: usize, found: usize },
+
+    #[error("Expected fn({parameter}) -> T got {found}")]
+    ExpectedFunctionOf { parameter: Type, found: Type },
 
     #[error("Function {name} cannot be used as a value")]
     FunctionUsedAsValue { name: VarName },

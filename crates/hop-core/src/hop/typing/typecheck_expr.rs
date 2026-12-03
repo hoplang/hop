@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::resolve_type::resolve_type;
-use super::r#type::{DataType, Type};
+use super::r#type::{DataType, FunctionType, Modifier, Type};
 use super::type_env::{Name, NameKind};
 use super::type_registry::{ResolvedType, TypeRegistry};
 use super::typecheck_call::{Argument, CallArguments, Callee, NamedArgument, typecheck_call};
@@ -60,7 +60,16 @@ pub fn typecheck_expr(
             return_type.as_deref(),
             body,
             range,
-            expected_type,
+            match expected_type {
+                Some(Type::Data(DataType::Function(function))) => {
+                    Some(function.parameters.as_slice())
+                }
+                _ => None,
+            },
+            match expected_type {
+                Some(Type::Data(DataType::Function(function))) => Some(function.result.as_ref()),
+                _ => None,
+            },
             forwarded_params,
             var_env,
             type_env,
@@ -1355,23 +1364,61 @@ pub fn typecheck_expr(
                 }
                 (Type::Data(DataType::Array(_)), "get") => (1, Some(Type::INT)),
                 (Type::Data(DataType::Array(_)), "concat") => (1, Some(receiver_type.clone())),
+                (Type::Data(DataType::Array(element)), "filter") => (
+                    1,
+                    Some(Type::Data(DataType::Function(FunctionType {
+                        modifier: Modifier::Pure,
+                        parameters: vec![Type::Data(element.as_ref().clone())],
+                        result: Box::new(Type::BOOL),
+                    }))),
+                ),
                 (Type::Data(DataType::Int), "is_multiple_of") => (1, Some(Type::INT)),
+                (Type::Data(DataType::Array(_)), "map") => (1, None),
                 _ => (0, None),
             };
             let mut typed_args = Vec::with_capacity(args.len());
             for arg in args {
-                let typed = typecheck_expr(
-                    arg,
-                    arg_type.as_ref(),
-                    forwarded_params,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
-                );
+                let typed = match (&receiver_type, method.as_str(), arg) {
+                    (
+                        Type::Data(DataType::Array(element)),
+                        "map",
+                        ParsedExpr::Lambda {
+                            modifier,
+                            params,
+                            return_type,
+                            body,
+                            range,
+                        },
+                    ) => typecheck_lambda(
+                        modifier.as_ref().map(|(m, _)| *m),
+                        params,
+                        return_type.as_deref(),
+                        body,
+                        range,
+                        Some(&[Type::Data(element.as_ref().clone())]),
+                        None,
+                        forwarded_params,
+                        var_env,
+                        type_env,
+                        registry,
+                        annotations,
+                        definition_links,
+                        asset_references,
+                        errors,
+                    ),
+                    _ => typecheck_expr(
+                        arg,
+                        arg_type.as_ref(),
+                        forwarded_params,
+                        var_env,
+                        type_env,
+                        registry,
+                        annotations,
+                        definition_links,
+                        asset_references,
+                        errors,
+                    ),
+                };
                 typed_args.push(typed);
             }
             let (annotation, typed) = match (&receiver_type, method.as_str()) {
@@ -1445,6 +1492,92 @@ pub fn typecheck_expr(
                     };
                     (
                         HoverAnnotation::ArrayConcat {
+                            range: method_range.clone(),
+                        },
+                        typed,
+                    )
+                }
+                (Type::Data(DataType::Array(_)), "filter") => {
+                    let expected = arg_type.clone().expect("filter takes a function");
+                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
+                        ([keep], Some(typed_keep)) => {
+                            if typed_keep.typ() != expected {
+                                errors.push(TypeError::new(
+                                    TypeErrorKind::TypeMismatch {
+                                        context: TypeMismatchContext::MethodArgument,
+                                        expected,
+                                        found: typed_keep.typ(),
+                                    },
+                                    keep.range().clone(),
+                                ));
+                                None
+                            } else {
+                                Some(TypedExpr::ArrayFilter {
+                                    array: Box::new(typed_receiver),
+                                    f: Box::new(typed_keep),
+                                })
+                            }
+                        }
+                        _ => None,
+                    };
+                    (
+                        HoverAnnotation::ArrayFilter {
+                            range: method_range.clone(),
+                        },
+                        typed,
+                    )
+                }
+                (Type::Data(DataType::Array(element)), "map") => {
+                    let parameter = Type::Data(element.as_ref().clone());
+                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
+                        ([f], Some(typed_f)) => {
+                            let found = typed_f.typ();
+                            match &found {
+                                Type::Data(DataType::Function(function))
+                                    if function.parameters == [parameter.clone()] =>
+                                {
+                                    match (function.modifier, function.result.as_ref()) {
+                                        (_, Type::Html(_)) => {
+                                            errors.push(TypeError::new(
+                                                TypeErrorKind::HtmlInsideType,
+                                                f.range().clone(),
+                                            ));
+                                            None
+                                        }
+                                        (Modifier::Pure, Type::Data(result)) => {
+                                            Some(TypedExpr::ArrayMap {
+                                                array: Box::new(typed_receiver),
+                                                f: Box::new(typed_f),
+                                                typ: Type::Data(DataType::Array(Box::new(
+                                                    result.clone(),
+                                                ))),
+                                            })
+                                        }
+                                        _ => {
+                                            errors.push(TypeError::new(
+                                                TypeErrorKind::ExpectedFunctionOf {
+                                                    parameter,
+                                                    found,
+                                                },
+                                                f.range().clone(),
+                                            ));
+                                            None
+                                        }
+                                    }
+                                }
+                                _ => {
+                                    errors.push(TypeError::new(
+                                        TypeErrorKind::ExpectedFunctionOf { parameter, found },
+                                        f.range().clone(),
+                                    ));
+                                    None
+                                }
+                            }
+                        }
+                        _ => None,
+                    };
+                    (
+                        HoverAnnotation::ArrayMap {
                             range: method_range.clone(),
                         },
                         typed,
@@ -5616,6 +5749,172 @@ mod tests {
     }
 
     #[test]
+    fn accepts_filter_with_lambda() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int)), ("min", Ty::Int)],
+            "items.filter(fn(n) { n > min })",
+            expect!["Array[Int]"],
+        );
+    }
+
+    #[test]
+    fn rejects_filter_with_lambda_that_gives_no_bool() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.filter(fn(n) { n })",
+            expect![[r#"
+                error: Expected fn(Int) -> Bool got fn(Int) -> Int
+                items.filter(fn(n) { n })
+                             ^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_filter_with_mut_lambda() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.filter(mut fn(n: Int) -> Bool { true })",
+            expect![[r#"
+                error: Expected fn(Int) -> Bool got mut fn(Int) -> Bool
+                items.filter(mut fn(n: Int) -> Bool { true })
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+                warning: Unused variable n
+                items.filter(mut fn(n: Int) -> Bool { true })
+                                    ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_filter_with_non_function() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.filter(1)",
+            expect![[r#"
+                error: Expected fn(Int) -> Bool got Int
+                items.filter(1)
+                             ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_filter_with_lambda_of_two_parameters() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.filter(fn(a, b) { true })",
+            expect![[r#"
+                error: Expected a lambda with 1 parameter(s), found 2
+                items.filter(fn(a, b) { true })
+                             ^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_map_with_lambda() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.map(fn(n) { n.to_string() })",
+            expect!["Array[String]"],
+        );
+    }
+
+    #[test]
+    fn accepts_map_with_function_value() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[
+                ("items", Ty::array(Ty::Int)),
+                ("half", Ty::function([Ty::Int], Ty::Float)),
+            ],
+            "items.map(half)",
+            expect!["Array[Float]"],
+        );
+    }
+
+    #[test]
+    fn rejects_map_to_html() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.map(fn(n) { <b>{n.to_string()}</b> })",
+            expect![[r#"
+                error: Html is not allowed inside another type
+                items.map(fn(n) { <b>{n.to_string()}</b> })
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_map_with_mut_lambda() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.map(mut fn(n: Int) -> Int { n })",
+            expect![[r#"
+                error: Expected fn(Int) -> T got mut fn(Int) -> Int
+                items.map(mut fn(n: Int) -> Int { n })
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_map_with_non_function() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.map(1)",
+            expect![[r#"
+                error: Expected fn(Int) -> T got Int
+                items.map(1)
+                          ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_map_with_function_of_another_parameter() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[
+                ("items", Ty::array(Ty::Int)),
+                ("shout", Ty::function([Ty::String], Ty::String)),
+            ],
+            "items.map(shout)",
+            expect![[r#"
+                error: Expected fn(Int) -> T got fn(String) -> String
+                items.map(shout)
+                          ^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_map_with_lambda_of_two_parameters() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.map(fn(a, b) { a })",
+            expect![[r#"
+                error: Expected a lambda with 1 parameter(s), found 2
+                items.map(fn(a, b) { a })
+                          ^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_enumerate_on_string() {
         reject(
             TypeRegistryBuilder::new(),
@@ -6256,7 +6555,7 @@ mod tests {
             &[],
             "apply(fn(a, b) { a })",
             expect![[r#"
-                error: A lambda with 2 parameter(s) cannot have type fn(Int) -> Int
+                error: Expected a lambda with 1 parameter(s), found 2
                 apply(fn(a, b) { a })
                       ^^^^^^^^^^^^^^
             "#]],

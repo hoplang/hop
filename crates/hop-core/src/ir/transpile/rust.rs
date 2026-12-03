@@ -5,14 +5,15 @@ use pretty::{Arena, DocAllocator};
 use super::Doc;
 use super::transpiler::Transpiler;
 use crate::dependency_graph::DependencyGraph;
+use crate::ir::flat_program::ArrayLoopKind;
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_function::IrFunction;
 use crate::ir::ir_lambda::IrLambda;
 use crate::ir::value_id::ValueId;
 use crate::ir::writer_program::{
-    WriterBlock, WriterFunctionBody, WriterFunctionDeclaration, WriterOp, WriterPageDeclaration,
-    WriterProgram, WriterStmt,
+    WriterArrayLoop, WriterBlock, WriterFunctionBody, WriterFunctionDeclaration, WriterOp,
+    WriterPageDeclaration, WriterProgram, WriterStmt,
 };
 use crate::ir::writer_switch::{WriterEnumMatchArm, WriterEnumPattern, WriterSwitch};
 use crate::ir::writer_type::{
@@ -1730,6 +1731,33 @@ impl Transpiler for RustTranspiler {
             name_ident(left),
             name_ident(right)
         ))
+    }
+
+    fn transpile_array_loop<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        loop_: &'a WriterArrayLoop,
+        _typ: &'a WriterType,
+    ) -> Doc<'a> {
+        self.names.insert(loop_.var.var, loop_.var.typ.clone());
+        let (method, pattern) = match loop_.kind {
+            ArrayLoopKind::Filter => ("filter", "&"),
+            ArrayLoopKind::Map => ("map", ""),
+        };
+        arena
+            .text(format!(
+                "arena.alloc_iter({}.iter().copied().{method}(|{pattern}{}| {{",
+                name_ident(loop_.array),
+                name_ident(loop_.var.var)
+            ))
+            .append(
+                arena
+                    .hardline()
+                    .append(self.transpile_value_block(arena, &loop_.body))
+                    .nest(4),
+            )
+            .append(arena.hardline())
+            .append(arena.text("}))"))
     }
 
     fn transpile_array_enumerate<'a>(

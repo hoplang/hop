@@ -75,6 +75,7 @@ pub fn analyze(program: &FlatProgram) -> Types {
                         note(&mut types, binder.var, &binder.typ);
                     }
                 }
+                FlatOp::ArrayLoop(loop_) => note(&mut types, loop_.var.var, &loop_.var.typ),
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
                 | FlatOp::Lambda(..)

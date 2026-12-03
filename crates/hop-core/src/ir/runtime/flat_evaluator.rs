@@ -6,7 +6,8 @@ use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
-    FlatBinding, FlatBlock, FlatFor, FlatFunction, FlatMatch, FlatOp, FlatProgram,
+    ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatFor, FlatFunction, FlatMatch, FlatOp,
+    FlatProgram,
 };
 use crate::ir::flat_type::IrModifier;
 use crate::ir::function_id::FunctionId;
@@ -475,6 +476,32 @@ fn evaluate_op<'a>(
             Value::Html(Html::new(HtmlNode::Concat(parts))?)
         }
 
+        FlatOp::ArrayLoop(FlatArrayLoop {
+            kind,
+            var: loop_var,
+            array,
+            body,
+        }) => {
+            let items = env[array].clone();
+            let parent = env.freeze();
+            let mut out = Vec::new();
+            for item in items.as_array() {
+                let env = Env {
+                    parent: parent.clone(),
+                    bindings: vec![(loop_var.var, item.clone())],
+                };
+                let value = evaluate_block(body, env, program, Context::Pure, depth, op_count)?;
+                match kind {
+                    ArrayLoopKind::Filter if value.as_bool() => out.push(item.clone()),
+                    ArrayLoopKind::Filter => {}
+                    ArrayLoopKind::Map => out.push(value),
+                }
+            }
+            Value::Array(Rc::new(
+                BoundedVec::new(out).ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
+            ))
+        }
+
         FlatOp::Lambda(id, captures) => Value::Closure(Rc::new(Closure::Lambda {
             lambda: (program.lambdas.iter())
                 .find(|lambda| lambda.id == *id)
@@ -877,8 +904,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 3082611 allocations
-            program evaluation: 32762 allocations
+            program generation: 2208135 allocations
+            program evaluation: 18549 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

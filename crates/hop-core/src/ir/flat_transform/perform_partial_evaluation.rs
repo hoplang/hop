@@ -4,8 +4,8 @@ use crate::document::CheapString;
 use crate::hop::typing::{Constructor, Pattern};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
-    FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda, FlatMatch,
-    FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
+    FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
+    FlatMatch, FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_transform::freshener::Freshener;
 use crate::ir::flat_type::FlatType;
@@ -122,6 +122,7 @@ fn fits(block: &FlatBlock, budget: &mut usize) -> bool {
         match &binding.op {
             FlatOp::Match(match_) => (match_.arms.iter()).all(|arm| fits(&arm.body, budget)),
             FlatOp::HtmlFor(for_) => fits(&for_.body, budget),
+            FlatOp::ArrayLoop(loop_) => fits(&loop_.body, budget),
             FlatOp::Cell(initial) => fits(initial, budget),
             _ => true,
         }
@@ -365,6 +366,17 @@ impl<'a> Evaluator<'a> {
                 var,
                 array,
                 key,
+                body: self.block(body),
+            }),
+            FlatOp::ArrayLoop(FlatArrayLoop {
+                kind,
+                var,
+                array,
+                body,
+            }) => FlatOp::ArrayLoop(FlatArrayLoop {
+                kind,
+                var,
+                array,
                 body: self.block(body),
             }),
             FlatOp::Lambda(id, captures) => {
