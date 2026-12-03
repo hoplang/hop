@@ -426,10 +426,6 @@ function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyAr
   return [lambda, fn, captures];
 }
 
-function call/*:: <R extends ReactiveValue> */(call /*: () => R */) /*: R */ {
-  return within(enter(currentScope), call);
-}
-
 function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
   const value /*: Signal<T> */ = signal(initial());
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
@@ -688,7 +684,6 @@ const $ = {
   renderValue,
   loop,
   renderClosure,
-  call,
   cell,
   template,
   child,

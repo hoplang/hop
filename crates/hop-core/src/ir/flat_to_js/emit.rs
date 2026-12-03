@@ -239,7 +239,7 @@ fn write_binding(
             let code = match analysis.types.is_render_function(*id) {
                 true => {
                     let args = join(args.iter().map(|arg| tracked(analysis, *arg)), ", ");
-                    format!("$.call(() => f{id}({args}))")
+                    format!("f{id}({args})")
                 }
                 false => {
                     let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
@@ -1183,7 +1183,7 @@ mod tests {
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v3 /*: string */ = args["name"];
-                  const v4 /*: Html */ = $.call(() => f0($.constant(v3)));
+                  const v4 /*: Html */ = f0($.constant(v3));
                   return v4;
                 }
             "#]],
@@ -1317,7 +1317,7 @@ mod tests {
                 function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
                   const v7 /*: boolean */ = args["on"];
                   const v8 /*: string */ = args["name"];
-                  const v9 /*: Html */ = $.call(() => f0($.constant(v7), $.constant(v8)));
+                  const v9 /*: Html */ = f0($.constant(v7), $.constant(v8));
                   return v9;
                 }
             "#]],
@@ -1443,7 +1443,7 @@ mod tests {
                 function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
                   const v15 /*: boolean */ = args["on"];
                   const v16 /*: string */ = args["name"];
-                  const v17 /*: Html */ = $.call(() => f0($.constant(v15), $.constant(v16)));
+                  const v17 /*: Html */ = f0($.constant(v15), $.constant(v16));
                   return v17;
                 }
             "#]],
@@ -1537,7 +1537,7 @@ mod tests {
                 function entry(args /*: {} */) /*: Html */ {
                   const v8 /*: RenderFn<[], Tracked<number>> */ = $.renderClosure(0, l0, []);
                   const v9 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v8});
-                  const v10 /*: Html */ = $.call(() => f0($.constant(v9)));
+                  const v10 /*: Html */ = f0($.constant(v9));
                   return v10;
                 }
             "#]],
@@ -1678,7 +1678,7 @@ mod tests {
                 }
                 function entry(args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
                   const v9 /*: ReadonlyArray<number> */ = args["ids"];
-                  const v10 /*: Html */ = $.call(() => f0($.constant(v9)));
+                  const v10 /*: Html */ = f0($.constant(v9));
                   return v10;
                 }
             "#]],
@@ -1802,7 +1802,7 @@ mod tests {
                   const v24 /*: boolean */ = args["hidden"];
                   const v25 /*: string */ = args["name"];
                   const v26 /*: ReadonlyArray<string> */ = args["items"];
-                  const v27 /*: Html */ = $.call(() => f0($.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26)));
+                  const v27 /*: Html */ = f0($.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26));
                   return v27;
                 }
             "#]],
