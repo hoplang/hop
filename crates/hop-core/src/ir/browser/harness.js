@@ -87,7 +87,7 @@ declare var window: {
 */
 
 /*::
-import type { Scope } from "../flat_to_js/runtime";
+import type { Scope } from "../flat_to_js/runtime/runtime.js";
 type NodeTree = Array<
   | string
   | {
@@ -103,6 +103,12 @@ type Page = {
   readonly labels: WeakMap<DomElement, number>,
 };
 */
+
+function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond */ {
+  if (!cond) throw new Error(msg);
+}
+
+function COUNT(name /*: string */) /*: void */ {}
 
 function nodeTree(parent /*: DomElement */) /*: NodeTree */ {
   const out /*: NodeTree */ = [];

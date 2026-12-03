@@ -1,0 +1,387 @@
+// @flow strict
+
+import { read, write, flush, within, dispose, signal, constant, memo, effect, branch, loop } from "./signals.js";
+export { read, memo, effect, constant } from "./signals.js";
+
+/*::
+declare function ASSERT(cond: boolean, msg: string): asserts cond;
+*/
+
+/*::
+import type { Key, Scope, Tracked, Writable } from "./signals.js";
+export type { Scope, Tracked } from "./signals.js";
+*/
+
+/*::
+declare class DomEventTarget {}
+declare class DomEvent {
+  readonly target: DomEventTarget | null;
+}
+declare class DomNode extends DomEventTarget {
+  readonly parentNode: DomNode | null;
+  readonly nextSibling: DomNode | null;
+  readonly firstChild: DomNode | null;
+  cloneNode(deep: boolean): DomNode;
+  insertBefore(node: DomNode, before: DomNode | null): DomNode;
+  removeChild(child: DomNode): DomNode;
+  [key: symbol]: Tracked<Fn<[], Unit>> | Fn<[], Unit> | void;
+}
+declare class DomText extends DomNode {
+  data: string;
+}
+declare class DomComment extends DomNode {}
+declare class DomElement extends DomNode {
+  readonly localName: string;
+  textContent: string;
+  appendChild(node: DomNode): DomNode;
+  setAttribute(name: string, value: string): void;
+  toggleAttribute(name: string, force: boolean): boolean;
+  addEventListener(type: string, listener: (event: DomEvent) => void): void;
+  removeEventListener(type: string, listener: (event: DomEvent) => void): void;
+}
+declare var Node: typeof DomNode;
+declare var Element: typeof DomElement;
+declare var Text: typeof DomText;
+declare var Comment: typeof DomComment;
+declare var document: {
+  readonly head: DomElement,
+  createTextNode(data: string): DomText,
+  createComment(data: string): DomComment,
+  createElement(tag: string): DomElement,
+  ...
+};
+*/
+
+/*::
+export type Unit = Readonly<[]>;
+export type Option<out T> = { readonly _tag: "Some", readonly value: T } | { readonly _tag: "None" };
+type Value =
+  | string
+  | number
+  | boolean
+  | Option<Value>
+  | ReadonlyArray<Value>
+  | { readonly [key: string]: Value }
+  | Fn<empty, PureValue>
+  | RenderFn<empty, ReactiveValue>;
+type StorableValue =
+  | string
+  | number
+  | boolean
+  | Option<StorableValue>
+  | ReadonlyArray<StorableValue>
+  | { readonly [key: string]: StorableValue };
+type Markers = { readonly kind: 0, readonly start: DomComment, readonly end: DomComment };
+type Owner = { readonly kind: 1, readonly element: DomElement };
+type Anchor = Markers | Owner;
+type PureValue = Value | Html;
+type ReactiveValue = Tracked<Value> | Html;
+type Inputs<D extends ReadonlyArray<Value>> = { readonly [K in keyof D]: Tracked<D[K]> };
+export opaque type Arm<out R extends ReactiveValue> = Readonly<[number, (inputs: any) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
+export type Fn<in P extends ReadonlyArray<PureValue>, out R extends PureValue> = (...args: P) => R;
+export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R extends ReactiveValue> = Readonly<
+  [number, (captures: any, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
+>;
+export type Html = DomNode | Region | ReadonlyArray<Html>;
+export type Mounted = { unmount(): void, readonly root: Scope };
+export type Page = { unmount(): void };
+export type { DomComment, DomElement, DomText };
+type ElementShape = Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>]>;
+type Shape = ElementShape | string | null;
+*/
+
+const MARKERS = 0;
+const OWNER = 1;
+
+const clickHandler /*: symbol */ = Symbol();
+
+class Region {
+  anchor /*: Anchor | null */ = null;
+  html /*: Html */ = [];
+}
+
+export function arm/*:: <const D extends ReadonlyArray<Value>, R extends ReactiveValue> */(index /*: number */, fn /*: (inputs: Inputs<D>) => R */, data /*: D */) /*: Arm<R> */ {
+  return [index, fn, data];
+}
+
+export function match/*:: <V extends Value> */(
+  sources /*: ReadonlyArray<Tracked<unknown>> */,
+  select /*: () => Arm<Tracked<V>> */,
+) /*: Tracked<V> */ {
+  return branch(sources, select, (fn, inputs) => fn(inputs));
+}
+
+export function matchHtml(sources /*: ReadonlyArray<Tracked<unknown>> */, select /*: () => Arm<Html> */) /*: Region */ {
+  return show(branch(sources, select, (fn, inputs) => constant(fn(inputs))));
+}
+
+export function apply/*:: <P extends ReadonlyArray<ReactiveValue>, V extends Value> */(
+  closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
+  ...args /*: P */
+) /*: Tracked<V> */ {
+  return branch([closure], () => read(closure), (fn, captures) => fn(captures, ...args));
+}
+
+export function applyHtml/*:: <P extends ReadonlyArray<ReactiveValue>> */(
+  closure /*: Tracked<RenderFn<P, Html>> */,
+  ...args /*: P */
+) /*: Region */ {
+  return show(branch([closure], () => read(closure), (fn, captures) => constant(fn(captures, ...args))));
+}
+
+export function loopHtml/*:: <T extends Value> */(
+  array /*: Tracked<ReadonlyArray<T>> */,
+  key /*: Tracked<Fn<[T], Key>> | null */,
+  body /*: (item: Tracked<T>) => Html */,
+) /*: Region */ {
+  return show(loop(array, key, body));
+}
+
+export function renderFn/*:: <const C extends ReadonlyArray<Value>, P extends ReadonlyArray<ReactiveValue>, R extends ReactiveValue> */(
+  lambda /*: number */,
+  fn /*: (captures: Inputs<C>, ...args: P) => R */,
+  captures /*: C */,
+) /*: RenderFn<P, R> */ {
+  return [lambda, fn, captures];
+}
+
+export function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
+  const value /*: Writable<T> */ = signal(initial());
+  const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
+    write(value, update(read(value)));
+    return [];
+  };
+  return memo([value], () => [read(value), setter]);
+}
+
+export function template(shape /*: ElementShape */) /*: () => DomElement */ {
+  let made /*: DomElement | null */ = null;
+  return () => {
+    if (made === null) made = buildElement(shape);
+    const clone = made.cloneNode(true);
+    ASSERT(clone instanceof Element, "a template clones to an element");
+    return clone;
+  };
+}
+
+function buildElement(shape /*: ElementShape */) /*: DomElement */ {
+  const node = document.createElement(shape[0]);
+  const attributes = shape[1];
+  for (let i = 0; i < attributes.length; i += 2) node.setAttribute(attributes[i], attributes[i + 1]);
+  const children = shape[2];
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (child === null) node.appendChild(document.createComment(""));
+    else if (typeof child === "string") node.appendChild(document.createTextNode(child));
+    else node.appendChild(buildElement(child));
+  }
+  return node;
+}
+
+export function text(data /*: string */) /*: DomText */ {
+  return document.createTextNode(data);
+}
+
+export function setText(node /*: DomElement */, data /*: string */) /*: void */ {
+  const child = node.firstChild;
+  if (child instanceof Text) child.data = data;
+  else node.textContent = data;
+}
+
+export function onClick(node /*: DomElement */, handler /*: Tracked<Fn<[], Unit>> | Fn<[], Unit> */) /*: void */ {
+  node[clickHandler] = handler;
+}
+
+export function show(html /*: Tracked<Html> */) /*: Region */ {
+  const region = new Region();
+  effect([html], () => setRegion(region, read(html)));
+  return region;
+}
+
+function setRegion(region /*: Region */, html /*: Html */) /*: void */ {
+  region.html = html;
+  const anchor = region.anchor;
+  if (anchor === null) return;
+  const owner = anchor.kind === OWNER ? anchor.element : null;
+  const start = anchor.kind === MARKERS ? anchor.start : null;
+  const end = anchor.kind === MARKERS ? anchor.end : null;
+  const parent = owner ?? end?.parentNode ?? null;
+  if (parent === null) return;
+  const nodes = flatten(html);
+  let first = start !== null ? start.nextSibling : parent.firstChild;
+  const wanted = new Set(nodes);
+  let keeps = owner === null;
+  if (owner !== null && nodes.length > 0) {
+    for (let node = first; node !== null && !keeps; node = node.nextSibling) keeps = wanted.has(node);
+  }
+  if (!keeps) {
+    if (owner !== null && first !== null) owner.textContent = "";
+    first = null;
+  }
+  for (let node = first; node !== end; ) {
+    ASSERT(node !== null, "a region's start comes after its end");
+    const next = node.nextSibling;
+    if (!wanted.has(node)) parent.removeChild(node);
+    node = next;
+  }
+  first = start !== null ? start.nextSibling : parent.firstChild;
+  if (first === end) {
+    for (let i = 0; i < nodes.length; i++) parent.insertBefore(nodes[i], end);
+    return;
+  }
+  const index /*: Map<DomNode, number> */ = new Map();
+  for (let node = first; node !== end; node = node.nextSibling) {
+    ASSERT(node !== null, "a region's start comes after its end");
+    index.set(node, index.size);
+  }
+  const positions = nodes.map((node) => index.get(node) ?? -1);
+  const ends /*: Array<number> */ = [];
+  const previous /*: Array<number> */ = [];
+  for (let i = 0; i < positions.length; i++) {
+    const position = positions[i];
+    if (position < 0) continue;
+    let low = 0;
+    let high = ends.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (positions[ends[middle]] < position) low = middle + 1;
+      else high = middle;
+    }
+    previous[i] = low > 0 ? ends[low - 1] : -1;
+    ends[low] = i;
+  }
+  const stay = positions.map(() => false);
+  for (let i = ends.length > 0 ? ends[ends.length - 1] : -1; i >= 0; i = previous[i]) stay[i] = true;
+  let ref /*: DomNode | null */ = end;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const node = nodes[i];
+    if (!stay[i] && (positions[i] < 0 || node.nextSibling !== ref)) parent.insertBefore(node, ref);
+    ref = node;
+  }
+}
+
+function markersOf(region /*: Region */) /*: Markers */ {
+  const anchor = region.anchor;
+  if (anchor !== null && anchor.kind === MARKERS) return anchor;
+  const markers /*: Markers */ = { kind: MARKERS, start: document.createComment(""), end: document.createComment("") };
+  region.anchor = markers;
+  return markers;
+}
+
+function put(parent /*: DomNode */, html /*: Html */, before /*: DomNode | null */) /*: void */ {
+  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) put(parent, html[i], before);
+  else if (html instanceof Region) {
+    const { start, end } = markersOf(html);
+    parent.insertBefore(start, before);
+    put(parent, html.html, before);
+    parent.insertBefore(end, before);
+  } else parent.insertBefore(html, before);
+}
+
+export function fill(parent /*: DomElement */, html /*: Html */) /*: void */ {
+  if (html instanceof Region) {
+    ASSERT(html.anchor === null, "a region is attached twice");
+    html.anchor = { kind: OWNER, element: parent };
+    put(parent, html.html, null);
+  } else put(parent, html, null);
+}
+
+export function insert(parent /*: DomElement */, start /*: DomComment */, end /*: DomComment */, html /*: Html */) /*: void */ {
+  if (html instanceof Region) {
+    ASSERT(html.anchor === null, "a region is attached twice");
+    html.anchor = { kind: MARKERS, start, end };
+    put(parent, html.html, end);
+  } else put(parent, html, end);
+}
+
+function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<DomNode> */ {
+  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) flatten(html[i], out);
+  else if (html instanceof Region) {
+    const { start, end } = markersOf(html);
+    out.push(start);
+    flatten(html.html, out);
+    out.push(end);
+  } else out.push(html);
+  return out;
+}
+
+export function arrayFromRange(from /*: number */, until /*: number */) /*: Array<number> */ {
+  const out /*: Array<number> */ = [];
+  for (let i = from; i < until; i++) out.push(i);
+  return out;
+}
+
+export function arrayGet/*:: <T extends Value> */(array /*: ReadonlyArray<T> */, index /*: number */) /*: Option<T> */ {
+  const item = array[index];
+  return item === undefined ? { _tag: "None" } : { _tag: "Some", value: item };
+}
+
+export function floatToInt(value /*: number */) /*: number */ {
+  if (Number.isNaN(value)) return 0;
+  return Math.max(-2147483648, Math.min(2147483647, Math.trunc(value)));
+}
+
+export function isMultipleOf(value /*: number */, divisor /*: number */) /*: boolean */ {
+  return divisor === 0 ? value === 0 : value % divisor === 0;
+}
+
+export function unreachable(value /*: empty */) /*: empty */ {
+  ASSERT(false, "entered unreachable code");
+}
+
+export function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted */ {
+  const root /*: Scope */ = { parent: null, children: new Set(), computations: [] };
+  const result = within(root, entry);
+  const region = new Region();
+  region.html = result;
+  put(container, region, null);
+  const listener = (event /*: DomEvent */) => {
+    ASSERT(event.target instanceof Node, "a click has no target node");
+    dispatchClick(container, event.target);
+  };
+  container.addEventListener("click", listener);
+  let mounted = true;
+  return {
+    unmount() {
+      ASSERT(mounted, "an island is unmounted twice");
+      mounted = false;
+      dispose(root);
+      container.removeEventListener("click", listener);
+      const { start, end } = markersOf(region);
+      for (let node /*: DomNode | null */ = start; node !== null; ) {
+        const next /*: DomNode | null */ = node === end ? null : node.nextSibling;
+        container.removeChild(node);
+        node = next;
+      }
+    },
+    root,
+  };
+}
+
+function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: void */ {
+  const handlers /*: Array<Fn<[], Unit>> */ = [];
+  for (let node /*: DomNode | null */ = target; node !== container; node = node.parentNode) {
+    ASSERT(node !== null, "a click target is outside the container");
+    const click = node[clickHandler];
+    if (typeof click === "function") handlers.push(click);
+    else if (click) handlers.push(read(click));
+  }
+  for (const handler of handlers) handler();
+  flush();
+}
+
+export function mountPage/*:: <A> */(
+  container /*: DomElement */,
+  args /*: A */,
+  head /*: ((args: A) => Html) | null */,
+  body /*: (args: A) => Html */,
+) /*: Page */ {
+  const headMount = head ? mount(document.head, () => head(args)) : null;
+  const bodyMount = mount(container, () => body(args));
+  return {
+    unmount() {
+      headMount?.unmount();
+      bodyMount.unmount();
+    },
+  };
+}

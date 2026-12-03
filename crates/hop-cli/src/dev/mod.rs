@@ -14,7 +14,6 @@ use hop_core::{
 use notify_debouncer_full::notify::RecursiveMode;
 use notify_debouncer_full::{DebounceEventResult, new_debouncer};
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
 use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -56,7 +55,7 @@ pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
         .route("/", get(index))
         .route("/{page}", get(shell))
         .route("/events", get(events))
-        .route("/hop/runtime.js", get(runtime))
+        .route("/hop/{file}", get(module))
         .route("/assets/{file}", get(asset))
         .with_state(Arc::new(Dev { latest }));
     axum::serve(listener, app).await?;
@@ -218,33 +217,27 @@ struct Snapshot<'a> {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum PageSnapshot {
-    Ready {
-        version: String,
-        js: String,
-        args: Box<RawValue>,
-    },
-    Failed {
-        error: String,
-    },
+    Ready { url: String },
+    Failed { error: String },
+}
+
+fn compile_page(build: &Build, page: &str, seed: u32) -> Result<String, String> {
+    match &build.error {
+        Some(error) => Err(error.clone()),
+        None => (build.session)
+            .compile_page_module(page, seed, Some(asset_path_rewriter(&build.asset_urls)))
+            .map_err(|error| error.to_string()),
+    }
 }
 
 fn snapshot(build: &Build, page: &str, seed: u32) -> String {
-    let compiled = match &build.error {
-        Some(error) => Err(error.clone()),
-        None => (build.session)
-            .compile_page_js(page, Some(asset_path_rewriter(&build.asset_urls)))
-            .and_then(|js| Ok((js, build.session.random_page_args_json(page, seed)?)))
-            .map_err(|error| error.to_string()),
-    };
-    let page = match compiled {
+    let page = match compile_page(build, page, seed) {
         Err(error) => PageSnapshot::Failed { error },
-        Ok((js, args)) => {
+        Ok(module) => {
             let mut hasher = DefaultHasher::new();
-            (&js, &args).hash(&mut hasher);
+            module.hash(&mut hasher);
             PageSnapshot::Ready {
-                version: format!("{:016x}", hasher.finish()),
-                js,
-                args: RawValue::from_string(args).expect("the args are JSON"),
+                url: format!("/hop/{page}.js?seed={seed}&v={:016x}", hasher.finish()),
             }
         }
     };
@@ -286,9 +279,27 @@ struct PageQuery {
     seed: Option<u32>,
 }
 
-async fn runtime() -> impl IntoResponse {
+async fn module(
+    AxumState(dev): AxumState<Arc<Dev>>,
+    Path(file): Path<String>,
+    Query(query): Query<PageQuery>,
+) -> Response {
     let content_type = (header::CONTENT_TYPE, "text/javascript; charset=utf-8");
-    ([content_type], Session::runtime_js())
+    if let Some(source) = Session::runtime_module(&file) {
+        return ([content_type], source).into_response();
+    }
+    let Some(page) = file.strip_suffix(".js").map(str::to_string) else {
+        return (StatusCode::NOT_FOUND, "no such module").into_response();
+    };
+    let build = Arc::clone(&dev.latest.borrow());
+    let seed = query.seed.unwrap_or(0);
+    let compiled = tokio::task::spawn_blocking(move || compile_page(&build, &page, seed))
+        .await
+        .expect("a page compiles without panicking");
+    match compiled {
+        Ok(module) => ([content_type], module).into_response(),
+        Err(error) => (StatusCode::NOT_FOUND, error).into_response(),
+    }
 }
 
 async fn shell(Path(page): Path<String>, Query(query): Query<PageQuery>) -> Html<String> {

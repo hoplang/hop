@@ -6,8 +6,9 @@ mod types;
 
 pub use emit::{args_json, emit};
 
-pub const RUNTIME_SCRIPT: &str = concat!(
-    "const $ = (() => {\n",
-    include_str!("runtime.js"),
-    "\nreturn $;\n})();\n"
-);
+const RUNTIME_IMPORT: &str = "import * as $ from \"./runtime.js\";";
+
+pub const RUNTIME_MODULES: [(&str, &str); 2] = [
+    ("signals.js", include_str!("runtime/signals.js")),
+    ("runtime.js", include_str!("runtime/runtime.js")),
+];

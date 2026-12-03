@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -14,6 +15,10 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 
 const LIMIT_MARGIN: Duration = Duration::from_secs(1);
 
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub const ORIGIN: &str = "http://chromium-runner.test";
+
 pub struct Chromium {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -22,6 +27,7 @@ pub struct Chromium {
     last_id: u64,
     crashed: bool,
     limit: Duration,
+    modules: HashMap<String, String>,
 }
 
 impl Chromium {
@@ -54,6 +60,7 @@ impl Chromium {
             last_id: 0,
             crashed: false,
             limit,
+            modules: HashMap::new(),
         };
         let target = chromium
             .call(
@@ -71,7 +78,15 @@ impl Chromium {
             .unwrap();
         let session = session["result"]["sessionId"].as_str();
         chromium.session = Some(session.expect("the page has a session").to_string());
+        let patterns = json!({ "patterns": [{ "urlPattern": format!("{ORIGIN}/*") }] });
         chromium
+            .call("Fetch.enable", patterns, REPLY_TIMEOUT)
+            .unwrap();
+        chromium
+    }
+
+    pub fn serve_module(&mut self, path: &str, source: &str) {
+        self.modules.insert(path.to_string(), source.to_string());
     }
 
     pub fn evaluate(&mut self, expression: &str) -> Result<String, String> {
@@ -118,15 +133,7 @@ impl Chromium {
         if self.crashed {
             return Err("the page has crashed".to_string());
         }
-        self.last_id += 1;
-        let mut message = json!({ "id": self.last_id, "method": method, "params": params });
-        if let Some(session) = &self.session {
-            message["sessionId"] = json!(session);
-        }
-        let mut bytes = message.to_string().into_bytes();
-        bytes.push(0);
-        // A browser that is gone fails the wait below.
-        let _ = self.stdin.as_mut().unwrap().write_all(&bytes);
+        let id = self.send(method, params);
         let mut events = Vec::new();
         loop {
             let reply = match self.messages.recv_timeout(wait) {
@@ -144,16 +151,68 @@ impl Chromium {
                 ),
             };
             let reply: Value = serde_json::from_slice(&reply).expect("a reply is JSON");
-            if reply["id"] == self.last_id {
+            if reply["id"] == id {
                 return Ok(reply);
             }
-            let event = reply["method"].as_str().unwrap_or("?");
+            let Some(event) = reply["method"].as_str() else {
+                continue;
+            };
             if event == "Inspector.targetCrashed" {
                 self.crashed = true;
                 return Err("the page crashed, as when it runs out of memory".to_string());
             }
+            if event == "Fetch.requestPaused" {
+                self.fulfill(&reply["params"]);
+            }
             events.push(event.to_string());
         }
+    }
+
+    fn fulfill(&mut self, paused: &Value) {
+        let url = paused["request"]["url"].as_str().unwrap_or_default();
+        let path = url.strip_prefix(ORIGIN).unwrap_or_default();
+        let path = path.split_once('?').map_or(path, |(path, _)| path);
+        let (code, body) = match self.modules.get(path) {
+            Some(source) => (200, source.as_bytes()),
+            None => (404, &b""[..]),
+        };
+        let mut encoded = String::with_capacity(body.len().div_ceil(3) * 4);
+        for chunk in body.chunks(3) {
+            let bits = (chunk.iter().enumerate()).fold(0u32, |bits, (i, byte)| {
+                bits | u32::from(*byte) << (16 - 8 * i)
+            });
+            for i in 0..4 {
+                encoded.push(match i <= chunk.len() {
+                    true => BASE64[(bits >> (18 - 6 * i) & 63) as usize] as char,
+                    false => '=',
+                });
+            }
+        }
+        self.send(
+            "Fetch.fulfillRequest",
+            json!({
+                "requestId": paused["requestId"],
+                "responseCode": code,
+                "responseHeaders": [
+                    { "name": "Content-Type", "value": "text/javascript" },
+                    { "name": "Access-Control-Allow-Origin", "value": "*" },
+                ],
+                "body": encoded,
+            }),
+        );
+    }
+
+    fn send(&mut self, method: &str, params: Value) -> u64 {
+        self.last_id += 1;
+        let mut message = json!({ "id": self.last_id, "method": method, "params": params });
+        if let Some(session) = &self.session {
+            message["sessionId"] = json!(session);
+        }
+        let mut bytes = message.to_string().into_bytes();
+        bytes.push(0);
+        // A browser that is gone fails the wait for a reply.
+        let _ = self.stdin.as_mut().unwrap().write_all(&bytes);
+        self.last_id
     }
 }
 
@@ -214,6 +273,41 @@ mod tests {
             })()",
         );
         assert_eq!(imported, Ok("2".to_string()));
+    }
+
+    #[test]
+    #[ignore]
+    fn should_serve_modules_that_import_each_other() {
+        let mut chromium = Chromium::start(LIMIT);
+        chromium.serve_module("/a.js", "export const a = 'å';");
+        chromium.serve_module(
+            "/b.js",
+            "import { a } from './a.js'; export const b = a + 'B';",
+        );
+        let imported = chromium.evaluate(&format!("import('{ORIGIN}/b.js').then((m) => m.b)"));
+        assert_eq!(imported, Ok("åB".to_string()));
+    }
+
+    #[test]
+    #[ignore]
+    fn should_serve_a_new_module_for_each_query_of_a_path() {
+        let mut chromium = Chromium::start(LIMIT);
+        chromium.serve_module("/a.js", "export const a = {};");
+        chromium.serve_module("/b.js", "export { a } from './a.js'; export const b = {};");
+        let imported = chromium.evaluate(&format!(
+            "Promise.all([import('{ORIGIN}/b.js?1'), import('{ORIGIN}/b.js?2')])
+              .then(([one, two]) => [one.a === two.a, one.b === two.b])"
+        ));
+        assert_eq!(imported, Ok("[true,false]".to_string()));
+    }
+
+    #[test]
+    #[ignore]
+    fn should_fail_to_import_a_module_it_does_not_serve() {
+        let mut chromium = Chromium::start(LIMIT);
+        let error = (chromium.evaluate(&format!("import('{ORIGIN}/a.js')"))).unwrap_err();
+        assert!(error.starts_with("TypeError"), "{error}");
+        assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
     }
 
     #[test]

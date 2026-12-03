@@ -23,10 +23,14 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
     let analysis = analyze(program);
     let mut out = Printer::default();
     out.line("// @flow strict");
+    out.line(super::RUNTIME_IMPORT);
+    out.line("/*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */");
     out.line(
-        "/*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from \"./runtime\"; */",
+        "/*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from \"./runtime.js\"; */",
     );
-    out.line("/*:: declare var $: Runtime; */");
+    out.line(
+        "/*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */",
+    );
     types::write_declarations(program, &mut out);
     for (index, (root, element)) in analysis.templates.roots().iter().enumerate() {
         out.line(format!(
@@ -89,7 +93,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
             false => format!("{{ {} }}", args.join(", ")),
         };
         out.line(format!(
-            "function {function}(args /*: {args} */) /*: Html */ {{"
+            "export function {function}(args /*: {args} */) /*: Html */ {{"
         ));
         out.nest(|out| {
             for parameter in &entry.parameters {
@@ -288,7 +292,7 @@ fn write_binding(
             let args: String = (args.iter())
                 .map(|arg| format!(", {}", tracked(analysis, *arg)))
                 .collect();
-            let apply = if html { "$.apply" } else { "$.applyValue" };
+            let apply = if html { "$.applyHtml" } else { "$.apply" };
             let closure = tracked(analysis, *closure);
             out.line(format!("const {binder} = {apply}({closure}{args});"));
         }
@@ -401,7 +405,7 @@ fn write_binding(
             };
             let key = (for_.key).map_or("null".to_string(), |key| tracked(analysis, key));
             out.line(format!(
-                "const {binder} = $.loop({}, {key}, ({item}) => {{",
+                "const {binder} = $.loopHtml({}, {key}, ({item}) => {{",
                 tracked(analysis, for_.array)
             ));
             out.nest(|out| {
@@ -492,8 +496,8 @@ fn write_match(
     match tracked_arms {
         true => {
             let match_fn = match typ {
-                FlatType::Html => "$.match",
-                FlatType::Data(_) => "$.matchValue",
+                FlatType::Html => "$.matchHtml",
+                FlatType::Data(_) => "$.match",
             };
             out.line(format!(
                 "const {var} /*: {result} */ = {match_fn}([{}], () => {{",
@@ -837,6 +841,7 @@ mod tests {
     use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use crate::symbols::attribute_name::AttributeName;
+    use crate::symbols::type_name::TypeName;
     use expect_test::{Expect, expect};
     use indoc::indoc;
     use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -904,7 +909,9 @@ mod tests {
             include_str!("../../../../../.flowconfig"),
         )
         .unwrap();
-        std::fs::write(dir.path().join("runtime.js"), include_str!("runtime.js")).unwrap();
+        for (name, source) in super::super::RUNTIME_MODULES {
+            std::fs::write(dir.path().join(name), source).unwrap();
+        }
         std::fs::write(dir.path().join("program.js"), js).unwrap();
         let flow_temp_dir = tempfile::TempDir::new().unwrap();
         let output = std::process::Command::new("flow")
@@ -956,9 +963,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
-                function entry(args /*: {} */) /*: Html */ {
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function entry(args /*: {} */) /*: Html */ {
                   const v0 /*: DomText */ = $.text("hello");
                   return v0;
                 }
@@ -983,10 +992,12 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], ["hello"]]);
-                function entry(args /*: {} */) /*: Html */ {
+                export function entry(args /*: {} */) /*: Html */ {
                   const v1 /*: DomElement */ = t0();
                   return v1;
                 }
@@ -1014,9 +1025,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
-                function entry(args /*: { "name": string } */) /*: Html */ {
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v1 /*: DomText */ = $.text(v0);
                   return v1;
@@ -1043,9 +1056,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
-                function entry(args /*: {} */) /*: Html */ {
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function entry(args /*: {} */) /*: Html */ {
                   const v0 /*: number */ = 1;
                   const v1 /*: string */ = String(v0);
                   const v2 /*: DomText */ = $.text(v1);
@@ -1077,9 +1092,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
-                function entry(args /*: { "name": string } */) /*: Html */ {
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v1 /*: string */ = "Hello, ";
                   const v2 /*: string */ = ("" + v1 + v0);
@@ -1122,10 +1139,12 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["a", ["class", "link"], ["Home"]]);
-                function entry(args /*: { "href": string, "disabled": boolean } */) /*: Html */ {
+                export function entry(args /*: { "href": string, "disabled": boolean } */) /*: Html */ {
                   const v0 /*: string */ = args["href"];
                   const v1 /*: boolean */ = args["disabled"];
                   const v3 /*: DomElement */ = t0();
@@ -1167,15 +1186,17 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], []]);
                 function f0(v0 /*: Tracked<string> */) /*: Html */ {
                   const v2 /*: DomElement */ = t0();
                   $.effect([v0], () => { $.setText(v2, $.read(v0)); });
                   return v2;
                 }
-                function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v3 /*: string */ = args["name"];
                   const v4 /*: Html */ = f0($.constant(v3));
                   return v4;
@@ -1216,9 +1237,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
-                function entry(args /*: { "on": boolean } */) /*: Html */ {
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function entry(args /*: { "on": boolean } */) /*: Html */ {
                   const v0 /*: boolean */ = args["on"];
                   const v3s /*: boolean */ = v0;
                   let v3 /*: Html */;
@@ -1288,8 +1311,10 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
                   const v5 /*: Tracked<string> */ = $.memo([v0, v1], () => {
                     const v5s /*: boolean */ = $.read(v0);
@@ -1308,7 +1333,7 @@ mod tests {
                   $.effect([v5], () => { v6.data = $.read(v5); });
                   return v6;
                 }
-                function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
+                export function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
                   const v7 /*: boolean */ = args["on"];
                   const v8 /*: string */ = args["name"];
                   const v9 /*: Html */ = f0($.constant(v7), $.constant(v8));
@@ -1388,8 +1413,10 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["li", [], [["b", [], []], ""]]);
                 function f0(v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
                   const v4 /*: () => string */ = () => {
@@ -1410,8 +1437,10 @@ mod tests {
                   const v8 /*: string */ = "about ";
                   const v9 /*: () => string */ = () => ("" + v8 + $.read(v1));
                   const v14 /*: DomElement */ = t0();
-                  const v11 /*: DomElement */ = $.firstChild(v14, $.Element);
-                  const v12 /*: DomText */ = $.nextSibling(v11, $.Text);
+                  const v11 = v14.firstChild;
+                  ASSERT(v11 instanceof Element, "a clone has the shape of its template");
+                  const v12 = v11.nextSibling;
+                  ASSERT(v12 instanceof Text, "a clone has the shape of its template");
                   $.effect([v0], (last /*: string | void */) => {
                     const next = v4();
                     if (next !== last) v14.setAttribute("class", next);
@@ -1434,7 +1463,7 @@ mod tests {
                   });
                   return v14;
                 }
-                function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
+                export function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
                   const v15 /*: boolean */ = args["on"];
                   const v16 /*: string */ = args["name"];
                   const v17 /*: Html */ = f0($.constant(v15), $.constant(v16));
@@ -1500,18 +1529,20 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
                   const v4a0 = ([v1] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
-                    const v2 /*: Tracked<number> */ = $.applyValue(v1);
+                    const v2 /*: Tracked<number> */ = $.apply(v1);
                     return v2;
                   };
                   const v4a1 = ([] /*: Readonly<[]> */) /*: Tracked<number> */ => {
                     const v3 /*: number */ = 0;
                     return $.constant(v3);
                   };
-                  const v4 /*: Tracked<number> */ = $.matchValue([v0], () => {
+                  const v4 /*: Tracked<number> */ = $.match([v0], () => {
                     const v4s /*: Option<RenderFn<[], Tracked<number>>> */ = $.read(v0);
                     return (
                       v4s._tag === "None" ? $.arm(1, v4a1, []) :
@@ -1527,7 +1558,7 @@ mod tests {
                   const v7 /*: number */ = 1;
                   return $.constant(v7);
                 }
-                function entry(args /*: {} */) /*: Html */ {
+                export function entry(args /*: {} */) /*: Html */ {
                   const v8 /*: RenderFn<[], Tracked<number>> */ = $.renderFn(0, l0, []);
                   const v9 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v8});
                   const v10 /*: Html */ = f0($.constant(v9));
@@ -1582,11 +1613,13 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                function entry(args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
+                export function entry(args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: string */ = args["prefix"];
                   const v1 /*: ReadonlyArray<string> */ = args["items"];
                   const v5 /*: Fn<[string], string> */ = ((v4 /*: string */) => (v2 /*: string */) /*: string */ => {
@@ -1650,15 +1683,17 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 function f0(v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
                   const v2 /*: Fn<[number], number> */ = (v1 /*: number */) /*: number */ => {
                     return v1;
                   };
-                  const v7 /*: Html */ = $.loop(v0, $.constant(v2), (v3s) => {
+                  const v7 /*: Html */ = $.loopHtml(v0, $.constant(v2), (v3s) => {
                     const v3 /*: number */ = $.read(v3s);
                     const v4 /*: string */ = String(v3);
                     const v6 /*: DomElement */ = t1();
@@ -1669,7 +1704,7 @@ mod tests {
                   $.fill(v8, v7);
                   return v8;
                 }
-                function entry(args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
+                export function entry(args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
                   const v9 /*: ReadonlyArray<number> */ = args["ids"];
                   const v10 /*: Html */ = f0($.constant(v9));
                   return v10;
@@ -1757,14 +1792,16 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["section", [], [["h1", [], ["Items"]], ["p", [], ["", " of ", ""]], null, null, ["button", [], ["go"]]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 function f0(v0 /*: Tracked<string> */, v1 /*: Tracked<boolean> */, v2 /*: Tracked<string> */, v3 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
                   const v6 /*: number */ = 1;
                   const v7 /*: string */ = String(v6);
-                  const v16 /*: Html */ = $.loop(v3, null, (v13) => {
+                  const v16 /*: Html */ = $.loopHtml(v3, null, (v13) => {
                     const v15 /*: DomElement */ = t1();
                     $.effect([v13], () => { $.setText(v15, $.read(v13)); });
                     return v15;
@@ -1774,14 +1811,22 @@ mod tests {
                     return v17;
                   };
                   const v22 /*: DomElement */ = t0();
-                  const v5 /*: DomElement */ = $.firstChild(v22, $.Element);
-                  const v12 /*: DomElement */ = $.nextSibling(v5, $.Element);
-                  const v8 /*: DomText */ = $.firstChild(v12, $.Text);
-                  const v10 /*: DomText */ = $.nextSibling(v8, $.Text);
-                  const v9 /*: DomText */ = $.nextSibling(v10, $.Text);
-                  const v22n7 /*: DomComment */ = $.nextSibling(v12, $.Comment);
-                  const v22n8 /*: DomComment */ = $.nextSibling(v22n7, $.Comment);
-                  const v20 /*: DomElement */ = $.nextSibling(v22n8, $.Element);
+                  const v5 = v22.firstChild;
+                  ASSERT(v5 instanceof Element, "a clone has the shape of its template");
+                  const v12 = v5.nextSibling;
+                  ASSERT(v12 instanceof Element, "a clone has the shape of its template");
+                  const v8 = v12.firstChild;
+                  ASSERT(v8 instanceof Text, "a clone has the shape of its template");
+                  const v10 = v8.nextSibling;
+                  ASSERT(v10 instanceof Text, "a clone has the shape of its template");
+                  const v9 = v10.nextSibling;
+                  ASSERT(v9 instanceof Text, "a clone has the shape of its template");
+                  const v22n7 = v12.nextSibling;
+                  ASSERT(v22n7 instanceof Comment, "a clone has the shape of its template");
+                  const v22n8 = v22n7.nextSibling;
+                  ASSERT(v22n8 instanceof Comment, "a clone has the shape of its template");
+                  const v20 = v22n8.nextSibling;
+                  ASSERT(v20 instanceof Element, "a clone has the shape of its template");
                   $.effect([v0], () => { v22.setAttribute("title", $.read(v0)); });
                   $.effect([v1], () => { v22.toggleAttribute("hidden", $.read(v1)); });
                   v8.data = v7;
@@ -1790,7 +1835,7 @@ mod tests {
                   $.onClick(v20, v18);
                   return v22;
                 }
-                function entry(args /*: { "title": string, "hidden": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
+                export function entry(args /*: { "title": string, "hidden": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v23 /*: string */ = args["title"];
                   const v24 /*: boolean */ = args["hidden"];
                   const v25 /*: string */ = args["name"];
@@ -1837,9 +1882,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
-                function entry(args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function entry(args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<number> */ = args["items"];
                   const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
                     const v1 /*: number */ = 1;
@@ -1888,11 +1935,13 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
+                export function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<string> */ = args["items"];
                   const v4 /*: Html */ = v0.map((v1) => {
                     const v3 /*: DomElement */ = t1();
@@ -1956,10 +2005,12 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                function entry(args /*: {} */) /*: Html */ {
+                export function entry(args /*: {} */) /*: Html */ {
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
                     const v0 /*: number */ = 0;
                     return v0;
@@ -2039,10 +2090,12 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                function entry(args /*: {} */) /*: Html */ {
+                export function entry(args /*: {} */) /*: Html */ {
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
                     const v0 /*: number */ = 0;
                     return v0;
@@ -2103,18 +2156,20 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["b", [], []]);
                 function l0([v3] /*: Readonly<[Tracked<string>]> */) /*: Html */ {
                   const v2 /*: DomElement */ = t0();
                   $.effect([v3], () => { $.setText(v2, $.read(v3)); });
                   return v2;
                 }
-                function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v4 /*: RenderFn<[], Html> */ = $.renderFn(0, l0, [v0]);
-                  const v5 /*: Html */ = $.apply($.constant(v4));
+                  const v5 /*: Html */ = $.applyHtml($.constant(v4));
                   return v5;
                 }
             "#]],
@@ -2169,8 +2224,10 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: boolean */, v1 /*: Html */, v2 /*: Html */) /*: Html */ {
                   const v3s /*: boolean */ = v0;
                   let v3 /*: Html */;
@@ -2181,7 +2238,7 @@ mod tests {
                   }
                   return v3;
                 }
-                function entry(args /*: { "on": boolean } */) /*: Html */ {
+                export function entry(args /*: { "on": boolean } */) /*: Html */ {
                   const v4 /*: boolean */ = args["on"];
                   const v5 /*: DomText */ = $.text("yes");
                   const v6 /*: DomText */ = $.text("no");
@@ -2221,9 +2278,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
-                function entry(args /*: { "name": string } */) /*: Html */ {
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v3 /*: Fn<[], Html> */ = ((v2 /*: string */) => () /*: Html */ => {
                     const v1 /*: DomText */ = $.text(v2);
@@ -2266,9 +2325,11 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
-                function entry(args /*: { "name": string } */) /*: Html */ {
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
                     const v1 /*: DomText */ = $.text(v0);
@@ -2337,8 +2398,10 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: Html */) /*: number */ {
                   const v1 /*: number */ = 0;
                   return v1;
@@ -2355,7 +2418,7 @@ mod tests {
                   const v9 /*: number */ = ((v7 + v8) | 0);
                   return v9;
                 }
-                function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v10 /*: string */ = args["name"];
                   const v11 /*: number */ = f2(v10);
                   const v12 /*: string */ = String(v11);
@@ -2454,8 +2517,10 @@ mod tests {
 
                 -- js --
                 // @flow strict
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
-                /*:: declare var $: Runtime; */
+                import * as $ from "./runtime.js";
+                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
                 function f0(v0 /*: T_Item */) /*: number */ {
                   const v5s /*: T_Item */ = v0;
@@ -2481,7 +2546,7 @@ mod tests {
                   }
                   return v5;
                 }
-                function entry(args /*: { "item": T_Item } */) /*: Html */ {
+                export function entry(args /*: { "item": T_Item } */) /*: Html */ {
                   const v6 /*: T_Item */ = args["item"];
                   const v12a0 = () /*: Html */ => {
                     const v7 /*: DomText */ = $.text("A");
@@ -2524,7 +2589,13 @@ mod tests {
         );
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        let js = session.compile_page_js("Test", None).unwrap();
+        let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
+        let (program, pages) = session.compile_flat(Some(&page), None);
+        let body = (pages.iter())
+            .find(|ir_page| ir_page.name == page)
+            .expect("the program compiles the page")
+            .body;
+        let js = emit(&program, &[("body", body)]);
         let browser = QuickBrowser::new();
         let mut table = Table::new("{:<}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}");
         table.add_row(Row::from_cells([
@@ -2539,9 +2610,7 @@ mod tests {
         ]));
         let mut counted: Vec<(String, BTreeMap<String, i64>)> = Vec::new();
         let mut show = |step: &str, usage: Usage| {
-            let counts: String = browser.eval("JSON.stringify(fakeDom.counts)");
-            counted.push((step.to_string(), serde_json::from_str(&counts).unwrap()));
-            browser.eval::<()>("fakeDom.reset()");
+            counted.push((step.to_string(), browser.take_counts()));
             let Usage {
                 allocations,
                 allocated_bytes,
@@ -2563,8 +2632,8 @@ mod tests {
                     .with_cell(format!("{live_arrays:+}")),
             );
         };
-        browser.compile(&js);
-        browser.eval::<()>("fakeDom.reset()");
+        browser.load(&js);
+        browser.take_counts();
         show("mount", browser.mount());
         for (name, tag, index) in clicks {
             browser.eval::<()>(&format!("fakeDom.target({tag:?}, {index})"));
@@ -2723,46 +2792,46 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     666       44000      278        +310     +20064      +106       +45
-                create 10 rows           3059      203379     1283       +1840    +120944      +609      +190
-                replace 10 rows          2981      196749     1230        +326     +19984      +113       +50
-                select 2nd row             50        3469       22          +5       +448        +1        +0
-                update 1st row            213       12417       74          +4       +248        +2        +0
-                set same store             29        1869       16          +0         +0        +0        +0
-                swap 2nd and 2nd-last     209       11581       73          +0         +0        +0        +0
-                remove 4th row            173       10021       60        -496     -30600      -168       -69
-                append 10 rows           3066      201293     1265       +1782    +116088      +591      +190
-                clear                      61        3957       16       -3391    -220832     -1122      -361
-                create 1000 rows       291003    19224003   118116     +178004  +11626512    +59000    +19000
-                replace 1000 rows      291072    19230429   118104      +32000   +1941504    +11000     +5000
-                select 2nd row             50        3469       35          +5     +17104        +1        +0
-                update 1st row           9116      471327      180          +0         +0        +0        +0
-                set same store             29        1869       16          +0         +0        +0        +0
-                swap 2nd and 2nd-last    9119      470941      180          +0         +0        +0        +0
-                remove 4th row           6110      350381      162      -32178   -1923008    -11059     -5019
-                append 10 rows           9013      542193     1355       +1780    +115600      +590      +190
-                clear                      61        3957       16     -179611  -11706816    -59532    -19171
+                mount                     452       32296      281        +272     +19960       +99       +23
+                create 10 rows           2940      191939     1303       +1842    +121832      +610      +190
+                replace 10 rows          2864      185837     1248        +326     +20088      +113       +50
+                select 2nd row             44        2893       21          +5       +432        +1        +0
+                update 1st row            194       10985       74          +2       +128        +1        +0
+                set same store             27        1677       16          +0         +0        +0        +0
+                swap 2nd and 2nd-last     195       10549       73          +0         +0        +0        +0
+                remove 4th row            156        8693       60        -496     -31016      -168       -69
+                append 10 rows           2942      190013     1285       +1782    +117048      +591      +190
+                clear                      58        3669       16       -3391    -222656     -1122      -361
+                create 1000 rows       279999    18199619   120116     +178004  +11722512    +59000    +19000
+                replace 1000 rows      280068    18206045   120104      +32000   +1973504    +11000     +5000
+                select 2nd row             44        2893       35          +5     +17104        +1        +0
+                update 1st row           9101      470191      180          +0         +0        +0        +0
+                set same store             27        1677       16          +0         +0        +0        +0
+                swap 2nd and 2nd-last    9105      469909      180          +0         +0        +0        +0
+                remove 4th row           6094      349149      162      -32178   -1955104    -11059     -5019
+                append 10 rows           8890      531009     1375       +1780    +116560      +590      +190
+                clear                      58        3669       16     -179611  -11803680    -59532    -19171
 
-                computation            checked_clean  created  disposed  marked  queued   run  run_unchanged
-                mount                              0        6         0       0       0     5              0
-                create 10 rows                     0       80         0       4       1    65              0
-                replace 10 rows                    0       80        80       4       1    64              0
-                select 2nd row                     9        0         0      22      10    14              9
-                update 1st row                     3        0         0      10       4     7              2
-                set same store                     0        0         0       0       0     0              0
-                swap 2nd and 2nd-last              0        0         0       4       1     4              0
-                remove 4th row                     0        0         8       4       1     5              0
-                append 10 rows                     0       80         0       4       1    64              0
-                clear                              0        0       152       4       1     4              0
-                create 1000 rows                   0     8000         0       4       1  6004              0
-                replace 1000 rows                  0     8000      8000       4       1  6004              0
-                select 2nd row                   999        0         0    2002    1000  1004            999
-                update 1st row                     3        0         0      10       4     7              2
-                set same store                     0        0         0       0       0     0              0
-                swap 2nd and 2nd-last              0        0         0       4       1     4              0
-                remove 4th row                     0        0         8       4       1     5              0
-                append 10 rows                     0       80         0       4       1    64              0
-                clear                              0        0      8072       4       1     4              0
+                computation            created  disposed  marked  queued   run
+                mount                        7         0       0       0     6
+                create 10 rows              80         0       5       2    66
+                replace 10 rows             80        80       5       2    65
+                select 2nd row               0         0      22      10    14
+                update 1st row               0         0      11       5     8
+                set same store               0         0       0       0     0
+                swap 2nd and 2nd-last        0         0       5       2     5
+                remove 4th row               0         8       5       2     6
+                append 10 rows              80         0       5       2    65
+                clear                        0       152       5       2     5
+                create 1000 rows          8000         0       5       2  6005
+                replace 1000 rows         8000      8000       5       2  6005
+                select 2nd row               0         0    2002    1000  1004
+                update 1st row               0         0      11       5     8
+                set same store               0         0       0       0     0
+                swap 2nd and 2nd-last        0         0       5       2     5
+                remove 4th row               0         8       5       2     6
+                append 10 rows              80         0       5       2    65
+                clear                        0      8072       5       2     5
 
                 dom_create             clone_node  create_comment  create_element  create_text_node
                 mount                           1               2              10                 7
@@ -2848,26 +2917,26 @@ mod tests {
                 append 10 rows                   10              0          999
                 clear                             0           1009            0
 
-                observers              added  compacted  dead_visited
-                mount                      7          0             0
-                create 10 rows            90          0             0
-                replace 10 rows           90         50             0
-                select 2nd row             0          0            10
-                update 1st row             0          0             0
-                set same store             0          0             0
-                swap 2nd and 2nd-last      0          0             0
-                remove 4th row             0          6             0
-                append 10 rows            90          0             0
-                clear                      0         99             0
-                create 1000 rows        9000          0             0
-                replace 1000 rows       9000       5000             0
-                select 2nd row             0          0          1000
-                update 1st row             0          0             0
-                set same store             0          0             0
-                swap 2nd and 2nd-last      0          0             0
-                remove 4th row             0          6             0
-                append 10 rows            90          0             0
-                clear                      0       5054             0
+                observers              added  compacted
+                mount                      8          0
+                create 10 rows            90          0
+                replace 10 rows           90         50
+                select 2nd row             0          0
+                update 1st row             0          0
+                set same store             0          0
+                swap 2nd and 2nd-last      0          0
+                remove 4th row             0          6
+                append 10 rows            90          0
+                clear                      0         99
+                create 1000 rows        9000          0
+                replace 1000 rows       9000       5000
+                select 2nd row             0          0
+                update 1st row             0          0
+                set same store             0          0
+                swap 2nd and 2nd-last      0          0
+                remove 4th row             0          6
+                append 10 rows            90          0
+                clear                      0       5054
             "#]],
         );
     }
@@ -2897,8 +2966,8 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   6095      450323     3569       +3279    +240104     +1127      +207
-                bump     144        7661       32          +5      +2712        +2        +0
+                mount   5799      427043     3561       +3298    +243288     +1135      +207
+                bump     140        6941       31          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
                 mount            102       0       0  102
@@ -2958,14 +3027,14 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    762       48212      309        +450     +28328      +149       +55
-                first     61        4791       17          +5       +472        +2        +0
-                count     47        3711       16          +0         +0        +0        +0
+                mount    654       41060      339        +441     +29088      +155       +52
+                first     54        3871       17          +5       +280        +2        +0
+                count     43        3327       16          +0         +0        +0        +0
 
                 computation  created  marked  queued  run
-                mount             13       0       0   13
-                first              0       4       2    4
-                count              0       5       2    5
+                mount             15       0       0   15
+                first              0       5       3    4
+                count              0       6       3    5
 
                 dom_create  clone_node  create_comment  create_element  create_text_node
                 mount                3               6               5                 6
@@ -2983,7 +3052,7 @@ mod tests {
                 count                 0     1              0
 
                 observers  added
-                mount         14
+                mount         18
                 first          0
                 count          0
             "#]],

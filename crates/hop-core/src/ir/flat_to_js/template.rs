@@ -19,7 +19,6 @@ struct Node {
     parent: Option<usize>,
     children: Vec<usize>,
     name: String,
-    typ: &'static str,
     kind: &'static str,
     named: bool,
 }
@@ -74,10 +73,10 @@ impl<'a> Builder<'a> {
 
     fn node(&mut self, shape: Shape, parent: Option<usize>, var: Option<ValueId>) -> usize {
         let index = self.nodes.len();
-        let (typ, kind) = match shape {
-            Shape::Element(..) => ("DomElement", "Element"),
-            Shape::Text(_) => ("DomText", "Text"),
-            Shape::Comment => ("DomComment", "Comment"),
+        let kind = match shape {
+            Shape::Element(..) => "Element",
+            Shape::Text(_) => "Text",
+            Shape::Comment => "Comment",
         };
         let name = match var {
             Some(var) => var.to_string(),
@@ -88,7 +87,6 @@ impl<'a> Builder<'a> {
             parent,
             children: Vec::new(),
             name,
-            typ,
             kind,
             named: false,
         });
@@ -268,8 +266,12 @@ impl<'a> Builder<'a> {
         self.walk(out, from, walked);
         let node = &self.nodes[index];
         out.line(format!(
-            "const {} /*: {} */ = $.{step}({}, $.{});",
-            node.name, node.typ, self.nodes[from].name, node.kind
+            "const {} = {}.{step};",
+            node.name, self.nodes[from].name
+        ));
+        out.line(format!(
+            "ASSERT({} instanceof {}, \"a clone has the shape of its template\");",
+            node.name, node.kind
         ));
         walked[index] = true;
     }

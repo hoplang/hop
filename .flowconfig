@@ -1,11 +1,9 @@
-[ignore]
-target/**
-tree-sitter-hop/**
-.claude/**
-**/node_modules/**
+[include]
+crates/**
 
 [options]
 builtin_lib=core-only
+files.implicitly_include_root=false
 use_unknown_in_catch_variables=true
 
 [strict]

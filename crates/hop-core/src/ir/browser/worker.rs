@@ -1,40 +1,50 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use chromium_runner::Chromium;
+use chromium_runner::{Chromium, ORIGIN};
 
 use super::node_tree::{Node, node_tree};
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::FlatProgram;
-use crate::ir::flat_to_js::{RUNTIME_SCRIPT, emit};
+use crate::ir::flat_to_js::{RUNTIME_MODULES, emit};
 use crate::ir::runtime::page_runtime::PageRuntime;
 
 const LIMIT: Duration = Duration::from_millis(250);
 
+const MOUNTS_PER_BROWSER: usize = 256;
+
 pub struct Worker {
     chromium: Chromium,
     labels: HashSet<usize>,
+    mounts: usize,
 }
 
 impl Worker {
     pub fn start() -> Worker {
         let mut chromium = Chromium::start(LIMIT);
+        for (name, source) in RUNTIME_MODULES {
+            chromium.serve_module(&format!("/{name}"), source);
+        }
         (chromium.evaluate(include_str!("harness.js")))
             .unwrap_or_else(|error| panic!("harness.js failed: {error}"));
-        (chromium.evaluate(RUNTIME_SCRIPT))
-            .unwrap_or_else(|error| panic!("runtime.js failed: {error}"));
         Worker {
             chromium,
             labels: HashSet::new(),
+            mounts: 0,
         }
     }
 
     pub fn mount(&mut self, program: &FlatProgram, entrypoint: EntrypointId) -> Result<(), String> {
+        if self.mounts == MOUNTS_PER_BROWSER {
+            *self = Worker::start();
+        }
+        self.mounts += 1;
         self.labels.clear();
-        let program = format!("{}\nreturn body;\n", emit(program, &[("body", entrypoint)]));
+        (self.chromium).serve_module("/program.js", &emit(program, &[("body", entrypoint)]));
         let mounted = (self.chromium.evaluate(&format!(
-            "harness.mount($.mount, new Function({})())",
-            serde_json::json!(program)
+            "Promise.all([import(\"{ORIGIN}/runtime.js\"), import(\"{ORIGIN}/program.js?{}\")])
+              .then(([runtime, program]) => harness.mount(runtime.mount, program.body))",
+            self.mounts
         )))
         .map(drop)
         .map_err(|error| format!("the JS failed: {error}"));

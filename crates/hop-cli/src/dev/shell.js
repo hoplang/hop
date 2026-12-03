@@ -8,6 +8,9 @@ declare class DomErrorEvent extends DomEvent {
   readonly message: string;
   readonly error: unknown;
 }
+declare class DomPromiseRejectionEvent extends DomEvent {
+  readonly reason: unknown;
+}
 declare class DomMessageEvent extends DomEvent {
   readonly data: string;
 }
@@ -38,42 +41,42 @@ declare var document: {
   createElement(tag: string): DomElement,
   ...
 };
-declare var window: {
-  readonly scrollX: number,
-  readonly scrollY: number,
-  scrollTo(x: number, y: number): void,
-  addEventListener(type: "error", listener: (event: DomErrorEvent) => void): void,
-  ...
-};
+declare class DomWindow {
+  readonly scrollX: number;
+  readonly scrollY: number;
+  scrollTo(x: number, y: number): void;
+  addEventListener(type: "error", listener: (event: DomErrorEvent) => void): void;
+  addEventListener(type: "unhandledrejection", listener: (event: DomPromiseRejectionEvent) => void): void;
+}
+declare var window: DomWindow;
 */
 
 /*::
-import type { Page } from "../../../hop-core/src/session/page";
-type LoadFn = (
-  container: DomElement,
-  args: unknown,
-) => Page;
+import type { Page } from "../../../hop-core/src/ir/flat_to_js/runtime/runtime.js";
+type PageModule = { readonly mount: (container: DomElement) => Page };
 
 type Snapshot = {
   readonly css: string,
   readonly page:
-    | {
-        readonly type: "ready",
-        readonly version: string,
-        readonly js: string,
-        readonly args: unknown,
-      }
+    | { readonly type: "ready", readonly url: string }
     | { readonly type: "failed", readonly error: string },
 };
 type View = {
   readonly style: DomElement,
   readonly errorOverlay: DomElement,
   css: string | null,
-  version: string | null,
+  url: string | null,
+  wanted: string | null,
   container: DomElement,
   mounted: Page | null,
 };
 */
+
+function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond */ {
+  if (!cond) throw new Error(msg);
+}
+
+function COUNT(name /*: string */) /*: void */ {}
 
 function main() {
   const panicked = registerPanicHandler();
@@ -88,7 +91,8 @@ function main() {
     style: elementById(document, "hop-css"),
     errorOverlay: elementById(ui, "error-overlay"),
     css: null,
-    version: null,
+    url: null,
+    wanted: null,
     container: elementById(document, "app"),
     mounted: null,
   };
@@ -103,10 +107,9 @@ function main() {
 
 function registerPanicHandler() /*: () => boolean */ {
   let panicked = false;
-  window.addEventListener("error", (event) => {
+  const panic = (error /*: string */) => {
     if (panicked) return;
     panicked = true;
-    const error = event.error === undefined ? event.message : describe(event.error);
     const pre = document.createElement("pre");
     pre.setAttribute("style", "white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace");
     pre.textContent = `hop dev stopped: the page threw. Reload to start over.\n\n${error}`;
@@ -115,7 +118,11 @@ function registerPanicHandler() /*: () => boolean */ {
     const html = document.createElement("html");
     html.append(body);
     document.documentElement.replaceWith(html);
+  };
+  window.addEventListener("error", (event) => {
+    panic(event.error === undefined ? event.message : describe(event.error));
   });
+  window.addEventListener("unhandledrejection", (event) => panic(describe(event.reason)));
   return () => panicked;
 }
 
@@ -126,29 +133,44 @@ function apply(view /*: View */, snapshot /*: Snapshot */) {
   }
   const { page } = snapshot;
   if (page.type === "failed") {
+    view.wanted = null;
     showError(view, page.error);
     return;
   }
-  let before = null;
-  if (page.version !== view.version) {
-    const container = document.createElement("div");
-    container.setAttribute("id", "app");
-    const mounted = load(page.js)(container, page.args);
-    before = view.mounted;
-    const [x, y] = [window.scrollX, window.scrollY];
-    view.container.replaceWith(container);
-    view.container = container;
-    view.mounted = mounted;
-    view.version = page.version;
-    window.scrollTo(x, y);
+  const { url } = page;
+  view.wanted = url;
+  if (url === view.url) {
+    view.errorOverlay.togglePopover(false);
+    return;
   }
+  load(url).then(
+    (module) => {
+      if (view.wanted === url && view.url !== url) replacePage(view, url, module);
+    },
+    (error) => {
+      if (view.wanted === url) showError(view, describe(error));
+    },
+  );
+}
+
+function replacePage(view /*: View */, url /*: string */, module /*: PageModule */) {
+  const container = document.createElement("div");
+  container.setAttribute("id", "app");
+  const mounted = module.mount(container);
+  const before = view.mounted;
+  const [x, y] = [window.scrollX, window.scrollY];
+  view.container.replaceWith(container);
+  view.container = container;
+  view.mounted = mounted;
+  view.url = url;
+  window.scrollTo(x, y);
   view.errorOverlay.togglePopover(false);
   before?.unmount();
 }
 
-function load(js /*: string */) /*: LoadFn */ {
-  // flowlint-next-line unclear-type:off
-  return new Function("container", "args", js) /*:: as any */;
+function load(url /*: string */) /*: Promise<PageModule> */ {
+  // $FlowFixMe[unsupported-syntax]
+  return import(url);
 }
 
 function showError(view /*: View */, text /*: string */) {

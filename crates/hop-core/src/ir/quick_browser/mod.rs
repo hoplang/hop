@@ -1,9 +1,11 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use rquickjs::allocator::{Allocator, RustAllocator};
-use rquickjs::{Context, FromJs, Runtime};
+use rquickjs::{Context, FromJs, Function, Module, Runtime};
 
-use crate::ir::flat_to_js::RUNTIME_SCRIPT;
+use crate::ir::flat_to_js::RUNTIME_MODULES;
 
 thread_local! {
     static ALLOCATIONS: Cell<i64> = const { Cell::new(0) };
@@ -54,22 +56,61 @@ pub struct Usage {
 pub struct QuickBrowser {
     runtime: Runtime,
     context: Context,
+    counts: Rc<RefCell<BTreeMap<String, i64>>>,
 }
 
 impl QuickBrowser {
     pub fn new() -> QuickBrowser {
         let runtime = Runtime::new_with_alloc(Counting).expect("QuickJS starts");
         let context = Context::full(&runtime).expect("QuickJS makes a context");
-        let browser = QuickBrowser { runtime, context };
+        let counts: Rc<RefCell<BTreeMap<String, i64>>> = Rc::default();
+        let counter = Rc::clone(&counts);
+        context.with(|ctx| {
+            let count = Function::new(ctx.clone(), move |name: String| {
+                *counter.borrow_mut().entry(name).or_default() += 1;
+            });
+            (count.and_then(|count| ctx.globals().set("COUNT", count)))
+                .expect("QuickJS installs COUNT");
+        });
+        let browser = QuickBrowser {
+            runtime,
+            context,
+            counts,
+        };
         browser.eval::<()>(include_str!("fake_dom.js"));
-        browser.eval::<()>(RUNTIME_SCRIPT);
         browser
     }
 
-    pub fn compile(&self, page_js: &str) -> Usage {
-        self.measure(&format!(
-            "var PAGE = function (container, args) {{\n{page_js}\n}};"
-        ))
+    pub fn take_counts(&self) -> BTreeMap<String, i64> {
+        std::mem::take(&mut self.counts.borrow_mut())
+    }
+
+    pub fn load(&self, page_module: &str) {
+        self.context.with(|ctx| {
+            let loaded = (RUNTIME_MODULES.iter())
+                .try_for_each(|(name, source)| {
+                    Module::declare(ctx.clone(), *name, *source).map(drop)
+                })
+                .and_then(|()| Module::declare(ctx.clone(), "page.js", page_module))
+                .and_then(|_| {
+                    Module::declare(
+                        ctx.clone(),
+                        "entry.js",
+                        "import { mount } from \"./runtime.js\";\n\
+                         import { body } from \"./page.js\";\n\
+                         globalThis.PAGE = (container, args) => mount(container, () => body(args));\n",
+                    )
+                })
+                .and_then(|entry| entry.eval())
+                .and_then(|(_, evaluated)| evaluated.finish::<()>());
+            if let Err(error) = loaded {
+                let thrown = ctx.catch();
+                let thrown = (thrown.as_exception())
+                    .map(|exception| format!("{exception}"))
+                    .unwrap_or_else(|| format!("{thrown:?}"));
+                panic!("QuickJS failed to load the page: {error}: {thrown}")
+            }
+        });
     }
 
     pub fn mount(&self) -> Usage {
