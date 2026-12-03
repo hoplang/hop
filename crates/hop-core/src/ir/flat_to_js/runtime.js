@@ -146,7 +146,11 @@ class Computation/*:: <T> */ {
     this.fn = fn;
     this.effect = effect;
     currentScope.nodes.push(this);
-    for (let i = 0; i < sources.length; i++) sources[i].observers.push(this);
+    COUNT("computation created");
+    for (let i = 0; i < sources.length; i++) {
+      COUNT("observers added");
+      sources[i].observers.push(this);
+    }
   }
 
   refresh() /*: void */ {
@@ -159,7 +163,7 @@ class Computation/*:: <T> */ {
       const sources = this.sources;
       for (let i = 0; this.state === CHECK && i < sources.length; i++) sources[i].refresh();
       if (this.state === CHECK) {
-        COUNT("computation checked clean");
+        COUNT("computation checked_clean");
       }
     }
     if (this.state === DIRTY) {
@@ -176,7 +180,7 @@ class Computation/*:: <T> */ {
           if (observer.state !== DEAD) observer.state = DIRTY;
         }
       } else if (!this.effect) {
-        COUNT("computation run unchanged");
+        COUNT("computation run_unchanged");
       }
     }
     ASSERT(this.state !== DEAD, "a computation is disposed while it updates");
@@ -201,10 +205,13 @@ function write/*:: <T> */(source /*: Signal<T> */, value /*: T */) /*: void */ {
 }
 
 function mark(node /*: Observer */, state /*: typeof CHECK | typeof DIRTY */) /*: void */ {
-  if (node.state >= state) return;
+  if (node.state >= state) {
+    if (node.state === DEAD) COUNT("observers dead_visited");
+    return;
+  }
   COUNT("computation marked");
   if (node.effect && node.state === CLEAN) {
-    COUNT("effect queued");
+    COUNT("computation queued");
     queue.push(node);
     sorted = false;
   }
@@ -228,7 +235,7 @@ function flush() /*: void */ {
     const node = queue.pop();
     if (!node) break;
     if (node.state === DEAD) {
-      COUNT("effect skipped dead");
+      COUNT("computation skipped_dead");
       continue;
     }
     node.update();
@@ -256,6 +263,7 @@ function dispose(own /*: Scope */) /*: void */ {
   const nodes = own.nodes;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
+    COUNT("computation disposed");
     node.state = DEAD;
     const sources = node.sources;
     for (let j = 0; j < sources.length; j++) {
@@ -263,6 +271,7 @@ function dispose(own /*: Scope */) /*: void */ {
       source.deadObserverCount++;
       const observers = source.observers;
       if (2 * source.deadObserverCount > observers.length) {
+        COUNT("observers compacted");
         let live = 0;
         for (let k = 0; k < observers.length; k++) {
           if (observers[k].state !== DEAD) observers[live++] = observers[k];
@@ -382,8 +391,10 @@ function loop/*:: <T extends Value> */(
       const id = keyOf ? keyOf(value) : index;
       let item = items.get(id)?.shift();
       if (item) {
+        COUNT("loop item_reused");
         write(item.value, value);
       } else {
+        COUNT("loop item_created");
         const own = signal(value);
         const scope = enter(parent);
         item = { value: own, scope, result: within(scope, () => body(own)) };
@@ -393,7 +404,12 @@ function loop/*:: <T extends Value> */(
       else next.set(id, [item]);
       html.push(item.result);
     });
-    for (const rest of items.values()) for (let i = 0; i < rest.length; i++) dispose(rest[i].scope);
+    for (const rest of items.values()) {
+      for (let i = 0; i < rest.length; i++) {
+        COUNT("loop item_disposed");
+        dispose(rest[i].scope);
+      }
+    }
     items = next;
     setRegion(region, html);
   });

@@ -2537,13 +2537,13 @@ mod tests {
         let mut table = Table::new("{:<}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}");
         table.add_row(Row::from_cells([
             "step",
-            "allocs",
-            "alloc bytes",
-            "reallocs",
-            "live allocs",
-            "live bytes",
-            "live objects",
-            "live arrays",
+            "alloc",
+            "alloc_byte",
+            "realloc",
+            "live_alloc",
+            "live_byte",
+            "live_obj",
+            "live_arr",
         ]));
         let mut counted: Vec<(String, BTreeMap<String, i64>)> = Vec::new();
         let mut show = |step: &str, usage: Usage| {
@@ -2609,54 +2609,98 @@ mod tests {
     fn costs_of_rows() {
         check_costs(
             indoc! {r#"
-                record Table {
-                  start: Int,
-                  count: Int,
-                  version: Int,
+                record Row {
+                  id: Int,
+                  label: String,
                 }
 
-                fn label(id: Int, version: Int) -> String {
-                  match (id - 1).is_multiple_of(10) && version > 0 {
-                    true => "item " + id.to_string() + " !!! " + version.to_string(),
-                    false => "item " + id.to_string(),
-                  }
+                record Store {
+                  rows: Array[Row],
+                  next_id: Int,
+                }
+
+                fn build(next_id: Int, count: Int) -> Array[Row] {
+                  (next_id..next_id + count).map(fn(id) { Row {id: id, label: "item " + id.to_string()} })
+                }
+
+                fn swap(rows: Array[Row], a: Int, b: Int) -> Array[Row] {
+                  rows.enumerate().map(fn(p) {
+                    match p {
+                      (i, row) => match i == a {
+                        true => rows.get(b).unwrap_or(row),
+                        false => match i == b {
+                          true => rows.get(a).unwrap_or(row),
+                          false => row,
+                        },
+                      },
+                    }
+                  })
                 }
 
                 page Test {
                   fn body() -> Html {
-                    let (table, set_table) = state!(Table {start: 0, count: 0, version: 0});
+                    let (store, set_store) = state!(Store {rows: [], next_id: 1});
                     let (selected, set_selected) = state!(0);
                     let create_10 = mut fn() {
-                      set_table(fn(t) { Table {start: t.start + t.count, count: 10, version: 0} })
+                      set_store(fn(s) { Store {rows: build(s.next_id, 10), next_id: s.next_id + 10} })
                     };
-                    let create_100 = mut fn() {
-                      set_table(fn(t) { Table {start: t.start + t.count, count: 100, version: 0} })
+                    let create_1000 = mut fn() {
+                      set_store(fn(s) { Store {rows: build(s.next_id, 1000), next_id: s.next_id + 1000} })
+                    };
+                    let append_10 = mut fn() {
+                      set_store(fn(s) {
+                        Store {rows: s.rows.concat(build(s.next_id, 10)), next_id: s.next_id + 10}
+                      })
                     };
                     let update = mut fn() {
-                      set_table(fn(t) { Table {...t, version: t.version + 1} })
+                      set_store(fn(s) {
+                        Store {
+                          ...s,
+                          rows: s.rows.enumerate().map(fn(p) {
+                            match p {
+                              (i, row) => match i == 0 {
+                                true => Row {...row, label: row.label + " !!!"},
+                                false => row,
+                              },
+                            }
+                          }),
+                        }
+                      })
                     };
-                    let clear = mut fn() {
-                      set_table(fn(t) { Table {...t, start: t.start + t.count, count: 0} })
+                    let keep = mut fn() { set_store(fn(s) { s }) };
+                    let clear = mut fn() { set_store(fn(s) { Store {...s, rows: []} }) };
+                    let swap_rows = mut fn() {
+                      set_store(fn(s) { Store {...s, rows: swap(s.rows, 1, s.rows.len() - 2)} })
                     };
-                    let first = table.start + 1;
-                    let last = table.start + table.count;
-                    let version = table.version;
 
                     <div>
                       <button on:click={create_10}>create 10</button>
-                      <button on:click={create_100}>create 100</button>
+                      <button on:click={create_1000}>create 1000</button>
+                      <button on:click={append_10}>append 10</button>
                       <button on:click={update}>update</button>
                       <button on:click={clear}>clear</button>
+                      <button on:click={swap_rows}>swap</button>
+                      <button on:click={keep}>keep</button>
                       <table>
                         <tbody>
-                          {for id in first..=last key id {
-                            <tr class={match selected == id {true => "danger", false => ""}}>
-                              <td class="col-md-1">{id.to_string()}</td>
+                          {for row in store.rows key row.id {
+                            <tr class={match selected == row.id {true => "danger", false => ""}}>
+                              <td class="col-md-1">{row.id.to_string()}</td>
                               <td class="col-md-4">
-                                <a on:click={mut fn() { set_selected(fn(_) { id }) }}>
-                                  {label(id, version)}
+                                <a on:click={mut fn() { set_selected(fn(_) { row.id }) }}>
+                                  {row.label}
                                 </a>
                               </td>
+                              <td class="col-md-1">
+                                <a on:click={mut fn() {
+                                  set_store(fn(s) {
+                                    Store {...s, rows: s.rows.filter(fn(r) { r.id != row.id })}
+                                  })
+                                }}>
+                                  <span class="glyphicon glyphicon-remove" aria-hidden="true"></span>
+                                </a>
+                              </td>
+                              <td class="col-md-6"></td>
                             </tr>
                           }}
                         </tbody>
@@ -2667,53 +2711,171 @@ mod tests {
             "#},
             &[
                 ("create 10 rows", "button", 0),
-                ("update every 10th row", "button", 2),
-                ("select row 2", "a", 1),
-                ("create 100 rows", "button", 1),
-                ("update every 10th row", "button", 2),
-                ("select row 2", "a", 1),
-                ("clear", "button", 3),
+                ("replace 10 rows", "button", 0),
+                ("select 2nd row", "a", 2),
+                ("update 1st row", "button", 3),
+                ("set same store", "button", 6),
+                ("swap 2nd and 2nd-last", "button", 5),
+                ("remove 4th row", "a", 7),
+                ("append 10 rows", "button", 2),
+                ("clear", "button", 4),
+                ("create 1000 rows", "button", 1),
+                ("replace 1000 rows", "button", 1),
+                ("select 2nd row", "a", 2),
+                ("update 1st row", "button", 3),
+                ("set same store", "button", 6),
+                ("swap 2nd and 2nd-last", "button", 5),
+                ("remove 4th row", "a", 7),
+                ("append 10 rows", "button", 2),
+                ("clear", "button", 4),
             ],
             expect![[r#"
-                step                   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount                     627        41024       251         +323      +20528          +109          +45
-                create 10 rows           1670       109491       651        +1004      +65288          +321          +90
-                update every 10th row      63         3975        23           +0        +200            +0           +0
-                select row 2               41         2957        16           +0          +0            +0           +0
-                create 100 rows         15592      1017534      5779        +9346     +607360         +2983         +850
-                update every 10th row     289        14260        26           +0       +2120            +0           +0
-                select row 2               41         2957        19           +0          +0            +0           +0
-                clear                      68         4381        20       -10313     -664296         -3290         -940
+                step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
+                mount                     676       44632      278        +312     +20184      +107       +45
+                create 10 rows           3066      203811     1283       +1840    +120944      +609      +190
+                replace 10 rows          2988      197181     1230        +326     +19984      +113       +50
+                select 2nd row             50        3469       22          +5       +448        +1        +0
+                update 1st row            217       12649       74          +2       +128        +1        +0
+                set same store             29        1869       16          +0         +0        +0        +0
+                swap 2nd and 2nd-last     216       12013       73          +0         +0        +0        +0
+                remove 4th row            180       10453       60        -496     -30600      -168       -69
+                append 10 rows           3073      201725     1265       +1782    +116088      +591      +190
+                clear                      68        4389       16       -3391    -220832     -1122      -361
+                create 1000 rows       291010    19224435   118116     +178004  +11626512    +59000    +19000
+                replace 1000 rows      291079    19230861   118104      +32000   +1941504    +11000     +5000
+                select 2nd row             50        3469       35          +5     +17104        +1        +0
+                update 1st row           9123      471759      180          +0         +0        +0        +0
+                set same store             29        1869       16          +0         +0        +0        +0
+                swap 2nd and 2nd-last    9126      471373      180          +0         +0        +0        +0
+                remove 4th row           6117      350813      162      -32178   -1923008    -11059     -5019
+                append 10 rows           9020      542625     1355       +1780    +115600      +590      +190
+                clear                      68        4389       16     -179611  -11706816    -59532    -19171
 
-                computation            checked clean  marked  run  run unchanged
-                mount                              0       0   10              0
-                create 10 rows                     1       9   40              2
-                update every 10th row              4      20   16              3
-                select row 2                       9      22   13              9
-                create 100 rows                    0      20  310              0
-                update every 10th row              4     110  106              3
-                select row 2                      99     202  103             99
-                clear                              0     110    9              1
+                computation            checked_clean  created  disposed  marked  queued   run  run_unchanged
+                mount                              0        6         0       0       0     5              0
+                create 10 rows                     0       80         0       4       1    65              0
+                replace 10 rows                    0       80        80       4       1    64              0
+                select 2nd row                     9        0         0      22      10    14              9
+                update 1st row                     3        0         0      10       4     7              2
+                set same store                     0        0         0       0       0     0              0
+                swap 2nd and 2nd-last              0        0         0       4       1     4              0
+                remove 4th row                     0        0         8       4       1     5              0
+                append 10 rows                     0       80         0       4       1    64              0
+                clear                              0        0       152       4       1     4              0
+                create 1000 rows                   0     8000         0       4       1  6004              0
+                replace 1000 rows                  0     8000      8000       4       1  6004              0
+                select 2nd row                   999        0         0    2002    1000  1004            999
+                update 1st row                     3        0         0      10       4     7              2
+                set same store                     0        0         0       0       0     0              0
+                swap 2nd and 2nd-last              0        0         0       4       1     4              0
+                remove 4th row                     0        0         8       4       1     5              0
+                append 10 rows                     0       80         0       4       1    64              0
+                clear                              0        0      8072       4       1     4              0
 
-                dom                    attribute written  content written  element cleared  node cloned  node created  node inserted  node read  text written
-                mount                                  0                0                0            1            13             13          6             0
-                create 10 rows                        12               20                0           10             4             13         44             0
-                update every 10th row                  0                0                0            0             0              0          3             1
-                select row 2                           1                0                0            0             0              0          6             0
-                create 100 rows                      100              200                1          100             0            100        414             0
-                update every 10th row                  0                0                0            0             0              0         12            10
-                select row 2                           1                0                0            0             0              0          6             0
-                clear                                  0                0                1            0             0              0          4             0
+                dom_create             clone_node  create_comment  create_element  create_text_node
+                mount                           1               2              10                 7
+                create 10 rows                 10               0               8                 0
+                replace 10 rows                10               0               0                 0
+                select 2nd row                  0               0               0                 0
+                update 1st row                  0               0               0                 0
+                set same store                  0               0               0                 0
+                swap 2nd and 2nd-last           0               0               0                 0
+                remove 4th row                  0               0               0                 0
+                append 10 rows                 10               0               0                 0
+                clear                           0               0               0                 0
+                create 1000 rows             1000               0               0                 0
+                replace 1000 rows            1000               0               0                 0
+                select 2nd row                  0               0               0                 0
+                update 1st row                  0               0               0                 0
+                set same store                  0               0               0                 0
+                swap 2nd and 2nd-last           0               0               0                 0
+                remove 4th row                  0               0               0                 0
+                append 10 rows                 10               0               0                 0
+                clear                           0               0               0                 0
 
-                effect                 queued  skipped dead
-                mount                       0             0
-                create 10 rows              1             0
-                update every 10th row      11             0
-                select row 2               10             0
-                create 100 rows            11            10
-                update every 10th row     101             0
-                select row 2              100             0
-                clear                     101           100
+                dom_read               first_child  next_sibling  parent_node
+                mount                            2             7            0
+                create 10 rows                  52            20            2
+                replace 10 rows                 52            30            2
+                select 2nd row                   0             0            6
+                update 1st row                   3            21            2
+                set same store                   0             0            2
+                swap 2nd and 2nd-last            2            23            2
+                remove 4th row                   2            20            6
+                append 10 rows                  52            39            2
+                clear                            2             0            2
+                create 1000 rows              5002          2000            2
+                replace 1000 rows             5002          3000            2
+                select 2nd row                   0             0            6
+                update 1st row                   3          2001            2
+                set same store                   0             0            2
+                swap 2nd and 2nd-last            2          2003            2
+                remove 4th row                   2          2000            6
+                append 10 rows                  52          2019            2
+                clear                            2             0            2
+
+                dom_write              append_child  data  insert_before  remove_child  set_attr  text_content
+                mount                            16     0              3             0         0             0
+                create 10 rows                    7     0             10             0        16            20
+                replace 10 rows                   0     0             10             0        10            21
+                select 2nd row                    0     0              0             0         1             0
+                update 1st row                    0     1              0             0         0             0
+                set same store                    0     0              0             0         0             0
+                swap 2nd and 2nd-last             0     0              2             0         0             0
+                remove 4th row                    0     0              0             1         0             0
+                append 10 rows                    0     0             10             0        10            20
+                clear                             0     0              0             0         0             1
+                create 1000 rows                  0     0           1000             0      1000          2000
+                replace 1000 rows                 0     0           1000             0      1000          2001
+                select 2nd row                    0     0              0             0         1             0
+                update 1st row                    0     1              0             0         0             0
+                set same store                    0     0              0             0         0             0
+                swap 2nd and 2nd-last             0     0              2             0         0             0
+                remove 4th row                    0     0              0             1         0             0
+                append 10 rows                    0     0             10             0        10            20
+                clear                             0     0              0             0         0             1
+
+                loop                   item_created  item_disposed  item_reused
+                mount                             0              0            0
+                create 10 rows                   10              0            0
+                replace 10 rows                  10             10            0
+                select 2nd row                    0              0            0
+                update 1st row                    0              0           10
+                set same store                    0              0            0
+                swap 2nd and 2nd-last             0              0           10
+                remove 4th row                    0              1            9
+                append 10 rows                   10              0            9
+                clear                             0             19            0
+                create 1000 rows               1000              0            0
+                replace 1000 rows              1000           1000            0
+                select 2nd row                    0              0            0
+                update 1st row                    0              0         1000
+                set same store                    0              0            0
+                swap 2nd and 2nd-last             0              0         1000
+                remove 4th row                    0              1          999
+                append 10 rows                   10              0          999
+                clear                             0           1009            0
+
+                observers              added  compacted  dead_visited
+                mount                      7          0             0
+                create 10 rows            90          0             0
+                replace 10 rows           90         50             0
+                select 2nd row             0          0            10
+                update 1st row             0          0             0
+                set same store             0          0             0
+                swap 2nd and 2nd-last      0          0             0
+                remove 4th row             0          6             0
+                append 10 rows            90          0             0
+                clear                      0         99             0
+                create 1000 rows        9000          0             0
+                replace 1000 rows       9000       5000             0
+                select 2nd row             0          0          1000
+                update 1st row             0          0             0
+                set same store             0          0             0
+                swap 2nd and 2nd-last      0          0             0
+                remove 4th row             0          6             0
+                append 10 rows            90          0             0
+                clear                      0       5054             0
             "#]],
         );
     }
@@ -2742,21 +2904,29 @@ mod tests {
             "#},
             &[("bump", "button", 0)],
             expect![[r#"
-                step   allocs  alloc bytes  reallocs  live allocs  live bytes  live objects  live arrays
-                mount    6095       450323      3567        +3279     +240008         +1127         +207
-                bump      143         7317        33           +5       +2600            +2           +0
+                step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
+                mount   6095      450323     3569       +3279    +240104     +1127      +207
+                bump     144        7661       32          +5      +2712        +2        +0
 
-                computation  marked  run
-                mount             0  102
-                bump            102  102
+                computation  created  marked  queued  run
+                mount            102       0       0  102
+                bump               0     102     100  102
 
-                dom    attribute written  content written  node cloned  node created  node inserted  node read  text written
-                mount                  1              200          101             9            108        302             0
-                bump                   0                0            0             0              0        102           100
+                dom_create  clone_node  create_comment  create_element  create_text_node
+                mount              101               2               6                 1
+                bump                 0               0               0                 0
 
-                effect  queued
-                mount        0
-                bump       100
+                dom_read  first_child  next_sibling  parent_node
+                mount             201           101            0
+                bump              100             0            2
+
+                dom_write  append_child  data  insert_before  set_attr  text_content
+                mount                 5     0            103         1           200
+                bump                  0   100              0         0             0
+
+                observers  added
+                mount        102
+                bump           0
             "#]],
         );
     }

@@ -15,24 +15,24 @@ class Node {
 
   // flowlint-next-line unsafe-getters-setters:off
   get parentNode() /*: Node | null */ {
-    countHook("dom node read");
+    countHook("dom_read parent_node");
     return this._parent;
   }
 
   // flowlint-next-line unsafe-getters-setters:off
   get nextSibling() /*: Node | null */ {
-    countHook("dom node read");
+    countHook("dom_read next_sibling");
     return this._next;
   }
 
   // flowlint-next-line unsafe-getters-setters:off
   get firstChild() /*: Node | null */ {
-    countHook("dom node read");
+    countHook("dom_read first_child");
     return this._first;
   }
 
   cloneNode(deep /*: boolean */) /*: Node */ {
-    countHook("dom node cloned");
+    countHook("dom_create clone_node");
     return this._clone(deep);
   }
 
@@ -41,12 +41,12 @@ class Node {
   }
 
   insertBefore(node /*: Node */, before /*: Node | null */) /*: Node */ {
-    countHook("dom node inserted");
+    countHook("dom_write insert_before");
     return this._insert(node, before);
   }
 
   removeChild(child /*: Node */) /*: Node */ {
-    countHook("dom node removed");
+    countHook("dom_write remove_child");
     return this._remove(child);
   }
 
@@ -85,13 +85,13 @@ class Text extends Node {
 
   // flowlint-next-line unsafe-getters-setters:off
   get data() /*: string */ {
-    countHook("dom node read");
+    countHook("dom_read data");
     return this._data;
   }
 
   // flowlint-next-line unsafe-getters-setters:off
   set data(data /*: string */) /*: void */ {
-    countHook("dom text written");
+    countHook("dom_write data");
     this._data = data;
   }
 
@@ -121,7 +121,7 @@ class Element extends Node {
   }
 
   appendChild(node /*: Node */) /*: Node */ {
-    countHook("dom node inserted");
+    countHook("dom_write append_child");
     return this._insert(node, null);
   }
 
@@ -134,20 +134,20 @@ class Element extends Node {
 
   // flowlint-next-line unsafe-getters-setters:off
   set textContent(text /*: string */) /*: void */ {
-    countHook(text === "" ? "dom element cleared" : "dom content written");
+    countHook("dom_write text_content");
     while (this._first) this._remove(this._first);
     if (text !== "") this._insert(new Text(text), null);
   }
 
   setAttribute(name /*: string */, value /*: string */) /*: void */ {
-    countHook("dom attribute written");
+    countHook("dom_write set_attr");
     const attributes = this.attributes ?? new Map();
     attributes.set(name, value);
     this.attributes = attributes;
   }
 
   toggleAttribute(name /*: string */, force /*: boolean */) /*: boolean */ {
-    countHook("dom attribute written");
+    countHook("dom_write toggle_attr");
     if (force) {
       const attributes = this.attributes ?? new Map();
       attributes.set(name, "");
@@ -171,15 +171,15 @@ class Element extends Node {
 const document = {
   head: new Element("head"),
   createTextNode: (data /*: string */) /*: Text */ => {
-    countHook("dom node created");
+    countHook("dom_create create_text_node");
     return new Text(data);
   },
   createComment: (data /*: string */) /*: Comment */ => {
-    countHook("dom node created");
+    countHook("dom_create create_comment");
     return new Comment();
   },
   createElement: (tag /*: string */) /*: Element */ => {
-    countHook("dom node created");
+    countHook("dom_create create_element");
     return new Element(tag);
   },
 };
