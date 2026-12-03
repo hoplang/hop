@@ -387,8 +387,10 @@ function loop/*:: <T extends Value> */(
     const next /*: typeof items */ = new Map();
     const html /*: Array<Html> */ = [];
     const keyOf = key ? read(key) : null;
-    read(array).forEach((value, index) => {
-      const id = keyOf ? keyOf(value) : index;
+    const values = read(array);
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i];
+      const id = keyOf ? keyOf(value) : i;
       let item = items.get(id)?.shift();
       if (item) {
         COUNT("loop item_reused");
@@ -403,7 +405,7 @@ function loop/*:: <T extends Value> */(
       if (same) same.push(item);
       else next.set(id, [item]);
       html.push(item.result);
-    });
+    }
     for (const rest of items.values()) {
       for (let i = 0; i < rest.length; i++) {
         COUNT("loop item_disposed");

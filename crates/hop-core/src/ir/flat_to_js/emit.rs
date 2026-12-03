@@ -2731,25 +2731,25 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     676       44632      278        +312     +20184      +107       +45
-                create 10 rows           3066      203811     1283       +1840    +120944      +609      +190
-                replace 10 rows          2988      197181     1230        +326     +19984      +113       +50
+                mount                     666       44000      278        +310     +20064      +106       +45
+                create 10 rows           3059      203379     1283       +1840    +120944      +609      +190
+                replace 10 rows          2981      196749     1230        +326     +19984      +113       +50
                 select 2nd row             50        3469       22          +5       +448        +1        +0
-                update 1st row            217       12649       74          +2       +128        +1        +0
+                update 1st row            213       12417       74          +4       +248        +2        +0
                 set same store             29        1869       16          +0         +0        +0        +0
-                swap 2nd and 2nd-last     216       12013       73          +0         +0        +0        +0
-                remove 4th row            180       10453       60        -496     -30600      -168       -69
-                append 10 rows           3073      201725     1265       +1782    +116088      +591      +190
-                clear                      68        4389       16       -3391    -220832     -1122      -361
-                create 1000 rows       291010    19224435   118116     +178004  +11626512    +59000    +19000
-                replace 1000 rows      291079    19230861   118104      +32000   +1941504    +11000     +5000
+                swap 2nd and 2nd-last     209       11581       73          +0         +0        +0        +0
+                remove 4th row            173       10021       60        -496     -30600      -168       -69
+                append 10 rows           3066      201293     1265       +1782    +116088      +591      +190
+                clear                      61        3957       16       -3391    -220832     -1122      -361
+                create 1000 rows       291003    19224003   118116     +178004  +11626512    +59000    +19000
+                replace 1000 rows      291072    19230429   118104      +32000   +1941504    +11000     +5000
                 select 2nd row             50        3469       35          +5     +17104        +1        +0
-                update 1st row           9123      471759      180          +0         +0        +0        +0
+                update 1st row           9116      471327      180          +0         +0        +0        +0
                 set same store             29        1869       16          +0         +0        +0        +0
-                swap 2nd and 2nd-last    9126      471373      180          +0         +0        +0        +0
-                remove 4th row           6117      350813      162      -32178   -1923008    -11059     -5019
-                append 10 rows           9020      542625     1355       +1780    +115600      +590      +190
-                clear                      68        4389       16     -179611  -11706816    -59532    -19171
+                swap 2nd and 2nd-last    9119      470941      180          +0         +0        +0        +0
+                remove 4th row           6110      350381      162      -32178   -1923008    -11059     -5019
+                append 10 rows           9013      542193     1355       +1780    +115600      +590      +190
+                clear                      61        3957       16     -179611  -11706816    -59532    -19171
 
                 computation            checked_clean  created  disposed  marked  queued   run  run_unchanged
                 mount                              0        6         0       0       0     5              0
