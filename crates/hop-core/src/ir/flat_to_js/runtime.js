@@ -79,15 +79,16 @@ interface Observer extends Observable<unknown> {
 export type Scope = {
   readonly parent: Scope | null,
   readonly children: Set<Scope>,
-  readonly nodes: Array<Observer>,
+  readonly computations: Array<Observer>,
 };
 type Key = string | number;
 type PureValue = Value | Html;
 type ReactiveValue = Tracked<Value> | Html;
-export opaque type Arm<out R extends ReactiveValue> = Readonly<[number, (data: Tracked<any>) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
+type Inputs<D extends ReadonlyArray<Value>> = { readonly [K in keyof D]: Tracked<D[K]> };
+export opaque type Arm<out R extends ReactiveValue> = Readonly<[number, (inputs: any) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
 export type Fn<in P extends ReadonlyArray<PureValue>, out R extends PureValue> = (...args: P) => R;
 export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R extends ReactiveValue> = Readonly<
-  [number, (captures: Tracked<any>, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
+  [number, (captures: any, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
 export type Mounted = { unmount(): void, readonly root: Scope };
@@ -145,7 +146,7 @@ class Computation/*:: <T> */ {
     this.sources = sources;
     this.fn = fn;
     this.effect = effect;
-    currentScope.nodes.push(this);
+    currentScope.computations.push(this);
     COUNT("computation created");
     for (let i = 0; i < sources.length; i++) {
       COUNT("observers added");
@@ -242,30 +243,30 @@ function flush() /*: void */ {
   }
 }
 
-function enter(parent /*: Scope | null */) /*: Scope */ {
-  ASSERT(parent !== null, "a region is entered outside a scope");
-  const own /*: Scope */ = { parent, children: new Set(), nodes: [] };
-  parent.children.add(own);
-  return own;
+function childScope(parent /*: Scope | null */) /*: Scope */ {
+  ASSERT(parent !== null, "a child scope is made outside a scope");
+  const scope /*: Scope */ = { parent, children: new Set(), computations: [] };
+  parent.children.add(scope);
+  return scope;
 }
 
-function within/*:: <T> */(own /*: Scope */, fn /*: () => T */) /*: T */ {
+function within/*:: <T> */(scope /*: Scope */, fn /*: () => T */) /*: T */ {
   const outerScope = currentScope;
-  currentScope = own;
+  currentScope = scope;
   const result = fn();
   currentScope = outerScope;
   return result;
 }
 
-function dispose(own /*: Scope */) /*: void */ {
-  own.parent?.children.delete(own);
-  own.children.forEach(dispose);
-  const nodes = own.nodes;
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
+function dispose(scope /*: Scope */) /*: void */ {
+  scope.parent?.children.delete(scope);
+  scope.children.forEach(dispose);
+  const computations = scope.computations;
+  for (let i = 0; i < computations.length; i++) {
+    const computation = computations[i];
     COUNT("computation disposed");
-    node.state = DEAD;
-    const sources = node.sources;
+    computation.state = DEAD;
+    const sources = computation.sources;
     for (let j = 0; j < sources.length; j++) {
       const source = sources[j];
       source.deadObserverCount++;
@@ -293,13 +294,13 @@ function constant/*:: <T> */(value /*: T */) /*: Tracked<T> */ {
   return signal(value);
 }
 
-function arm/*:: <D extends ReadonlyArray<Value>, R extends ReactiveValue> */(index /*: number */, make /*: (data: Tracked<D>) => R */, data /*: D */) /*: Arm<R> */ {
-  return [index, make, data];
+function arm/*:: <const D extends ReadonlyArray<Value>, R extends ReactiveValue> */(index /*: number */, fn /*: (inputs: Inputs<D>) => R */, data /*: D */) /*: Arm<R> */ {
+  return [index, fn, data];
 }
 
 function match(sources /*: ReadonlyArray<Tracked<unknown>> */, select /*: () => Arm<Html> */) /*: Region */ {
   const region = new Region();
-  keep(sources, select, (make, data) => make(data), (html) => setRegion(region, html));
+  branch(sources, select, (fn, inputs) => fn(inputs), (html) => setRegion(region, html));
   return region;
 }
 
@@ -307,35 +308,35 @@ function matchValue/*:: <V extends Value> */(
   sources /*: ReadonlyArray<Tracked<unknown>> */,
   select /*: () => Arm<Tracked<V>> */,
 ) /*: Tracked<V> */ {
-  return keepValue(sources, select, (make, data) => make(data));
+  return branchValue(sources, select, (fn, inputs) => fn(inputs));
 }
 
-function render/*:: <P extends ReadonlyArray<ReactiveValue>> */(
+function apply/*:: <P extends ReadonlyArray<ReactiveValue>> */(
   closure /*: Tracked<RenderFn<P, Html>> */,
   ...args /*: P */
 ) /*: Region */ {
   const region = new Region();
-  keep([closure], () => read(closure), (fn, captures) => fn(captures, ...args), (html) => setRegion(region, html));
+  branch([closure], () => read(closure), (fn, captures) => fn(captures, ...args), (html) => setRegion(region, html));
   return region;
 }
 
-function renderValue/*:: <P extends ReadonlyArray<ReactiveValue>, V extends Value> */(
+function applyValue/*:: <P extends ReadonlyArray<ReactiveValue>, V extends Value> */(
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
 ) /*: Tracked<V> */ {
-  return keepValue([closure], () => read(closure), (fn, captures) => fn(captures, ...args));
+  return branchValue([closure], () => read(closure), (fn, captures) => fn(captures, ...args));
 }
 
-function keepValue/*:: <K, D, V> */(
+function branchValue/*:: <F, V> */(
   sources /*: ReadonlyArray<Tracked<unknown>> */,
-  select /*: () => Readonly<[number, K, D]> */,
-  make /*: (key: K, data: Tracked<D>) => Tracked<V> */,
+  select /*: () => Readonly<[number, F, ReadonlyArray<Value>]> */,
+  make /*: (fn: F, inputs: ReadonlyArray<Tracked<Value>>) => Tracked<V> */,
 ) /*: Tracked<V> */ {
   const followed /*: Array<Observable<unknown>> */ = [];
-  const kept /*: Computation<Tracked<V>> */ = keep(sources, select, make, (result) => {
+  const chosen /*: Computation<Tracked<V>> */ = branch(sources, select, make, (result) => {
     if (followed.length === 0 || result === followed[1]) return;
-    ASSERT(kept.observers.length === 1, "keep has an observer other than its follower");
-    const follower = kept.observers[0];
+    ASSERT(chosen.observers.length === 1, "a branch has an observer other than its follower");
+    const follower = chosen.observers[0];
     const observers = followed[1].observers;
     const index = observers.indexOf(follower);
     ASSERT(index >= 0, "a follower is missing from the observers of what it follows");
@@ -344,32 +345,33 @@ function keepValue/*:: <K, D, V> */(
     followed[1] = result;
     result.observers.push(follower);
   });
-  followed.push(kept, kept.value);
-  return new Computation(followed, () => read(read(kept)), false);
+  followed.push(chosen, chosen.value);
+  return new Computation(followed, () => read(read(chosen)), false);
 }
 
-function keep/*:: <K, D, R> */(
+function branch/*:: <F, R> */(
   sources /*: ReadonlyArray<Tracked<unknown>> */,
-  select /*: () => Readonly<[number, K, D]> */,
-  make /*: (key: K, data: Tracked<D>) => R */,
+  select /*: () => Readonly<[number, F, ReadonlyArray<Value>]> */,
+  make /*: (fn: F, inputs: ReadonlyArray<Tracked<Value>>) => R */,
   made /*: (result: R) => void */,
 ) /*: Computation<R> */ {
   const parent = currentScope;
-  let live /*: { readonly id: number, readonly data: Signal<D>, readonly scope: Scope, readonly result: R } | null */ = null;
+  let live /*: { readonly id: number, readonly inputs: ReadonlyArray<Signal<Value>>, readonly scope: Scope, readonly result: R } | null */ = null;
   return effect(sources, () => {
     const selected = select();
     const id = selected[0];
-    const value = selected[2];
+    const values = selected[2];
     if (live && id === live.id) {
-      const { data, result } = live;
-      write(data, value);
+      const { inputs, result } = live;
+      for (let i = 0; i < inputs.length; i++) write(inputs[i], values[i]);
       return result;
     }
     if (live) dispose(live.scope);
-    const data = signal(value);
-    const own = enter(parent);
-    const result = within(own, () => make(selected[1], data));
-    live = { id, data, scope: own, result };
+    const inputs /*: Array<Signal<Value>> */ = [];
+    for (let i = 0; i < values.length; i++) inputs.push(signal(values[i]));
+    const scope = childScope(parent);
+    const result = within(scope, () => make(selected[1], inputs));
+    live = { id, inputs, scope, result };
     made(result);
     return result;
   });
@@ -397,9 +399,9 @@ function loop/*:: <T extends Value> */(
         write(item.value, value);
       } else {
         COUNT("loop item_created");
-        const own = signal(value);
-        const scope = enter(parent);
-        item = { value: own, scope, result: within(scope, () => body(own)) };
+        const tracked = signal(value);
+        const scope = childScope(parent);
+        item = { value: tracked, scope, result: within(scope, () => body(tracked)) };
       }
       const same = next.get(id);
       if (same) same.push(item);
@@ -418,9 +420,9 @@ function loop/*:: <T extends Value> */(
   return region;
 }
 
-function renderClosure/*:: <C extends ReadonlyArray<Value>, P extends ReadonlyArray<ReactiveValue>, R extends ReactiveValue> */(
+function renderFn/*:: <const C extends ReadonlyArray<Value>, P extends ReadonlyArray<ReactiveValue>, R extends ReactiveValue> */(
   lambda /*: number */,
-  fn /*: (captures: Tracked<C>, ...args: P) => R */,
+  fn /*: (captures: Inputs<C>, ...args: P) => R */,
   captures /*: C */,
 ) /*: RenderFn<P, R> */ {
   return [lambda, fn, captures];
@@ -461,20 +463,20 @@ function buildElement(shape /*: ElementShape */) /*: DomElement */ {
   return node;
 }
 
-function child/*:: <T> */(node /*: DomNode */, kind /*: Class<T> */) /*: T */ {
+function firstChild/*:: <T> */(node /*: DomNode */, kind /*: Class<T> */) /*: T */ {
   const found = node.firstChild;
   ASSERT(found instanceof kind, "a clone has the shape of its template");
   return found;
 }
 
-function next/*:: <T> */(node /*: DomNode */, kind /*: Class<T> */) /*: T */ {
+function nextSibling/*:: <T> */(node /*: DomNode */, kind /*: Class<T> */) /*: T */ {
   const found = node.nextSibling;
   ASSERT(found instanceof kind, "a clone has the shape of its template");
   return found;
 }
 
-function click(node /*: DomElement */, onClick /*: Tracked<Fn<[], Unit>> | Fn<[], Unit> */) /*: void */ {
-  node[clickHandler] = onClick;
+function onClick(node /*: DomElement */, handler /*: Tracked<Fn<[], Unit>> | Fn<[], Unit> */) /*: void */ {
+  node[clickHandler] = handler;
 }
 
 function show(html /*: Tracked<Html> */) /*: Region */ {
@@ -487,7 +489,7 @@ function text(data /*: string */) /*: DomText */ {
   return document.createTextNode(data);
 }
 
-function setContent(node /*: DomElement */, data /*: string */) /*: void */ {
+function setText(node /*: DomElement */, data /*: string */) /*: void */ {
   const child = node.firstChild;
   if (child instanceof Text) child.data = data;
   else node.textContent = data;
@@ -607,9 +609,9 @@ function lis(positions /*: Array<number> */) /*: Array<boolean> */ {
   return stay;
 }
 
-function range(from /*: number */, to /*: number */) /*: Array<number> */ {
+function arrayFromRange(from /*: number */, until /*: number */) /*: Array<number> */ {
   const out /*: Array<number> */ = [];
-  for (let i = from; i <= to; i++) out.push(i);
+  for (let i = from; i < until; i++) out.push(i);
   return out;
 }
 
@@ -632,23 +634,23 @@ function unreachable(value /*: empty */) /*: empty */ {
 }
 
 function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted */ {
-  const root /*: Scope */ = { parent: null, children: new Set(), nodes: [] };
+  const root /*: Scope */ = { parent: null, children: new Set(), computations: [] };
   const result = within(root, entry);
   const region = new Region();
   region.html = result;
   put(container, region, null);
-  const onClick = (event /*: DomEvent */) => {
+  const listener = (event /*: DomEvent */) => {
     ASSERT(event.target instanceof Node, "a click has no target node");
     dispatchClick(container, event.target);
   };
-  container.addEventListener("click", onClick);
+  container.addEventListener("click", listener);
   let mounted = true;
   return {
     unmount() {
       ASSERT(mounted, "an island is unmounted twice");
       mounted = false;
       dispose(root);
-      container.removeEventListener("click", onClick);
+      container.removeEventListener("click", listener);
       const { start, end } = markersOf(region);
       for (let node /*: DomNode | null */ = start; node !== null; ) {
         const next /*: DomNode | null */ = node === end ? null : node.nextSibling;
@@ -680,24 +682,24 @@ const $ = {
   arm,
   match,
   matchValue,
-  render,
-  renderValue,
+  apply,
+  applyValue,
   loop,
-  renderClosure,
+  renderFn,
   cell,
   template,
-  child,
-  next,
+  firstChild,
+  nextSibling,
   Element,
   Text,
   Comment,
-  click,
+  onClick,
   fill,
   insert,
   show,
   text,
-  setContent,
-  range,
+  setText,
+  arrayFromRange,
   arrayGet,
   floatToInt,
   isMultipleOf,

@@ -171,7 +171,7 @@ impl<'a> Builder<'a> {
         }
         if let Some(handler) = element.on_click {
             let node = self.name(index);
-            self.fills.push(format!("$.click({node}, {handler});"));
+            self.fills.push(format!("$.onClick({node}, {handler});"));
         }
         let Some(children) = element.children else {
             return;
@@ -191,7 +191,7 @@ impl<'a> Builder<'a> {
         {
             let node = self.name(index);
             match analysis.reactivity.is_tracked(*string) {
-                true => self.sink(*string, |data| format!("$.setContent({node}, {data})")),
+                true => self.sink(*string, |data| format!("$.setText({node}, {data})")),
                 false => {
                     let data = read(analysis, *string);
                     self.fills.push(format!("{node}.textContent = {data};"));
@@ -262,8 +262,8 @@ impl<'a> Builder<'a> {
             .position(|sibling| *sibling == index)
             .expect("a node is a child of its parent");
         let (from, step) = match position {
-            0 => (parent, "child"),
-            _ => (siblings[position - 1], "next"),
+            0 => (parent, "firstChild"),
+            _ => (siblings[position - 1], "nextSibling"),
         };
         self.walk(out, from, walked);
         let node = &self.nodes[index];

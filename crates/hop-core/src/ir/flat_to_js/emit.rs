@@ -58,23 +58,20 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
         if lambda.modifier != IrModifier::Render {
             continue;
         }
-        let captures = types::captures(&lambda.captures);
+        let names = join(lambda.captures.iter().map(|capture| capture.var), ", ");
+        let captures = join(
+            (lambda.captures.iter()).map(|capture| types::value(&capture.typ, true)),
+            ", ",
+        );
         let parameters: String = (lambda.parameters.iter())
             .map(|p| format!(", {} /*: {} */", p.var, types::value(&p.typ, true)))
             .collect();
         out.line(format!(
-            "function {}(captures /*: Tracked<{captures}> */{parameters}) /*: {} */ {{",
+            "function {}([{names}] /*: Readonly<[{captures}]> */{parameters}) /*: {} */ {{",
             lambda.id,
             types::value(&lambda.return_type, true)
         ));
         out.nest(|out| {
-            for (index, capture) in lambda.captures.iter().enumerate() {
-                let typ = types::value(&capture.typ, true);
-                out.line(format!(
-                    "const {} /*: {typ} */ = $.memo([captures], () => $.read(captures)[{index}]);",
-                    capture.var
-                ));
-            }
             write_block(out, program, &analysis, &lambda.body, true, "return");
         });
         out.line("}");
@@ -250,7 +247,7 @@ fn write_binding(
         }
         FlatOp::Lambda(id, captures) if analysis.types.is_render_closure(var) => {
             let captures = join(captures.iter().map(|c| read(analysis, *c)), ", ");
-            let code = format!("$.renderClosure({}, {id}, [{captures}])", id.index());
+            let code = format!("$.renderFn({}, {id}, [{captures}])", id.index());
             out.line(format!("const {binder} = {};", lift(code)));
         }
         FlatOp::Lambda(id, captures) => {
@@ -291,9 +288,9 @@ fn write_binding(
             let args: String = (args.iter())
                 .map(|arg| format!(", {}", tracked(analysis, *arg)))
                 .collect();
-            let render = if html { "$.render" } else { "$.renderValue" };
+            let apply = if html { "$.apply" } else { "$.applyValue" };
             let closure = tracked(analysis, *closure);
-            out.line(format!("const {binder} = {render}({closure}{args});"));
+            out.line(format!("const {binder} = {apply}({closure}{args});"));
         }
         FlatOp::Apply(closure, args) => {
             let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
@@ -455,20 +452,15 @@ fn write_match(
         (arm.pattern).for_each_binding(&mut |binder| binds.push(binder.clone()));
         match tracked_arms {
             true => {
-                let tuple = join(binds.iter().map(|binder| types::data(&binder.typ)), ", ");
+                let names = join(binds.iter().map(|binder| binder.var), ", ");
+                let tuple = join(
+                    (binds.iter()).map(|binder| format!("Tracked<{}>", types::data(&binder.typ))),
+                    ", ",
+                );
                 out.line(format!(
-                    "const {var}a{index} = (b /*: Tracked<[{tuple}]> */) /*: {result} */ => {{"
+                    "const {var}a{index} = ([{names}] /*: Readonly<[{tuple}]> */) /*: {result} */ => {{"
                 ));
-                out.nest(|out| {
-                    for (position, binder) in binds.iter().enumerate() {
-                        out.line(format!(
-                            "const {} /*: Tracked<{}> */ = $.memo([b], () => $.read(b)[{position}]);",
-                            binder.var,
-                            types::data(&binder.typ)
-                        ));
-                    }
-                    write_block(out, program, analysis, &arm.body, true, "return");
-                });
+                out.nest(|out| write_block(out, program, analysis, &arm.body, true, "return"));
             }
             false => {
                 let parameters = (binds.iter())
@@ -786,8 +778,10 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         IrDataOp::Equals(_, a, b) => format!("({} === {})", r(a), r(b)),
         IrDataOp::LessThan(_, a, b) => format!("({} < {})", r(a), r(b)),
         IrDataOp::LessThanOrEqual(_, a, b) => format!("({} <= {})", r(a), r(b)),
-        IrDataOp::ArrayFromRange(a, b) => format!("$.range({}, {} - 1)", r(a), r(b)),
-        IrDataOp::ArrayFromRangeInclusive(a, b) => format!("$.range({}, {})", r(a), r(b)),
+        IrDataOp::ArrayFromRange(a, b) => format!("$.arrayFromRange({}, {})", r(a), r(b)),
+        IrDataOp::ArrayFromRangeInclusive(a, b) => {
+            format!("$.arrayFromRange({}, {} + 1)", r(a), r(b))
+        }
         IrDataOp::NumericNegation(NumericType::Int, a) => format!("((-{}) | 0)", r(a)),
         IrDataOp::NumericNegation(NumericType::Float, a) => format!("(-{})", r(a)),
         IrDataOp::BoolNegation(a) => format!("(!{})", r(a)),
@@ -1178,7 +1172,7 @@ mod tests {
                 const t0 /*: () => DomElement */ = $.template(["p", [], []]);
                 function f0(v0 /*: Tracked<string> */) /*: Html */ {
                   const v2 /*: DomElement */ = t0();
-                  $.effect([v0], () => { $.setContent(v2, $.read(v0)); });
+                  $.effect([v0], () => { $.setText(v2, $.read(v0)); });
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
@@ -1416,8 +1410,8 @@ mod tests {
                   const v8 /*: string */ = "about ";
                   const v9 /*: () => string */ = () => ("" + v8 + $.read(v1));
                   const v14 /*: DomElement */ = t0();
-                  const v11 /*: DomElement */ = $.child(v14, $.Element);
-                  const v12 /*: DomText */ = $.next(v11, $.Text);
+                  const v11 /*: DomElement */ = $.firstChild(v14, $.Element);
+                  const v12 /*: DomText */ = $.nextSibling(v11, $.Text);
                   $.effect([v0], (last /*: string | void */) => {
                     const next = v4();
                     if (next !== last) v14.setAttribute("class", next);
@@ -1430,7 +1424,7 @@ mod tests {
                   });
                   $.effect([v1], (last /*: string | void */) => {
                     const next = v9();
-                    if (next !== last) $.setContent(v11, next);
+                    if (next !== last) $.setText(v11, next);
                     return next;
                   });
                   $.effect([v1], (last /*: string | void */) => {
@@ -1509,12 +1503,11 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 function f0(v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
-                  const v4a0 = (b /*: Tracked<[RenderFn<[], Tracked<number>>]> */) /*: Tracked<number> */ => {
-                    const v1 /*: Tracked<RenderFn<[], Tracked<number>>> */ = $.memo([b], () => $.read(b)[0]);
-                    const v2 /*: Tracked<number> */ = $.renderValue(v1);
+                  const v4a0 = ([v1] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
+                    const v2 /*: Tracked<number> */ = $.applyValue(v1);
                     return v2;
                   };
-                  const v4a1 = (b /*: Tracked<[]> */) /*: Tracked<number> */ => {
+                  const v4a1 = ([] /*: Readonly<[]> */) /*: Tracked<number> */ => {
                     const v3 /*: number */ = 0;
                     return $.constant(v3);
                   };
@@ -1530,12 +1523,12 @@ mod tests {
                   $.effect([v5], () => { v6.data = $.read(v5); });
                   return v6;
                 }
-                function l0(captures /*: Tracked<[]> */) /*: Tracked<number> */ {
+                function l0([] /*: Readonly<[]> */) /*: Tracked<number> */ {
                   const v7 /*: number */ = 1;
                   return $.constant(v7);
                 }
                 function entry(args /*: {} */) /*: Html */ {
-                  const v8 /*: RenderFn<[], Tracked<number>> */ = $.renderClosure(0, l0, []);
+                  const v8 /*: RenderFn<[], Tracked<number>> */ = $.renderFn(0, l0, []);
                   const v9 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v8});
                   const v10 /*: Html */ = f0($.constant(v9));
                   return v10;
@@ -1773,7 +1766,7 @@ mod tests {
                   const v7 /*: string */ = String(v6);
                   const v16 /*: Html */ = $.loop(v3, null, (v13) => {
                     const v15 /*: DomElement */ = t1();
-                    $.effect([v13], () => { $.setContent(v15, $.read(v13)); });
+                    $.effect([v13], () => { $.setText(v15, $.read(v13)); });
                     return v15;
                   });
                   const v18 /*: Fn<[], Readonly<[]>> */ = () /*: Readonly<[]> */ => {
@@ -1781,20 +1774,20 @@ mod tests {
                     return v17;
                   };
                   const v22 /*: DomElement */ = t0();
-                  const v5 /*: DomElement */ = $.child(v22, $.Element);
-                  const v12 /*: DomElement */ = $.next(v5, $.Element);
-                  const v8 /*: DomText */ = $.child(v12, $.Text);
-                  const v10 /*: DomText */ = $.next(v8, $.Text);
-                  const v9 /*: DomText */ = $.next(v10, $.Text);
-                  const v22n7 /*: DomComment */ = $.next(v12, $.Comment);
-                  const v22n8 /*: DomComment */ = $.next(v22n7, $.Comment);
-                  const v20 /*: DomElement */ = $.next(v22n8, $.Element);
+                  const v5 /*: DomElement */ = $.firstChild(v22, $.Element);
+                  const v12 /*: DomElement */ = $.nextSibling(v5, $.Element);
+                  const v8 /*: DomText */ = $.firstChild(v12, $.Text);
+                  const v10 /*: DomText */ = $.nextSibling(v8, $.Text);
+                  const v9 /*: DomText */ = $.nextSibling(v10, $.Text);
+                  const v22n7 /*: DomComment */ = $.nextSibling(v12, $.Comment);
+                  const v22n8 /*: DomComment */ = $.nextSibling(v22n7, $.Comment);
+                  const v20 /*: DomElement */ = $.nextSibling(v22n8, $.Element);
                   $.effect([v0], () => { v22.setAttribute("title", $.read(v0)); });
                   $.effect([v1], () => { v22.toggleAttribute("hidden", $.read(v1)); });
                   v8.data = v7;
                   $.effect([v2], () => { v9.data = $.read(v2); });
                   $.insert(v22, v22n7, v22n8, v16);
-                  $.click(v20, v18);
+                  $.onClick(v20, v18);
                   return v22;
                 }
                 function entry(args /*: { "title": string, "hidden": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
@@ -1984,10 +1977,10 @@ mod tests {
                     return v10;
                   })($.read(v1)));
                   const v13 /*: DomElement */ = t0();
-                  $.click(v13, v12);
+                  $.onClick(v13, v12);
                   $.effect([v2], (last /*: string | void */) => {
                     const next = v3();
-                    if (next !== last) $.setContent(v13, next);
+                    if (next !== last) $.setText(v13, next);
                     return next;
                   });
                   return v13;
@@ -2067,10 +2060,10 @@ mod tests {
                     return v10;
                   })(v5);
                   const v13 /*: DomElement */ = t0();
-                  $.click(v13, v12);
+                  $.onClick(v13, v12);
                   $.effect([v2], (last /*: string | void */) => {
                     const next = v3();
-                    if (next !== last) $.setContent(v13, next);
+                    if (next !== last) $.setText(v13, next);
                     return next;
                   });
                   return v13;
@@ -2113,16 +2106,15 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Runtime, Tracked } from "./runtime"; */
                 /*:: declare var $: Runtime; */
                 const t0 /*: () => DomElement */ = $.template(["b", [], []]);
-                function l0(captures /*: Tracked<[string]> */) /*: Html */ {
-                  const v3 /*: Tracked<string> */ = $.memo([captures], () => $.read(captures)[0]);
+                function l0([v3] /*: Readonly<[Tracked<string>]> */) /*: Html */ {
                   const v2 /*: DomElement */ = t0();
-                  $.effect([v3], () => { $.setContent(v2, $.read(v3)); });
+                  $.effect([v3], () => { $.setText(v2, $.read(v3)); });
                   return v2;
                 }
                 function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
-                  const v4 /*: RenderFn<[], Html> */ = $.renderClosure(0, l0, [v0]);
-                  const v5 /*: Html */ = $.render($.constant(v4));
+                  const v4 /*: RenderFn<[], Html> */ = $.renderFn(0, l0, [v0]);
+                  const v5 /*: Html */ = $.apply($.constant(v4));
                   return v5;
                 }
             "#]],
@@ -2927,6 +2919,73 @@ mod tests {
                 observers  added
                 mount        102
                 bump           0
+            "#]],
+        );
+    }
+    #[test]
+    fn costs_of_arm_and_capture_inputs() {
+        check_costs(
+            indoc! {r#"
+                page Test {
+                  fn body() -> Html {
+                    let (pair, set_pair) = state!(Some((0, 0)));
+                    let (label, _) = state!("a");
+                    let (count, set_count) = state!(0);
+                    let bump_first = mut fn() {
+                      set_pair(fn(p) {
+                        match p {
+                          Some((a, b)) => Some((a + 1, b)),
+                          None => None,
+                        }
+                      })
+                    };
+                    let bump_count = mut fn() { set_count(fn(c) { c + 1 }) };
+                    let show = render fn() -> Html {
+                      <p>{label}{count.to_string()}</p>
+                    };
+                    <div>
+                      <button on:click={bump_first}>first</button>
+                      <button on:click={bump_count}>count</button>
+                      {match pair {
+                        Some((a, b)) => <p>{a.to_string()}{b.to_string()}</p>,
+                        None => <p></p>,
+                      }}
+                      {show()}
+                    </div>
+                  }
+                }
+            "#},
+            &[("first", "button", 0), ("count", "button", 1)],
+            expect![[r#"
+                step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
+                mount    762       48212      309        +450     +28328      +149       +55
+                first     61        4791       17          +5       +472        +2        +0
+                count     47        3711       16          +0         +0        +0        +0
+
+                computation  created  marked  queued  run
+                mount             13       0       0   13
+                first              0       4       2    4
+                count              0       5       2    5
+
+                dom_create  clone_node  create_comment  create_element  create_text_node
+                mount                3               6               5                 6
+                first                0               0               0                 0
+                count                0               0               0                 0
+
+                dom_read  first_child  next_sibling  parent_node
+                mount               3             7            0
+                first               0             0            2
+                count               0             0            2
+
+                dom_write  append_child  data  insert_before
+                mount                12     4              5
+                first                 0     1              0
+                count                 0     1              0
+
+                observers  added
+                mount         14
+                first          0
+                count          0
             "#]],
         );
     }

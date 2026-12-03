@@ -1,7 +1,6 @@
 use crate::display::join;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
-use crate::ir::ir_binder::IrBinder;
 
 use super::printer::Printer;
 
@@ -35,14 +34,6 @@ pub fn value(typ: &FlatType, reactive: bool) -> String {
         (FlatType::Data(typ), false) => data(typ),
         (FlatType::Html, _) => "Html".to_string(),
     }
-}
-
-pub fn captures(captures: &[IrBinder<FlatType>]) -> String {
-    let captures = captures.iter().map(|capture| match &capture.typ {
-        FlatType::Data(typ) => data(typ),
-        FlatType::Html => unreachable!("a lambda captures no Html"),
-    });
-    format!("[{}]", join(captures, ", "))
 }
 
 pub fn write_declarations(program: &FlatProgram, out: &mut Printer) {

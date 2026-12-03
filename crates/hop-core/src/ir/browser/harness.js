@@ -186,19 +186,19 @@ const harness = {
   checkScopes() {
     if (!page) throw new Error("no page is mounted");
     const walk = (scope /*: Scope */) /*: void */ => {
-      for (const node of scope.nodes) {
-        if (node.state === 3) throw new Error("a live scope has a disposed computation");
-        for (const observer of node.observers) {
-          if (observer.state !== 3 && !observer.sources.includes(node)) {
+      for (const computation of scope.computations) {
+        if (computation.state === 3) throw new Error("a live scope has a disposed computation");
+        for (const observer of computation.observers) {
+          if (observer.state !== 3 && !observer.sources.includes(computation)) {
             throw new Error("a computation lists an observer that does not read it");
           }
         }
-        for (const source of node.sources) {
-          if (!source.observers.includes(node)) {
+        for (const source of computation.sources) {
+          if (!source.observers.includes(computation)) {
             throw new Error("a computation reads a source that does not list it");
           }
         }
-        for (const source /*: unknown */ of node.sources) {
+        for (const source /*: unknown */ of computation.sources) {
           if (typeof source === "object" && source !== null && source.state === 3) {
             throw new Error("a live computation reads a disposed one");
           }
