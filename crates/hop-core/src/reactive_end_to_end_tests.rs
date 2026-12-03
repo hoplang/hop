@@ -3695,3 +3695,114 @@ fn a_pure_function_that_makes_a_render_closure_of_data() {
         "#]],
     );
 }
+
+#[test]
+fn state_that_an_arm_of_a_match_returns_updates_while_the_match_keeps_the_arm() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (on, set_on) = state!(true);
+                let flip = mut fn() { set_on(fn(curr) { !curr }) };
+                let (count, set_count) = match on {
+                  true => state!(0),
+                  false => state!(100),
+                };
+                let bump = mut fn() { set_count(fn(curr) { curr + 1 }) };
+                <>
+                  <b on:click={flip}>flip</b>
+                  <button on:click={bump}>{count.to_string()}</button>
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Click(2),
+            Event::Click(2),
+            Event::Click(1),
+            Event::Click(2),
+            Event::Click(1),
+        ],
+        expect![[r#"
+            -- render --
+            <b@e1>flip</b>
+            <button@e2>0</button>
+            -- click button@e2 --
+            <b@e1>flip</b>
+            <button@e2>1</button>
+            -- click button@e2 --
+            <b@e1>flip</b>
+            <button@e2>2</button>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <button@e2>100</button>
+            -- click button@e2 --
+            <b@e1>flip</b>
+            <button@e2>101</button>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <button@e2>0</button>
+        "#]],
+    );
+}
+
+#[test]
+fn a_value_that_an_arm_binding_state_gives_follows_a_state_bound_outside_the_match() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (on, set_on) = state!(true);
+                let (n, set_n) = state!(0);
+                let flip = mut fn() { set_on(fn(curr) { !curr }) };
+                let raise = mut fn() { set_n(fn(curr) { curr + 1 }) };
+                let shown = match on {
+                  true => {
+                    let (k, _) = state!(10);
+                    k + n
+                  },
+                  false => 0,
+                };
+                <>
+                  <b on:click={flip}>flip</b>
+                  <i on:click={raise}>raise</i>
+                  <p>{shown.to_string()}</p>
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Click(2),
+            Event::Click(1),
+            Event::Click(2),
+            Event::Click(1),
+            Event::Click(2),
+        ],
+        expect![[r#"
+            -- render --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>10</p>
+            -- click i@e2 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>11</p>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>0</p>
+            -- click i@e2 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>0</p>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>12</p>
+            -- click i@e2 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>13</p>
+        "#]],
+    );
+}
