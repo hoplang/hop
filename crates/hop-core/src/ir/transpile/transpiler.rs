@@ -335,6 +335,12 @@ pub trait Transpiler {
         index: ValueId,
         element_type: &'a WriterType,
     ) -> Doc<'a>;
+    fn transpile_array_concat<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a>;
     fn transpile_array_enumerate<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -466,6 +472,9 @@ pub trait Transpiler {
                 }
                 _ => unreachable!("ArrayGet must produce an Option"),
             },
+            WriterOp::Data(IrDataOp::ArrayConcat(left, right)) => {
+                self.transpile_array_concat(arena, *left, *right)
+            }
             WriterOp::Data(IrDataOp::ArrayEnumerate(array)) => match typ {
                 WriterType::Array(pair) => match pair.as_ref() {
                     WriterType::Tuple(types) if types.len() == 2 => {

@@ -1120,6 +1120,10 @@ impl<'a> Compiler<'a> {
                 let array = self.compile_expr(array);
                 FlatOp::Data(IrDataOp::ArrayGet(array, self.compile_expr(index)))
             }
+            TypedExpr::ArrayConcat { left, right } => {
+                let left = self.compile_expr(left);
+                FlatOp::Data(IrDataOp::ArrayConcat(left, self.compile_expr(right)))
+            }
             TypedExpr::ArrayEnumerate { array, .. } => {
                 FlatOp::Data(IrDataOp::ArrayEnumerate(self.compile_expr(array)))
             }

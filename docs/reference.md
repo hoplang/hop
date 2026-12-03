@@ -597,6 +597,7 @@ Array[T]    len()              Int                   number of elements
 Array[T]    is_empty()         Bool                  true if the array has no elements
 Array[T]    get(i)             Option[T]             Some(x) for the element x at index i, None if i < 0 or i >= len()
 Array[T]    enumerate()        Array[Tuple[Int, T]]  each element x at index i as the pair (i, x), in order
+Array[T]    concat(a)          Array[T]              the elements followed by the elements of a
 String      is_empty()         Bool                  true if the string is ""
 Int         to_string()        String                decimal representation, such as -42
 Int         to_float()         Float                 the same value as a float (exact, since Int is 32-bit)

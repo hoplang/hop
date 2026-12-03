@@ -765,6 +765,7 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         IrDataOp::ArrayLength(a) => format!("{}.length", r(a)),
         IrDataOp::ArrayIsEmpty(a) => format!("({}.length === 0)", r(a)),
         IrDataOp::ArrayGet(a, b) => format!("$.arrayGet({}, {})", r(a), r(b)),
+        IrDataOp::ArrayConcat(a, b) => format!("{}.concat({})", r(a), r(b)),
         IrDataOp::ArrayEnumerate(a) => format!("{}.map((x, i) => [i, x])", r(a)),
         IrDataOp::StringIsEmpty(a) => format!("({} === \"\")", r(a)),
         IrDataOp::OptionIsSome(a) => format!("({}._tag === \"Some\")", r(a)),

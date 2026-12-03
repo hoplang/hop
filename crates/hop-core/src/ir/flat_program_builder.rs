@@ -684,6 +684,13 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
+    pub fn array_concat(&self, left: ValueId, right: ValueId) -> ValueId {
+        self.push(
+            self.typ(left),
+            FlatOp::Data(IrDataOp::ArrayConcat(left, right)),
+        )
+    }
+
     pub fn array_enumerate(&self, array: ValueId) -> ValueId {
         let FlatType::Data(FlatDataType::Array(element)) = self.typ(array) else {
             panic!();

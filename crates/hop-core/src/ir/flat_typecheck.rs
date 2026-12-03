@@ -542,6 +542,11 @@ impl<'a> Checker<'a> {
                         _ => false,
                     }
             }
+            IrDataOp::ArrayConcat(left, right) => {
+                matches!(declared, FlatDataType::Array(_))
+                    && self.data(*left)? == declared_data
+                    && self.data(*right)? == declared_data
+            }
             IrDataOp::ArrayEnumerate(operand) => match (self.data(*operand)?, declared_data) {
                 (Some(FlatDataType::Array(element)), Some(FlatDataType::Array(pair))) => {
                     matches!(pair.as_ref(), FlatDataType::Tuple(types)

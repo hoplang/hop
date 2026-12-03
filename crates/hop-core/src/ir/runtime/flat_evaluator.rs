@@ -667,6 +667,16 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
                 .and_then(|index| env[array].as_array().get(index))
                 .map(|element| Rc::new(element.clone())),
         ),
+        IrDataOp::ArrayConcat(left, right) => Value::Array(Rc::new(
+            BoundedVec::new(
+                env[left]
+                    .as_array()
+                    .iter()
+                    .chain(env[right].as_array().iter())
+                    .cloned(),
+            )
+            .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
+        )),
         IrDataOp::ArrayEnumerate(operand) => {
             Value::Array(Rc::new(
                 BoundedVec::new(env[operand].as_array().iter().enumerate().map(
@@ -861,8 +871,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2807125 allocations
-            program evaluation: 35317 allocations
+            program generation: 2465518 allocations
+            program evaluation: 37189 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

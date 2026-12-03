@@ -1429,6 +1429,19 @@ impl Transpiler for TsTranspiler {
             .append(arena.text(">()"))
     }
 
+    fn transpile_array_concat<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a> {
+        arena.text(format!(
+            "{}.concat({})",
+            name_ident(left),
+            name_ident(right)
+        ))
+    }
+
     fn transpile_array_enumerate<'a>(
         &mut self,
         arena: &'a Arena<'a>,

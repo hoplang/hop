@@ -206,6 +206,9 @@ pub enum TypedExpr {
     /// Array enumeration, e.g. items.enumerate().
     ArrayEnumerate { array: Box<Self>, typ: Type },
 
+    /// Array concatenation, e.g. items.concat(more).
+    ArrayConcat { left: Box<Self>, right: Box<Self> },
+
     /// String is empty expression, e.g. name.is_empty()
     StringIsEmpty { string: Box<Self> },
 
@@ -382,6 +385,8 @@ impl TypedExpr {
 
             TypedExpr::Block { tail, .. } => tail.typ(),
 
+            TypedExpr::ArrayConcat { left, .. } => left.typ(),
+
             TypedExpr::Assert { .. } | TypedExpr::AssertEq { .. } => Type::UNIT,
 
             TypedExpr::FloatLiteral { .. } | TypedExpr::IntToFloat { .. } => Type::FLOAT,
@@ -555,6 +560,7 @@ impl Display for TypedExpr {
             TypedExpr::ArrayIsEmpty { array } => write!(f, "{array}.is_empty()"),
             TypedExpr::ArrayGet { array, index, .. } => write!(f, "{array}.get({index})"),
             TypedExpr::ArrayEnumerate { array, .. } => write!(f, "{array}.enumerate()"),
+            TypedExpr::ArrayConcat { left, right } => write!(f, "{left}.concat({right})"),
             TypedExpr::StringIsEmpty { string } => write!(f, "{string}.is_empty()"),
             TypedExpr::OptionIsSome { option } => write!(f, "{option}.is_some()"),
             TypedExpr::OptionIsNone { option } => write!(f, "{option}.is_none()"),

@@ -1393,6 +1393,7 @@ pub fn typecheck_expr(
                     (1, Some(Type::Data(inner.as_ref().clone())))
                 }
                 (Type::Data(DataType::Array(_)), "get") => (1, Some(Type::INT)),
+                (Type::Data(DataType::Array(_)), "concat") => (1, Some(receiver_type.clone())),
                 (Type::Data(DataType::Int), "is_multiple_of") => (1, Some(Type::INT)),
                 _ => (0, None),
             };
@@ -1454,6 +1455,35 @@ pub fn typecheck_expr(
                     };
                     (
                         HoverAnnotation::ArrayGet {
+                            range: method_range.clone(),
+                        },
+                        typed,
+                    )
+                }
+                (Type::Data(DataType::Array(_)), "concat") => {
+                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
+                        ([other], Some(typed_other)) => {
+                            if typed_other.typ() != receiver_type {
+                                errors.push(TypeError::new(
+                                    TypeErrorKind::TypeMismatch {
+                                        context: TypeMismatchContext::MethodArgument,
+                                        expected: receiver_type.clone(),
+                                        found: typed_other.typ(),
+                                    },
+                                    other.range().clone(),
+                                ));
+                                None
+                            } else {
+                                Some(TypedExpr::ArrayConcat {
+                                    left: Box::new(typed_receiver),
+                                    right: Box::new(typed_other),
+                                })
+                            }
+                        }
+                        _ => None,
+                    };
+                    (
+                        HoverAnnotation::ArrayConcat {
                             range: method_range.clone(),
                         },
                         typed,
@@ -5510,6 +5540,68 @@ mod tests {
                 error: Method 'enumerate' expects 0 argument(s), got 1
                 items.enumerate(0)
                                 ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_concat_on_array() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[],
+            "[1, 2, 3].concat([4, 5])",
+            expect!["Array[Int]"],
+        );
+    }
+
+    #[test]
+    fn accepts_concat_with_empty_array() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::String))],
+            "items.concat([])",
+            expect!["Array[String]"],
+        );
+    }
+
+    #[test]
+    fn rejects_concat_with_different_element_type() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::String))],
+            "items.concat([1])",
+            expect![[r#"
+                error: Expected Array[String] got Array[Int]
+                items.concat([1])
+                             ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_concat_without_arguments() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::String))],
+            "items.concat()",
+            expect![[r#"
+                error: Method 'concat' expects 1 argument(s), got 0
+                items.concat()
+                ^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_concat_on_string() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("name", Ty::String)],
+            "name.concat(name)",
+            expect![[r#"
+                error: Method 'concat' is not available on type String
+                name.concat(name)
+                ^^^^^^^^^^^^^^^^^
             "#]],
         );
     }

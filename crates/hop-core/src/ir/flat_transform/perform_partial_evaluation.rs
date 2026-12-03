@@ -677,6 +677,14 @@ impl<'a> Evaluator<'a> {
                             _ => None,
                         }
                     }
+                    IrDataOp::ArrayConcat(left, right) => {
+                        match (self.values.get(left), self.values.get(right)) {
+                            (Some(IrDataOp::Array(left)), Some(IrDataOp::Array(right))) => {
+                                Some(IrDataOp::Array(left.iter().chain(right).copied().collect()))
+                            }
+                            _ => None,
+                        }
+                    }
                     IrDataOp::OptionIsSome(operand) => match self.values.get(operand) {
                         Some(IrDataOp::OptionSome(_)) => Some(IrDataOp::BoolLiteral(true)),
                         Some(IrDataOp::OptionNone) => Some(IrDataOp::BoolLiteral(false)),

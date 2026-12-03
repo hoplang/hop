@@ -28,6 +28,9 @@ pub enum HoverAnnotation {
     ArrayEnumerate {
         range: DocumentRange,
     },
+    ArrayConcat {
+        range: DocumentRange,
+    },
     StringIsEmpty {
         range: DocumentRange,
     },
@@ -72,6 +75,7 @@ impl HoverAnnotation {
             HoverAnnotation::ArrayIsEmpty { range } => range,
             HoverAnnotation::ArrayGet { range } => range,
             HoverAnnotation::ArrayEnumerate { range } => range,
+            HoverAnnotation::ArrayConcat { range } => range,
             HoverAnnotation::StringIsEmpty { range } => range,
             HoverAnnotation::IntToString { range } => range,
             HoverAnnotation::IntToFloat { range } => range,
@@ -123,6 +127,11 @@ impl Display for HoverAnnotation {
                 f,
                 "Array::enumerate() -> Array[Tuple[Int, T]]",
                 "Returns the elements paired with their indices, starting at 0.",
+            ),
+            HoverAnnotation::ArrayConcat { .. } => format_builtin(
+                f,
+                "Array::concat(other: Array[T]) -> Array[T]",
+                "Returns the elements of the array followed by the elements of `other`.",
             ),
             HoverAnnotation::StringIsEmpty { .. } => format_builtin(
                 f,

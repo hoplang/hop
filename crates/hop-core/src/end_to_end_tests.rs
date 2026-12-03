@@ -3248,6 +3248,29 @@ fn array_enumerate_empty() {
 
 #[test]
 #[ignore]
+fn array_concat() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let items = ["a", "b"];
+                let empty: Array[String] = [];
+                <>
+                  {for item in items.concat(["c"]).concat(empty).concat(items) {
+                    <>{item}</>
+                  }}
+                  |{empty.concat(empty).len().to_string()}
+                </>
+              }
+            }
+        "#},
+        "abcab|0",
+    );
+}
+
+#[test]
+#[ignore]
 fn array_length_simple() {
     check(
         indoc! {r#"

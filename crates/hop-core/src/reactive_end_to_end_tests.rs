@@ -742,7 +742,7 @@ fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
               fn body() -> Html {
                 let (ids, set_ids) = state!([1, 2]);
                 let add = mut fn() {
-                  set_ids(fn(_) { [1, 2, 3] })
+                  set_ids(fn(curr) { curr.concat([3]) })
                 };
                 <>
                   <button on:click={add}>add</button>
@@ -783,7 +783,7 @@ fn a_loop_that_moves_from_all_an_element_holds_to_among_siblings_updates_where_i
                 let (wrap, set_wrap) = state!(true);
                 let (ids, set_ids) = state!([1]);
                 let toggle = mut fn() { set_wrap(fn(curr) { !curr }) };
-                let add = mut fn() { set_ids(fn(_) { [1, 2] }) };
+                let add = mut fn() { set_ids(fn(curr) { curr.concat([2]) }) };
                 let items = for id in ids key id {
                   <i>{id.to_string()}</i>
                 };
