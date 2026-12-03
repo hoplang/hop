@@ -1258,6 +1258,20 @@ impl Transpiler for RustTranspiler {
         arena
             .text("arena.alloc_iter(")
             .append(arena.text(name_ident(start)))
+            .append(arena.text(".."))
+            .append(arena.text(name_ident(end)))
+            .append(arena.text(")"))
+    }
+
+    fn transpile_array_from_range_inclusive<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a> {
+        arena
+            .text("arena.alloc_iter(")
+            .append(arena.text(name_ident(start)))
             .append(arena.text("..="))
             .append(arena.text(name_ident(end)))
             .append(arena.text(")"))

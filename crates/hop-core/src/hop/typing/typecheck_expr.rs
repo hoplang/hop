@@ -19,14 +19,13 @@ use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
 use crate::document::CheapString;
 use crate::hop::parsing::{
-    ParsedArguments, ParsedBinaryOp, ParsedBlock, ParsedExpr, ParsedLoopSource,
-    ParsedNamedArgument, ParsedPattern, ParsedStatement, ParsedUnaryOp,
+    ParsedArguments, ParsedBinaryOp, ParsedBlock, ParsedExpr, ParsedNamedArgument, ParsedPattern,
+    ParsedStatement, ParsedUnaryOp,
 };
 use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hop::typing::{
-    TypedExpr, TypedLetBinding, TypedLoopSource, TypedPattern, TypedRecordUpdateField,
-    TypedStatement,
+    TypedExpr, TypedLetBinding, TypedPattern, TypedRecordUpdateField, TypedStatement,
 };
 use crate::hover_annotation::HoverAnnotation;
 use crate::symbols::field_name::FieldName;
@@ -259,6 +258,28 @@ pub fn typecheck_expr(
             let right_type = typed_right.typ();
 
             match operator {
+                ParsedBinaryOp::Range | ParsedBinaryOp::RangeInclusive => {
+                    for (found, bound) in [(left_type, left), (right_type, right)] {
+                        if found != Type::INT {
+                            errors.push(TypeError::new(
+                                TypeErrorKind::TypeMismatch {
+                                    context: TypeMismatchContext::RangeBound,
+                                    expected: Type::INT,
+                                    found,
+                                },
+                                bound.range().clone(),
+                            ));
+                        }
+                    }
+                    if typed_left.typ() != Type::INT || typed_right.typ() != Type::INT {
+                        return None;
+                    }
+                    let (start, end) = (Box::new(typed_left), Box::new(typed_right));
+                    Some(match operator {
+                        ParsedBinaryOp::Range => TypedExpr::Range { start, end },
+                        _ => TypedExpr::RangeInclusive { start, end },
+                    })
+                }
                 ParsedBinaryOp::Eq | ParsedBinaryOp::NotEq => {
                     let Some(left_comparable) = left_type.as_equatable_type() else {
                         errors.push(TypeError::new(
@@ -1071,87 +1092,27 @@ pub fn typecheck_expr(
             body,
             ..
         } => {
-            let (typed_source, element_type) = match source.as_ref() {
-                ParsedLoopSource::Array(array_expr) => {
-                    let typed_array = typecheck_expr(
-                        array_expr,
-                        None,
-                        forwarded_params,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    )?;
-                    let array_type = typed_array.typ();
-                    let element_type = match &array_type {
-                        Type::Data(DataType::Array(inner)) => Type::Data(inner.as_ref().clone()),
-                        _ => {
-                            errors.push(TypeError::new(
-                                TypeErrorKind::IterateeTypeMismatch { found: array_type },
-                                array_expr.range().clone(),
-                            ));
-                            return None;
-                        }
-                    };
-                    (TypedLoopSource::Array(typed_array), element_type)
-                }
-                ParsedLoopSource::RangeInclusive { start, end } => {
-                    let typed_start = typecheck_expr(
-                        start,
-                        None,
-                        forwarded_params,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    )?;
-                    let typed_end = typecheck_expr(
-                        end,
-                        None,
-                        forwarded_params,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    )?;
-                    let start_type = typed_start.typ();
-                    if start_type != Type::INT {
-                        errors.push(TypeError::new(
-                            TypeErrorKind::TypeMismatch {
-                                context: TypeMismatchContext::RangeBound,
-                                expected: Type::INT,
-                                found: start_type,
-                            },
-                            start.range().clone(),
-                        ));
-                    }
-                    let end_type = typed_end.typ();
-                    if end_type != Type::INT {
-                        errors.push(TypeError::new(
-                            TypeErrorKind::TypeMismatch {
-                                context: TypeMismatchContext::RangeBound,
-                                expected: Type::INT,
-                                found: end_type,
-                            },
-                            end.range().clone(),
-                        ));
-                    }
-                    (
-                        TypedLoopSource::RangeInclusive {
-                            start: typed_start,
-                            end: typed_end,
-                        },
-                        Type::INT,
-                    )
+            let typed_array = typecheck_expr(
+                source,
+                None,
+                forwarded_params,
+                var_env,
+                type_env,
+                registry,
+                annotations,
+                definition_links,
+                asset_references,
+                errors,
+            )?;
+            let array_type = typed_array.typ();
+            let element_type = match &array_type {
+                Type::Data(DataType::Array(inner)) => Type::Data(inner.as_ref().clone()),
+                _ => {
+                    errors.push(TypeError::new(
+                        TypeErrorKind::IterateeTypeMismatch { found: array_type },
+                        source.range().clone(),
+                    ));
+                    return None;
                 }
             };
             // The loop variable is only bound when it is not discarded by `_`.
@@ -1259,7 +1220,7 @@ pub fn typecheck_expr(
             };
             Some(TypedExpr::For {
                 var_name: var_name.clone(),
-                source: Box::new(typed_source),
+                array: Box::new(typed_array),
                 key,
                 body: Box::new(typed_body),
                 typ: Type::HTML,
@@ -5602,6 +5563,54 @@ mod tests {
                 error: Method 'concat' is not available on type String
                 name.concat(name)
                 ^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_range() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("n", Ty::Int)],
+            "0..n",
+            expect!["Array[Int]"],
+        );
+    }
+
+    #[test]
+    fn accepts_inclusive_range() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("n", Ty::Int)],
+            "1..=n",
+            expect!["Array[Int]"],
+        );
+    }
+
+    #[test]
+    fn accepts_method_call_on_range() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("n", Ty::Int)],
+            "(0..n).concat([n])",
+            expect!["Array[Int]"],
+        );
+    }
+
+    #[test]
+    fn rejects_range_with_non_int_bounds() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("name", Ty::String)],
+            "name..1.5",
+            expect![[r#"
+                error: Expected Int got String
+                name..1.5
+                ^^^^
+
+                error: Expected Int got Float
+                name..1.5
+                      ^^^
             "#]],
         );
     }

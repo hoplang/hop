@@ -33,6 +33,7 @@ pub enum IrDataOp {
     /// increasing order, which is empty when the first is greater than the
     /// second.
     /// `(Int, Int) -> Array[Int]`.
+    ArrayFromRangeInclusive(ValueId, ValueId),
     ArrayFromRange(ValueId, ValueId),
     /// `T -> T` for the `T` it stores.
     NumericNegation(NumericType, ValueId),
@@ -111,6 +112,7 @@ impl IrDataOp {
             | IrDataOp::LessThan(_, left, right)
             | IrDataOp::LessThanOrEqual(_, left, right)
             | IrDataOp::ArrayFromRange(left, right)
+            | IrDataOp::ArrayFromRangeInclusive(left, right)
             | IrDataOp::ArrayGet(left, right)
             | IrDataOp::ArrayConcat(left, right)
             | IrDataOp::IntIsMultipleOf(left, right) => {
@@ -162,6 +164,7 @@ impl IrDataOp {
             | IrDataOp::LessThan(_, left, right)
             | IrDataOp::LessThanOrEqual(_, left, right)
             | IrDataOp::ArrayFromRange(left, right)
+            | IrDataOp::ArrayFromRangeInclusive(left, right)
             | IrDataOp::ArrayGet(left, right)
             | IrDataOp::ArrayConcat(left, right)
             | IrDataOp::IntIsMultipleOf(left, right) => {
@@ -230,6 +233,9 @@ mod test_support {
                     write!(f, "float_lt_eq({l}, {r})")
                 }
                 IrDataOp::ArrayFromRange(l, r) => write!(f, "array_from_range({l}, {r})"),
+                IrDataOp::ArrayFromRangeInclusive(l, r) => {
+                    write!(f, "array_from_range_inclusive({l}, {r})")
+                }
                 IrDataOp::NumericNegation(NumericType::Int, operand) => {
                     write!(f, "int_neg({operand})")
                 }

@@ -185,8 +185,14 @@ pub trait Transpiler {
         elements: &'a [ValueId],
         elem_type: &'a WriterType,
     ) -> Doc<'a>;
-    /// The array of the Ints from start to end inclusive.
     fn transpile_array_from_range<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a>;
+    /// The array of the Ints from start to end inclusive.
+    fn transpile_array_from_range_inclusive<'a>(
         &mut self,
         arena: &'a Arena<'a>,
         start: ValueId,
@@ -454,6 +460,9 @@ pub trait Transpiler {
             },
             WriterOp::Data(IrDataOp::ArrayFromRange(left, right)) => {
                 self.transpile_array_from_range(arena, *left, *right)
+            }
+            WriterOp::Data(IrDataOp::ArrayFromRangeInclusive(left, right)) => {
+                self.transpile_array_from_range_inclusive(arena, *left, *right)
             }
             WriterOp::Data(IrDataOp::NumericNegation(typ, operand)) => match typ {
                 NumericType::Int => self.transpile_int_negation(arena, *operand),

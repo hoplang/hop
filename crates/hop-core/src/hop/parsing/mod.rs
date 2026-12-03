@@ -17,8 +17,8 @@ pub use parse::parse;
 pub use parse_error::ParseError;
 pub use parsed_expr::{
     ParsedArguments, ParsedBinaryOp, ParsedBlock, ParsedExpr, ParsedLambdaParameter,
-    ParsedLetBinding, ParsedLoopSource, ParsedMatchArm, ParsedNamedArgument, ParsedPattern,
-    ParsedStatement, ParsedUnaryOp, Precedence,
+    ParsedLetBinding, ParsedMatchArm, ParsedNamedArgument, ParsedPattern, ParsedStatement,
+    ParsedUnaryOp, Precedence,
 };
 pub use parsed_markup::{ParsedAttribute, ParsedMarkup};
 pub use parsed_module::{

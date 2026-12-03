@@ -16,8 +16,8 @@ use super::parse_markup;
 use super::parse_type::parse_type;
 use super::parsed_expr::{
     Fixity, ParsedArguments, ParsedBinaryOp, ParsedBlock, ParsedExpr, ParsedFieldInitializer,
-    ParsedLambdaParameter, ParsedLetBinding, ParsedLoopSource, ParsedMatchArm, ParsedNamedArgument,
-    ParsedPattern, ParsedStatement, ParsedUnaryOp, Precedence,
+    ParsedLambdaParameter, ParsedLetBinding, ParsedMatchArm, ParsedNamedArgument, ParsedPattern,
+    ParsedStatement, ParsedUnaryOp, Precedence,
 };
 use super::parsed_type::ParsedModifier;
 use super::token::LangToken;
@@ -76,7 +76,7 @@ fn parse_binary(
                 .as_ref()
                 .is_some_and(|previous| previous.precedence() == operator.precedence())
         {
-            chained_comparisons.push(range.clone());
+            chained_comparisons.push((range.clone(), operator.precedence()));
         }
         expr = ParsedExpr::Binary {
             range,
@@ -86,8 +86,12 @@ fn parse_binary(
         };
         previous = Some(operator);
     }
-    for range in chained_comparisons {
-        let _ = errors.emit(ParseErrorKind::ChainedComparison, range);
+    for (range, precedence) in chained_comparisons {
+        let kind = match precedence {
+            Precedence::Range => ParseErrorKind::ChainedRange,
+            _ => ParseErrorKind::ChainedComparison,
+        };
+        let _ = errors.emit(kind, range);
     }
     Ok(expr)
 }
@@ -714,7 +718,7 @@ fn parse_for(
             (Some(name), Some(name_range))
         };
     expect_token(iter, comments, errors, &LangToken::In)?;
-    let start_expr = parse_expr_with(
+    let source = parse_expr_with(
         iter,
         comments,
         errors,
@@ -722,22 +726,6 @@ fn parse_for(
             forbid_record_expressions: true,
         },
     )?;
-    let source = if next_if_eq(iter, comments, errors, LangToken::DotDotEq).is_some() {
-        let end_expr = parse_expr_with(
-            iter,
-            comments,
-            errors,
-            Restrictions {
-                forbid_record_expressions: true,
-            },
-        )?;
-        ParsedLoopSource::RangeInclusive {
-            start: start_expr,
-            end: end_expr,
-        }
-    } else {
-        ParsedLoopSource::Array(start_expr)
-    };
     let key = match next_if_map(iter, comments, errors, |token| match token {
         LangToken::Identifier(name) if name.as_str() == "key" => Some(()),
         _ => None,
@@ -1561,15 +1549,70 @@ mod tests {
     }
 
     #[test]
-    fn rejects_expr_when_containing_double_dot() {
-        reject(
-            "user..name",
+    fn accepts_range() {
+        accept(
+            "first..last",
             expect![[r#"
-                -- errors --
-                error: Expected identifier but got '.'
-                user..name
-                     ^
+            range(first, last)
+        "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_inclusive_range() {
+        accept(
+            "1..=n",
+            expect![[r#"
+            range_inclusive(1, n)
+        "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_range_that_binds_looser_than_other_operators() {
+        accept(
+            "a + 1..b || c",
+            expect![[r#"
+                range(add(a, 1), or(b, c))
             "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_range_of_method_calls() {
+        accept(
+            "0..items.len()",
+            expect![[r#"
+            range(0, items.len())
+        "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_chained_ranges() {
+        reject(
+            "0..1..2",
+            expect![[r#"
+            -- errors --
+            error: Ranges cannot be chained: parenthesize one of them
+            0..1..2
+            ^^^^^^^
+            -- ast --
+            range(range(0, 1), 2)
+        "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_range_without_end() {
+        reject(
+            "0..",
+            expect![[r#"
+            -- errors --
+            error: Unexpected end of expression
+            0..
+               ^
+        "#]],
         );
     }
 
@@ -3427,7 +3470,7 @@ mod tests {
         accept(
             "for i in 1..=n { i }",
             expect![[r#"
-                for i in 1..=n {
+                for i in range_inclusive(1, n) {
                   i
                 }
             "#]],

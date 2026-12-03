@@ -8189,7 +8189,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 fn Main(n: Int) -> Html {
-                  for i in 1..=n {
+                  for i in range_inclusive(1, n) {
                     element(
                       tag: "span",
                       attrs: [],
@@ -8217,7 +8217,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 fn Main(n: Int) -> Html {
-                  for _ in 1..=n {
+                  for _ in range_inclusive(1, n) {
                     element(
                       tag: "span",
                       attrs: [],
@@ -8285,7 +8285,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 fn Main(n: Int) -> Html {
-                  for _ in 1..=n {
+                  for _ in range_inclusive(1, n) {
                     element(
                       tag: "li",
                       attrs: [],
@@ -13686,7 +13686,7 @@ mod tests {
                 }
 
                 fn Links(count: Int, ...rest) -> Html {
-                  for _ in 1..=count {
+                  for _ in range_inclusive(1, count) {
                     element(
                       tag: "a",
                       attrs: [
@@ -13746,7 +13746,7 @@ mod tests {
                 }
 
                 fn Stars(count: Int) -> Html {
-                  for _ in 1..=count {
+                  for _ in range_inclusive(1, count) {
                     let star = element(
                       tag: "b",
                       attrs: [],
@@ -14105,7 +14105,7 @@ mod tests {
                     tag: "div",
                     attrs: [],
                     children: concat(
-                      for x in 0..=add_ten(x: 10) {
+                      for x in range_inclusive(0, add_ten(x: 10)) {
                         concat(
                           escape(x.to_string()),
                         )

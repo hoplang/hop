@@ -94,6 +94,9 @@ pub enum ParseErrorKind {
     )]
     ChainedComparison,
 
+    #[error("Ranges cannot be chained: parenthesize one of them")]
+    ChainedRange,
+
     #[error("Invalid markup declaration")]
     InvalidMarkupDeclaration,
 

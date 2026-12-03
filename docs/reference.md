@@ -613,14 +613,14 @@ Option[T]   unwrap_or(d)       T                     x if the option is Some(x),
 ### Operator expressions
 
 An operator expression combines values with the unary operators `!` and `-`, or
-with a binary operator for comparison, arithmetic or logic.
+with a binary operator for comparison, arithmetic, logic or ranges.
 
 ```ebnf
 OperatorExpr ::= UnaryExpr | BinaryExpr
 UnaryExpr    ::= UnaryOp Expr
 BinaryExpr   ::= Expr BinaryOp Expr
 UnaryOp      ::= "!" | "-"
-BinaryOp     ::= "==" | "!=" | "<" | ">" | "<=" | ">=" | "+" | "-" | "*" | "&&" | "||"
+BinaryOp     ::= "==" | "!=" | "<" | ">" | "<=" | ">=" | "+" | "-" | "*" | "&&" | "||" | ".." | "..="
 ```
 
 Operators group by precedence, listed here from highest to lowest:
@@ -634,9 +634,10 @@ Precedence   Operators                  Kind      Associativity
 5            ==, !=, <, >, <=, >=       binary    none
 6            &&                         binary    left
 7            ||                         binary    left
+8            .., ..=                    binary    none
 ```
 
-Comparison operators cannot be chained, so `a < b < c` and `a == b < c` are
+Comparison and range operators cannot be chained, so `a < b < c` and `a == b < c` are
 syntax errors. Write `a < b && b < c`, or add parentheses, as in
 `(a == b) == c`.
 
@@ -657,22 +658,24 @@ Operator       Operand    Result   Semantics
                Float      Float    negation
 
 Binary
-Operator       Operands   Result   Semantics
-==, !=         Bool       Bool     equality
-               Int        Bool     equality
-               Float      Bool     IEEE 754 equality
-               String     Bool     equality
-<, >, <=, >=   Int        Bool     numeric ordering
-               Float      Bool     IEEE 754 ordering
-+              Int        Int      addition, wraps on overflow
-               Float      Float    addition
-               String     String   concatenation
--              Int        Int      subtraction, wraps on overflow
-               Float      Float    subtraction
-*              Int        Int      multiplication, wraps on overflow
-               Float      Float    multiplication
-&&             Bool       Bool     logical and, short-circuiting
-||             Bool       Bool     logical or, short-circuiting
+Operator       Operands   Result       Semantics
+==, !=         Bool       Bool         equality
+               Int        Bool         equality
+               Float      Bool         IEEE 754 equality
+               String     Bool         equality
+<, >, <=, >=   Int        Bool         numeric ordering
+               Float      Bool         IEEE 754 ordering
++              Int        Int          addition, wraps on overflow
+               Float      Float        addition
+               String     String       concatenation
+-              Int        Int          subtraction, wraps on overflow
+               Float      Float        subtraction
+*              Int        Int          multiplication, wraps on overflow
+               Float      Float        multiplication
+&&             Bool       Bool         logical and, short-circuiting
+||             Bool       Bool         logical or, short-circuiting
+..             Int        Array[Int]   half-open, empty when left >= right
+..=            Int        Array[Int]   closed, empty when left > right
 ```
 
 <a id="block-expressions"></a>
@@ -966,19 +969,15 @@ element of an array, with the variable bound to that element, and evaluates to
 the results concatenated in order.
 
 ```ebnf
-ForExpr ::= "for" ( LowercaseIdentifier | "_" ) "in" Expr ( "..=" Expr )? BlockExpr
+ForExpr ::= "for" ( LowercaseIdentifier | "_" ) "in" Expr BlockExpr
 ```
 
-A `for` can also loop over a range `a..=b`: the `Int` values from `a` to `b`
-inclusive. The range is empty if `a` is greater than `b`. A range anywhere
-else, such as an expression on its own, is a compile error.
-
 `_` in place of the variable binds nothing. Looping over anything other than an
-array or a range of `Int` values is a compile error. So is a body whose type is
-not `Html`.
+array is a compile error. So is a body whose type is not `Html`.
 
 ```hop
 for name in ["Alice", "Bob"] { <li>{name}</li> } // <li>Alice</li><li>Bob</li>
+for i in 0..3 { <b>{i.to_string()}</b> }         // <b>0</b><b>1</b><b>2</b>
 for i in 1..=3 { <b>{i.to_string()}</b> }        // <b>1</b><b>2</b><b>3</b>
 for tag in "a, b" { <br/> }                      // error: Expected Array[...] got String
 for _ in 1..=3 { "*" }                           // error: Expected Html got String

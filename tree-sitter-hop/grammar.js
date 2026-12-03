@@ -8,14 +8,15 @@
 // than removing work: text tokens are kept out of expression positions.
 
 const PREC = {
-  or: 1,
-  and: 2,
-  equality: 3,
-  relational: 4,
-  additive: 5,
-  multiplicative: 6,
-  unary: 7,
-  postfix: 8,
+  range: 1,
+  or: 2,
+  and: 3,
+  equality: 4,
+  relational: 5,
+  additive: 6,
+  multiplicative: 7,
+  unary: 8,
+  postfix: 9,
 };
 
 module.exports = grammar({
@@ -206,6 +207,7 @@ module.exports = grammar({
         $.block,
         $.unary_expression,
         $.binary_expression,
+        $.range_expression,
         $.field_expression,
         $.call_expression,
         $.macro_invocation,
@@ -333,7 +335,7 @@ module.exports = grammar({
         "for",
         field("pattern", choice($.identifier, $.wildcard_pattern)),
         "in",
-        field("value", choice($._expression, $.range_expression)),
+        field("value", $._expression),
         optional(seq("key", field("key", $._expression))),
         field("body", $.block),
       ),
@@ -355,9 +357,11 @@ module.exports = grammar({
         optional(seq(":", field("type", $._type))),
       ),
 
-    // A range is only ever the subject of a `for`, so it is not an
-    // expression in its own right and needs no precedence.
-    range_expression: ($) => seq($._expression, "..=", $._expression),
+    range_expression: ($) =>
+      prec.left(
+        PREC.range,
+        seq($._expression, choice("..", "..="), $._expression),
+      ),
 
     _pattern: ($) =>
       choice(

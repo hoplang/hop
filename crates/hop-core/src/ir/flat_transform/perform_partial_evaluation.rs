@@ -753,6 +753,10 @@ mod tests {
                     | (
                         Err(EvalError::StringLengthLimit { .. }),
                         Err(EvalError::StringLengthLimit { .. }),
+                    )
+                    | (
+                        Err(EvalError::ArrayLengthLimit { .. }),
+                        Err(EvalError::ArrayLengthLimit { .. }),
                     ) => {}
                     // The pass evaluates ops ahead of time, so the program may
                     // stay under the op count limit after it.

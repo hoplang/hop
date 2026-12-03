@@ -344,6 +344,7 @@ fn fuzz_transpile_ts_renders_identically() {
                 Err(
                     EvalError::CallDepthLimit { .. }
                     | EvalError::StringLengthLimit { .. }
+                    | EvalError::ArrayLengthLimit { .. }
                     | EvalError::HtmlSizeLimit { .. }
                     | EvalError::OpCountLimit { .. },
                 ) => return Ok(()),
@@ -383,6 +384,7 @@ fn fuzz_transpile_rust_renders_identically() {
                 Err(
                     EvalError::CallDepthLimit { .. }
                     | EvalError::StringLengthLimit { .. }
+                    | EvalError::ArrayLengthLimit { .. }
                     | EvalError::HtmlSizeLimit { .. }
                     | EvalError::OpCountLimit { .. },
                 ) => return Ok(()),
@@ -2321,6 +2323,71 @@ fn for_loop_over_bool_array_with_bool_match() {
             }
         "#},
         "x",
+    );
+}
+
+#[test]
+#[ignore]
+fn exclusive_range_loops_at_bounds() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let max = 2147483647;
+                let min = -2147483648;
+                <>
+                  {for i in max - 1..max {
+                    <>
+                      {format!("{},", i)}
+                    </>
+                  }}
+                  {for i in min..min + 1 {
+                    <>
+                      {format!("{},", i)}
+                    </>
+                  }}
+                  {for _ in max..max {
+                    <>wrong</>
+                  }}
+                  {for _ in min..min {
+                    <>wrong</>
+                  }}
+                  {for _ in 5..min {
+                    <>wrong</>
+                  }}
+                  {for _ in 3..1 {
+                    <>wrong</>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "2147483646,-2147483648,",
+    );
+}
+
+#[test]
+#[ignore]
+fn range_as_a_value() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let ids = 1..4;
+                <>
+                  {ids.len().to_string()}|
+                  {for i in ids.concat(0..=1) {
+                    <>
+                      {format!("{},", i)}
+                    </>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "3|1,2,3,0,1,",
     );
 }
 

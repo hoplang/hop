@@ -184,7 +184,7 @@ pub enum TypedExpr {
     /// FoldMap over a monoid
     For {
         var_name: Option<VarName>,
-        source: Box<TypedLoopSource>,
+        array: Box<Self>,
         key: Option<Box<Self>>,
         body: Box<Self>,
         typ: Type,
@@ -205,6 +205,12 @@ pub enum TypedExpr {
 
     /// Array enumeration, e.g. items.enumerate().
     ArrayEnumerate { array: Box<Self>, typ: Type },
+
+    /// The Ints from start up to but not including end, e.g. 0..n
+    Range { start: Box<Self>, end: Box<Self> },
+
+    /// The Ints from start up to and including end, e.g. 1..=n
+    RangeInclusive { start: Box<Self>, end: Box<Self> },
 
     /// Array concatenation, e.g. items.concat(more).
     ArrayConcat { left: Box<Self>, right: Box<Self> },
@@ -321,12 +327,6 @@ pub enum TypedRecordUpdateField {
     FromBase(Type),
 }
 
-#[derive(Debug, Clone)]
-pub enum TypedLoopSource {
-    Array(TypedExpr),
-    RangeInclusive { start: TypedExpr, end: TypedExpr },
-}
-
 /// The value of an attribute written on an element, or received by a rest
 /// parameter.
 #[derive(Debug, Clone)]
@@ -386,6 +386,10 @@ impl TypedExpr {
             TypedExpr::Block { tail, .. } => tail.typ(),
 
             TypedExpr::ArrayConcat { left, .. } => left.typ(),
+
+            TypedExpr::Range { .. } | TypedExpr::RangeInclusive { .. } => {
+                Type::array(DataType::Int)
+            }
 
             TypedExpr::Assert { .. } | TypedExpr::AssertEq { .. } => Type::UNIT,
 
@@ -561,6 +565,10 @@ impl Display for TypedExpr {
             TypedExpr::ArrayGet { array, index, .. } => write!(f, "{array}.get({index})"),
             TypedExpr::ArrayEnumerate { array, .. } => write!(f, "{array}.enumerate()"),
             TypedExpr::ArrayConcat { left, right } => write!(f, "{left}.concat({right})"),
+            TypedExpr::Range { start, end } => write!(f, "range({start}, {end})"),
+            TypedExpr::RangeInclusive { start, end } => {
+                write!(f, "range_inclusive({start}, {end})")
+            }
             TypedExpr::StringIsEmpty { string } => write!(f, "{string}.is_empty()"),
             TypedExpr::OptionIsSome { option } => write!(f, "{option}.is_some()"),
             TypedExpr::OptionIsNone { option } => write!(f, "{option}.is_none()"),
@@ -578,18 +586,13 @@ impl Display for TypedExpr {
             TypedExpr::HtmlEscape { expr } => write!(f, "escape({expr})"),
             TypedExpr::For {
                 var_name,
-                source,
+                array,
                 key,
                 body,
                 ..
             } => {
                 let var = var_name.as_ref().map_or("_", |name| name.as_str());
-                match &**source {
-                    TypedLoopSource::Array(array) => write!(f, "for {var} in {array}")?,
-                    TypedLoopSource::RangeInclusive { start, end } => {
-                        write!(f, "for {var} in {start}..={end}")?;
-                    }
-                }
+                write!(f, "for {var} in {array}")?;
                 if let Some(key) = key {
                     write!(f, " key {key}")?;
                 }

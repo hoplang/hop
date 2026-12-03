@@ -33,6 +33,8 @@ pub fn step(iter: &mut DocumentCursor) -> Option<LexStep> {
                 iter.next_if(|s| s.ch() == '=')
             }) {
                 LexStep::Token(LangToken::DotDotEq, start.to(eq))
+            } else if let Some(second_dot) = iter.next_if(|s| s.ch() == '.') {
+                LexStep::Token(LangToken::DotDot, start.to(second_dot))
             } else {
                 LexStep::Token(LangToken::Dot, start)
             }
@@ -1800,13 +1802,9 @@ mod tests {
         accept(
             "..",
             expect![[r#"
-                token: Dot
+                token: DotDot
                 ..
-                ^
-
-                token: Dot
-                ..
-                 ^
+                ^^
             "#]],
         );
     }

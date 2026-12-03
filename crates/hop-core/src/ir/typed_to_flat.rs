@@ -5,8 +5,8 @@ use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::document::CheapString;
 use crate::hop::typing::{
     Constructor, DataType, Pattern, PatternField, RecordField, ResolvedType, Type, TypeRegistry,
-    TypedAttribute, TypedExpr, TypedFunctionDeclaration, TypedLoopSource, TypedPageDeclaration,
-    TypedParameter, TypedPattern, TypedRecordUpdateField, TypedStatement,
+    TypedAttribute, TypedExpr, TypedFunctionDeclaration, TypedPageDeclaration, TypedParameter,
+    TypedPattern, TypedRecordUpdateField, TypedStatement,
 };
 use crate::ir::assertion_id::AssertionId;
 use crate::ir::entrypoint_id::EntrypointId;
@@ -974,7 +974,7 @@ impl<'a> Compiler<'a> {
             }
             TypedExpr::For {
                 var_name,
-                source,
+                array,
                 key,
                 body,
                 ..
@@ -984,25 +984,11 @@ impl<'a> Compiler<'a> {
                     Type::HTML,
                     "For must fold into Html, but folds into {typ}"
                 );
-                let array = match &**source {
-                    TypedLoopSource::Array(array_expr) => self.compile_expr(array_expr),
-                    TypedLoopSource::RangeInclusive { start, end } => {
-                        let op = FlatOp::Data(IrDataOp::ArrayFromRange(
-                            self.compile_expr(start),
-                            self.compile_expr(end),
-                        ));
-                        self.push(Type::array(DataType::Int), op)
-                    }
+                let Type::Data(DataType::Array(element_type)) = array.typ() else {
+                    unreachable!("a for loop iterates an Array");
                 };
-                let element_type = match &**source {
-                    TypedLoopSource::Array(array_expr) => {
-                        let Type::Data(DataType::Array(element_type)) = array_expr.typ() else {
-                            unreachable!("a loop over an array has an Array source");
-                        };
-                        lower_data_type(self.registry, &element_type)
-                    }
-                    TypedLoopSource::RangeInclusive { .. } => FlatDataType::Int,
-                };
+                let element_type = lower_data_type(self.registry, &element_type);
+                let array = self.compile_expr(array);
                 let key = key.as_ref().map(|key| {
                     let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
                     self.push_scope();
@@ -1119,6 +1105,17 @@ impl<'a> Compiler<'a> {
             TypedExpr::ArrayGet { array, index, .. } => {
                 let array = self.compile_expr(array);
                 FlatOp::Data(IrDataOp::ArrayGet(array, self.compile_expr(index)))
+            }
+            TypedExpr::Range { start, end } => {
+                let start = self.compile_expr(start);
+                FlatOp::Data(IrDataOp::ArrayFromRange(start, self.compile_expr(end)))
+            }
+            TypedExpr::RangeInclusive { start, end } => {
+                let start = self.compile_expr(start);
+                FlatOp::Data(IrDataOp::ArrayFromRangeInclusive(
+                    start,
+                    self.compile_expr(end),
+                ))
             }
             TypedExpr::ArrayConcat { left, right } => {
                 let left = self.compile_expr(left);

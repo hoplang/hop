@@ -428,6 +428,13 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
+    pub fn array_from_range_inclusive(&self, start: ValueId, end: ValueId) -> ValueId {
+        self.push(
+            FlatType::array(FlatDataType::Int),
+            FlatOp::Data(IrDataOp::ArrayFromRangeInclusive(start, end)),
+        )
+    }
+
     pub fn tuple(&self, elements: impl IntoIterator<Item = ValueId>) -> ValueId {
         let elements: Vec<ValueId> = elements.into_iter().collect();
         let element_types = elements

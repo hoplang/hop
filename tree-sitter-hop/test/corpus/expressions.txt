@@ -712,3 +712,45 @@ pub render fn Card() -> Html {
             (arguments)))
         (end_tag
           (tag_name))))))
+
+================================================================================
+ranges as expressions bind looser than other operators
+================================================================================
+
+fn f(n: Int) -> Array[Int] {
+  let a = 0..n + 1 || b;
+  (1..=n).concat(a)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (block
+      (let_statement
+        (identifier)
+        (range_expression
+          (integer_literal)
+          (binary_expression
+            (binary_expression
+              (identifier)
+              (integer_literal))
+            (identifier))))
+      (call_expression
+        (field_expression
+          (parenthesized_expression
+            (range_expression
+              (integer_literal)
+              (identifier)))
+          (field_identifier))
+        (arguments
+          (identifier))))))

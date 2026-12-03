@@ -384,6 +384,22 @@ fn expr(
     restrictions: Restrictions,
     out: &mut String,
 ) -> Result<()> {
+    operands(u, depth, restrictions, out)?;
+    if u.int_in_range(0..=7)? == 7 {
+        ws(u, out)?;
+        out.push_str(u.choose(&["..", "..="])?);
+        ws(u, out)?;
+        operands(u, depth, restrictions, out)?;
+    }
+    Ok(())
+}
+
+fn operands(
+    u: &mut Unstructured<'_>,
+    depth: usize,
+    restrictions: Restrictions,
+    out: &mut String,
+) -> Result<()> {
     unary(u, depth, restrictions, out)?;
     if u.int_in_range(0..=7)? == 7 {
         let mut comparison_since_logical = false;
@@ -615,10 +631,6 @@ fn primary(
             out.push_str("in");
             ws(u, out)?;
             expr(u, depth - 1, BEFORE_BRACE, out)?;
-            if u.arbitrary()? {
-                out.push_str("..=");
-                expr(u, depth - 1, BEFORE_BRACE, out)?;
-            }
             if u.arbitrary()? {
                 ws(u, out)?;
                 out.push_str("key");

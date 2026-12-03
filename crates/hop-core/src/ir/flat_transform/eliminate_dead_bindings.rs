@@ -161,7 +161,8 @@ mod tests {
                             EvalError::CallDepthLimit { .. }
                             | EvalError::OpCountLimit { .. }
                             | EvalError::HtmlSizeLimit { .. }
-                            | EvalError::StringLengthLimit { .. },
+                            | EvalError::StringLengthLimit { .. }
+                            | EvalError::ArrayLengthLimit { .. },
                         ) => None,
                         Err(error) => panic!("{error}"),
                     }

@@ -2603,7 +2603,7 @@ mod tests {
                       let v15: String = int_to_string(v2)
                       let v16: Html = escape(v15)
                       let v17: Int = 1
-                      let v18: Array[Int] = array_from_range(v17, v2)
+                      let v18: Array[Int] = array_from_range_inclusive(v17, v2)
                       let v24: Html = for v19: Int in v18 {
                         let v20: String = int_to_string(v19)
                         let v21: Html = escape(v20)
@@ -2654,7 +2654,7 @@ mod tests {
                         false => {
                           let v15: String = int_to_string(v2)
                           let v17: Int = 1
-                          let v18: Array[Int] = array_from_range(v17, v2)
+                          let v18: Array[Int] = array_from_range_inclusive(v17, v2)
                           write("<p>")
                           write_string(v15)
                           for v19: Int in v18 {
@@ -2670,7 +2670,7 @@ mod tests {
                     None => {
                       let v35: String = int_to_string(v2)
                       let v36: Int = 1
-                      let v37: Array[Int] = array_from_range(v36, v2)
+                      let v37: Array[Int] = array_from_range_inclusive(v36, v2)
                       write("<p>")
                       write_string(v35)
                       for v38: Int in v37 {

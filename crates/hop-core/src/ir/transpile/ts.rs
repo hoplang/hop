@@ -1032,6 +1032,19 @@ impl Transpiler for TsTranspiler {
         let start = name_ident(start);
         let end = name_ident(end);
         arena.text(format!(
+            "Array.from({{ length: {end} - {start} }}, (_, index) => {start} + index)"
+        ))
+    }
+
+    fn transpile_array_from_range_inclusive<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a> {
+        let start = name_ident(start);
+        let end = name_ident(end);
+        arena.text(format!(
             "Array.from({{ length: {end} - {start} + 1 }}, (_, index) => {start} + index)"
         ))
     }

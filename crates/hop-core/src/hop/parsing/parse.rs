@@ -822,7 +822,7 @@ mod tests {
                   |                               ^^^^^^^^^^^^^^
                 -- ast --
                 fn f() -> Int {
-                  for x in Point {x: 1}.x..=Point {x: 2}.x {
+                  for x in range_inclusive(Point {x: 1}.x, Point {x: 2}.x) {
                     1
                   }
                 }
@@ -2848,7 +2848,7 @@ mod tests {
             "},
             expect![[r#"
                 fn Main() -> Html {
-                  for i in 0..=5 {
+                  for i in range_inclusive(0, 5) {
                     fragment(
                       interpolate(i),
                     )
@@ -2868,7 +2868,7 @@ mod tests {
             "},
             expect![[r#"
                 fn Main(start: Int, end: Int) -> Html {
-                  for x in start..=end {
+                  for x in range_inclusive(start, end) {
                     fragment(
                       interpolate(x),
                     )
@@ -2888,7 +2888,7 @@ mod tests {
             "},
             expect![[r#"
                 fn Main(count: Int) -> Html {
-                  for i in 1..=add(count, 1) {
+                  for i in range_inclusive(1, add(count, 1)) {
                     fragment(
                       interpolate(i),
                     )
@@ -2928,7 +2928,7 @@ mod tests {
             "},
             expect![[r#"
                 fn Main() -> Html {
-                  for _ in 0..=5 {
+                  for _ in range_inclusive(0, 5) {
                     fragment(
                       text("item"),
                     )
@@ -2948,7 +2948,7 @@ mod tests {
             "},
             expect![[r#"
                 fn Main(start: Int, end: Int) -> Html {
-                  for _ in start..=end {
+                  for _ in range_inclusive(start, end) {
                     fragment(
                       text("item"),
                     )
@@ -2970,7 +2970,7 @@ mod tests {
             "},
             expect![[r#"
                 fn Dots(n: Int) -> Html {
-                  for _ in 1..=n {
+                  for _ in range_inclusive(1, n) {
                     element(
                       tag: "span",
                       attrs: [],
@@ -6219,7 +6219,7 @@ mod tests {
                     tag: "div",
                     attrs: [],
                     children: [
-                      interpolate(for x in 0..=foo(10) {
+                      interpolate(for x in range_inclusive(0, foo(10)) {
                         fragment(
                           interpolate(x.to_string()),
                         )

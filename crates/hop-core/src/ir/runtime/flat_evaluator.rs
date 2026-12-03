@@ -649,6 +649,10 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
             Value::Bool(env[left].as_float() <= env[right].as_float())
         }
         IrDataOp::ArrayFromRange(left, right) => Value::Array(Rc::new(
+            BoundedVec::new((env[left].as_int()..env[right].as_int()).map(Value::Int))
+                .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
+        )),
+        IrDataOp::ArrayFromRangeInclusive(left, right) => Value::Array(Rc::new(
             BoundedVec::new((env[left].as_int()..=env[right].as_int()).map(Value::Int))
                 .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
         )),
@@ -729,6 +733,7 @@ mod tests {
                     | Err(
                         EvalError::CallDepthLimit { .. }
                         | EvalError::StringLengthLimit { .. }
+                        | EvalError::ArrayLengthLimit { .. }
                         | EvalError::HtmlSizeLimit { .. }
                         | EvalError::OpCountLimit { .. },
                     ) => {}
@@ -819,6 +824,7 @@ mod tests {
                     Err(
                         EvalError::CallDepthLimit { .. }
                         | EvalError::StringLengthLimit { .. }
+                        | EvalError::ArrayLengthLimit { .. }
                         | EvalError::HtmlSizeLimit { .. }
                         | EvalError::OpCountLimit { .. },
                     ) => continue,
@@ -871,8 +877,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2465518 allocations
-            program evaluation: 37189 allocations
+            program generation: 3082611 allocations
+            program evaluation: 32762 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"
@@ -1757,10 +1763,125 @@ mod tests {
     }
 
     #[test]
+    fn should_give_ranges_at_the_int_bounds() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Test", [], |t| {
+                    let min = t.int(i32::MIN);
+                    let max = t.int(i32::MAX);
+                    let below_max = t.int(i32::MAX - 1);
+                    let five = t.int(5);
+                    let ranges = [
+                        t.array_from_range(five, min),
+                        t.array_from_range(min, min),
+                        t.array_from_range(max, max),
+                        t.array_from_range(below_max, max),
+                        t.array_from_range_inclusive(five, min),
+                        t.array_from_range_inclusive(min, min),
+                        t.array_from_range_inclusive(max, max),
+                    ];
+                    t.html_concat(ranges.map(|range| {
+                        let items = t.html_for(range, |t, n| {
+                            t.html_concat([t.escape(t.int_to_string(n)), t.text(",")])
+                        });
+                        t.html_concat([items, t.text("|")])
+                    }))
+                })
+                .build()
+                .unwrap(),
+            |_| vec![],
+            expect![[r#"
+                -- before --
+                entrypoint Test@e0() -> Html {
+                  let v0: Int = -2147483648
+                  let v1: Int = 2147483647
+                  let v2: Int = 2147483646
+                  let v3: Int = 5
+                  let v4: Array[Int] = array_from_range(v3, v0)
+                  let v5: Array[Int] = array_from_range(v0, v0)
+                  let v6: Array[Int] = array_from_range(v1, v1)
+                  let v7: Array[Int] = array_from_range(v2, v1)
+                  let v8: Array[Int] = array_from_range_inclusive(v3, v0)
+                  let v9: Array[Int] = array_from_range_inclusive(v0, v0)
+                  let v10: Array[Int] = array_from_range_inclusive(v1, v1)
+                  let v16: Html = for v11: Int in v4 {
+                    let v12: String = int_to_string(v11)
+                    let v13: Html = escape(v12)
+                    let v14: Html = text(",")
+                    let v15: Html = concat(v13, v14)
+                    v15
+                  }
+                  let v17: Html = text("|")
+                  let v18: Html = concat(v16, v17)
+                  let v24: Html = for v19: Int in v5 {
+                    let v20: String = int_to_string(v19)
+                    let v21: Html = escape(v20)
+                    let v22: Html = text(",")
+                    let v23: Html = concat(v21, v22)
+                    v23
+                  }
+                  let v25: Html = text("|")
+                  let v26: Html = concat(v24, v25)
+                  let v32: Html = for v27: Int in v6 {
+                    let v28: String = int_to_string(v27)
+                    let v29: Html = escape(v28)
+                    let v30: Html = text(",")
+                    let v31: Html = concat(v29, v30)
+                    v31
+                  }
+                  let v33: Html = text("|")
+                  let v34: Html = concat(v32, v33)
+                  let v40: Html = for v35: Int in v7 {
+                    let v36: String = int_to_string(v35)
+                    let v37: Html = escape(v36)
+                    let v38: Html = text(",")
+                    let v39: Html = concat(v37, v38)
+                    v39
+                  }
+                  let v41: Html = text("|")
+                  let v42: Html = concat(v40, v41)
+                  let v48: Html = for v43: Int in v8 {
+                    let v44: String = int_to_string(v43)
+                    let v45: Html = escape(v44)
+                    let v46: Html = text(",")
+                    let v47: Html = concat(v45, v46)
+                    v47
+                  }
+                  let v49: Html = text("|")
+                  let v50: Html = concat(v48, v49)
+                  let v56: Html = for v51: Int in v9 {
+                    let v52: String = int_to_string(v51)
+                    let v53: Html = escape(v52)
+                    let v54: Html = text(",")
+                    let v55: Html = concat(v53, v54)
+                    v55
+                  }
+                  let v57: Html = text("|")
+                  let v58: Html = concat(v56, v57)
+                  let v64: Html = for v59: Int in v10 {
+                    let v60: String = int_to_string(v59)
+                    let v61: Html = escape(v60)
+                    let v62: Html = text(",")
+                    let v63: Html = concat(v61, v62)
+                    v63
+                  }
+                  let v65: Html = text("|")
+                  let v66: Html = concat(v64, v65)
+                  let v67: Html = concat(v18, v26, v34, v42, v50, v58, v66)
+                  v67
+                }
+
+                -- after --
+                |||2147483646,||-2147483648,|2147483647,|
+            "#]],
+        );
+    }
+
+    #[test]
     fn should_error_when_a_range_is_too_long() {
         let program = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let all = t.array_from_range(t.int(i32::MIN), t.int(i32::MAX));
+                let all = t.array_from_range_inclusive(t.int(i32::MIN), t.int(i32::MAX));
                 t.escape(t.int_to_string(t.array_length(all)))
             })
             .build()
@@ -1820,7 +1941,7 @@ mod tests {
                 let deeper = t.lt(ComparableType::Int, n, t.int(10));
                 t.match_(deeper, |m| {
                     m.arm(Pat::True, |t, _| {
-                        let three = t.array_from_range(t.int(1), t.int(3));
+                        let three = t.array_from_range_inclusive(t.int(1), t.int(3));
                         t.html_for_unbound(three, |t| {
                             t.call("Tree", [t.add(NumericType::Int, n, t.int(1))])
                         })

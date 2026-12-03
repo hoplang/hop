@@ -511,7 +511,8 @@ impl<'a> Checker<'a> {
                 };
                 all(&[*left, *right], typ)? && *declared == FlatDataType::Bool
             }
-            IrDataOp::ArrayFromRange(start, end) => {
+            IrDataOp::ArrayFromRange(start, end)
+            | IrDataOp::ArrayFromRangeInclusive(start, end) => {
                 all(&[*start, *end], FlatType::INT)?
                     && matches!(declared_data, Some(FlatDataType::Array(element)) if **element == FlatDataType::Int)
             }
@@ -1444,7 +1445,7 @@ mod tests {
     fn should_reject_a_loop_in_a_function_without_the_render_modifier() {
         let error = FlatProgramBuilder::new()
             .function("count", [], Ty::Int, |t| {
-                let numbers = t.array_from_range(t.int(0), t.int(2));
+                let numbers = t.array_from_range_inclusive(t.int(0), t.int(2));
                 t.html_for(numbers, |t, _| t.text("x"));
                 t.int(0)
             })

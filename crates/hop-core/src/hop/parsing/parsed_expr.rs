@@ -112,7 +112,7 @@ pub enum ParsedExpr {
         /// using `_`.
         var_name: Option<VarName>,
         var_name_range: Option<DocumentRange>,
-        source: Box<ParsedLoopSource>,
+        source: Box<Self>,
         key: Option<Box<Self>>,
         body: ParsedBlock,
         range: DocumentRange,
@@ -187,25 +187,6 @@ pub enum ParsedNamedArgument {
     ///                   ^^^^^^^
     /// ```
     Spread { name: VarName, range: DocumentRange },
-}
-
-/// The source of iteration in a for loop.
-#[derive(Debug, Clone)]
-pub enum ParsedLoopSource {
-    /// An array expression.
-    ///
-    /// ```text
-    /// for item in [1, 2, 3] {
-    ///             ^^^^^^^^^
-    /// ```
-    Array(ParsedExpr),
-    /// An inclusive integer range.
-    ///
-    /// ```text
-    /// for i in 0..=5 {
-    ///          ^^^^^
-    /// ```
-    RangeInclusive { start: ParsedExpr, end: ParsedExpr },
 }
 
 #[derive(Debug, Clone)]
@@ -309,10 +290,13 @@ pub enum ParsedBinaryOp {
     Plus,
     Minus,
     Multiply,
+    Range,
+    RangeInclusive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Precedence {
+    Range,
     LogicalOr,
     LogicalAnd,
     Comparison,
@@ -353,6 +337,8 @@ impl ParsedBinaryOp {
             LangToken::Plus => ParsedBinaryOp::Plus,
             LangToken::Minus => ParsedBinaryOp::Minus,
             LangToken::Asterisk => ParsedBinaryOp::Multiply,
+            LangToken::DotDot => ParsedBinaryOp::Range,
+            LangToken::DotDotEq => ParsedBinaryOp::RangeInclusive,
             _ => return None,
         })
     }
@@ -369,12 +355,13 @@ impl ParsedBinaryOp {
             | ParsedBinaryOp::GreaterThanOrEqual => Precedence::Comparison,
             ParsedBinaryOp::Plus | ParsedBinaryOp::Minus => Precedence::Additive,
             ParsedBinaryOp::Multiply => Precedence::Multiplicative,
+            ParsedBinaryOp::Range | ParsedBinaryOp::RangeInclusive => Precedence::Range,
         }
     }
 
     pub fn fixity(&self) -> Fixity {
         match self.precedence() {
-            Precedence::Comparison => Fixity::None,
+            Precedence::Comparison | Precedence::Range => Fixity::None,
             _ => Fixity::Left,
         }
     }
@@ -485,6 +472,8 @@ impl ParsedBinaryOp {
             ParsedBinaryOp::Plus => "+",
             ParsedBinaryOp::Minus => "-",
             ParsedBinaryOp::Multiply => "*",
+            ParsedBinaryOp::Range => "..",
+            ParsedBinaryOp::RangeInclusive => "..=",
         }
     }
 }
@@ -589,13 +578,7 @@ impl ParsedExpr {
             ParsedExpr::For {
                 source, key, body, ..
             } => {
-                match source.as_ref() {
-                    ParsedLoopSource::Array(expr) => f(expr),
-                    ParsedLoopSource::RangeInclusive { start, end } => {
-                        f(start);
-                        f(end);
-                    }
-                }
+                f(source);
                 if let Some(key) = key {
                     f(key);
                 }
@@ -771,15 +754,6 @@ impl Display for ParsedPattern {
     }
 }
 
-impl Display for ParsedLoopSource {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ParsedLoopSource::Array(expr) => write!(f, "{expr}"),
-            ParsedLoopSource::RangeInclusive { start, end } => write!(f, "{start}..={end}"),
-        }
-    }
-}
-
 /// Markup, matches, blocks and the bodies of loops and lambdas span lines,
 /// every other expression is one line.
 impl Display for ParsedExpr {
@@ -849,6 +823,8 @@ impl Display for ParsedExpr {
                     ParsedBinaryOp::Plus => "add",
                     ParsedBinaryOp::Minus => "sub",
                     ParsedBinaryOp::Multiply => "mul",
+                    ParsedBinaryOp::Range => "range",
+                    ParsedBinaryOp::RangeInclusive => "range_inclusive",
                 };
                 write!(f, "{name}({left}, {right})")
             }

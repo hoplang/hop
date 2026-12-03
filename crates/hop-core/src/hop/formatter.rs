@@ -2,9 +2,9 @@ use crate::document::DocumentRange;
 use crate::hop::parsing::{
     ParsedArguments, ParsedAttribute, ParsedBlock, ParsedDeclaration, ParsedEnumDeclaration,
     ParsedEnumDeclarationVariant, ParsedExpr, ParsedFieldDeclaration, ParsedFunctionDeclaration,
-    ParsedImportDeclaration, ParsedLetBinding, ParsedLoopSource, ParsedMarkup, ParsedMatchArm,
-    ParsedModifier, ParsedModule, ParsedNamedArgument, ParsedPageDeclaration, ParsedParameter,
-    ParsedPattern, ParsedRecordDeclaration, ParsedStatement, ParsedType, Precedence,
+    ParsedImportDeclaration, ParsedLetBinding, ParsedMarkup, ParsedMatchArm, ParsedModifier,
+    ParsedModule, ParsedNamedArgument, ParsedPageDeclaration, ParsedParameter, ParsedPattern,
+    ParsedRecordDeclaration, ParsedStatement, ParsedType, Precedence,
 };
 use crate::html::HtmlElementKind;
 use crate::symbols::var_name::VarName;
@@ -806,21 +806,6 @@ fn format_let_binding<'a>(
         .append(format_expr(arena, &binding.value_expr, comments))
 }
 
-fn format_loop_source<'a>(
-    arena: &'a Arena<'a>,
-    source: &'a ParsedLoopSource,
-    comments: &mut Comments<'a>,
-) -> DocBuilder<'a, Arena<'a>> {
-    match source {
-        ParsedLoopSource::Array(expr) => format_expr_before_brace(arena, expr, comments),
-        ParsedLoopSource::RangeInclusive { start, end } => {
-            format_expr_before_brace(arena, start, comments)
-                .append(arena.text("..="))
-                .append(format_expr_before_brace(arena, end, comments))
-        }
-    }
-}
-
 /// Format an expression that a `{` follows, as the subject of a `match` or
 /// the source of a `for`. The parser refuses a record or enum literal with
 /// a field list there unless it is inside a delimiter, so an expression
@@ -998,7 +983,7 @@ fn format_expr<'a>(
                 None => arena.text("_"),
             })
             .append(arena.text(" in "))
-            .append(format_loop_source(arena, source, comments))
+            .append(format_expr_before_brace(arena, source, comments))
             .append(match key {
                 Some(key) => arena
                     .text(" key ")
@@ -1208,10 +1193,14 @@ fn format_expr<'a>(
             ..
         } => {
             let (left_bound, right_bound) = operator.operand_bounds();
+            let space = match operator.precedence() {
+                Precedence::Range => "",
+                _ => " ",
+            };
             format_expr_in_slot(arena, left, left_bound, comments)
-                .append(arena.text(" "))
+                .append(arena.text(space))
                 .append(arena.text(operator.as_str()))
-                .append(arena.text(" "))
+                .append(arena.text(space))
                 .append(format_expr_in_slot(arena, right, right_bound, comments))
         }
         ParsedExpr::Enum {
@@ -1724,7 +1713,7 @@ mod tests {
                 }
 
                 fn l() -> Int {
-                  for x in (Point {x: 1}.x)..=(Point {x: 2}.x) {
+                  for x in (Point {x: 1}.x..=Point {x: 2}.x) {
                     1
                   }
                 }
@@ -6082,6 +6071,32 @@ mod tests {
             expect![[r#"
                 fn Dots(n: Int) -> Html {
                   for _ in 1..=n {
+                    <span>
+                      .
+                    </span>
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn range_expressions() {
+        check(
+            indoc! {"
+                fn Dots(n: Int) -> Html {
+                  let first = 0 .. n+1;
+                  let second = ( 1 ..= n ).concat([n]);
+                  for _ in first.concat(second) {
+                    <span>.</span>
+                  }
+                }
+            "},
+            expect![[r#"
+                fn Dots(n: Int) -> Html {
+                  let first = 0..n + 1;
+                  let second = (1..=n).concat([n]);
+                  for _ in first.concat(second) {
                     <span>
                       .
                     </span>
