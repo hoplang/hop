@@ -73,12 +73,6 @@ type View = {
 };
 */
 
-function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond */ {
-  if (!cond) throw new Error(msg);
-}
-
-function COUNT(name /*: string */) /*: void */ {}
-
 function main() {
   const panicked = registerPanicHandler();
   const host = elementById(document, "hop-dev");

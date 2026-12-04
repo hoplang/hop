@@ -1,9 +1,6 @@
 // @flow strict
 
-/*::
-declare function ASSERT(cond: boolean, msg: string): asserts cond;
-declare function COUNT(name: string): void;
-*/
+import { ASSERT, COUNT } from "./probes.js";
 
 /*::
 interface Settled<out T> {

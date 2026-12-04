@@ -2,7 +2,7 @@ use super::Session;
 use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::CheapString;
-use crate::ir::flat_to_js::{RUNTIME_MODULES, args_json, emit};
+use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, args_json, emit};
 use crate::symbols::type_name::TypeName;
 use std::sync::Arc;
 
@@ -26,9 +26,9 @@ pub enum PageJsError {
 
 impl Session {
     pub fn runtime_module(file: &str) -> Option<&'static str> {
-        (RUNTIME_MODULES.iter())
+        (RUNTIME_MODULES.into_iter().chain([PROBES_MODULE]))
             .find(|(name, _)| *name == file)
-            .map(|(_, source)| *source)
+            .map(|(_, source)| source)
     }
 
     pub fn compile_page_module(

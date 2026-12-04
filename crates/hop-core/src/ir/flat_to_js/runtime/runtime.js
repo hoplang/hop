@@ -1,11 +1,8 @@
 // @flow strict
 
 import { read, write, flush, within, dispose, signal, constant, memo, effect, branch, loop } from "./signals.js";
+import { ASSERT } from "./probes.js";
 export { read, memo, effect, constant } from "./signals.js";
-
-/*::
-declare function ASSERT(cond: boolean, msg: string): asserts cond;
-*/
 
 /*::
 import type { Key, Scope, Tracked, Writable } from "./signals.js";

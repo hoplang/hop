@@ -6,7 +6,7 @@ use chromium_runner::{Chromium, ORIGIN};
 use super::node_tree::{Node, node_tree};
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::FlatProgram;
-use crate::ir::flat_to_js::{RUNTIME_MODULES, emit};
+use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, emit};
 use crate::ir::runtime::page_runtime::PageRuntime;
 
 const LIMIT: Duration = Duration::from_millis(250);
@@ -22,7 +22,7 @@ pub struct Worker {
 impl Worker {
     pub fn start() -> Worker {
         let mut chromium = Chromium::start(LIMIT);
-        for (name, source) in RUNTIME_MODULES {
+        for (name, source) in RUNTIME_MODULES.into_iter().chain([PROBES_MODULE]) {
             chromium.serve_module(&format!("/{name}"), source);
         }
         (chromium.evaluate(include_str!("harness.js")))

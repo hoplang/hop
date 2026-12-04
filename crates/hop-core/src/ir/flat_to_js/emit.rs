@@ -24,7 +24,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
     let mut out = Printer::default();
     out.line("// @flow strict");
     out.line(super::RUNTIME_IMPORT);
-    out.line("/*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */");
+    out.line("import { ASSERT } from \"./probes.js\";");
     out.line(
         "/*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from \"./runtime.js\"; */",
     );
@@ -918,6 +918,8 @@ mod tests {
         for (name, source) in super::super::RUNTIME_MODULES {
             std::fs::write(dir.path().join(name), source).unwrap();
         }
+        let (name, source) = super::super::PROBES_MODULE;
+        std::fs::write(dir.path().join(name), source).unwrap();
         std::fs::write(dir.path().join("program.js"), js).unwrap();
         let flow_temp_dir = tempfile::TempDir::new().unwrap();
         let output = std::process::Command::new("flow")
@@ -970,7 +972,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: {} */) /*: Html */ {
@@ -999,7 +1001,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], ["hello"]]);
@@ -1032,7 +1034,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: { "name": string } */) /*: Html */ {
@@ -1063,7 +1065,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: {} */) /*: Html */ {
@@ -1099,7 +1101,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: { "name": string } */) /*: Html */ {
@@ -1146,7 +1148,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["a", ["class", "link"], ["Home"]]);
@@ -1193,7 +1195,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], []]);
@@ -1244,7 +1246,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: { "on": boolean } */) /*: Html */ {
@@ -1318,7 +1320,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
@@ -1420,7 +1422,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["li", [], [["b", [], []], ""]]);
@@ -1536,7 +1538,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
@@ -1620,7 +1622,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
@@ -1690,7 +1692,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
@@ -1799,7 +1801,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["section", [], [["h1", [], ["Items"]], ["p", [], ["", " of ", ""]], null, null, ["button", [], ["go"]]]]);
@@ -1889,7 +1891,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
@@ -1942,7 +1944,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
@@ -2012,7 +2014,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
@@ -2097,7 +2099,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
@@ -2163,7 +2165,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["b", [], []]);
@@ -2231,7 +2233,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: boolean */, v1 /*: Html */, v2 /*: Html */) /*: Html */ {
@@ -2285,7 +2287,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: { "name": string } */) /*: Html */ {
@@ -2332,7 +2334,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: { "name": string } */) /*: Html */ {
@@ -2405,7 +2407,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: Html */) /*: number */ {
@@ -2524,7 +2526,7 @@ mod tests {
                 -- js --
                 // @flow strict
                 import * as $ from "./runtime.js";
-                /*:: declare function ASSERT(cond: boolean, msg: string): asserts cond; */
+                import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
@@ -2798,7 +2800,7 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     452       32296      281        +272     +19960       +99       +23
+                mount                     452       32320      281        +272     +19976       +99       +23
                 create 10 rows           2940      191939     1303       +1842    +121832      +610      +190
                 replace 10 rows          2864      185837     1248        +326     +20088      +113       +50
                 select 2nd row             44        2893       21          +5       +432        +1        +0
@@ -2972,7 +2974,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   5799      427043     3561       +3298    +243288     +1135      +207
+                mount   5799      427067     3561       +3298    +243296     +1135      +207
                 bump     140        6941       31          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
@@ -3033,7 +3035,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    654       41060      339        +441     +29088      +155       +52
+                mount    654       41084      339        +441     +29104      +155       +52
                 first     54        3871       17          +5       +280        +2        +0
                 count     43        3327       16          +0         +0        +0        +0
 
@@ -3107,7 +3109,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12032      711600     2493       +7383    +480592     +2487      +520
+                mount        12032      711616     2493       +7383    +480600     +2487      +520
                 forward 1      750       43053      141         +15       +880        +7        +0
                 forward 10    1203       71181      336          +0         +0        +0        +0
                 forward 100   5859      358829     2264          +0      +1024        +0        +0

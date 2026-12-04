@@ -87,10 +87,9 @@ impl QuickBrowser {
 
     pub fn load(&self, page_module: &str) {
         self.context.with(|ctx| {
-            let loaded = (RUNTIME_MODULES.iter())
-                .try_for_each(|(name, source)| {
-                    Module::declare(ctx.clone(), *name, *source).map(drop)
-                })
+            let loaded = ([("probes.js", include_str!("probes.js"))].into_iter())
+                .chain(RUNTIME_MODULES)
+                .try_for_each(|(name, source)| Module::declare(ctx.clone(), name, source).map(drop))
                 .and_then(|()| Module::declare(ctx.clone(), "page.js", page_module))
                 .and_then(|_| {
                     Module::declare(
