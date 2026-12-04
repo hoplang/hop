@@ -23,7 +23,7 @@ interface Observer<out T> {
   run(): boolean;
 }
 export opaque type Tracked<out T> = Observable<T>;
-export type Scope = {
+type Scope = {
   readonly parent: Scope | null,
   readonly children: Set<Scope>,
   readonly computations: Array<Observer<unknown>>,
@@ -143,7 +143,7 @@ class Branch/*:: <F, V> */ {
       }
       const inputs /*: Array<Signal<unknown>> */ = [];
       for (let i = 0; i < values.length; i++) inputs.push(signal(values[i]));
-      const scope = childScope(this.parent);
+      const scope = createScope(this.parent);
       const output = within(scope, () => this.make(selected[1], inputs));
       COUNT("observers added");
       this.sources[this.fixed] = output;
@@ -213,7 +213,7 @@ class Loop/*:: <T, R> */ {
       } else {
         COUNT("loop item_created");
         const tracked = signal(value);
-        const scope = childScope(this.parent);
+        const scope = createScope(this.parent);
         item = { value: tracked, scope, result: within(scope, () => this.body(tracked)) };
       }
       const same = next.get(id);
@@ -302,7 +302,7 @@ export function flush() /*: void */ {
   }
 }
 
-export function within/*:: <T> */(scope /*: Scope */, fn /*: () => T */) /*: T */ {
+function within/*:: <T> */(scope /*: Scope */, fn /*: () => T */) /*: T */ {
   const outerScope = currentScope;
   currentScope = scope;
   const result = fn();
@@ -310,14 +310,13 @@ export function within/*:: <T> */(scope /*: Scope */, fn /*: () => T */) /*: T *
   return result;
 }
 
-function childScope(parent /*: Scope | null */) /*: Scope */ {
-  ASSERT(parent !== null, "a child scope is made outside a scope");
+function createScope(parent /*: Scope | null */) /*: Scope */ {
   const scope /*: Scope */ = { parent, children: new Set(), computations: [] };
-  parent.children.add(scope);
+  parent?.children.add(scope);
   return scope;
 }
 
-export function dispose(scope /*: Scope */) /*: void */ {
+function dispose(scope /*: Scope */) /*: void */ {
   scope.parent?.children.delete(scope);
   scope.children.forEach(dispose);
   const computations = scope.computations;
@@ -341,6 +340,11 @@ export function dispose(scope /*: Scope */) /*: void */ {
       }
     }
   }
+}
+
+export function createRoot/*:: <T> */(fn /*: () => T */) /*: { readonly value: T, dispose(): void } */ {
+  const scope = createScope(null);
+  return { value: within(scope, fn), dispose: () => dispose(scope) };
 }
 
 export function signal/*:: <T> */(value /*: T */) /*: Writable<T> */ {

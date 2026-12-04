@@ -53,8 +53,8 @@ declare var location: { reload(): void, ... };
 */
 
 /*::
-import type { Page } from "../../../hop-core/src/ir/flat_to_js/runtime/runtime.js";
-type PageModule = { readonly mount: (container: DomElement) => Page };
+import type { Mounted } from "../../../hop-core/src/ir/flat_to_js/runtime/runtime.js";
+type PageModule = { readonly mount: (container: DomElement) => Mounted };
 
 type Snapshot = {
   readonly css: string,
@@ -69,7 +69,7 @@ type View = {
   url: string | null,
   wanted: string | null,
   container: DomElement,
-  mounted: Page | null,
+  mounted: Mounted | null,
 };
 */
 

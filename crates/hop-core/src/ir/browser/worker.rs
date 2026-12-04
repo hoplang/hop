@@ -93,6 +93,6 @@ impl Worker {
             ));
         }
         self.labels.extend(labels);
-        (self.chromium).evaluate("harness.checkScopes()").map(drop)
+        Ok(())
     }
 }

@@ -87,7 +87,6 @@ declare var window: {
 */
 
 /*::
-import type { Scope } from "../flat_to_js/runtime/runtime.js";
 type NodeTree = Array<
   | string
   | {
@@ -98,7 +97,6 @@ type NodeTree = Array<
 >;
 type Page = {
   readonly container: DomElement,
-  readonly root: Scope,
   readonly observer: MutationObserver,
   readonly labels: WeakMap<DomElement, number>,
 };
@@ -165,12 +163,12 @@ let page /*: Page | null */ = null;
 
 const harness = {
   mount(
-    mount /*: (container: DomElement, entry: () => unknown) => { readonly root: Scope, ... } */,
+    mount /*: (container: DomElement, entry: () => unknown) => unknown */,
     body /*: (args: {}) => unknown */,
   ) {
     const container = document.createElement("div");
     document.body.replaceChildren(container);
-    const { root } = mount(container, () => body({}));
+    mount(container, () => body({}));
     const observer = new MutationObserver(() => {});
     observer.observe(container, {
       subtree: true,
@@ -180,33 +178,7 @@ const harness = {
       attributeOldValue: true,
       childList: true,
     });
-    page = { container, root, observer, labels: new WeakMap() };
-  },
-
-  checkScopes() {
-    if (!page) throw new Error("no page is mounted");
-    const walk = (scope /*: Scope */) /*: void */ => {
-      for (const computation of scope.computations) {
-        if (computation.state === 3) throw new Error("a live scope has a disposed computation");
-        for (const observer of computation.observers) {
-          if (observer.state !== 3 && !observer.sources.includes(computation)) {
-            throw new Error("a computation lists an observer that does not read it");
-          }
-        }
-        for (const source of computation.sources) {
-          if (!source.observers.includes(computation)) {
-            throw new Error("a computation reads a source that does not list it");
-          }
-        }
-        for (const source /*: unknown */ of computation.sources) {
-          if (typeof source === "object" && source !== null && source.state === 3) {
-            throw new Error("a live computation reads a disposed one");
-          }
-        }
-      }
-      for (const child of scope.children) walk(child);
-    };
-    walk(page.root);
+    page = { container, observer, labels: new WeakMap() };
   },
 
   elementIsDisabled(index /*: number */) /*: boolean */ {

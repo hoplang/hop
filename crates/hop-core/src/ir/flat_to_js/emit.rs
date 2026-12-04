@@ -632,23 +632,28 @@ fn statements(
         }
         Decision::SwitchEnum { variable, cases } => {
             let path = paths[&variable.id].clone();
-            for (index, case) in cases.iter().enumerate() {
+            for case in cases {
                 for field in &case.bindings {
                     let name = js_string(field.field_name.as_str());
                     paths.insert(field.var.id, format!("{path}[{name}]"));
                 }
-                let test = format!("{path}._tag === {}", js_string(case.variant_name.as_str()));
-                match index {
-                    0 => out.line(format!("if ({test}) {{")),
-                    _ => out.line(format!("}} else if ({test}) {{")),
-                }
-                nested(out, &case.body, paths);
             }
-            match cases.is_empty() {
-                true => out.line(format!("{var} = $.unreachable({path});")),
-                false => {
+            match cases.split_last() {
+                None => out.line(format!("{var} = {path};")),
+                Some((last, [])) => statements(
+                    out, program, analysis, binding, match_, &last.body, paths, reactive,
+                ),
+                Some((last, tested)) => {
+                    for (index, case) in tested.iter().enumerate() {
+                        let variant = js_string(case.variant_name.as_str());
+                        match index {
+                            0 => out.line(format!("if ({path}._tag === {variant}) {{")),
+                            _ => out.line(format!("}} else if ({path}._tag === {variant}) {{")),
+                        }
+                        nested(out, &case.body, paths);
+                    }
                     out.line("} else {");
-                    out.nest(|out| out.line(format!("{var} = $.unreachable({path});")));
+                    nested(out, &last.body, paths);
                     out.line("}");
                 }
             }
@@ -724,10 +729,15 @@ fn tree(
                     let name = js_string(field.field_name.as_str());
                     paths.insert(field.var.id, format!("{path}[{name}]"));
                 }
+            }
+            let Some((last, tested)) = cases.split_last() else {
+                return vec![path];
+            };
+            for case in tested {
                 let test = format!("{path}._tag === {}", js_string(case.variant_name.as_str()));
                 branch(&mut lines, test, tree(&case.body, binders, paths, leaf));
             }
-            lines.push(format!("$.unreachable({path})"));
+            lines.extend(tree(&last.body, binders, paths, leaf));
         }
     }
     lines
@@ -2541,7 +2551,7 @@ mod tests {
                       const v2 /*: number */ = 0;
                       v5 = v2;
                     }
-                  } else if (v5s._tag === "B") {
+                  } else {
                     if (v5s["value"]._tag === "None") {
                       const v4 /*: number */ = 0;
                       v5 = v4;
@@ -2549,8 +2559,6 @@ mod tests {
                       const v3 /*: number */ = v5s["value"].value;
                       v5 = v3;
                     }
-                  } else {
-                    v5 = $.unreachable(v5s);
                   }
                   return v5;
                 }
@@ -2576,11 +2584,8 @@ mod tests {
                       v12s["value"] ? v12a0() :
                       v12a2()
                     ) :
-                    v12s._tag === "B" ? (
-                      v12s["value"]._tag === "None" ? v12a2() :
-                      v12a1()
-                    ) :
-                    $.unreachable(v12s)
+                    v12s["value"]._tag === "None" ? v12a2() :
+                    v12a1()
                   );
                   return v12;
                 }
@@ -2800,7 +2805,7 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     452       32320      281        +272     +19976       +99       +23
+                mount                     451       32184      279        +272     +19976       +99       +23
                 create 10 rows           2940      191939     1303       +1842    +121832      +610      +190
                 replace 10 rows          2864      185837     1248        +326     +20088      +113       +50
                 select 2nd row             44        2893       21          +5       +432        +1        +0
@@ -2884,7 +2889,7 @@ mod tests {
                 clear                            2             0            2
 
                 dom_write              append_child  data  insert_before  remove_child  set_attr  text_content
-                mount                            16     0              3             0         0             0
+                mount                            18     0              1             0         0             0
                 create 10 rows                    7     0             10             0        16            20
                 replace 10 rows                   0     0             10             0        10            21
                 select 2nd row                    0     0              0             0         1             0
@@ -2974,7 +2979,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   5799      427067     3561       +3298    +243296     +1135      +207
+                mount   5798      426931     3559       +3298    +243296     +1135      +207
                 bump     140        6941       31          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
@@ -2990,7 +2995,7 @@ mod tests {
                 bump              100             0            2
 
                 dom_write  append_child  data  insert_before  set_attr  text_content
-                mount                 5     0            103         1           200
+                mount                 7     0            101         1           200
                 bump                  0   100              0         0             0
 
                 observers  added
@@ -3035,7 +3040,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    654       41084      339        +441     +29104      +155       +52
+                mount    653       40948      338        +441     +29104      +155       +52
                 first     54        3871       17          +5       +280        +2        +0
                 count     43        3327       16          +0         +0        +0        +0
 
@@ -3055,7 +3060,7 @@ mod tests {
                 count               0             0            2
 
                 dom_write  append_child  data  insert_before
-                mount                12     4              5
+                mount                14     4              3
                 first                 0     1              0
                 count                 0     1              0
 
@@ -3109,7 +3114,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12032      711616     2493       +7383    +480600     +2487      +520
+                mount        12031      711480     2491       +7383    +480600     +2487      +520
                 forward 1      750       43053      141         +15       +880        +7        +0
                 forward 10    1203       71181      336          +0         +0        +0        +0
                 forward 100   5859      358829     2264          +0      +1024        +0        +0
@@ -3141,7 +3146,7 @@ mod tests {
                 backward 1             3           200            2
 
                 dom_write    append_child  insert_before  remove_child  text_content
-                mount                  11            103             0           100
+                mount                  13            101             0           100
                 forward 1               0              1             1             1
                 forward 10              0             10            10            10
                 forward 100             0            100             0           101

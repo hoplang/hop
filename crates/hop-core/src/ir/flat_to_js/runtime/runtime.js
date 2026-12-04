@@ -1,12 +1,12 @@
 // @flow strict
 
-import { read, write, flush, within, dispose, signal, constant, memo, effect, branch, loop } from "./signals.js";
+import { read, write, flush, createRoot, signal, constant, memo, effect, branch, loop } from "./signals.js";
 import { ASSERT } from "./probes.js";
 export { read, memo, effect, constant } from "./signals.js";
 
 /*::
-import type { Key, Scope, Tracked, Writable } from "./signals.js";
-export type { Scope, Tracked } from "./signals.js";
+import type { Key, Tracked, Writable } from "./signals.js";
+export type { Tracked } from "./signals.js";
 */
 
 /*::
@@ -80,8 +80,7 @@ export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R ext
   [number, (captures: any, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
-export type Mounted = { unmount(): void, readonly root: Scope };
-export type Page = { unmount(): void };
+export type Mounted = { unmount(): void };
 export type { DomComment, DomElement, DomText };
 type ElementShape = Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>]>;
 type Shape = ElementShape | string | null;
@@ -112,6 +111,14 @@ export function matchHtml(sources /*: ReadonlyArray<Tracked<unknown>> */, select
   return show(branch(sources, select, (fn, inputs) => constant(fn(inputs))));
 }
 
+export function renderFn/*:: <const C extends ReadonlyArray<Value>, P extends ReadonlyArray<ReactiveValue>, R extends ReactiveValue> */(
+  lambda /*: number */,
+  fn /*: (captures: Inputs<C>, ...args: P) => R */,
+  captures /*: C */,
+) /*: RenderFn<P, R> */ {
+  return [lambda, fn, captures];
+}
+
 export function apply/*:: <P extends ReadonlyArray<ReactiveValue>, V extends Value> */(
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
@@ -132,14 +139,6 @@ export function loopHtml/*:: <T extends Value> */(
   body /*: (item: Tracked<T>) => Html */,
 ) /*: Region */ {
   return show(loop(array, key, body));
-}
-
-export function renderFn/*:: <const C extends ReadonlyArray<Value>, P extends ReadonlyArray<ReactiveValue>, R extends ReactiveValue> */(
-  lambda /*: number */,
-  fn /*: (captures: Inputs<C>, ...args: P) => R */,
-  captures /*: C */,
-) /*: RenderFn<P, R> */ {
-  return [lambda, fn, captures];
 }
 
 export function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
@@ -257,6 +256,17 @@ function setRegion(region /*: Region */, html /*: Html */) /*: void */ {
   }
 }
 
+function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<DomNode> */ {
+  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) flatten(html[i], out);
+  else if (html instanceof Region) {
+    const { start, end } = markersOf(html);
+    out.push(start);
+    flatten(html.html, out);
+    out.push(end);
+  } else out.push(html);
+  return out;
+}
+
 function markersOf(region /*: Region */) /*: Markers */ {
   const anchor = region.anchor;
   if (anchor !== null && anchor.kind === MARKERS) return anchor;
@@ -291,17 +301,6 @@ export function insert(parent /*: DomElement */, start /*: DomComment */, end /*
   } else put(parent, html, end);
 }
 
-function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<DomNode> */ {
-  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) flatten(html[i], out);
-  else if (html instanceof Region) {
-    const { start, end } = markersOf(html);
-    out.push(start);
-    flatten(html.html, out);
-    out.push(end);
-  } else out.push(html);
-  return out;
-}
-
 export function arrayFromRange(from /*: number */, until /*: number */) /*: Array<number> */ {
   const out /*: Array<number> */ = [];
   for (let i = from; i < until; i++) out.push(i);
@@ -322,36 +321,29 @@ export function isMultipleOf(value /*: number */, divisor /*: number */) /*: boo
   return divisor === 0 ? value === 0 : value % divisor === 0;
 }
 
-export function unreachable(value /*: empty */) /*: empty */ {
-  ASSERT(false, "entered unreachable code");
-}
-
 export function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted */ {
-  const root /*: Scope */ = { parent: null, children: new Set(), computations: [] };
-  const result = within(root, entry);
-  const region = new Region();
-  region.html = result;
-  put(container, region, null);
+  const root = createRoot(entry);
+  const start = document.createComment("");
+  const end = document.createComment("");
+  container.appendChild(start);
+  container.appendChild(end);
+  insert(container, start, end, root.value);
   const listener = (event /*: DomEvent */) => {
     ASSERT(event.target instanceof Node, "a click has no target node");
     dispatchClick(container, event.target);
   };
   container.addEventListener("click", listener);
-  let mounted = true;
   return {
     unmount() {
-      ASSERT(mounted, "an island is unmounted twice");
-      mounted = false;
-      dispose(root);
+      ASSERT(start.parentNode === container, "unmounted twice");
+      root.dispose();
       container.removeEventListener("click", listener);
-      const { start, end } = markersOf(region);
       for (let node /*: DomNode | null */ = start; node !== null; ) {
         const next /*: DomNode | null */ = node === end ? null : node.nextSibling;
         container.removeChild(node);
         node = next;
       }
     },
-    root,
   };
 }
 
@@ -372,7 +364,7 @@ export function mountPage/*:: <A> */(
   args /*: A */,
   head /*: ((args: A) => Html) | null */,
   body /*: (args: A) => Html */,
-) /*: Page */ {
+) /*: Mounted */ {
   const headMount = head ? mount(document.head, () => head(args)) : null;
   const bodyMount = mount(container, () => body(args));
   return {
