@@ -203,6 +203,12 @@ pub enum TypedExpr {
         typ: Type,
     },
 
+    ArraySlice {
+        array: Box<Self>,
+        start: Box<Self>,
+        end: Box<Self>,
+    },
+
     /// Array enumeration, e.g. items.enumerate().
     ArrayEnumerate { array: Box<Self>, typ: Type },
 
@@ -398,6 +404,8 @@ impl TypedExpr {
 
             TypedExpr::ArrayConcat { left, .. } => left.typ(),
 
+            TypedExpr::ArraySlice { array, .. } => array.typ(),
+
             TypedExpr::ArrayFilter { array, .. } => array.typ(),
 
             TypedExpr::Range { .. } | TypedExpr::RangeInclusive { .. } => {
@@ -578,6 +586,9 @@ impl Display for TypedExpr {
             TypedExpr::ArrayGet { array, index, .. } => write!(f, "{array}.get({index})"),
             TypedExpr::ArrayEnumerate { array, .. } => write!(f, "{array}.enumerate()"),
             TypedExpr::ArrayConcat { left, right } => write!(f, "{left}.concat({right})"),
+            TypedExpr::ArraySlice { array, start, end } => {
+                write!(f, "{array}.slice({start}, {end})")
+            }
             TypedExpr::ArrayFilter { array, f: keep } => write!(f, "{array}.filter({keep})"),
             TypedExpr::ArrayMap { array, f: map, .. } => write!(f, "{array}.map({map})"),
             TypedExpr::Range { start, end } => write!(f, "range({start}, {end})"),

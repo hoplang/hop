@@ -347,6 +347,13 @@ pub trait Transpiler {
         left: ValueId,
         right: ValueId,
     ) -> Doc<'a>;
+    fn transpile_array_slice<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        array: ValueId,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a>;
     fn transpile_array_enumerate<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -489,6 +496,9 @@ pub trait Transpiler {
             },
             WriterOp::Data(IrDataOp::ArrayConcat(left, right)) => {
                 self.transpile_array_concat(arena, *left, *right)
+            }
+            WriterOp::Data(IrDataOp::ArraySlice(array, start, end)) => {
+                self.transpile_array_slice(arena, *array, *start, *end)
             }
             WriterOp::Data(IrDataOp::ArrayEnumerate(array)) => match typ {
                 WriterType::Array(pair) => match pair.as_ref() {

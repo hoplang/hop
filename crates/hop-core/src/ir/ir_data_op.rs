@@ -46,6 +46,7 @@ pub enum IrDataOp {
     /// `(Array[T], Int) -> Option[T]`.
     ArrayGet(ValueId, ValueId),
     ArrayConcat(ValueId, ValueId),
+    ArraySlice(ValueId, ValueId, ValueId),
     /// `Array[T] -> Array[Tuple[Int, T]]`.
     ArrayEnumerate(ValueId),
     /// `String -> Bool`.
@@ -119,6 +120,12 @@ impl IrDataOp {
                 f(*left);
                 f(*right);
             }
+
+            IrDataOp::ArraySlice(array, start, end) => {
+                f(*array);
+                f(*start);
+                f(*end);
+            }
         }
     }
 
@@ -170,6 +177,12 @@ impl IrDataOp {
             | IrDataOp::IntIsMultipleOf(left, right) => {
                 f(left);
                 f(right);
+            }
+
+            IrDataOp::ArraySlice(array, start, end) => {
+                f(array);
+                f(start);
+                f(end);
             }
         }
     }
@@ -247,6 +260,9 @@ mod test_support {
                 IrDataOp::ArrayIsEmpty(operand) => write!(f, "array_is_empty({operand})"),
                 IrDataOp::ArrayGet(array, index) => write!(f, "array_get({array}, {index})"),
                 IrDataOp::ArrayConcat(l, r) => write!(f, "array_concat({l}, {r})"),
+                IrDataOp::ArraySlice(array, start, end) => {
+                    write!(f, "array_slice({array}, {start}, {end})")
+                }
                 IrDataOp::ArrayEnumerate(operand) => write!(f, "array_enumerate({operand})"),
                 IrDataOp::StringIsEmpty(operand) => write!(f, "string_is_empty({operand})"),
                 IrDataOp::OptionIsSome(operand) => write!(f, "option_is_some({operand})"),

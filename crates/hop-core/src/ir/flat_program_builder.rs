@@ -698,6 +698,13 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
+    pub fn array_slice(&self, array: ValueId, start: ValueId, end: ValueId) -> ValueId {
+        self.push(
+            self.typ(array),
+            FlatOp::Data(IrDataOp::ArraySlice(array, start, end)),
+        )
+    }
+
     pub fn array_enumerate(&self, array: ValueId) -> ValueId {
         let FlatType::Data(FlatDataType::Array(element)) = self.typ(array) else {
             panic!();

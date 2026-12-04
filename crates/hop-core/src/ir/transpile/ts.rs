@@ -1456,6 +1456,21 @@ impl Transpiler for TsTranspiler {
         ))
     }
 
+    fn transpile_array_slice<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        array: ValueId,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a> {
+        arena.text(format!(
+            "{}.slice(Math.max({}, 0), Math.max({}, 0))",
+            name_ident(array),
+            name_ident(start),
+            name_ident(end)
+        ))
+    }
+
     fn transpile_array_loop<'a>(
         &mut self,
         arena: &'a Arena<'a>,

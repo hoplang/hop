@@ -1733,6 +1733,21 @@ impl Transpiler for RustTranspiler {
         ))
     }
 
+    fn transpile_array_slice<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        array: ValueId,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a> {
+        let array = name_ident(array);
+        arena.text(format!(
+            "{{ let start = ({}.max(0) as usize).min({array}.len()); &{array}[start..({}.max(0) as usize).clamp(start, {array}.len())] }}",
+            name_ident(start),
+            name_ident(end)
+        ))
+    }
+
     fn transpile_array_loop<'a>(
         &mut self,
         arena: &'a Arena<'a>,

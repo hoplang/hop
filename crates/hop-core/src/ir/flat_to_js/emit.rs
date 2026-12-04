@@ -793,6 +793,12 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         IrDataOp::ArrayIsEmpty(a) => format!("({}.length === 0)", r(a)),
         IrDataOp::ArrayGet(a, b) => format!("$.arrayGet({}, {})", r(a), r(b)),
         IrDataOp::ArrayConcat(a, b) => format!("{}.concat({})", r(a), r(b)),
+        IrDataOp::ArraySlice(a, b, c) => format!(
+            "{}.slice(Math.max({}, 0), Math.max({}, 0))",
+            r(a),
+            r(b),
+            r(c)
+        ),
         IrDataOp::ArrayEnumerate(a) => format!("{}.map((x, i) => [i, x])", r(a)),
         IrDataOp::StringIsEmpty(a) => format!("({} === \"\")", r(a)),
         IrDataOp::OptionIsSome(a) => format!("({}._tag === \"Some\")", r(a)),
@@ -3055,6 +3061,106 @@ mod tests {
                 mount         18
                 first          0
                 count          0
+            "#]],
+        );
+    }
+
+    #[test]
+    fn costs_of_sliding_a_window() {
+        check_costs(
+            indoc! {r#"
+                record Row {
+                  id: Int,
+                  label: String,
+                }
+
+                page Test {
+                  fn body() -> Html {
+                    let rows = (1..=1000).map(fn(id) { Row {id: id, label: "item " + id.to_string()} });
+                    let (start, set_start) = state!(0);
+                    let forward_1 = mut fn() { set_start(fn(s) { s + 1 }) };
+                    let forward_10 = mut fn() { set_start(fn(s) { s + 10 }) };
+                    let forward_100 = mut fn() { set_start(fn(s) { s + 100 }) };
+                    let backward_10 = mut fn() { set_start(fn(s) { s - 10 }) };
+                    let backward_1 = mut fn() { set_start(fn(s) { s - 1 }) };
+                    <div>
+                      <button on:click={forward_1}>forward 1</button>
+                      <button on:click={forward_10}>forward 10</button>
+                      <button on:click={forward_100}>forward 100</button>
+                      <button on:click={backward_10}>backward 10</button>
+                      <button on:click={backward_1}>backward 1</button>
+                      <ul>
+                        {for row in rows.slice(start, start + 100) key row.id {
+                          <li>{row.label}</li>
+                        }}
+                      </ul>
+                    </div>
+                  }
+                }
+            "#},
+            &[
+                ("forward 1", "button", 0),
+                ("forward 10", "button", 1),
+                ("forward 100", "button", 2),
+                ("backward 10", "button", 3),
+                ("backward 1", "button", 4),
+            ],
+            expect![[r#"
+                step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
+                mount        12032      711600     2493       +7383    +480592     +2487      +520
+                forward 1      750       43053      141         +15       +880        +7        +0
+                forward 10    1203       71181      336          +0         +0        +0        +0
+                forward 100   5859      358829     2264          +0      +1024        +0        +0
+                backward 10   1208       73925      342          +0         +0        +0        +0
+                backward 1     741       47269      146          +0         +0        +0        +0
+
+                computation  created  disposed  marked  queued  run
+                mount            106         0       0       0  106
+                forward 1          1         1       6       2    7
+                forward 10        10        10       6       2   16
+                forward 100      100       100       6       2  106
+                backward 10       10        10       6       2   16
+                backward 1         1         1       6       2    7
+
+                dom_create   clone_node  create_comment  create_element  create_text_node
+                mount               101               2               8                 5
+                forward 1             1               0               0                 0
+                forward 10           10               0               0                 0
+                forward 100         100               0               0                 0
+                backward 10          10               0               0                 0
+                backward 1            1               0               0                 0
+
+                dom_read     first_child  next_sibling  parent_node
+                mount                101             5            0
+                forward 1              3           201            2
+                forward 10            12           201            2
+                forward 100          102           100            2
+                backward 10           12           191            2
+                backward 1             3           200            2
+
+                dom_write    append_child  insert_before  remove_child  text_content
+                mount                  11            103             0           100
+                forward 1               0              1             1             1
+                forward 10              0             10            10            10
+                forward 100             0            100             0           101
+                backward 10             0             10            10            10
+                backward 1              0              1             1             1
+
+                loop         item_created  item_disposed  item_reused
+                mount                 100              0            0
+                forward 1               1              1           99
+                forward 10             10             10           90
+                forward 100           100            100            0
+                backward 10            10             10           90
+                backward 1              1              1           99
+
+                observers    added  compacted
+                mount          108          0
+                forward 1        1          1
+                forward 10      10         10
+                forward 100    100        100
+                backward 10     10         10
+                backward 1       1          1
             "#]],
         );
     }

@@ -1364,6 +1364,7 @@ pub fn typecheck_expr(
                 }
                 (Type::Data(DataType::Array(_)), "get") => (1, Some(Type::INT)),
                 (Type::Data(DataType::Array(_)), "concat") => (1, Some(receiver_type.clone())),
+                (Type::Data(DataType::Array(_)), "slice") => (2, Some(Type::INT)),
                 (Type::Data(DataType::Array(element)), "filter") => (
                     1,
                     Some(Type::Data(DataType::Function(FunctionType {
@@ -1492,6 +1493,40 @@ pub fn typecheck_expr(
                     };
                     (
                         HoverAnnotation::ArrayConcat {
+                            range: method_range.clone(),
+                        },
+                        typed,
+                    )
+                }
+                (Type::Data(DataType::Array(_)), "slice") => {
+                    let typed_end = typed_args.pop().flatten();
+                    let typed_start = typed_args.pop().flatten();
+                    let typed = match (args.as_slice(), typed_start, typed_end) {
+                        ([start, end], Some(typed_start), Some(typed_end)) => {
+                            let mut well_typed = true;
+                            for (arg, typed) in [(start, &typed_start), (end, &typed_end)] {
+                                if typed.typ() != Type::INT {
+                                    errors.push(TypeError::new(
+                                        TypeErrorKind::TypeMismatch {
+                                            context: TypeMismatchContext::MethodArgument,
+                                            expected: Type::INT,
+                                            found: typed.typ(),
+                                        },
+                                        arg.range().clone(),
+                                    ));
+                                    well_typed = false;
+                                }
+                            }
+                            well_typed.then(|| TypedExpr::ArraySlice {
+                                array: Box::new(typed_receiver),
+                                start: Box::new(typed_start),
+                                end: Box::new(typed_end),
+                            })
+                        }
+                        _ => None,
+                    };
+                    (
+                        HoverAnnotation::ArraySlice {
                             range: method_range.clone(),
                         },
                         typed,
@@ -5668,6 +5703,48 @@ mod tests {
                 error: Expected Array[String] got Array[Int]
                 items.concat([1])
                              ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_slice_on_array() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::String))],
+            "items.slice(1, items.len())",
+            expect!["Array[String]"],
+        );
+    }
+
+    #[test]
+    fn rejects_slice_with_non_int_bounds() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::String))],
+            r#"items.slice("0", 1.5)"#,
+            expect![[r#"
+                error: Expected Int got String
+                items.slice("0", 1.5)
+                            ^^^
+
+                error: Expected Int got Float
+                items.slice("0", 1.5)
+                                 ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_slice_with_one_argument() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::String))],
+            "items.slice(1)",
+            expect![[r#"
+                error: Method 'slice' expects 2 argument(s), got 1
+                items.slice(1)
+                            ^
             "#]],
         );
     }

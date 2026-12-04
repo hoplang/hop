@@ -31,6 +31,9 @@ pub enum HoverAnnotation {
     ArrayConcat {
         range: DocumentRange,
     },
+    ArraySlice {
+        range: DocumentRange,
+    },
     ArrayFilter {
         range: DocumentRange,
     },
@@ -82,6 +85,7 @@ impl HoverAnnotation {
             HoverAnnotation::ArrayGet { range } => range,
             HoverAnnotation::ArrayEnumerate { range } => range,
             HoverAnnotation::ArrayConcat { range } => range,
+            HoverAnnotation::ArraySlice { range } => range,
             HoverAnnotation::ArrayFilter { range } => range,
             HoverAnnotation::ArrayMap { range } => range,
             HoverAnnotation::StringIsEmpty { range } => range,
@@ -140,6 +144,11 @@ impl Display for HoverAnnotation {
                 f,
                 "Array::concat(other: Array[T]) -> Array[T]",
                 "Returns the elements of the array followed by the elements of `other`.",
+            ),
+            HoverAnnotation::ArraySlice { .. } => format_builtin(
+                f,
+                "Array::slice(start: Int, end: Int) -> Array[T]",
+                "Returns the elements from index `start` up to but not including index `end`. Both indices are clamped to the bounds of the array, and the result is empty if `start` is not less than `end`.",
             ),
             HoverAnnotation::ArrayFilter { .. } => format_builtin(
                 f,

@@ -708,6 +708,15 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
             )
             .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
         )),
+        IrDataOp::ArraySlice(array, start, end) => {
+            let array = env[array].as_array();
+            let start = (env[start].as_int().max(0) as usize).min(array.len());
+            let end = (env[end].as_int().max(0) as usize).clamp(start, array.len());
+            Value::Array(Rc::new(
+                BoundedVec::new(array[start..end].iter().cloned())
+                    .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
+            ))
+        }
         IrDataOp::ArrayEnumerate(operand) => {
             Value::Array(Rc::new(
                 BoundedVec::new(env[operand].as_array().iter().enumerate().map(
@@ -904,8 +913,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2208135 allocations
-            program evaluation: 18549 allocations
+            program generation: 2812704 allocations
+            program evaluation: 27526 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

@@ -775,6 +775,51 @@ fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
 }
 
 #[test]
+fn a_slice_that_reads_a_cell_shows_the_items_in_its_clamped_window_after_each_click() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (start, set_start) = state!(-1);
+                let next = mut fn() { set_start(fn(curr) { curr + 2 }) };
+                let shown = ["a", "b", "c", "d"].slice(start, start + 2);
+                <>
+                  <button on:click={next}>next</button>
+                  <ul>
+                    {for item in shown {
+                      <li>{item}</li>
+                    }}
+                  </ul>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>next</button>
+            <ul@e2>
+              <li@e3>a</li>
+            </ul>
+            -- click button@e1 --
+            <button@e1>next</button>
+            <ul@e2>
+              <li@e3>b</li>
+              <li@e4>c</li>
+            </ul>
+            -- click button@e1 --
+            <button@e1>next</button>
+            <ul@e2>
+              <li@e3>d</li>
+            </ul>
+            -- click button@e1 --
+            <button@e1>next</button>
+            <ul@e2></ul>
+        "#]],
+    );
+}
+
+#[test]
 fn a_filter_that_reads_a_cell_keeps_what_passes_after_each_click() {
     check(
         indoc! {r#"

@@ -3275,6 +3275,34 @@ fn array_get_out_of_bounds() {
 
 #[test]
 #[ignore]
+fn array_slice_clamps_its_bounds() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let items = ["a", "b", "c", "d"];
+                let bounds = [(1, 3), (-5, 2), (2, 99), (3, 1), (-3, -1), (4, 4)];
+                <>
+                  {for bound in bounds {
+                    match bound {
+                      (start, end) => <>
+                        {for item in items.slice(start, end) {
+                          <>{item}</>
+                        }}|
+                      </>,
+                    }
+                  }}
+                </>
+              }
+            }
+        "#},
+        "bc|ab|cd||||",
+    );
+}
+
+#[test]
+#[ignore]
 fn array_enumerate_in_for_loop() {
     check(
         indoc! {r#"

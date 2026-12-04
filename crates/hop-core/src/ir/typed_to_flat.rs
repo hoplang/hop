@@ -1172,6 +1172,11 @@ impl<'a> Compiler<'a> {
                 let left = self.compile_expr(left);
                 FlatOp::Data(IrDataOp::ArrayConcat(left, self.compile_expr(right)))
             }
+            TypedExpr::ArraySlice { array, start, end } => {
+                let array = self.compile_expr(array);
+                let start = self.compile_expr(start);
+                FlatOp::Data(IrDataOp::ArraySlice(array, start, self.compile_expr(end)))
+            }
             TypedExpr::ArrayEnumerate { array, .. } => {
                 FlatOp::Data(IrDataOp::ArrayEnumerate(self.compile_expr(array)))
             }

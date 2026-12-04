@@ -697,6 +697,22 @@ impl<'a> Evaluator<'a> {
                             _ => None,
                         }
                     }
+                    IrDataOp::ArraySlice(array, start, end) => match (
+                        self.values.get(array),
+                        self.values.get(start),
+                        self.values.get(end),
+                    ) {
+                        (
+                            Some(IrDataOp::Array(elements)),
+                            Some(IrDataOp::IntLiteral(start)),
+                            Some(IrDataOp::IntLiteral(end)),
+                        ) => {
+                            let start = ((*start).max(0) as usize).min(elements.len());
+                            let end = ((*end).max(0) as usize).clamp(start, elements.len());
+                            Some(IrDataOp::Array(elements[start..end].to_vec()))
+                        }
+                        _ => None,
+                    },
                     IrDataOp::OptionIsSome(operand) => match self.values.get(operand) {
                         Some(IrDataOp::OptionSome(_)) => Some(IrDataOp::BoolLiteral(true)),
                         Some(IrDataOp::OptionNone) => Some(IrDataOp::BoolLiteral(false)),
