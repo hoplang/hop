@@ -49,6 +49,7 @@ declare class DomWindow {
   addEventListener(type: "unhandledrejection", listener: (event: DomPromiseRejectionEvent) => void): void;
 }
 declare var window: DomWindow;
+declare var location: { reload(): void, ... };
 */
 
 /*::
@@ -98,7 +99,12 @@ function main() {
   };
 
   const source = new EventSource(eventSourceUrl);
-  source.onopen = () => connectionStatus.togglePopover(false);
+  let opened = false;
+  source.onopen = () => {
+    if (opened) location.reload();
+    opened = true;
+    connectionStatus.togglePopover(false);
+  };
   source.onerror = () => connectionStatus.togglePopover(true);
   source.onmessage = (message) => {
     if (!panicked()) apply(view, JSON.parse(message.data));
