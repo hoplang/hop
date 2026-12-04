@@ -50,7 +50,7 @@ declare var document: {
 */
 
 /*::
-export type Unit = Readonly<[]>;
+type Unit = Readonly<[]>;
 export type Option<out T> = { readonly _tag: "Some", readonly value: T } | { readonly _tag: "None" };
 type Value =
   | string
@@ -74,7 +74,7 @@ type Anchor = Markers | Owner;
 type PureValue = Value | Html;
 type ReactiveValue = Tracked<Value> | Html;
 type Inputs<D extends ReadonlyArray<Value>> = { readonly [K in keyof D]: Tracked<D[K]> };
-export opaque type Arm<out R extends ReactiveValue> = Readonly<[number, (inputs: any) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
+opaque type Arm<out R extends ReactiveValue> = Readonly<[number, (inputs: any) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
 export type Fn<in P extends ReadonlyArray<PureValue>, out R extends PureValue> = (...args: P) => R;
 export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R extends ReactiveValue> = Readonly<
   [number, (captures: any, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off

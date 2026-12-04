@@ -1,5 +1,6 @@
 [include]
 crates/**
+*.js
 
 [options]
 builtin_lib=core-only
