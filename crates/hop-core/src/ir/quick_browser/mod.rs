@@ -95,9 +95,9 @@ impl QuickBrowser {
                     Module::declare(
                         ctx.clone(),
                         "entry.js",
-                        "import { mount } from \"./runtime.js\";\n\
+                        "import { createRoot, program } from \"./runtime.js\";\n\
                          import { body } from \"./page.js\";\n\
-                         globalThis.PAGE = (container, args) => mount(container, () => body(args));\n",
+                         globalThis.PAGE = (container, args) => createRoot(container).load(program(args, body));\n",
                     )
                 })
                 .and_then(|entry| entry.eval())

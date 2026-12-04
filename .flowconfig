@@ -3,6 +3,7 @@ crates/**
 *.js
 
 [options]
+module.name_mapper='^/hop/\(.*\)$' -> '<PROJECT_ROOT>/crates/hop-core/src/ir/flat_to_js/runtime/\1'
 builtin_lib=core-only
 files.implicitly_include_root=false
 use_unknown_in_catch_variables=true

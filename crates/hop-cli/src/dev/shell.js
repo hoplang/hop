@@ -1,6 +1,10 @@
 // @flow strict
 
+import { createRoot } from "/hop/runtime.js";
+
 /*::
+import type { DomElement as RuntimeElement, Program, Root } from "/hop/runtime.js";
+
 declare class DomEvent {
   readonly target: unknown;
 }
@@ -15,12 +19,10 @@ declare class DomMessageEvent extends DomEvent {
   readonly data: string;
 }
 declare class DomNode {}
-declare class DomElement extends DomNode {
-  textContent: string;
+declare class DomElement extends RuntimeElement {
   readonly shadowRoot: DomShadowRoot | null;
-  replaceWith(node: DomNode): void;
-  append(...nodes: ReadonlyArray<DomNode>): void;
-  setAttribute(name: string, value: string): void;
+  replaceWith(node: DomElement): void;
+  append(...nodes: ReadonlyArray<DomElement>): void;
   togglePopover(force: boolean): boolean;
 }
 interface DomRoot {
@@ -37,6 +39,7 @@ declare class EventSource {
 }
 declare var document: {
   readonly documentElement: DomElement,
+  readonly head: DomElement,
   getElementById(id: string): DomElement | null,
   createElement(tag: string): DomElement,
   ...
@@ -53,8 +56,7 @@ declare var location: { reload(): void, ... };
 */
 
 /*::
-import type { Mounted } from "../../../hop-core/src/ir/flat_to_js/runtime/runtime.js";
-type PageModule = { readonly mount: (container: DomElement) => Mounted };
+type PageModule = { readonly page: { readonly head: Program, readonly body: Program } };
 
 type Snapshot = {
   readonly css: string,
@@ -65,11 +67,11 @@ type Snapshot = {
 type View = {
   readonly style: DomElement,
   readonly errorOverlay: DomElement,
+  readonly head: Root,
+  readonly body: Root,
   css: string | null,
   url: string | null,
   wanted: string | null,
-  container: DomElement,
-  mounted: Mounted | null,
 };
 */
 
@@ -85,11 +87,11 @@ function main() {
   const view /*: View */ = {
     style: elementById(document, "hop-css"),
     errorOverlay: elementById(ui, "error-overlay"),
+    head: createRoot(document.head),
+    body: createRoot(elementById(document, "app")),
     css: null,
     url: null,
     wanted: null,
-    container: elementById(document, "app"),
-    mounted: null,
   };
 
   const source = new EventSource(eventSourceUrl);
@@ -154,18 +156,12 @@ function apply(view /*: View */, snapshot /*: Snapshot */) {
 }
 
 function replacePage(view /*: View */, url /*: string */, module /*: PageModule */) {
-  const container = document.createElement("div");
-  container.setAttribute("id", "app");
-  const mounted = module.mount(container);
-  const before = view.mounted;
   const [x, y] = [window.scrollX, window.scrollY];
-  view.container.replaceWith(container);
-  view.container = container;
-  view.mounted = mounted;
+  view.head.load(module.page.head);
+  view.body.load(module.page.body);
   view.url = url;
   window.scrollTo(x, y);
   view.errorOverlay.togglePopover(false);
-  before?.unmount();
 }
 
 function load(url /*: string */) /*: Promise<PageModule> */ {

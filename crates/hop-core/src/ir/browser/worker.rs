@@ -43,7 +43,7 @@ impl Worker {
         (self.chromium).serve_module("/program.js", &emit(program, &[("body", entrypoint)]));
         let mounted = (self.chromium.evaluate(&format!(
             "Promise.all([import(\"{ORIGIN}/runtime.js\"), import(\"{ORIGIN}/program.js?{}\")])
-              .then(([runtime, program]) => harness.mount(runtime.mount, program.body))",
+              .then(([runtime, program]) => harness.mount(runtime, program.body))",
             self.mounts
         )))
         .map(drop)

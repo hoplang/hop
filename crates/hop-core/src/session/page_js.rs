@@ -47,11 +47,11 @@ impl Session {
         let head = if ir_page.head.is_some() {
             "head"
         } else {
-            "null"
+            "() => []"
         };
         let args = args_json(&self.random_page_args(&page_name, &program, &pages, seed));
         Ok(format!(
-            "{}export function mount(container) {{\n  return $.mountPage(container, {args}, {head}, body);\n}}\n",
+            "{}const args = {args};\nexport const page = {{ head: $.program(args, {head}), body: $.program(args, body) }};\n",
             emit(&program, &entrypoints)
         ))
     }

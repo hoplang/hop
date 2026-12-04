@@ -1,6 +1,6 @@
 // @flow strict
 
-import { read, write, flush, createRoot, signal, constant, memo, effect, branch, loop } from "./signals.js";
+import { read, write, flush, rootScope, signal, constant, memo, effect, branch, loop } from "./signals.js";
 import { ASSERT } from "./probes.js";
 export { read, memo, effect, constant } from "./signals.js";
 
@@ -34,7 +34,6 @@ declare class DomElement extends DomNode {
   setAttribute(name: string, value: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
-  removeEventListener(type: string, listener: (event: DomEvent) => void): void;
 }
 declare var Node: typeof DomNode;
 declare var Element: typeof DomElement;
@@ -80,7 +79,8 @@ export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R ext
   [number, (captures: any, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
-export type Mounted = { unmount(): void };
+export opaque type Program = () => Html;
+export type Root = { load(program: Program): void };
 export type { DomComment, DomElement, DomText };
 type ElementShape = Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>]>;
 type Shape = ElementShape | string | null;
@@ -321,28 +321,32 @@ export function isMultipleOf(value /*: number */, divisor /*: number */) /*: boo
   return divisor === 0 ? value === 0 : value % divisor === 0;
 }
 
-export function mount(container /*: DomElement */, entry /*: () => Html */) /*: Mounted */ {
-  const root = createRoot(entry);
+export function program/*:: <A> */(args /*: A */, entry /*: (args: A) => Html */) /*: Program */ {
+  return () => entry(args);
+}
+
+export function createRoot(container /*: DomElement */) /*: Root */ {
   const start = document.createComment("");
   const end = document.createComment("");
   container.appendChild(start);
   container.appendChild(end);
-  insert(container, start, end, root.value);
-  const listener = (event /*: DomEvent */) => {
+  container.addEventListener("click", (event /*: DomEvent */) => {
     ASSERT(event.target instanceof Node, "a click has no target node");
     dispatchClick(container, event.target);
-  };
-  container.addEventListener("click", listener);
+  });
+  let loaded /*: { dispose(): void, ... } | null */ = null;
   return {
-    unmount() {
-      ASSERT(start.parentNode === container, "unmounted twice");
-      root.dispose();
-      container.removeEventListener("click", listener);
-      for (let node /*: DomNode | null */ = start; node !== null; ) {
-        const next /*: DomNode | null */ = node === end ? null : node.nextSibling;
+    load(program) {
+      const next = rootScope(program);
+      loaded?.dispose();
+      loaded = next;
+      for (let node = start.nextSibling; node !== end; ) {
+        ASSERT(node !== null, "a root's start comes after its end");
+        const after = node.nextSibling;
         container.removeChild(node);
-        node = next;
+        node = after;
       }
+      insert(container, start, end, next.value);
     },
   };
 }
@@ -357,20 +361,4 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
   }
   for (const handler of handlers) handler();
   flush();
-}
-
-export function mountPage/*:: <A> */(
-  container /*: DomElement */,
-  args /*: A */,
-  head /*: ((args: A) => Html) | null */,
-  body /*: (args: A) => Html */,
-) /*: Mounted */ {
-  const headMount = head ? mount(document.head, () => head(args)) : null;
-  const bodyMount = mount(container, () => body(args));
-  return {
-    unmount() {
-      headMount?.unmount();
-      bodyMount.unmount();
-    },
-  };
 }

@@ -163,12 +163,16 @@ let page /*: Page | null */ = null;
 
 const harness = {
   mount(
-    mount /*: (container: DomElement, entry: () => unknown) => unknown */,
+    runtime /*: {
+      readonly createRoot: (container: DomElement) => { load(program: unknown): void },
+      readonly program: (args: {}, entry: (args: {}) => unknown) => unknown,
+      ...
+    } */,
     body /*: (args: {}) => unknown */,
   ) {
     const container = document.createElement("div");
     document.body.replaceChildren(container);
-    mount(container, () => body({}));
+    runtime.createRoot(container).load(runtime.program({}, body));
     const observer = new MutationObserver(() => {});
     observer.observe(container, {
       subtree: true,

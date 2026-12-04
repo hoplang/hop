@@ -285,6 +285,9 @@ async fn module(
     Query(query): Query<PageQuery>,
 ) -> Response {
     let content_type = (header::CONTENT_TYPE, "text/javascript; charset=utf-8");
+    if file == "shell.js" {
+        return ([content_type], SHELL_JS).into_response();
+    }
     if let Some(source) = Session::runtime_module(&file) {
         return ([content_type], source).into_response();
     }
@@ -312,11 +315,7 @@ async fn shell(Path(page): Path<String>, Query(query): Query<PageQuery>) -> Html
         serde_json::to_string(&format!("/events?{query}")).expect("a string serializes");
     let (before_event_source_url, rest) = (SHELL_HTML.split_once("{{event_source_url}}"))
         .expect("the shell has a slot for the event source URL");
-    let (before_shell_js, rest) =
-        (rest.split_once("{{shell_js}}")).expect("the shell has a slot for shell.js");
-    Html(format!(
-        "{before_event_source_url}{event_source_url}{before_shell_js}{SHELL_JS}{rest}"
-    ))
+    Html(format!("{before_event_source_url}{event_source_url}{rest}"))
 }
 
 #[derive(Serialize, Deserialize)]

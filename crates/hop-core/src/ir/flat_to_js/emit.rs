@@ -2805,7 +2805,7 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     451       32184      279        +272     +19976       +99       +23
+                mount                     451       32192      279        +272     +19976       +99       +23
                 create 10 rows           2940      191939     1303       +1842    +121832      +610      +190
                 replace 10 rows          2864      185837     1248        +326     +20088      +113       +50
                 select 2nd row             44        2893       21          +5       +432        +1        +0
@@ -2868,7 +2868,7 @@ mod tests {
                 clear                           0               0               0                 0
 
                 dom_read               first_child  next_sibling  parent_node
-                mount                            2             7            0
+                mount                            2             8            0
                 create 10 rows                  52            20            2
                 replace 10 rows                 52            30            2
                 select 2nd row                   0             0            6
@@ -2979,7 +2979,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   5798      426931     3559       +3298    +243296     +1135      +207
+                mount   5798      426939     3559       +3298    +243296     +1135      +207
                 bump     140        6941       31          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
@@ -2991,7 +2991,7 @@ mod tests {
                 bump                 0               0               0                 0
 
                 dom_read  first_child  next_sibling  parent_node
-                mount             201           101            0
+                mount             201           102            0
                 bump              100             0            2
 
                 dom_write  append_child  data  insert_before  set_attr  text_content
@@ -3040,7 +3040,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    653       40948      338        +441     +29104      +155       +52
+                mount    653       40956      338        +441     +29104      +155       +52
                 first     54        3871       17          +5       +280        +2        +0
                 count     43        3327       16          +0         +0        +0        +0
 
@@ -3055,7 +3055,7 @@ mod tests {
                 count                0               0               0                 0
 
                 dom_read  first_child  next_sibling  parent_node
-                mount               3             7            0
+                mount               3             8            0
                 first               0             0            2
                 count               0             0            2
 
@@ -3114,7 +3114,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12031      711480     2491       +7383    +480600     +2487      +520
+                mount        12031      711488     2491       +7383    +480600     +2487      +520
                 forward 1      750       43053      141         +15       +880        +7        +0
                 forward 10    1203       71181      336          +0         +0        +0        +0
                 forward 100   5859      358829     2264          +0      +1024        +0        +0
@@ -3138,7 +3138,7 @@ mod tests {
                 backward 1            1               0               0                 0
 
                 dom_read     first_child  next_sibling  parent_node
-                mount                101             5            0
+                mount                101             6            0
                 forward 1              3           201            2
                 forward 10            12           201            2
                 forward 100          102           100            2

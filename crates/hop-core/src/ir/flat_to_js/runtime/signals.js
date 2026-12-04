@@ -342,7 +342,7 @@ function dispose(scope /*: Scope */) /*: void */ {
   }
 }
 
-export function createRoot/*:: <T> */(fn /*: () => T */) /*: { readonly value: T, dispose(): void } */ {
+export function rootScope/*:: <T> */(fn /*: () => T */) /*: { readonly value: T, dispose(): void } */ {
   const scope = createScope(null);
   return { value: within(scope, fn), dispose: () => dispose(scope) };
 }
