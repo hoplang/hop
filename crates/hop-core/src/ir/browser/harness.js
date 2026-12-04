@@ -95,8 +95,10 @@ type NodeTree = Array<
       readonly children: NodeTree,
     },
 >;
+type Root = { load(program: unknown): void };
 type Page = {
   readonly container: DomElement,
+  readonly root: Root,
   readonly observer: MutationObserver,
   readonly labels: WeakMap<DomElement, number>,
 };
@@ -164,7 +166,7 @@ let page /*: Page | null */ = null;
 const harness = {
   mount(
     runtime /*: {
-      readonly createRoot: (container: DomElement) => { load(program: unknown): void },
+      readonly createRoot: (container: DomElement) => Root,
       readonly program: (args: {}, entry: (args: {}) => unknown) => unknown,
       ...
     } */,
@@ -172,7 +174,8 @@ const harness = {
   ) {
     const container = document.createElement("div");
     document.body.replaceChildren(container);
-    runtime.createRoot(container).load(runtime.program({}, body));
+    const root = runtime.createRoot(container);
+    root.load(runtime.program({}, body));
     const observer = new MutationObserver(() => {});
     observer.observe(container, {
       subtree: true,
@@ -182,7 +185,18 @@ const harness = {
       attributeOldValue: true,
       childList: true,
     });
-    page = { container, observer, labels: new WeakMap() };
+    page = { container, root, observer, labels: new WeakMap() };
+  },
+
+  load(
+    runtime /*: { readonly program: (args: {}, entry: (args: {}) => unknown) => unknown, ... } */,
+    body /*: (args: {}) => unknown */,
+  ) {
+    if (!page) throw new Error("no page is mounted");
+    const { container, root, observer } = page;
+    root.load(runtime.program({}, body));
+    observer.takeRecords();
+    page = { container, root, observer, labels: new WeakMap() };
   },
 
   elementIsDisabled(index /*: number */) /*: boolean */ {

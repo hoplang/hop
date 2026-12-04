@@ -35,7 +35,7 @@ impl Worker {
     }
 
     pub fn mount(&mut self, program: &FlatProgram, entrypoint: EntrypointId) -> Result<(), String> {
-        if self.mounts == MOUNTS_PER_BROWSER {
+        if self.mounts >= MOUNTS_PER_BROWSER {
             *self = Worker::start();
         }
         self.mounts += 1;
@@ -51,6 +51,21 @@ impl Worker {
         // Necessary to avoid accumulation of memory usage.
         self.chromium.collect_garbage();
         mounted
+    }
+
+    pub fn load(&mut self, program: &FlatProgram, entrypoint: EntrypointId) -> Result<(), String> {
+        self.mounts += 1;
+        self.labels.clear();
+        (self.chromium).serve_module("/program.js", &emit(program, &[("body", entrypoint)]));
+        let loaded = (self.chromium.evaluate(&format!(
+            "Promise.all([import(\"{ORIGIN}/runtime.js\"), import(\"{ORIGIN}/program.js?{}\")])
+              .then(([runtime, program]) => harness.load(runtime, program.body))",
+            self.mounts
+        )))
+        .map(drop)
+        .map_err(|error| format!("the JS failed: {error}"));
+        self.chromium.collect_garbage();
+        loaded
     }
 
     pub fn element_is_disabled(&mut self, index: usize) -> bool {

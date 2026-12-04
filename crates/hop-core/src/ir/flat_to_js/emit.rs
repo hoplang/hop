@@ -858,6 +858,7 @@ mod tests {
     use crate::session::Session;
     use crate::symbols::attribute_name::AttributeName;
     use crate::symbols::type_name::TypeName;
+    use arbitrary::Unstructured;
     use expect_test::{Expect, expect};
     use indoc::indoc;
     use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -873,6 +874,8 @@ mod tests {
         arbtest::arbtest(|u| {
             // Chosen before the Flat program, which may use up the bytes.
             let choices: [u8; 10] = u.arbitrary()?;
+            let other_bytes: [u8; 256] = u.arbitrary()?;
+            let other = random_program_with_test_view(&mut Unstructured::new(&other_bytes));
             let flat = random_program_with_test_view(u);
             let js = emit(&flat, &[("entry", entry)]);
             let mut runtime = match PageRuntime::open(&flat, entry, HashMap::new()) {
@@ -888,6 +891,14 @@ mod tests {
             (worker.mount(&flat, entry))
                 .and_then(|()| worker.check(&runtime))
                 .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
+            (worker.load(&flat, entry))
+                .and_then(|()| worker.check(&runtime))
+                .unwrap_or_else(|error| panic!("after loading again: {error}\n\n{}", context()));
+            (worker.mount(&flat, entry))
+                .and_then(|()| worker.check(&runtime))
+                .unwrap_or_else(|error| {
+                    panic!("after mounting in a second root: {error}\n\n{}", context())
+                });
             let mut steps = Vec::new();
             for choice in choices {
                 let clickable: Vec<usize> = (runtime.shown().iter().enumerate())
@@ -904,12 +915,33 @@ mod tests {
                     continue;
                 }
                 if runtime.click(label).is_err() {
-                    return Ok(());
+                    break;
                 }
                 (worker.click(index))
                     .and_then(|()| worker.check(&runtime))
                     .unwrap_or_else(|error| {
                         panic!("after clicks {steps:?}: {error}\n\n{}", context())
+                    });
+            }
+            let reopened = PageRuntime::open(&flat, entry, HashMap::new())
+                .expect("the evaluator opens the program again");
+            (worker.load(&flat, entry))
+                .and_then(|()| worker.check(&reopened))
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "after clicks {steps:?} and loading again: {error}\n\n{}",
+                        context()
+                    )
+                });
+            if let Ok(other_runtime) = PageRuntime::open(&other, entry, HashMap::new()) {
+                (worker.load(&other, entry))
+                    .and_then(|()| worker.check(&other_runtime))
+                    .unwrap_or_else(|error| {
+                        panic!(
+                            "after clicks {steps:?} and loading another program: {error}\n\n{}\nOther Flat:\n{other}\nOther JS:\n{}",
+                            context(),
+                            emit(&other, &[("entry", entry)])
+                        )
                     });
             }
             Ok(())
