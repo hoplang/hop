@@ -220,6 +220,26 @@ mod test_support {
     }
 
     impl Eq for State<'_> {}
+
+    impl State<'_> {
+        pub fn cell_paths(&self) -> Vec<(Vec<Step>, ValueId)> {
+            let mut paths = BTreeMap::new();
+            let mut regions = vec![(RegionId::ROOT, Vec::new())];
+            while let Some((region, path)) = regions.pop() {
+                for ((parent, step), child) in &*self.region_tree {
+                    if *parent == region {
+                        let mut path = path.clone();
+                        path.push(step.clone());
+                        regions.push((*child, path));
+                    }
+                }
+                paths.insert(region, path);
+            }
+            (self.cells.keys())
+                .map(|cell| (paths[&cell.region].clone(), cell.var))
+                .collect()
+        }
+    }
 }
 
 #[cfg(test)]

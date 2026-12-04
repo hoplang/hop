@@ -5,3 +5,5 @@ export function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond 
 }
 
 export function COUNT(name /*: string */) /*: void */ {}
+
+export function ROOT(scope /*: unknown */) /*: void */ {}

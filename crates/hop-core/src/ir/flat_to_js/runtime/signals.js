@@ -1,6 +1,6 @@
 // @flow strict
 
-import { ASSERT, COUNT } from "./probes.js";
+import { ASSERT, COUNT, ROOT } from "./probes.js";
 
 /*::
 interface Settled<out T> {
@@ -23,12 +23,19 @@ interface Observer<out T> {
   run(): boolean;
 }
 export opaque type Tracked<out T> = Observable<T>;
+export type Key = string | number;
+type Step =
+  | { readonly kind: 0, readonly site: number }
+  | { readonly kind: 1, readonly site: number, readonly arm: number }
+  | { readonly kind: 2, readonly site: number, readonly key: Key, readonly occurrence: number }
+  | { readonly kind: 3, readonly site: number, readonly lambda: number };
 type Scope = {
   readonly parent: Scope | null,
+  readonly step: Step | null,
   readonly children: Set<Scope>,
   readonly computations: Array<Observer<unknown>>,
+  readonly cells: Array<{ readonly site: number, readonly signal: Settled<unknown> }>,
 };
-export type Key = string | number;
 export opaque type Writable<T>: Tracked<T> = Signal<T>;
 */
 
@@ -36,6 +43,11 @@ const CLEAN = 0;
 const CHECK = 1;
 const DIRTY = 2;
 const DEAD = 3;
+
+const CALL = 0;
+export const ARM = 1;
+const ITERATION = 2;
+export const APPLY = 3;
 
 let currentScope /*: Scope | null */ = null;
 const queue /*: Array<Observer<unknown>> */ = [];
@@ -101,10 +113,14 @@ class Branch/*:: <F, V> */ {
   
   /*:: readonly */ select /*: () => Readonly<[number, F, ReadonlyArray<unknown>]> */;
   /*:: readonly */ make /*: (fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */;
+  /*:: readonly */ kind /*: typeof ARM | typeof APPLY */;
+  /*:: readonly */ site /*: number */;
   /*:: readonly */ parent /*: Scope */;
   live /*: { readonly id: number, readonly inputs: ReadonlyArray<Signal<unknown>>, readonly scope: Scope, readonly output: Tracked<V> } | null */ = null;
 
   constructor(
+    site /*: number */,
+    kind /*: typeof ARM | typeof APPLY */,
     sources /*: ReadonlyArray<Tracked<unknown>> */,
     select /*: () => Readonly<[number, F, ReadonlyArray<unknown>]> */,
     make /*: (fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */,
@@ -115,6 +131,8 @@ class Branch/*:: <F, V> */ {
     this.fixed = sources.length;
     this.select = select;
     this.make = make;
+    this.kind = kind;
+    this.site = site;
     this.parent = parent;
     parent.computations.push(this);
     COUNT("computation created");
@@ -143,7 +161,11 @@ class Branch/*:: <F, V> */ {
       }
       const inputs /*: Array<Signal<unknown>> */ = [];
       for (let i = 0; i < values.length; i++) inputs.push(signal(values[i]));
-      const scope = createScope(this.parent);
+      const site = this.site;
+      const scope = createScope(
+        this.parent,
+        this.kind === ARM ? { kind: ARM, site, arm: id } : { kind: APPLY, site, lambda: id },
+      );
       const output = within(scope, () => this.make(selected[1], inputs));
       COUNT("observers added");
       this.sources[this.fixed] = output;
@@ -172,10 +194,12 @@ class Loop/*:: <T, R> */ {
   /*:: readonly */ array /*: Tracked<ReadonlyArray<T>> */;
   /*:: readonly */ key /*: Tracked<(item: T) => Key> | null */;
   /*:: readonly */ body /*: (item: Tracked<T>) => R */;
+  /*:: readonly */ site /*: number */;
   /*:: readonly */ parent /*: Scope */;
   items /*: Map<Key, Array<{ readonly value: Signal<T>, readonly scope: Scope, readonly result: R }>> */ = new Map();
 
   constructor(
+    site /*: number */,
     array /*: Tracked<ReadonlyArray<T>> */,
     key /*: Tracked<(item: T) => Key> | null */,
     body /*: (item: Tracked<T>) => R */,
@@ -188,6 +212,7 @@ class Loop/*:: <T, R> */ {
     this.array = array;
     this.key = key;
     this.body = body;
+    this.site = site;
     this.parent = parent;
     parent.computations.push(this);
     COUNT("computation created");
@@ -206,6 +231,7 @@ class Loop/*:: <T, R> */ {
     for (let i = 0; i < values.length; i++) {
       const value = values[i];
       const id = keyOf ? keyOf(value) : i;
+      const same = next.get(id);
       let item = items.get(id)?.shift();
       if (item) {
         COUNT("loop item_reused");
@@ -213,10 +239,14 @@ class Loop/*:: <T, R> */ {
       } else {
         COUNT("loop item_created");
         const tracked = signal(value);
-        const scope = createScope(this.parent);
+        const scope = createScope(this.parent, {
+          kind: ITERATION,
+          site: this.site,
+          key: id,
+          occurrence: same ? same.length : 0,
+        });
         item = { value: tracked, scope, result: within(scope, () => this.body(tracked)) };
       }
-      const same = next.get(id);
       if (same) same.push(item);
       else next.set(id, [item]);
       results.push(item.result);
@@ -310,8 +340,8 @@ function within/*:: <T> */(scope /*: Scope */, fn /*: () => T */) /*: T */ {
   return result;
 }
 
-function createScope(parent /*: Scope | null */) /*: Scope */ {
-  const scope /*: Scope */ = { parent, children: new Set(), computations: [] };
+function createScope(parent /*: Scope | null */, step /*: Step | null */) /*: Scope */ {
+  const scope /*: Scope */ = { parent, step, children: new Set(), computations: [], cells: [] };
   parent?.children.add(scope);
   return scope;
 }
@@ -343,12 +373,51 @@ function dispose(scope /*: Scope */) /*: void */ {
 }
 
 export function rootScope/*:: <T> */(fn /*: () => T */) /*: { readonly value: T, dispose(): void } */ {
-  const scope = createScope(null);
+  const scope = createScope(null, null);
+  ROOT(scope);
   return { value: within(scope, fn), dispose: () => dispose(scope) };
 }
 
-export function signal/*:: <T> */(value /*: T */) /*: Writable<T> */ {
+export function callScope/*:: <T> */(site /*: number */, fn /*: () => T */) /*: T */ {
+  ASSERT(currentScope !== null, "a scope is made outside a scope");
+  return within(createScope(currentScope, { kind: CALL, site }), fn);
+}
+
+export function armScope/*:: <T> */(site /*: number */, arm /*: number */, fn /*: () => T */) /*: T */ {
+  ASSERT(currentScope !== null, "a scope is made outside a scope");
+  return within(createScope(currentScope, { kind: ARM, site, arm }), fn);
+}
+
+export function each/*:: <T, R> */(
+  site /*: number */,
+  array /*: ReadonlyArray<T> */,
+  key /*: ((item: T) => Key) | null */,
+  body /*: (item: T) => R */,
+) /*: Array<R> */ {
+  const parent = currentScope;
+  ASSERT(parent !== null, "a scope is made outside a scope");
+  const occurrences /*: Map<Key, number> */ = new Map();
+  const results /*: Array<R> */ = [];
+  for (let i = 0; i < array.length; i++) {
+    const item = array[i];
+    const id = key ? key(item) : i;
+    const occurrence = occurrences.get(id) ?? 0;
+    occurrences.set(id, occurrence + 1);
+    const scope = createScope(parent, { kind: ITERATION, site, key: id, occurrence });
+    results.push(within(scope, () => body(item)));
+  }
+  return results;
+}
+
+function signal/*:: <T> */(value /*: T */) /*: Signal<T> */ {
   return new Signal(value);
+}
+
+export function state/*:: <T> */(site /*: number */, value /*: T */) /*: Writable<T> */ {
+  const stored = signal(value);
+  ASSERT(currentScope !== null, "a cell is bound outside a scope");
+  currentScope.cells.push({ site, signal: stored });
+  return stored;
 }
 
 export function constant/*:: <T> */(value /*: T */) /*: Tracked<T> */ {
@@ -364,21 +433,24 @@ export function effect/*:: <T> */(sources /*: ReadonlyArray<Tracked<unknown>> */
 }
 
 export function branch/*:: <F, V> */(
+  site /*: number */,
+  kind /*: typeof ARM | typeof APPLY */,
   sources /*: ReadonlyArray<Tracked<unknown>> */,
   select /*: () => Readonly<[number, F, ReadonlyArray<unknown>]> */,
   make /*: (fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */,
 ) /*: Tracked<V> */ {
-  const node = new Branch(sources, select, make);
+  const node = new Branch(site, kind, sources, select, make);
   update(node);
   return node;
 }
 
 export function loop/*:: <T, R> */(
+  site /*: number */,
   array /*: Tracked<ReadonlyArray<T>> */,
   key /*: Tracked<(item: T) => Key> | null */,
   body /*: (item: Tracked<T>) => R */,
 ) /*: Tracked<ReadonlyArray<R>> */ {
-  const node = new Loop(array, key, body);
+  const node = new Loop(site, array, key, body);
   update(node);
   return node;
 }

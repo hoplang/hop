@@ -6,8 +6,9 @@ use chromium_runner::{Chromium, ORIGIN};
 use super::node_tree::{Node, node_tree};
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::FlatProgram;
-use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, emit};
+use crate::ir::flat_to_js::{RUNTIME_MODULES, emit};
 use crate::ir::runtime::page_runtime::PageRuntime;
+use crate::ir::runtime::state::{IterationKey, Step};
 
 const LIMIT: Duration = Duration::from_millis(250);
 
@@ -22,7 +23,8 @@ pub struct Worker {
 impl Worker {
     pub fn start() -> Worker {
         let mut chromium = Chromium::start(LIMIT);
-        for (name, source) in RUNTIME_MODULES.into_iter().chain([PROBES_MODULE]) {
+        let probes = ("probes.js", include_str!("probes.js"));
+        for (name, source) in RUNTIME_MODULES.into_iter().chain([probes]) {
             chromium.serve_module(&format!("/{name}"), source);
         }
         (chromium.evaluate(include_str!("harness.js")))
@@ -108,6 +110,47 @@ impl Worker {
             ));
         }
         self.labels.extend(labels);
+        let mut expected: Vec<String> = (runtime.cell_paths().iter())
+            .map(|(path, cell)| {
+                let path: Vec<serde_json::Value> = (path.iter())
+                    .map(|step| match step {
+                        Step::Call(var) => serde_json::json!({"kind": 0, "site": var.index()}),
+                        Step::Arm(var, arm) => {
+                            serde_json::json!({"kind": 1, "site": var.index(), "arm": arm})
+                        }
+                        Step::Iteration(var, key, occurrence) => {
+                            let key = match key {
+                                IterationKey::Int(key) => serde_json::json!(key),
+                                IterationKey::String(key) => serde_json::json!(&**key),
+                            };
+                            serde_json::json!({
+                                "kind": 2,
+                                "site": var.index(),
+                                "key": key,
+                                "occurrence": occurrence
+                            })
+                        }
+                        Step::Apply(var, lambda) => serde_json::json!({
+                            "kind": 3,
+                            "site": var.index(),
+                            "lambda": lambda.index()
+                        }),
+                    })
+                    .collect();
+                serde_json::json!([path, cell.index()]).to_string()
+            })
+            .collect();
+        expected.sort();
+        let got = self.chromium.evaluate("harness.cellPaths()")?;
+        let got: Vec<serde_json::Value> =
+            serde_json::from_str(&got).expect("the harness gives the paths of the cells");
+        let mut got: Vec<String> = got.iter().map(serde_json::Value::to_string).collect();
+        got.sort();
+        if expected != got {
+            return Err(format!(
+                "the runtime and the page disagree on the cells\n runtime: {expected:?}\n    page: {got:?}"
+            ));
+        }
         Ok(())
     }
 }

@@ -78,6 +78,16 @@ impl<'a> PageRuntime<'a> {
         &self.html
     }
 
+    #[cfg(test)]
+    pub fn cell_paths(
+        &self,
+    ) -> Vec<(
+        Vec<crate::ir::runtime::state::Step>,
+        crate::ir::value_id::ValueId,
+    )> {
+        self.state.cell_paths()
+    }
+
     /// The markup of the latest render, as written to a page.
     pub fn markup(&self) -> String {
         let mut markup = String::new();

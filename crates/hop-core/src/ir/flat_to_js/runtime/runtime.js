@@ -1,8 +1,8 @@
 // @flow strict
 
-import { read, write, flush, rootScope, signal, constant, memo, effect, branch, loop } from "./signals.js";
+import { read, write, flush, rootScope, state, constant, memo, effect, branch, loop, ARM, APPLY } from "./signals.js";
 import { ASSERT } from "./probes.js";
-export { read, memo, effect, constant } from "./signals.js";
+export { read, memo, effect, constant, callScope, armScope, each } from "./signals.js";
 
 /*::
 import type { Key, Tracked, Writable } from "./signals.js";
@@ -101,14 +101,19 @@ export function arm/*:: <const D extends ReadonlyArray<Value>, R extends Reactiv
 }
 
 export function match/*:: <V extends Value> */(
+  site /*: number */,
   sources /*: ReadonlyArray<Tracked<unknown>> */,
   select /*: () => Arm<Tracked<V>> */,
 ) /*: Tracked<V> */ {
-  return branch(sources, select, (fn, inputs) => fn(inputs));
+  return branch(site, ARM, sources, select, (fn, inputs) => fn(inputs));
 }
 
-export function matchHtml(sources /*: ReadonlyArray<Tracked<unknown>> */, select /*: () => Arm<Html> */) /*: Region */ {
-  return show(branch(sources, select, (fn, inputs) => constant(fn(inputs))));
+export function matchHtml(
+  site /*: number */,
+  sources /*: ReadonlyArray<Tracked<unknown>> */,
+  select /*: () => Arm<Html> */,
+) /*: Region */ {
+  return show(branch(site, ARM, sources, select, (fn, inputs) => constant(fn(inputs))));
 }
 
 export function renderFn/*:: <const C extends ReadonlyArray<Value>, P extends ReadonlyArray<ReactiveValue>, R extends ReactiveValue> */(
@@ -120,29 +125,37 @@ export function renderFn/*:: <const C extends ReadonlyArray<Value>, P extends Re
 }
 
 export function apply/*:: <P extends ReadonlyArray<ReactiveValue>, V extends Value> */(
+  site /*: number */,
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
 ) /*: Tracked<V> */ {
-  return branch([closure], () => read(closure), (fn, captures) => fn(captures, ...args));
+  return branch(site, APPLY, [closure], () => read(closure), (fn, captures) => fn(captures, ...args));
 }
 
 export function applyHtml/*:: <P extends ReadonlyArray<ReactiveValue>> */(
+  site /*: number */,
   closure /*: Tracked<RenderFn<P, Html>> */,
   ...args /*: P */
 ) /*: Region */ {
-  return show(branch([closure], () => read(closure), (fn, captures) => constant(fn(captures, ...args))));
+  return show(
+    branch(site, APPLY, [closure], () => read(closure), (fn, captures) => constant(fn(captures, ...args))),
+  );
 }
 
 export function loopHtml/*:: <T extends Value> */(
+  site /*: number */,
   array /*: Tracked<ReadonlyArray<T>> */,
   key /*: Tracked<Fn<[T], Key>> | null */,
   body /*: (item: Tracked<T>) => Html */,
 ) /*: Region */ {
-  return show(loop(array, key, body));
+  return show(loop(site, array, key, body));
 }
 
-export function cell/*:: <T extends StorableValue> */(initial /*: () => T */) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
-  const value /*: Writable<T> */ = signal(initial());
+export function cell/*:: <T extends StorableValue> */(
+  site /*: number */,
+  initial /*: () => T */,
+) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
+  const value /*: Writable<T> */ = state(site, initial());
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
     write(value, update(read(value)));
     return [];

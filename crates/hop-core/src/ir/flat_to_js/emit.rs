@@ -240,7 +240,7 @@ fn write_binding(
             let code = match analysis.types.is_render_function(*id) {
                 true => {
                     let args = join(args.iter().map(|arg| tracked(analysis, *arg)), ", ");
-                    format!("f{id}({args})")
+                    format!("$.callScope({}, () => f{id}({args}))", var.index())
                 }
                 false => {
                     let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
@@ -294,7 +294,10 @@ fn write_binding(
                 .collect();
             let apply = if html { "$.applyHtml" } else { "$.apply" };
             let closure = tracked(analysis, *closure);
-            out.line(format!("const {binder} = {apply}({closure}{args});"));
+            out.line(format!(
+                "const {binder} = {apply}({}, {closure}{args});",
+                var.index()
+            ));
         }
         FlatOp::Apply(closure, args) => {
             let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
@@ -342,7 +345,7 @@ fn write_binding(
             write_match(out, program, analysis, binding, match_, reactive);
         }
         FlatOp::Cell(initial) => {
-            out.line(format!("const {binder} = $.cell(() => {{"));
+            out.line(format!("const {binder} = $.cell({}, () => {{", var.index()));
             out.nest(|out| write_block(out, program, analysis, initial, false, "return"));
             out.line("});");
         }
@@ -380,8 +383,10 @@ fn write_binding(
                 Some(binder) => binder.var.to_string(),
                 None => "_".to_string(),
             };
+            let key = (for_.key).map_or("null".to_string(), |key| read(analysis, key));
             out.line(format!(
-                "const {binder} = {}.map(({item}) => {{",
+                "const {binder} = $.each({}, {}, {key}, ({item}) => {{",
+                var.index(),
                 for_.array
             ));
             out.nest(|out| {
@@ -405,7 +410,8 @@ fn write_binding(
             };
             let key = (for_.key).map_or("null".to_string(), |key| tracked(analysis, key));
             out.line(format!(
-                "const {binder} = $.loopHtml({}, {key}, ({item}) => {{",
+                "const {binder} = $.loopHtml({}, {}, {key}, ({item}) => {{",
+                var.index(),
                 tracked(analysis, for_.array)
             ));
             out.nest(|out| {
@@ -479,9 +485,14 @@ fn write_match(
         out.line("};");
         binders.push(binds.into_iter().map(|binder| binder.var).collect());
     }
-    let leaf = |arm: usize, args: String| match tracked_arms {
-        true => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
-        false => format!("{var}a{arm}({args})"),
+    let fixed = analysis.reactivity.match_kind(*var) == MatchKind::Fixed;
+    let leaf = |arm: usize, args: String| match (tracked_arms, fixed) {
+        (true, _) => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
+        (false, true) => format!(
+            "$.armScope({}, {arm}, () => {var}a{arm}({args}))",
+            var.index()
+        ),
+        (false, false) => format!("{var}a{arm}({args})"),
     };
     let paths = &mut HashMap::from([(CaseVar(0), subject)]);
     let lines = tree(&decision, &binders, paths, &leaf);
@@ -500,7 +511,8 @@ fn write_match(
                 FlatType::Data(_) => "$.match",
             };
             out.line(format!(
-                "const {var} /*: {result} */ = {match_fn}([{}], () => {{",
+                "const {var} /*: {result} */ = {match_fn}({}, [{}], () => {{",
+                var.index(),
                 match_.subject
             ));
             out.nest(|out| {
@@ -578,14 +590,24 @@ fn statements(
                     paths[&source]
                 ));
             });
-            write_block(
-                out,
-                program,
-                analysis,
-                &arm.body,
-                reactive,
-                &format!("{var} ="),
-            );
+            if analysis.reactivity.match_kind(var) == MatchKind::Fixed {
+                out.line(format!(
+                    "{var} = $.armScope({}, {}, () => {{",
+                    var.index(),
+                    body.value
+                ));
+                out.nest(|out| write_block(out, program, analysis, &arm.body, reactive, "return"));
+                out.line("});");
+            } else {
+                write_block(
+                    out,
+                    program,
+                    analysis,
+                    &arm.body,
+                    reactive,
+                    &format!("{var} ="),
+                );
+            }
         }
         Decision::SwitchRecord { variable, case } => {
             let path = paths[&variable.id].clone();
@@ -1248,7 +1270,7 @@ mod tests {
                 }
                 export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v3 /*: string */ = args["name"];
-                  const v4 /*: Html */ = f0($.constant(v3));
+                  const v4 /*: Html */ = $.callScope(4, () => f0($.constant(v3)));
                   return v4;
                 }
             "#]],
@@ -1296,11 +1318,15 @@ mod tests {
                   const v3s /*: boolean */ = v0;
                   let v3 /*: Html */;
                   if (v3s) {
-                    const v1 /*: DomText */ = $.text("on");
-                    v3 = v1;
+                    v3 = $.armScope(3, 0, () => {
+                      const v1 /*: DomText */ = $.text("on");
+                      return v1;
+                    });
                   } else {
-                    const v2 /*: DomText */ = $.text("off");
-                    v3 = v2;
+                    v3 = $.armScope(3, 1, () => {
+                      const v2 /*: DomText */ = $.text("off");
+                      return v2;
+                    });
                   }
                   return v3;
                 }
@@ -1386,7 +1412,7 @@ mod tests {
                 export function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
                   const v7 /*: boolean */ = args["on"];
                   const v8 /*: string */ = args["name"];
-                  const v9 /*: Html */ = f0($.constant(v7), $.constant(v8));
+                  const v9 /*: Html */ = $.callScope(9, () => f0($.constant(v7), $.constant(v8)));
                   return v9;
                 }
             "#]],
@@ -1516,7 +1542,7 @@ mod tests {
                 export function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
                   const v15 /*: boolean */ = args["on"];
                   const v16 /*: string */ = args["name"];
-                  const v17 /*: Html */ = f0($.constant(v15), $.constant(v16));
+                  const v17 /*: Html */ = $.callScope(17, () => f0($.constant(v15), $.constant(v16)));
                   return v17;
                 }
             "#]],
@@ -1585,14 +1611,14 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
                   const v4a0 = ([v1] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
-                    const v2 /*: Tracked<number> */ = $.apply(v1);
+                    const v2 /*: Tracked<number> */ = $.apply(2, v1);
                     return v2;
                   };
                   const v4a1 = ([] /*: Readonly<[]> */) /*: Tracked<number> */ => {
                     const v3 /*: number */ = 0;
                     return $.constant(v3);
                   };
-                  const v4 /*: Tracked<number> */ = $.match([v0], () => {
+                  const v4 /*: Tracked<number> */ = $.match(4, [v0], () => {
                     const v4s /*: Option<RenderFn<[], Tracked<number>>> */ = $.read(v0);
                     return (
                       v4s._tag === "None" ? $.arm(1, v4a1, []) :
@@ -1611,7 +1637,7 @@ mod tests {
                 export function entry(args /*: {} */) /*: Html */ {
                   const v8 /*: RenderFn<[], Tracked<number>> */ = $.renderFn(0, l0, []);
                   const v9 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v8});
-                  const v10 /*: Html */ = f0($.constant(v9));
+                  const v10 /*: Html */ = $.callScope(10, () => f0($.constant(v9)));
                   return v10;
                 }
             "#]],
@@ -1676,7 +1702,7 @@ mod tests {
                     const v3 /*: string */ = ("" + v4 + v2);
                     return v3;
                   })(v0);
-                  const v9 /*: Html */ = v1.map((v6) => {
+                  const v9 /*: Html */ = $.each(9, v1, v5, (v6) => {
                     const v8 /*: DomElement */ = t1();
                     v8.textContent = v6;
                     return v8;
@@ -1743,7 +1769,7 @@ mod tests {
                   const v2 /*: Fn<[number], number> */ = (v1 /*: number */) /*: number */ => {
                     return v1;
                   };
-                  const v7 /*: Html */ = $.loopHtml(v0, $.constant(v2), (v3s) => {
+                  const v7 /*: Html */ = $.loopHtml(7, v0, $.constant(v2), (v3s) => {
                     const v3 /*: number */ = $.read(v3s);
                     const v4 /*: string */ = String(v3);
                     const v6 /*: DomElement */ = t1();
@@ -1756,7 +1782,7 @@ mod tests {
                 }
                 export function entry(args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
                   const v9 /*: ReadonlyArray<number> */ = args["ids"];
-                  const v10 /*: Html */ = f0($.constant(v9));
+                  const v10 /*: Html */ = $.callScope(10, () => f0($.constant(v9)));
                   return v10;
                 }
             "#]],
@@ -1851,7 +1877,7 @@ mod tests {
                 function f0(v0 /*: Tracked<string> */, v1 /*: Tracked<boolean> */, v2 /*: Tracked<string> */, v3 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
                   const v6 /*: number */ = 1;
                   const v7 /*: string */ = String(v6);
-                  const v16 /*: Html */ = $.loopHtml(v3, null, (v13) => {
+                  const v16 /*: Html */ = $.loopHtml(16, v3, null, (v13) => {
                     const v15 /*: DomElement */ = t1();
                     $.effect([v13], () => { $.setText(v15, $.read(v13)); });
                     return v15;
@@ -1890,7 +1916,7 @@ mod tests {
                   const v24 /*: boolean */ = args["hidden"];
                   const v25 /*: string */ = args["name"];
                   const v26 /*: ReadonlyArray<string> */ = args["items"];
-                  const v27 /*: Html */ = f0($.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26));
+                  const v27 /*: Html */ = $.callScope(27, () => f0($.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26)));
                   return v27;
                 }
             "#]],
@@ -1938,7 +1964,7 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<number> */ = args["items"];
-                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(2, () => {
                     const v1 /*: number */ = 1;
                     return v1;
                   });
@@ -1993,7 +2019,7 @@ mod tests {
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 export function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<string> */ = args["items"];
-                  const v4 /*: Html */ = v0.map((v1) => {
+                  const v4 /*: Html */ = $.each(4, v0, null, (v1) => {
                     const v3 /*: DomElement */ = t1();
                     v3.textContent = v1;
                     return v3;
@@ -2061,7 +2087,7 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 export function entry(args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(1, () => {
                     const v0 /*: number */ = 0;
                     return v0;
                   });
@@ -2146,7 +2172,7 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 export function entry(args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(1, () => {
                     const v0 /*: number */ = 0;
                     return v0;
                   });
@@ -2219,7 +2245,7 @@ mod tests {
                 export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v4 /*: RenderFn<[], Html> */ = $.renderFn(0, l0, [v0]);
-                  const v5 /*: Html */ = $.applyHtml($.constant(v4));
+                  const v5 /*: Html */ = $.applyHtml(5, $.constant(v4));
                   return v5;
                 }
             "#]],
@@ -2381,7 +2407,7 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function entry(args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
-                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(() => {
+                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(3, () => {
                     const v1 /*: DomText */ = $.text(v0);
                     const v2 /*: number */ = 0;
                     return v2;
@@ -2613,11 +2639,11 @@ mod tests {
                   const v12s /*: T_Item */ = v6;
                   const v12 /*: Html */ = (
                     v12s._tag === "A" ? (
-                      v12s["value"] ? v12a0() :
-                      v12a2()
+                      v12s["value"] ? $.armScope(12, 0, () => v12a0()) :
+                      $.armScope(12, 2, () => v12a2())
                     ) :
-                    v12s["value"]._tag === "None" ? v12a2() :
-                    v12a1()
+                    v12s["value"]._tag === "None" ? $.armScope(12, 2, () => v12a2()) :
+                    $.armScope(12, 1, () => v12a1())
                   );
                   return v12;
                 }
@@ -2837,25 +2863,25 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     451       32192      279        +272     +19976       +99       +23
-                create 10 rows           2940      191939     1303       +1842    +121832      +610      +190
-                replace 10 rows          2864      185837     1248        +326     +20088      +113       +50
+                mount                     462       33184      284        +280     +20760      +102       +24
+                create 10 rows           2990      194819     1374       +1883    +124992      +630      +200
+                replace 10 rows          2914      188717     1318        +326     +20088      +113       +50
                 select 2nd row             44        2893       21          +5       +432        +1        +0
                 update 1st row            194       10985       74          +2       +128        +1        +0
                 set same store             27        1677       16          +0         +0        +0        +0
                 swap 2nd and 2nd-last     195       10549       73          +0         +0        +0        +0
-                remove 4th row            156        8693       60        -496     -31016      -168       -69
-                append 10 rows           2942      190013     1285       +1782    +117048      +591      +190
-                clear                      58        3669       16       -3391    -222656     -1122      -361
-                create 1000 rows       279999    18199619   120116     +178004  +11722512    +59000    +19000
-                replace 1000 rows      280068    18206045   120104      +32000   +1973504    +11000     +5000
+                remove 4th row            156        8693       60        -500     -31320      -170       -70
+                append 10 rows           2992      192893     1355       +1822    +120088      +611      +200
+                clear                      58        3669       16       -3468    -228552     -1160      -380
+                create 1000 rows       284999    18487619   127117     +182005  +12026632    +61000    +20000
+                replace 1000 rows      285068    18494045   127104      +32000   +1973504    +11000     +5000
                 select 2nd row             44        2893       35          +5     +17104        +1        +0
                 update 1st row           9101      470191      180          +0         +0        +0        +0
                 set same store             27        1677       16          +0         +0        +0        +0
                 swap 2nd and 2nd-last    9105      469909      180          +0         +0        +0        +0
-                remove 4th row           6094      349149      162      -32178   -1955104    -11059     -5019
-                append 10 rows           8890      531009     1375       +1780    +116560      +590      +190
-                clear                      58        3669       16     -179611  -11803680    -59532    -19171
+                remove 4th row           6094      349149      162      -32182   -1955408    -11061     -5020
+                append 10 rows           8940      533889     1445       +1820    +119600      +610      +200
+                clear                      58        3669       16     -183648  -12110536    -61550    -20180
 
                 computation            created  disposed  marked  queued   run
                 mount                        7         0       0       0     6
@@ -3011,7 +3037,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   5798      426939     3559       +3298    +243296     +1135      +207
+                mount   8010      541147     4361       +3300    +243416     +1136      +207
                 bump     140        6941       31          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
@@ -3072,7 +3098,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    653       40956      338        +441     +29104      +155       +52
+                mount    677       42724      357        +461     +30920      +163       +55
                 first     54        3871       17          +5       +280        +2        +0
                 count     43        3327       16          +0         +0        +0        +0
 
@@ -3146,12 +3172,12 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12031      711488     2491       +7383    +480600     +2487      +520
-                forward 1      750       43053      141         +15       +880        +7        +0
-                forward 10    1203       71181      336          +0         +0        +0        +0
-                forward 100   5859      358829     2264          +0      +1024        +0        +0
-                backward 10   1208       73925      342          +0         +0        +0        +0
-                backward 1     741       47269      146          +0         +0        +0        +0
+                mount        12539      741080     3196       +7790    +511768     +2689      +621
+                forward 1      755       43341      148         +15       +880        +7        +0
+                forward 10    1253       74061      406          +0         +0        +0        +0
+                forward 100   6359      387629     2964          +0      +1024        +0        +0
+                backward 10   1258       76805      412          +0         +0        +0        +0
+                backward 1     746       47557      153          +0         +0        +0        +0
 
                 computation  created  disposed  marked  queued  run
                 mount            106         0       0       0  106

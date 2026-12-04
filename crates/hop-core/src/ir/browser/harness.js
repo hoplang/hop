@@ -96,6 +96,22 @@ type NodeTree = Array<
     },
 >;
 type Root = { load(program: unknown): void };
+type Step =
+  | { readonly kind: 0, readonly site: number }
+  | { readonly kind: 1, readonly site: number, readonly arm: number }
+  | {
+      readonly kind: 2,
+      readonly site: number,
+      readonly key: string | number,
+      readonly occurrence: number,
+    }
+  | { readonly kind: 3, readonly site: number, readonly lambda: number };
+type Scope = {
+  readonly step: Step | null,
+  readonly children: Set<Scope>,
+  readonly cells: ReadonlyArray<{ readonly site: number, ... }>,
+  ...
+};
 type Page = {
   readonly container: DomElement,
   readonly root: Root,
@@ -162,6 +178,7 @@ function checkClick(records /*: ReadonlyArray<DomMutationRecord> */) {
 }
 
 let page /*: Page | null */ = null;
+let rootScope /*: Scope | null */ = null;
 
 const harness = {
   mount(
@@ -221,6 +238,21 @@ const harness = {
     window.removeEventListener("error", listener);
     if (errors.length > 0) throw new Error(errors.join("\n"));
     checkClick(observer.takeRecords());
+  },
+
+  rootScope(scope /*: Scope */) {
+    rootScope = scope;
+  },
+
+  cellPaths() /*: string */ {
+    if (!rootScope) throw new Error("no root scope is made");
+    const cells /*: Array<Readonly<[ReadonlyArray<Step | null>, number]>> */ = [];
+    const walk = (scope /*: Scope */, path /*: ReadonlyArray<Step | null> */) => {
+      for (const cell of scope.cells) cells.push([path, cell.site]);
+      for (const child of scope.children) walk(child, [...path, child.step]);
+    };
+    walk(rootScope, []);
+    return JSON.stringify(cells);
   },
 
   serializeDom(newLabels /*: ReadonlyArray<number> */) /*: string */ {

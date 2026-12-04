@@ -3851,3 +3851,56 @@ fn a_value_that_an_arm_binding_state_gives_follows_a_state_bound_outside_the_mat
         "#]],
     );
 }
+
+#[test]
+fn state_a_match_gives_starts_over_when_the_match_takes_the_arm_again() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (big, set_big) = state!(false);
+                let flip = mut fn() { set_big(fn(curr) { !curr }) };
+                let (count, set_count) = match big {
+                  true => state!(100),
+                  false => state!(0),
+                };
+                let raise = mut fn() { set_count(fn(curr) { curr + 1 }) };
+
+                <>
+                  <b on:click={flip}>flip</b>
+                  <i on:click={raise}>raise</i>
+                  <p>{count.to_string()}</p>
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Click(2),
+            Event::Click(1),
+            Event::Click(2),
+            Event::Click(1),
+        ],
+        expect![[r#"
+            -- render --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>0</p>
+            -- click i@e2 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>1</p>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>100</p>
+            -- click i@e2 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>101</p>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>0</p>
+        "#]],
+    );
+}
