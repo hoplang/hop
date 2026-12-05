@@ -23,6 +23,11 @@ struct Node {
     named: bool,
 }
 
+enum Fill {
+    Line(String),
+    Effect { sources: String, callback: String },
+}
+
 enum Part {
     Node(ValueId),
     Hole(ValueId),
@@ -32,14 +37,20 @@ struct Builder<'a> {
     analysis: &'a Analysis,
     root: ValueId,
     nodes: Vec<Node>,
-    fills: Vec<String>,
+    fills: Vec<Fill>,
 }
 
 pub fn shape(analysis: &Analysis, root: ValueId, element: &FlatHtmlElement) -> String {
     Builder::new(analysis, root, element).shape(0)
 }
 
-pub fn write(out: &mut Printer, analysis: &Analysis, root: ValueId, element: &FlatHtmlElement) {
+pub fn write(
+    out: &mut Printer,
+    analysis: &Analysis,
+    scope: &str,
+    root: ValueId,
+    element: &FlatHtmlElement,
+) {
     let builder = Builder::new(analysis, root, element);
     out.line(format!(
         "const {root} /*: DomElement */ = t{}();",
@@ -53,6 +64,12 @@ pub fn write(out: &mut Printer, analysis: &Analysis, root: ValueId, element: &Fl
         }
     }
     for fill in &builder.fills {
+        let fill = match fill {
+            Fill::Line(line) => line.clone(),
+            Fill::Effect { sources, callback } => {
+                format!("$.effect({scope}, [{sources}], {callback});")
+            }
+        };
         for line in fill.lines() {
             out.line(line);
         }
@@ -100,16 +117,21 @@ impl<'a> Builder<'a> {
         let analysis = self.analysis;
         if !analysis.folds.is_folded(value) {
             let write = write(&format!("$.read({value})"));
-            self.fills
-                .push(format!("$.effect([{value}], () => {{ {write}; }});"));
+            self.fills.push(Fill::Effect {
+                sources: value.to_string(),
+                callback: format!("() => {{ {write}; }}"),
+            });
             return;
         }
-        let sources = join(analysis.reactivity.sources(value), ", ");
+        let sources = join(analysis.reactivity.sources(value), ", ").to_string();
         let typ = types::data(analysis.types.data_type(value));
         let write = write("next");
-        self.fills.push(format!(
-            "$.effect([{sources}], (last /*: {typ} | void */) => {{\n  const next = {value}();\n  if (next !== last) {write};\n  return next;\n}});"
-        ));
+        self.fills.push(Fill::Effect {
+            sources,
+            callback: format!(
+                "(last /*: {typ} | void */) => {{\n  const next = {value}();\n  if (next !== last) {write};\n  return next;\n}}"
+            ),
+        });
     }
 
     fn name(&mut self, index: usize) -> String {
@@ -142,7 +164,9 @@ impl<'a> Builder<'a> {
                     }
                     _ => {
                         let node = self.name(index);
-                        (self.fills).push(format!("{node}.setAttribute({quoted}, {value});"));
+                        self.fills.push(Fill::Line(format!(
+                            "{node}.setAttribute({quoted}, {value});"
+                        )));
                     }
                 },
                 FlatAttribute::Presence(value) => match analysis.templates.bool_literal(*value) {
@@ -159,7 +183,9 @@ impl<'a> Builder<'a> {
                     }
                     _ => {
                         let node = self.name(index);
-                        (self.fills).push(format!("{node}.toggleAttribute({quoted}, {value});"));
+                        self.fills.push(Fill::Line(format!(
+                            "{node}.toggleAttribute({quoted}, {value});"
+                        )));
                     }
                 },
             }
@@ -169,7 +195,8 @@ impl<'a> Builder<'a> {
         }
         if let Some(handler) = element.on_click {
             let node = self.name(index);
-            self.fills.push(format!("$.onClick({node}, {handler});"));
+            self.fills
+                .push(Fill::Line(format!("$.onClick({node}, {handler});")));
         }
         let Some(children) = element.children else {
             return;
@@ -192,14 +219,16 @@ impl<'a> Builder<'a> {
                 true => self.sink(*string, |data| format!("$.setText({node}, {data})")),
                 false => {
                     let data = read(analysis, *string);
-                    self.fills.push(format!("{node}.textContent = {data};"));
+                    self.fills
+                        .push(Fill::Line(format!("{node}.textContent = {data};")));
                 }
             }
             return;
         }
         if let [Part::Hole(html)] = parts.as_slice() {
             let node = self.name(index);
-            self.fills.push(format!("$.fill({node}, {html});"));
+            self.fills
+                .push(Fill::Line(format!("$.fill({node}, {html});")));
             return;
         }
         for part in parts {
@@ -210,7 +239,9 @@ impl<'a> Builder<'a> {
                     let end = self.node(Shape::Comment, Some(index), None);
                     let node = self.name(index);
                     let (start, end) = (self.name(start), self.name(end));
-                    (self.fills).push(format!("$.insert({node}, {start}, {end}, {html});"));
+                    self.fills.push(Fill::Line(format!(
+                        "$.insert({node}, {start}, {end}, {html});"
+                    )));
                 }
             }
         }
@@ -238,7 +269,8 @@ impl<'a> Builder<'a> {
                         true => self.sink(*string, |data| format!("{node}.data = {data}")),
                         false => {
                             let value = read(self.analysis, *string);
-                            self.fills.push(format!("{node}.data = {value};"));
+                            self.fills
+                                .push(Fill::Line(format!("{node}.data = {value};")));
                         }
                     }
                 }

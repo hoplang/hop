@@ -29,10 +29,10 @@ type Step =
   | { readonly kind: 1, readonly site: number, readonly arm: number }
   | { readonly kind: 2, readonly site: number, readonly key: Key, readonly occurrence: number }
   | { readonly kind: 3, readonly site: number, readonly lambda: number };
-type Scope = {
-  readonly parent: Scope | null,
+export opaque type Scope = {
+  readonly parentScope: Scope | null,
+  readonly subScopes: Set<Scope>,
   readonly step: Step | null,
-  readonly children: Set<Scope>,
   readonly computations: Array<Observer<unknown>>,
   readonly cells: Array<{ readonly site: number, readonly signal: Settled<unknown> }>,
 };
@@ -49,7 +49,6 @@ export const ARM = 1;
 const ITERATION = 2;
 export const APPLY = 3;
 
-let currentScope /*: Scope | null */ = null;
 const queue /*: Array<Observer<unknown>> */ = [];
 let sorted = true;
 let nextId = 0;
@@ -78,13 +77,17 @@ class Computation/*:: <T> */ {
   
   /*:: readonly */ fn /*: (last: T | void) => T */;
 
-  constructor(sources /*: ReadonlyArray<Observable<unknown>> */, fn /*: (last: T | void) => T */, eager /*: boolean */) {
-    ASSERT(currentScope !== null, "a computation is created outside a scope");
+  constructor(
+    scope /*: Scope */,
+    sources /*: ReadonlyArray<Observable<unknown>> */,
+    fn /*: (last: T | void) => T */,
+    eager /*: boolean */,
+  ) {
     this.sources = sources;
     this.fixed = sources.length;
     this.fn = fn;
     this.eager = eager;
-    currentScope.computations.push(this);
+    scope.computations.push(this);
     COUNT("computation created");
     for (let i = 0; i < sources.length; i++) {
       COUNT("observers added");
@@ -112,21 +115,20 @@ class Branch/*:: <F, V> */ {
   /*:: readonly */ id /*: number */ = nextId++;
   
   /*:: readonly */ select /*: () => Readonly<[number, F, ReadonlyArray<unknown>]> */;
-  /*:: readonly */ make /*: (fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */;
+  /*:: readonly */ make /*: (scope: Scope, fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */;
   /*:: readonly */ kind /*: typeof ARM | typeof APPLY */;
   /*:: readonly */ site /*: number */;
   /*:: readonly */ parent /*: Scope */;
   live /*: { readonly id: number, readonly inputs: ReadonlyArray<Signal<unknown>>, readonly scope: Scope, readonly output: Tracked<V> } | null */ = null;
 
   constructor(
+    parent /*: Scope */,
     site /*: number */,
     kind /*: typeof ARM | typeof APPLY */,
     sources /*: ReadonlyArray<Tracked<unknown>> */,
     select /*: () => Readonly<[number, F, ReadonlyArray<unknown>]> */,
-    make /*: (fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */,
+    make /*: (scope: Scope, fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */,
   ) {
-    const parent = currentScope;
-    ASSERT(parent !== null, "a computation is created outside a scope");
     this.sources = sources.slice();
     this.fixed = sources.length;
     this.select = select;
@@ -152,7 +154,7 @@ class Branch/*:: <F, V> */ {
       for (let i = 0; i < inputs.length; i++) write(inputs[i], values[i]);
     } else {
       if (live !== null) {
-        dispose(live.scope);
+        disposeScope(live.scope);
         const observers = live.output.observers;
         const index = observers.indexOf(this);
         ASSERT(index >= 0, "a branch is missing from the observers of the output it follows");
@@ -166,7 +168,7 @@ class Branch/*:: <F, V> */ {
         this.parent,
         this.kind === ARM ? { kind: ARM, site, arm: id } : { kind: APPLY, site, lambda: id },
       );
-      const output = withinScope(scope, () => this.make(selected[1], inputs));
+      const output = this.make(scope, selected[1], inputs);
       COUNT("observers added");
       this.sources[this.fixed] = output;
       output.observers.push(this);
@@ -193,19 +195,18 @@ class Loop/*:: <T, R> */ {
   
   /*:: readonly */ array /*: Tracked<ReadonlyArray<T>> */;
   /*:: readonly */ key /*: Tracked<(item: T) => Key> | null */;
-  /*:: readonly */ body /*: (item: Tracked<T>) => R */;
+  /*:: readonly */ body /*: (scope: Scope, item: Tracked<T>) => R */;
   /*:: readonly */ site /*: number */;
   /*:: readonly */ parent /*: Scope */;
   items /*: Map<Key, Array<{ readonly value: Signal<T>, readonly scope: Scope, readonly result: R }>> */ = new Map();
 
   constructor(
+    parent /*: Scope */,
     site /*: number */,
     array /*: Tracked<ReadonlyArray<T>> */,
     key /*: Tracked<(item: T) => Key> | null */,
-    body /*: (item: Tracked<T>) => R */,
+    body /*: (scope: Scope, item: Tracked<T>) => R */,
   ) {
-    const parent = currentScope;
-    ASSERT(parent !== null, "a computation is created outside a scope");
     const sources = key ? [array, key] : [array];
     this.sources = sources;
     this.fixed = sources.length;
@@ -245,7 +246,7 @@ class Loop/*:: <T, R> */ {
           key: id,
           occurrence: same ? same.length : 0,
         });
-        item = { value: tracked, scope, result: withinScope(scope, () => this.body(tracked)) };
+        item = { value: tracked, scope, result: this.body(scope, tracked) };
       }
       if (same) same.push(item);
       else next.set(id, [item]);
@@ -254,7 +255,7 @@ class Loop/*:: <T, R> */ {
     for (const rest of items.values()) {
       for (let i = 0; i < rest.length; i++) {
         COUNT("loop item_disposed");
-        dispose(rest[i].scope);
+        disposeScope(rest[i].scope);
       }
     }
     this.items = next;
@@ -332,23 +333,29 @@ export function flush() /*: void */ {
   }
 }
 
-function withinScope/*:: <T> */(scope /*: Scope */, fn /*: () => T */) /*: T */ {
-  const outerScope = currentScope;
-  currentScope = scope;
-  const result = fn();
-  currentScope = outerScope;
-  return result;
-}
-
-function createScope(parent /*: Scope | null */, step /*: Step | null */) /*: Scope */ {
-  const scope /*: Scope */ = { parent, step, children: new Set(), computations: [], cells: [] };
-  parent?.children.add(scope);
+function createScope(parentScope /*: Scope | null */, step /*: Step | null */) /*: Scope */ {
+  const scope /*: Scope */ = { parentScope, subScopes: new Set(), step, computations: [], cells: [] };
+  parentScope?.subScopes.add(scope);
   return scope;
 }
 
-function dispose(scope /*: Scope */) /*: void */ {
-  scope.parent?.children.delete(scope);
-  scope.children.forEach(dispose);
+export function createRootScope/*:: <T> */(fn /*: (scope: Scope) => T */) /*: { readonly value: T, dispose(): void } */ {
+  const scope = createScope(null, null);
+  ROOT(scope);
+  return { value: fn(scope), dispose: () => disposeScope(scope) };
+}
+
+export function createCallScope(parent /*: Scope */, site /*: number */) /*: Scope */ {
+  return createScope(parent, { kind: CALL, site });
+}
+
+export function createArmScope(parent /*: Scope */, site /*: number */, arm /*: number */) /*: Scope */ {
+  return createScope(parent, { kind: ARM, site, arm });
+}
+
+function disposeScope(scope /*: Scope */) /*: void */ {
+  scope.parentScope?.subScopes.delete(scope);
+  scope.subScopes.forEach(disposeScope);
   const computations = scope.computations;
   for (let i = 0; i < computations.length; i++) {
     const computation = computations[i];
@@ -372,30 +379,13 @@ function dispose(scope /*: Scope */) /*: void */ {
   }
 }
 
-export function rootScope/*:: <T> */(fn /*: () => T */) /*: { readonly value: T, dispose(): void } */ {
-  const scope = createScope(null, null);
-  ROOT(scope);
-  return { value: withinScope(scope, fn), dispose: () => dispose(scope) };
-}
-
-export function callScope/*:: <T> */(site /*: number */, fn /*: () => T */) /*: T */ {
-  ASSERT(currentScope !== null, "a scope is made outside a scope");
-  return withinScope(createScope(currentScope, { kind: CALL, site }), fn);
-}
-
-export function armScope/*:: <T> */(site /*: number */, arm /*: number */, fn /*: () => T */) /*: T */ {
-  ASSERT(currentScope !== null, "a scope is made outside a scope");
-  return withinScope(createScope(currentScope, { kind: ARM, site, arm }), fn);
-}
-
 export function each/*:: <T, R> */(
+  parent /*: Scope */,
   site /*: number */,
   array /*: ReadonlyArray<T> */,
   key /*: ((item: T) => Key) | null */,
-  body /*: (item: T) => R */,
+  body /*: (scope: Scope, item: T) => R */,
 ) /*: Array<R> */ {
-  const parent = currentScope;
-  ASSERT(parent !== null, "a scope is made outside a scope");
   const occurrences /*: Map<Key, number> */ = new Map();
   const results /*: Array<R> */ = [];
   for (let i = 0; i < array.length; i++) {
@@ -403,8 +393,7 @@ export function each/*:: <T, R> */(
     const id = key ? key(item) : i;
     const occurrence = occurrences.get(id) ?? 0;
     occurrences.set(id, occurrence + 1);
-    const scope = createScope(parent, { kind: ITERATION, site, key: id, occurrence });
-    results.push(withinScope(scope, () => body(item)));
+    results.push(body(createScope(parent, { kind: ITERATION, site, key: id, occurrence }), item));
   }
   return results;
 }
@@ -413,10 +402,9 @@ function signal/*:: <T> */(value /*: T */) /*: Signal<T> */ {
   return new Signal(value);
 }
 
-export function state/*:: <T> */(site /*: number */, value /*: T */) /*: Writable<T> */ {
+export function state/*:: <T> */(scope /*: Scope */, site /*: number */, value /*: T */) /*: Writable<T> */ {
   const stored = signal(value);
-  ASSERT(currentScope !== null, "a cell is bound outside a scope");
-  currentScope.cells.push({ site, signal: stored });
+  scope.cells.push({ site, signal: stored });
   return stored;
 }
 
@@ -424,33 +412,39 @@ export function constant/*:: <T> */(value /*: T */) /*: Tracked<T> */ {
   return signal(value);
 }
 
-export function memo/*:: <T> */(sources /*: ReadonlyArray<Tracked<unknown>> */, fn /*: () => T */) /*: Tracked<T> */ {
-  return new Computation(sources, fn, false);
+export function memo/*:: <T> */(scope /*: Scope */, sources /*: ReadonlyArray<Tracked<unknown>> */, fn /*: () => T */) /*: Tracked<T> */ {
+  return new Computation(scope, sources, fn, false);
 }
 
-export function effect/*:: <T> */(sources /*: ReadonlyArray<Tracked<unknown>> */, fn /*: (last: T | void) => T */) /*: void */ {
-  update(new Computation(sources, fn, true));
+export function effect/*:: <T> */(
+  scope /*: Scope */,
+  sources /*: ReadonlyArray<Tracked<unknown>> */,
+  fn /*: (last: T | void) => T */,
+) /*: void */ {
+  update(new Computation(scope, sources, fn, true));
 }
 
 export function branch/*:: <F, V> */(
+  scope /*: Scope */,
   site /*: number */,
   kind /*: typeof ARM | typeof APPLY */,
   sources /*: ReadonlyArray<Tracked<unknown>> */,
   select /*: () => Readonly<[number, F, ReadonlyArray<unknown>]> */,
-  make /*: (fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */,
+  make /*: (scope: Scope, fn: F, inputs: ReadonlyArray<Tracked<unknown>>) => Tracked<V> */,
 ) /*: Tracked<V> */ {
-  const node = new Branch(site, kind, sources, select, make);
+  const node = new Branch(scope, site, kind, sources, select, make);
   update(node);
   return node;
 }
 
 export function loop/*:: <T, R> */(
+  scope /*: Scope */,
   site /*: number */,
   array /*: Tracked<ReadonlyArray<T>> */,
   key /*: Tracked<(item: T) => Key> | null */,
-  body /*: (item: Tracked<T>) => R */,
+  body /*: (scope: Scope, item: Tracked<T>) => R */,
 ) /*: Tracked<ReadonlyArray<R>> */ {
-  const node = new Loop(site, array, key, body);
+  const node = new Loop(scope, site, array, key, body);
   update(node);
   return node;
 }

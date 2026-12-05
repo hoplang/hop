@@ -1,12 +1,12 @@
 // @flow strict
 
-import { read, write, flush, rootScope, state, constant, memo, effect, branch, loop, ARM, APPLY } from "./signals.js";
+import { read, write, flush, createRootScope, state, constant, memo, effect, branch, loop, ARM, APPLY } from "./signals.js";
 import { ASSERT } from "./probes.js";
-export { read, memo, effect, constant, callScope, armScope, each } from "./signals.js";
+export { read, memo, effect, constant, createCallScope, createArmScope, each } from "./signals.js";
 
 /*::
-import type { Key, Tracked, Writable } from "./signals.js";
-export type { Tracked } from "./signals.js";
+import type { Key, Scope, Tracked, Writable } from "./signals.js";
+export type { Scope, Tracked } from "./signals.js";
 */
 
 /*::
@@ -73,13 +73,13 @@ type Anchor = Markers | Owner;
 type PureValue = Value | Html;
 type ReactiveValue = Tracked<Value> | Html;
 type Inputs<D extends ReadonlyArray<Value>> = { readonly [K in keyof D]: Tracked<D[K]> };
-opaque type Arm<out R extends ReactiveValue> = Readonly<[number, (inputs: any) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
+opaque type Arm<out R extends ReactiveValue> = Readonly<[number, (scope: Scope, inputs: any) => R, ReadonlyArray<Value>]>; // flowlint-line unclear-type:off
 export type Fn<in P extends ReadonlyArray<PureValue>, out R extends PureValue> = (...args: P) => R;
 export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R extends ReactiveValue> = Readonly<
-  [number, (captures: any, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
+  [number, (scope: Scope, captures: any, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
 export type Html = DomNode | Region | ReadonlyArray<Html>;
-export opaque type Program = () => Html;
+export opaque type Program = (scope: Scope) => Html;
 export type Root = { load(program: Program): void };
 export type { DomComment, DomElement, DomText };
 type ElementShape = Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>]>;
@@ -96,71 +96,89 @@ class Region {
   html /*: Html */ = [];
 }
 
-export function arm/*:: <const D extends ReadonlyArray<Value>, R extends ReactiveValue> */(index /*: number */, fn /*: (inputs: Inputs<D>) => R */, data /*: D */) /*: Arm<R> */ {
+export function arm/*:: <const D extends ReadonlyArray<Value>, R extends ReactiveValue> */(
+  index /*: number */,
+  fn /*: (scope: Scope, inputs: Inputs<D>) => R */,
+  data /*: D */,
+) /*: Arm<R> */ {
   return [index, fn, data];
 }
 
 export function match/*:: <V extends Value> */(
+  scope /*: Scope */,
   site /*: number */,
   sources /*: ReadonlyArray<Tracked<unknown>> */,
   select /*: () => Arm<Tracked<V>> */,
 ) /*: Tracked<V> */ {
-  return branch(site, ARM, sources, select, (fn, inputs) => fn(inputs));
+  return branch(scope, site, ARM, sources, select, (scope, fn, inputs) => fn(scope, inputs));
 }
 
 export function matchHtml(
+  scope /*: Scope */,
   site /*: number */,
   sources /*: ReadonlyArray<Tracked<unknown>> */,
   select /*: () => Arm<Html> */,
 ) /*: Region */ {
-  return show(branch(site, ARM, sources, select, (fn, inputs) => constant(fn(inputs))));
+  return show(
+    scope,
+    branch(scope, site, ARM, sources, select, (scope, fn, inputs) => constant(fn(scope, inputs))),
+  );
 }
 
 export function renderFn/*:: <const C extends ReadonlyArray<Value>, P extends ReadonlyArray<ReactiveValue>, R extends ReactiveValue> */(
   lambda /*: number */,
-  fn /*: (captures: Inputs<C>, ...args: P) => R */,
+  fn /*: (scope: Scope, captures: Inputs<C>, ...args: P) => R */,
   captures /*: C */,
 ) /*: RenderFn<P, R> */ {
   return [lambda, fn, captures];
 }
 
 export function apply/*:: <P extends ReadonlyArray<ReactiveValue>, V extends Value> */(
+  scope /*: Scope */,
   site /*: number */,
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
 ) /*: Tracked<V> */ {
-  return branch(site, APPLY, [closure], () => read(closure), (fn, captures) => fn(captures, ...args));
+  return branch(scope, site, APPLY, [closure], () => read(closure), (scope, fn, captures) =>
+    fn(scope, captures, ...args),
+  );
 }
 
 export function applyHtml/*:: <P extends ReadonlyArray<ReactiveValue>> */(
+  scope /*: Scope */,
   site /*: number */,
   closure /*: Tracked<RenderFn<P, Html>> */,
   ...args /*: P */
 ) /*: Region */ {
   return show(
-    branch(site, APPLY, [closure], () => read(closure), (fn, captures) => constant(fn(captures, ...args))),
+    scope,
+    branch(scope, site, APPLY, [closure], () => read(closure), (scope, fn, captures) =>
+      constant(fn(scope, captures, ...args)),
+    ),
   );
 }
 
 export function loopHtml/*:: <T extends Value> */(
+  scope /*: Scope */,
   site /*: number */,
   array /*: Tracked<ReadonlyArray<T>> */,
   key /*: Tracked<Fn<[T], Key>> | null */,
-  body /*: (item: Tracked<T>) => Html */,
+  body /*: (scope: Scope, item: Tracked<T>) => Html */,
 ) /*: Region */ {
-  return show(loop(site, array, key, body));
+  return show(scope, loop(scope, site, array, key, body));
 }
 
 export function cell/*:: <T extends StorableValue> */(
+  scope /*: Scope */,
   site /*: number */,
   initial /*: () => T */,
 ) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
-  const value /*: Writable<T> */ = state(site, initial());
+  const value /*: Writable<T> */ = state(scope, site, initial());
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
     write(value, update(read(value)));
     return [];
   };
-  return memo([value], () => [read(value), setter]);
+  return memo(scope, [value], () => [read(value), setter]);
 }
 
 export function template(shape /*: ElementShape */) /*: () => DomElement */ {
@@ -201,9 +219,9 @@ export function onClick(node /*: DomElement */, handler /*: Tracked<Fn<[], Unit>
   node[clickHandler] = handler;
 }
 
-export function show(html /*: Tracked<Html> */) /*: Region */ {
+export function show(scope /*: Scope */, html /*: Tracked<Html> */) /*: Region */ {
   const region = new Region();
-  effect([html], () => setRegion(region, read(html)));
+  effect(scope, [html], () => setRegion(region, read(html)));
   return region;
 }
 
@@ -334,8 +352,8 @@ export function isMultipleOf(value /*: number */, divisor /*: number */) /*: boo
   return divisor === 0 ? value === 0 : value % divisor === 0;
 }
 
-export function program/*:: <A> */(args /*: A */, entry /*: (args: A) => Html */) /*: Program */ {
-  return () => entry(args);
+export function program/*:: <A> */(args /*: A */, entry /*: (scope: Scope, args: A) => Html */) /*: Program */ {
+  return (scope) => entry(scope, args);
 }
 
 export function createRoot(container /*: DomElement */) /*: Root */ {
@@ -350,7 +368,7 @@ export function createRoot(container /*: DomElement */) /*: Root */ {
   let loaded /*: { dispose(): void, ... } | null */ = null;
   return {
     load(program) {
-      const next = rootScope(program);
+      const next = createRootScope(program);
       loaded?.dispose();
       loaded = next;
       for (let node = start.nextSibling; node !== end; ) {

@@ -108,7 +108,7 @@ type Step =
   | { readonly kind: 3, readonly site: number, readonly lambda: number };
 type Scope = {
   readonly step: Step | null,
-  readonly children: Set<Scope>,
+  readonly subScopes: Set<Scope>,
   readonly cells: ReadonlyArray<{ readonly site: number, ... }>,
   ...
 };
@@ -184,10 +184,10 @@ const harness = {
   mount(
     runtime /*: {
       readonly createRoot: (container: DomElement) => Root,
-      readonly program: (args: {}, entry: (args: {}) => unknown) => unknown,
+      readonly program: (args: {}, entry: (scope: empty, args: {}) => unknown) => unknown,
       ...
     } */,
-    body /*: (args: {}) => unknown */,
+    body /*: (scope: empty, args: {}) => unknown */,
   ) {
     const container = document.createElement("div");
     document.body.replaceChildren(container);
@@ -206,8 +206,8 @@ const harness = {
   },
 
   load(
-    runtime /*: { readonly program: (args: {}, entry: (args: {}) => unknown) => unknown, ... } */,
-    body /*: (args: {}) => unknown */,
+    runtime /*: { readonly program: (args: {}, entry: (scope: empty, args: {}) => unknown) => unknown, ... } */,
+    body /*: (scope: empty, args: {}) => unknown */,
   ) {
     if (!page) throw new Error("no page is mounted");
     const { container, root, observer } = page;
@@ -249,7 +249,7 @@ const harness = {
     const cells /*: Array<Readonly<[ReadonlyArray<Step | null>, number]>> */ = [];
     const walk = (scope /*: Scope */, path /*: ReadonlyArray<Step | null> */) => {
       for (const cell of scope.cells) cells.push([path, cell.site]);
-      for (const child of scope.children) walk(child, [...path, child.step]);
+      for (const child of scope.subScopes) walk(child, [...path, child.step]);
     };
     walk(rootScope, []);
     return JSON.stringify(cells);

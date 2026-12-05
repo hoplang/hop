@@ -26,7 +26,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
     out.line(super::RUNTIME_IMPORT);
     out.line("import { ASSERT } from \"./probes.js\";");
     out.line(
-        "/*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from \"./runtime.js\"; */",
+        "/*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from \"./runtime.js\"; */",
     );
     out.line(
         "/*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */",
@@ -43,10 +43,14 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
             continue;
         }
         let reactive = function.modifier == IrModifier::Render;
-        let parameters = function.parameters.iter().map(|parameter| {
+        let scope = reactive.then_some("s");
+        let parameters = (scope
+            .map(|scope| format!("{scope} /*: Scope */"))
+            .into_iter())
+        .chain(function.parameters.iter().map(|parameter| {
             let typ = types::value(&parameter.binder.typ, reactive);
             format!("{} /*: {typ} */", parameter.binder.var)
-        });
+        }));
         out.line(format!(
             "function f{}({}) /*: {} */ {{",
             function.function.id,
@@ -54,7 +58,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
             types::value(&function.return_type, reactive)
         ));
         out.nest(|out| {
-            write_block(out, program, &analysis, &function.body, reactive, "return");
+            write_block(out, program, &analysis, scope, &function.body, "return");
         });
         out.line("}");
     }
@@ -71,12 +75,12 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
             .map(|p| format!(", {} /*: {} */", p.var, types::value(&p.typ, true)))
             .collect();
         out.line(format!(
-            "function {}([{names}] /*: Readonly<[{captures}]> */{parameters}) /*: {} */ {{",
+            "function {}(s /*: Scope */, [{names}] /*: Readonly<[{captures}]> */{parameters}) /*: {} */ {{",
             lambda.id,
             types::value(&lambda.return_type, true)
         ));
         out.nest(|out| {
-            write_block(out, program, &analysis, &lambda.body, true, "return");
+            write_block(out, program, &analysis, Some("s"), &lambda.body, "return");
         });
         out.line("}");
     }
@@ -93,7 +97,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
             false => format!("{{ {} }}", args.join(", ")),
         };
         out.line(format!(
-            "export function {function}(args /*: {args} */) /*: Html */ {{"
+            "export function {function}(s /*: Scope */, args /*: {args} */) /*: Html */ {{"
         ));
         out.nest(|out| {
             for parameter in &entry.parameters {
@@ -102,7 +106,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
                 let typ = types::data(&parameter.binder.typ);
                 out.line(format!("const {var} /*: {typ} */ = args[{name}];"));
             }
-            write_block(out, program, &analysis, &entry.body, true, "return");
+            write_block(out, program, &analysis, Some("s"), &entry.body, "return");
         });
         out.line("}");
     }
@@ -195,16 +199,16 @@ fn write_block(
     out: &mut Printer,
     program: &FlatProgram,
     analysis: &Analysis,
+    scope: Option<&str>,
     block: &FlatBlock,
-    reactive: bool,
     finish: &str,
 ) {
     for binding in &block.bindings {
-        write_binding(out, program, analysis, binding, reactive);
+        write_binding(out, program, analysis, scope, binding);
     }
-    let result = match reactive {
-        true => tracked(analysis, block.result),
-        false => read(analysis, block.result),
+    let result = match scope {
+        Some(_) => tracked(analysis, block.result),
+        None => read(analysis, block.result),
     };
     out.line(format!("{finish} {result};"));
 }
@@ -213,8 +217,8 @@ fn write_binding(
     out: &mut Printer,
     program: &FlatProgram,
     analysis: &Analysis,
+    scope: Option<&str>,
     binding: &FlatBinding,
-    reactive: bool,
 ) {
     let var = binding.binder.var;
     let html = binding.binder.typ == FlatType::Html;
@@ -222,9 +226,18 @@ fn write_binding(
     let folded = analysis.folds.is_folded(var);
     let sources = || join(analysis.reactivity.sources(var), ", ");
     let lift = |code: String| match computation {
-        Some(Computation::Show) => format!("$.show($.memo([{}], () => {code}))", sources()),
+        Some(Computation::Show) => {
+            let scope = scope.expect("render code has a scope");
+            format!(
+                "$.show({scope}, $.memo({scope}, [{}], () => {code}))",
+                sources()
+            )
+        }
         Some(Computation::Memo) if folded => format!("() => {code}"),
-        Some(Computation::Memo) => format!("$.memo([{}], () => {code})", sources()),
+        Some(Computation::Memo) => {
+            let scope = scope.expect("render code has a scope");
+            format!("$.memo({scope}, [{}], () => {code})", sources())
+        }
         None => code,
     };
     let annotation = match &binding.binder.typ {
@@ -239,8 +252,11 @@ fn write_binding(
         FlatOp::Call(id, args) => {
             let code = match analysis.types.is_render_function(*id) {
                 true => {
-                    let args = join(args.iter().map(|arg| tracked(analysis, *arg)), ", ");
-                    format!("$.callScope({}, () => f{id}({args}))", var.index())
+                    let scope = scope.expect("render code has a scope");
+                    let args: String = (args.iter())
+                        .map(|arg| format!(", {}", tracked(analysis, *arg)))
+                        .collect();
+                    format!("f{id}($.createCallScope({scope}, {}){args})", var.index())
                 }
                 false => {
                     let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
@@ -279,23 +295,30 @@ fn write_binding(
             };
             let (head, tail) = match computation {
                 Some(_) => (
-                    format!("const {binder} = $.memo([{}], () => {head}", sources()),
+                    format!(
+                        "const {binder} = $.memo({}, [{}], () => {head}",
+                        scope.expect("render code has a scope"),
+                        sources()
+                    ),
                     format!("{tail});"),
                 ),
                 None => (format!("const {binder} = {head}"), format!("{tail};")),
             };
             out.line(head);
-            out.nest(|out| write_block(out, program, analysis, &lambda.body, false, "return"));
+            out.nest(|out| write_block(out, program, analysis, None, &lambda.body, "return"));
             out.line(tail);
         }
-        FlatOp::Apply(closure, args) if reactive && analysis.types.is_render_closure(*closure) => {
+        FlatOp::Apply(closure, args)
+            if scope.is_some() && analysis.types.is_render_closure(*closure) =>
+        {
+            let scope = scope.expect("render code has a scope");
             let args: String = (args.iter())
                 .map(|arg| format!(", {}", tracked(analysis, *arg)))
                 .collect();
             let apply = if html { "$.applyHtml" } else { "$.apply" };
             let closure = tracked(analysis, *closure);
             out.line(format!(
-                "const {binder} = {apply}({}, {closure}{args});",
+                "const {binder} = {apply}({scope}, {}, {closure}{args});",
                 var.index()
             ));
         }
@@ -321,32 +344,44 @@ fn write_binding(
             let (head, tail) = match computation {
                 Some(_) if folded => (format!("const {binder} = () => {head}"), "});"),
                 Some(_) => (
-                    format!("const {binder} = $.memo([{}], () => {head}", sources()),
+                    format!(
+                        "const {binder} = $.memo({}, [{}], () => {head}",
+                        scope.expect("render code has a scope"),
+                        sources()
+                    ),
                     "}));",
                 ),
                 None => (format!("const {binder} = {head}"), "});"),
             };
             out.line(head);
-            out.nest(|out| write_block(out, program, analysis, &loop_.body, false, "return"));
+            out.nest(|out| write_block(out, program, analysis, None, &loop_.body, "return"));
             out.line(tail);
         }
         FlatOp::Match(match_) if analysis.reactivity.match_kind(var) == MatchKind::Data => {
             match folded {
                 true => out.line(format!("const {binder} = () => {{")),
-                false => out.line(format!("const {binder} = $.memo([{}], () => {{", sources())),
+                false => out.line(format!(
+                    "const {binder} = $.memo({}, [{}], () => {{",
+                    scope.expect("render code has a scope"),
+                    sources()
+                )),
             }
             out.nest(|out| {
-                write_match(out, program, analysis, binding, match_, false);
+                write_match(out, program, analysis, None, binding, match_);
                 out.line(format!("return {var};"));
             });
             out.line(if folded { "};" } else { "});" });
         }
         FlatOp::Match(match_) => {
-            write_match(out, program, analysis, binding, match_, reactive);
+            write_match(out, program, analysis, scope, binding, match_);
         }
         FlatOp::Cell(initial) => {
-            out.line(format!("const {binder} = $.cell({}, () => {{", var.index()));
-            out.nest(|out| write_block(out, program, analysis, initial, false, "return"));
+            out.line(format!(
+                "const {binder} = $.cell({}, {}, () => {{",
+                scope.expect("render code has a scope"),
+                var.index()
+            ));
+            out.nest(|out| write_block(out, program, analysis, None, initial, "return"));
             out.line("});");
         }
         FlatOp::AssertEq(..) => unreachable!("only a test asserts"),
@@ -361,36 +396,54 @@ fn write_binding(
                 js_string(text.as_str())
             ));
         }
-        FlatOp::HtmlEscape(string) if reactive && analysis.reactivity.is_tracked(*string) => {
+        FlatOp::HtmlEscape(string)
+            if scope.is_some() && analysis.reactivity.is_tracked(*string) =>
+        {
+            let scope = scope.expect("render code has a scope");
             out.line(format!("const {var} /*: DomText */ = $.text(\"\");"));
             out.line(format!(
-                "$.effect([{string}], () => {{ {var}.data = $.read({string}); }});"
+                "$.effect({scope}, [{string}], () => {{ {var}.data = $.read({string}); }});"
             ));
         }
         FlatOp::HtmlEscape(string) => {
             let string = read(analysis, *string);
             out.line(format!("const {var} /*: DomText */ = $.text({string});"));
         }
-        FlatOp::HtmlElement(_) | FlatOp::HtmlFor(_) if !reactive => {
+        FlatOp::HtmlElement(_) | FlatOp::HtmlFor(_) if scope.is_none() => {
             unreachable!("only render code binds an element or renders a loop")
         }
         FlatOp::HtmlConcat(parts) => {
             out.line(format!("const {binder} = [{}];", join(parts, ", ")));
         }
-        FlatOp::HtmlElement(element) => template::write(out, analysis, var, element),
+        FlatOp::HtmlElement(element) => template::write(
+            out,
+            analysis,
+            scope.expect("render code has a scope"),
+            var,
+            element,
+        ),
         FlatOp::HtmlFor(for_) if analysis.reactivity.loop_kind(var) == LoopKind::Static => {
             let item = match &for_.var {
                 Some(binder) => binder.var.to_string(),
                 None => "_".to_string(),
             };
             let key = (for_.key).map_or("null".to_string(), |key| read(analysis, key));
+            let scope = scope.expect("render code has a scope");
+            let body_scope = format!("{var}scope");
             out.line(format!(
-                "const {binder} = $.each({}, {}, {key}, ({item}) => {{",
+                "const {binder} = $.each({scope}, {}, {}, {key}, ({body_scope}, {item}) => {{",
                 var.index(),
                 for_.array
             ));
             out.nest(|out| {
-                write_block(out, program, analysis, &for_.body, true, "return");
+                write_block(
+                    out,
+                    program,
+                    analysis,
+                    Some(&body_scope),
+                    &for_.body,
+                    "return",
+                );
             });
             out.line("});");
         }
@@ -409,14 +462,23 @@ fn write_binding(
                 None => ("_".to_string(), None),
             };
             let key = (for_.key).map_or("null".to_string(), |key| tracked(analysis, key));
+            let scope = scope.expect("render code has a scope");
+            let body_scope = format!("{var}scope");
             out.line(format!(
-                "const {binder} = $.loopHtml({}, {}, {key}, ({item}) => {{",
+                "const {binder} = $.loopHtml({scope}, {}, {}, {key}, ({body_scope}, {item}) => {{",
                 var.index(),
                 tracked(analysis, for_.array)
             ));
             out.nest(|out| {
                 plain.iter().for_each(|line| out.line(line));
-                write_block(out, program, analysis, &for_.body, true, "return");
+                write_block(
+                    out,
+                    program,
+                    analysis,
+                    Some(&body_scope),
+                    &for_.body,
+                    "return",
+                );
             });
             out.line("});");
         }
@@ -427,12 +489,12 @@ fn write_match(
     out: &mut Printer,
     program: &FlatProgram,
     analysis: &Analysis,
+    scope: Option<&str>,
     binding: &FlatBinding,
     match_: &FlatMatch,
-    reactive: bool,
 ) {
     let IrBinder { var, typ } = &binding.binder;
-    let result = types::value(typ, reactive);
+    let result = types::value(typ, scope.is_some());
     let patterns: Vec<_> = match_.arms.iter().map(|arm| arm.pattern.clone()).collect();
     let subject_type = analysis.types.data_type(match_.subject).clone();
     let subject_annotation = types::data(&subject_type);
@@ -452,10 +514,12 @@ fn write_match(
         out.line(format!("let {var} /*: {result} */;"));
         let paths = &mut HashMap::from([(CaseVar(0), subject)]);
         statements(
-            out, program, analysis, binding, match_, &decision, paths, reactive,
+            out, program, analysis, scope, binding, match_, &decision, paths,
         );
         return;
     }
+    let fixed = analysis.reactivity.match_kind(*var) == MatchKind::Fixed;
+    let arm_scope = format!("{var}scope");
     let mut binders = Vec::new();
     for (index, arm) in match_.arms.iter().enumerate() {
         let mut binds = Vec::new();
@@ -468,30 +532,55 @@ fn write_match(
                     ", ",
                 );
                 out.line(format!(
-                    "const {var}a{index} = ([{names}] /*: Readonly<[{tuple}]> */) /*: {result} */ => {{"
+                    "const {var}a{index} = ({arm_scope} /*: Scope */, [{names}] /*: Readonly<[{tuple}]> */) /*: {result} */ => {{"
                 ));
-                out.nest(|out| write_block(out, program, analysis, &arm.body, true, "return"));
+                out.nest(|out| {
+                    write_block(
+                        out,
+                        program,
+                        analysis,
+                        Some(&arm_scope),
+                        &arm.body,
+                        "return",
+                    )
+                });
             }
             false => {
-                let parameters = (binds.iter())
-                    .map(|binder| format!("{} /*: {} */", binder.var, types::data(&binder.typ)));
+                let scope_parameter = fixed.then(|| format!("{arm_scope} /*: Scope */"));
+                let parameters =
+                    scope_parameter
+                        .into_iter()
+                        .chain((binds.iter()).map(|binder| {
+                            format!("{} /*: {} */", binder.var, types::data(&binder.typ))
+                        }));
                 out.line(format!(
                     "const {var}a{index} = ({}) /*: {result} */ => {{",
                     join(parameters, ", ")
                 ));
-                out.nest(|out| write_block(out, program, analysis, &arm.body, reactive, "return"));
+                let scope = if fixed {
+                    Some(arm_scope.as_str())
+                } else {
+                    scope
+                };
+                out.nest(|out| write_block(out, program, analysis, scope, &arm.body, "return"));
             }
         }
         out.line("};");
         binders.push(binds.into_iter().map(|binder| binder.var).collect());
     }
-    let fixed = analysis.reactivity.match_kind(*var) == MatchKind::Fixed;
     let leaf = |arm: usize, args: String| match (tracked_arms, fixed) {
         (true, _) => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
-        (false, true) => format!(
-            "$.armScope({}, {arm}, () => {var}a{arm}({args}))",
-            var.index()
-        ),
+        (false, true) => {
+            let scope = format!(
+                "$.createArmScope({}, {}, {arm})",
+                scope.expect("render code has a scope"),
+                var.index()
+            );
+            match args.is_empty() {
+                true => format!("{var}a{arm}({scope})"),
+                false => format!("{var}a{arm}({scope}, {args})"),
+            }
+        }
         (false, false) => format!("{var}a{arm}({args})"),
     };
     let paths = &mut HashMap::from([(CaseVar(0), subject)]);
@@ -511,7 +600,8 @@ fn write_match(
                 FlatType::Data(_) => "$.match",
             };
             out.line(format!(
-                "const {var} /*: {result} */ = {match_fn}({}, [{}], () => {{",
+                "const {var} /*: {result} */ = {match_fn}({}, {}, [{}], () => {{",
+                scope.expect("render code has a scope"),
                 var.index(),
                 match_.subject
             ));
@@ -561,17 +651,17 @@ fn statements(
     out: &mut Printer,
     program: &FlatProgram,
     analysis: &Analysis,
+    scope: Option<&str>,
     binding: &FlatBinding,
     match_: &FlatMatch,
     decision: &Decision<IrBinder<FlatDataType>, FlatDataType>,
     paths: &mut HashMap<CaseVar, String>,
-    reactive: bool,
 ) {
     let var = binding.binder.var;
     let nested = |out: &mut Printer, decision, paths: &mut HashMap<CaseVar, String>| {
         out.nest(|out| {
             statements(
-                out, program, analysis, binding, match_, decision, paths, reactive,
+                out, program, analysis, scope, binding, match_, decision, paths,
             );
         });
     };
@@ -590,24 +680,27 @@ fn statements(
                     paths[&source]
                 ));
             });
-            if analysis.reactivity.match_kind(var) == MatchKind::Fixed {
-                out.line(format!(
-                    "{var} = $.armScope({}, {}, () => {{",
-                    var.index(),
-                    body.value
-                ));
-                out.nest(|out| write_block(out, program, analysis, &arm.body, reactive, "return"));
-                out.line("});");
-            } else {
-                write_block(
-                    out,
-                    program,
-                    analysis,
-                    &arm.body,
-                    reactive,
-                    &format!("{var} ="),
-                );
-            }
+            let arm_scope = format!("{var}scope");
+            let scope = match analysis.reactivity.match_kind(var) == MatchKind::Fixed {
+                true => {
+                    out.line(format!(
+                        "const {arm_scope} /*: Scope */ = $.createArmScope({}, {}, {});",
+                        scope.expect("render code has a scope"),
+                        var.index(),
+                        body.value
+                    ));
+                    Some(arm_scope.as_str())
+                }
+                false => scope,
+            };
+            write_block(
+                out,
+                program,
+                analysis,
+                scope,
+                &arm.body,
+                &format!("{var} ="),
+            );
         }
         Decision::SwitchRecord { variable, case } => {
             let path = paths[&variable.id].clone();
@@ -616,7 +709,7 @@ fn statements(
                 paths.insert(field.var.id, format!("{path}[{name}]"));
             }
             statements(
-                out, program, analysis, binding, match_, &case.body, paths, reactive,
+                out, program, analysis, scope, binding, match_, &case.body, paths,
             );
         }
         Decision::SwitchTuple { variable, case } => {
@@ -625,7 +718,7 @@ fn statements(
                 paths.insert(element.id, format!("{path}[{index}]"));
             }
             statements(
-                out, program, analysis, binding, match_, &case.body, paths, reactive,
+                out, program, analysis, scope, binding, match_, &case.body, paths,
             );
         }
         Decision::SwitchBool {
@@ -663,7 +756,7 @@ fn statements(
             match cases.split_last() {
                 None => out.line(format!("{var} = {path};")),
                 Some((last, [])) => statements(
-                    out, program, analysis, binding, match_, &last.body, paths, reactive,
+                    out, program, analysis, scope, binding, match_, &last.body, paths,
                 ),
                 Some((last, tested)) => {
                     for (index, case) in tested.iter().enumerate() {
@@ -1037,9 +1130,9 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(args /*: {} */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v0 /*: DomText */ = $.text("hello");
                   return v0;
                 }
@@ -1066,10 +1159,10 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], ["hello"]]);
-                export function entry(args /*: {} */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v1 /*: DomElement */ = t0();
                   return v1;
                 }
@@ -1099,9 +1192,9 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v1 /*: DomText */ = $.text(v0);
                   return v1;
@@ -1130,9 +1223,9 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(args /*: {} */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v0 /*: number */ = 1;
                   const v1 /*: string */ = String(v0);
                   const v2 /*: DomText */ = $.text(v1);
@@ -1166,9 +1259,9 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v1 /*: string */ = "Hello, ";
                   const v2 /*: string */ = ("" + v1 + v0);
@@ -1213,10 +1306,10 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["a", ["class", "link"], ["Home"]]);
-                export function entry(args /*: { "href": string, "disabled": boolean } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "href": string, "disabled": boolean } */) /*: Html */ {
                   const v0 /*: string */ = args["href"];
                   const v1 /*: boolean */ = args["disabled"];
                   const v3 /*: DomElement */ = t0();
@@ -1260,17 +1353,17 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], []]);
-                function f0(v0 /*: Tracked<string> */) /*: Html */ {
+                function f0(s /*: Scope */, v0 /*: Tracked<string> */) /*: Html */ {
                   const v2 /*: DomElement */ = t0();
-                  $.effect([v0], () => { $.setText(v2, $.read(v0)); });
+                  $.effect(s, [v0], () => { $.setText(v2, $.read(v0)); });
                   return v2;
                 }
-                export function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
                   const v3 /*: string */ = args["name"];
-                  const v4 /*: Html */ = $.callScope(4, () => f0($.constant(v3)));
+                  const v4 /*: Html */ = f0($.createCallScope(s, 4), $.constant(v3));
                   return v4;
                 }
             "#]],
@@ -1311,22 +1404,20 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(args /*: { "on": boolean } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "on": boolean } */) /*: Html */ {
                   const v0 /*: boolean */ = args["on"];
                   const v3s /*: boolean */ = v0;
                   let v3 /*: Html */;
                   if (v3s) {
-                    v3 = $.armScope(3, 0, () => {
-                      const v1 /*: DomText */ = $.text("on");
-                      return v1;
-                    });
+                    const v3scope /*: Scope */ = $.createArmScope(s, 3, 0);
+                    const v1 /*: DomText */ = $.text("on");
+                    v3 = v1;
                   } else {
-                    v3 = $.armScope(3, 1, () => {
-                      const v2 /*: DomText */ = $.text("off");
-                      return v2;
-                    });
+                    const v3scope /*: Scope */ = $.createArmScope(s, 3, 1);
+                    const v2 /*: DomText */ = $.text("off");
+                    v3 = v2;
                   }
                   return v3;
                 }
@@ -1389,10 +1480,10 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
-                  const v5 /*: Tracked<string> */ = $.memo([v0, v1], () => {
+                function f0(s /*: Scope */, v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
+                  const v5 /*: Tracked<string> */ = $.memo(s, [v0, v1], () => {
                     const v5s /*: boolean */ = $.read(v0);
                     let v5 /*: string */;
                     if (v5s) {
@@ -1406,13 +1497,13 @@ mod tests {
                     return v5;
                   });
                   const v6 /*: DomText */ = $.text("");
-                  $.effect([v5], () => { v6.data = $.read(v5); });
+                  $.effect(s, [v5], () => { v6.data = $.read(v5); });
                   return v6;
                 }
-                export function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "on": boolean, "name": string } */) /*: Html */ {
                   const v7 /*: boolean */ = args["on"];
                   const v8 /*: string */ = args["name"];
-                  const v9 /*: Html */ = $.callScope(9, () => f0($.constant(v7), $.constant(v8)));
+                  const v9 /*: Html */ = f0($.createCallScope(s, 9), $.constant(v7), $.constant(v8));
                   return v9;
                 }
             "#]],
@@ -1491,10 +1582,10 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["li", [], [["b", [], []], ""]]);
-                function f0(v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
+                function f0(s /*: Scope */, v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
                   const v4 /*: () => string */ = () => {
                     const v4s /*: boolean */ = $.read(v0);
                     let v4 /*: string */;
@@ -1517,32 +1608,32 @@ mod tests {
                   ASSERT(v11 instanceof Element, "a clone has the shape of its template");
                   const v12 = v11.nextSibling;
                   ASSERT(v12 instanceof Text, "a clone has the shape of its template");
-                  $.effect([v0], (last /*: string | void */) => {
+                  $.effect(s, [v0], (last /*: string | void */) => {
                     const next = v4();
                     if (next !== last) v14.setAttribute("class", next);
                     return next;
                   });
-                  $.effect([v0], (last /*: boolean | void */) => {
+                  $.effect(s, [v0], (last /*: boolean | void */) => {
                     const next = v5();
                     if (next !== last) v14.toggleAttribute("hidden", next);
                     return next;
                   });
-                  $.effect([v1], (last /*: string | void */) => {
+                  $.effect(s, [v1], (last /*: string | void */) => {
                     const next = v9();
                     if (next !== last) $.setText(v11, next);
                     return next;
                   });
-                  $.effect([v1], (last /*: string | void */) => {
+                  $.effect(s, [v1], (last /*: string | void */) => {
                     const next = v7();
                     if (next !== last) v12.data = next;
                     return next;
                   });
                   return v14;
                 }
-                export function entry(args /*: { "on": boolean, "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "on": boolean, "name": string } */) /*: Html */ {
                   const v15 /*: boolean */ = args["on"];
                   const v16 /*: string */ = args["name"];
-                  const v17 /*: Html */ = $.callScope(17, () => f0($.constant(v15), $.constant(v16)));
+                  const v17 /*: Html */ = f0($.createCallScope(s, 17), $.constant(v15), $.constant(v16));
                   return v17;
                 }
             "#]],
@@ -1607,37 +1698,37 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
-                  const v4a0 = ([v1] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
-                    const v2 /*: Tracked<number> */ = $.apply(2, v1);
+                function f0(s /*: Scope */, v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
+                  const v4a0 = (v4scope /*: Scope */, [v1] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
+                    const v2 /*: Tracked<number> */ = $.apply(v4scope, 2, v1);
                     return v2;
                   };
-                  const v4a1 = ([] /*: Readonly<[]> */) /*: Tracked<number> */ => {
+                  const v4a1 = (v4scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ => {
                     const v3 /*: number */ = 0;
                     return $.constant(v3);
                   };
-                  const v4 /*: Tracked<number> */ = $.match(4, [v0], () => {
+                  const v4 /*: Tracked<number> */ = $.match(s, 4, [v0], () => {
                     const v4s /*: Option<RenderFn<[], Tracked<number>>> */ = $.read(v0);
                     return (
                       v4s._tag === "None" ? $.arm(1, v4a1, []) :
                       $.arm(0, v4a0, [v4s.value])
                     );
                   });
-                  const v5 /*: Tracked<string> */ = $.memo([v4], () => String($.read(v4)));
+                  const v5 /*: Tracked<string> */ = $.memo(s, [v4], () => String($.read(v4)));
                   const v6 /*: DomText */ = $.text("");
-                  $.effect([v5], () => { v6.data = $.read(v5); });
+                  $.effect(s, [v5], () => { v6.data = $.read(v5); });
                   return v6;
                 }
-                function l0([] /*: Readonly<[]> */) /*: Tracked<number> */ {
+                function l0(s /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ {
                   const v7 /*: number */ = 1;
                   return $.constant(v7);
                 }
-                export function entry(args /*: {} */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v8 /*: RenderFn<[], Tracked<number>> */ = $.renderFn(0, l0, []);
                   const v9 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v8});
-                  const v10 /*: Html */ = $.callScope(10, () => f0($.constant(v9)));
+                  const v10 /*: Html */ = f0($.createCallScope(s, 10), $.constant(v9));
                   return v10;
                 }
             "#]],
@@ -1691,18 +1782,18 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                export function entry(args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: string */ = args["prefix"];
                   const v1 /*: ReadonlyArray<string> */ = args["items"];
                   const v5 /*: Fn<[string], string> */ = ((v4 /*: string */) => (v2 /*: string */) /*: string */ => {
                     const v3 /*: string */ = ("" + v4 + v2);
                     return v3;
                   })(v0);
-                  const v9 /*: Html */ = $.each(9, v1, v5, (v6) => {
+                  const v9 /*: Html */ = $.each(s, 9, v1, v5, (v9scope, v6) => {
                     const v8 /*: DomElement */ = t1();
                     v8.textContent = v6;
                     return v8;
@@ -1761,15 +1852,15 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                function f0(v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
+                function f0(s /*: Scope */, v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
                   const v2 /*: Fn<[number], number> */ = (v1 /*: number */) /*: number */ => {
                     return v1;
                   };
-                  const v7 /*: Html */ = $.loopHtml(7, v0, $.constant(v2), (v3s) => {
+                  const v7 /*: Html */ = $.loopHtml(s, 7, v0, $.constant(v2), (v7scope, v3s) => {
                     const v3 /*: number */ = $.read(v3s);
                     const v4 /*: string */ = String(v3);
                     const v6 /*: DomElement */ = t1();
@@ -1780,9 +1871,9 @@ mod tests {
                   $.fill(v8, v7);
                   return v8;
                 }
-                export function entry(args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
                   const v9 /*: ReadonlyArray<number> */ = args["ids"];
-                  const v10 /*: Html */ = $.callScope(10, () => f0($.constant(v9)));
+                  const v10 /*: Html */ = f0($.createCallScope(s, 10), $.constant(v9));
                   return v10;
                 }
             "#]],
@@ -1870,16 +1961,16 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["section", [], [["h1", [], ["Items"]], ["p", [], ["", " of ", ""]], null, null, ["button", [], ["go"]]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                function f0(v0 /*: Tracked<string> */, v1 /*: Tracked<boolean> */, v2 /*: Tracked<string> */, v3 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
+                function f0(s /*: Scope */, v0 /*: Tracked<string> */, v1 /*: Tracked<boolean> */, v2 /*: Tracked<string> */, v3 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
                   const v6 /*: number */ = 1;
                   const v7 /*: string */ = String(v6);
-                  const v16 /*: Html */ = $.loopHtml(16, v3, null, (v13) => {
+                  const v16 /*: Html */ = $.loopHtml(s, 16, v3, null, (v16scope, v13) => {
                     const v15 /*: DomElement */ = t1();
-                    $.effect([v13], () => { $.setText(v15, $.read(v13)); });
+                    $.effect(v16scope, [v13], () => { $.setText(v15, $.read(v13)); });
                     return v15;
                   });
                   const v18 /*: Fn<[], Readonly<[]>> */ = () /*: Readonly<[]> */ => {
@@ -1903,20 +1994,20 @@ mod tests {
                   ASSERT(v22n8 instanceof Comment, "a clone has the shape of its template");
                   const v20 = v22n8.nextSibling;
                   ASSERT(v20 instanceof Element, "a clone has the shape of its template");
-                  $.effect([v0], () => { v22.setAttribute("title", $.read(v0)); });
-                  $.effect([v1], () => { v22.toggleAttribute("hidden", $.read(v1)); });
+                  $.effect(s, [v0], () => { v22.setAttribute("title", $.read(v0)); });
+                  $.effect(s, [v1], () => { v22.toggleAttribute("hidden", $.read(v1)); });
                   v8.data = v7;
-                  $.effect([v2], () => { v9.data = $.read(v2); });
+                  $.effect(s, [v2], () => { v9.data = $.read(v2); });
                   $.insert(v22, v22n7, v22n8, v16);
                   $.onClick(v20, v18);
                   return v22;
                 }
-                export function entry(args /*: { "title": string, "hidden": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "title": string, "hidden": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v23 /*: string */ = args["title"];
                   const v24 /*: boolean */ = args["hidden"];
                   const v25 /*: string */ = args["name"];
                   const v26 /*: ReadonlyArray<string> */ = args["items"];
-                  const v27 /*: Html */ = $.callScope(27, () => f0($.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26)));
+                  const v27 /*: Html */ = f0($.createCallScope(s, 27), $.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26));
                   return v27;
                 }
             "#]],
@@ -1960,23 +2051,23 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<number> */ = args["items"];
-                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(2, () => {
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
                     const v1 /*: number */ = 1;
                     return v1;
                   });
-                  const v3 /*: Tracked<number> */ = $.memo([v2], () => $.read(v2)[0]);
-                  const v6 /*: Tracked<ReadonlyArray<number>> */ = $.memo([v3], () => v0.filter((v4 /*: number */) /*: boolean */ => {
+                  const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
+                  const v6 /*: Tracked<ReadonlyArray<number>> */ = $.memo(s, [v3], () => v0.filter((v4 /*: number */) /*: boolean */ => {
                     const v5 /*: boolean */ = ($.read(v3) < v4);
                     return v5;
                   }));
-                  const v7 /*: Tracked<number> */ = $.memo([v6], () => $.read(v6).length);
-                  const v8 /*: Tracked<string> */ = $.memo([v7], () => String($.read(v7)));
+                  const v7 /*: Tracked<number> */ = $.memo(s, [v6], () => $.read(v6).length);
+                  const v8 /*: Tracked<string> */ = $.memo(s, [v7], () => String($.read(v7)));
                   const v9 /*: DomText */ = $.text("");
-                  $.effect([v8], () => { v9.data = $.read(v8); });
+                  $.effect(s, [v8], () => { v9.data = $.read(v8); });
                   return v9;
                 }
             "#]],
@@ -2013,13 +2104,13 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                export function entry(args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<string> */ = args["items"];
-                  const v4 /*: Html */ = $.each(4, v0, null, (v1) => {
+                  const v4 /*: Html */ = $.each(s, 4, v0, null, (v4scope, v1) => {
                     const v3 /*: DomElement */ = t1();
                     v3.textContent = v1;
                     return v3;
@@ -2083,17 +2174,17 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                export function entry(args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(1, () => {
+                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
                     const v0 /*: number */ = 0;
                     return v0;
                   });
-                  const v2 /*: Tracked<number> */ = $.memo([v1], () => $.read(v1)[0]);
+                  const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
                   const v3 /*: () => string */ = () => String($.read(v2));
-                  const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo([v1], () => ((v11 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => () /*: Readonly<[]> */ => {
+                  const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(s, [v1], () => ((v11 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => () /*: Readonly<[]> */ => {
                     const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
                       const v6 /*: number */ = 1;
                       const v7 /*: number */ = ((v5 + v6) | 0);
@@ -2105,7 +2196,7 @@ mod tests {
                   })($.read(v1)));
                   const v13 /*: DomElement */ = t0();
                   $.onClick(v13, v12);
-                  $.effect([v2], (last /*: string | void */) => {
+                  $.effect(s, [v2], (last /*: string | void */) => {
                     const next = v3();
                     if (next !== last) $.setText(v13, next);
                     return next;
@@ -2168,15 +2259,15 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                export function entry(args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(1, () => {
+                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
                     const v0 /*: number */ = 0;
                     return v0;
                   });
-                  const v2 /*: Tracked<number> */ = $.memo([v1], () => $.read(v1)[0]);
+                  const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
                   const v3 /*: () => string */ = () => String($.read(v2));
                   const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
                   const v12 /*: Fn<[], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
@@ -2190,7 +2281,7 @@ mod tests {
                   })(v5);
                   const v13 /*: DomElement */ = t0();
                   $.onClick(v13, v12);
-                  $.effect([v2], (last /*: string | void */) => {
+                  $.effect(s, [v2], (last /*: string | void */) => {
                     const next = v3();
                     if (next !== last) $.setText(v13, next);
                     return next;
@@ -2234,18 +2325,18 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["b", [], []]);
-                function l0([v3] /*: Readonly<[Tracked<string>]> */) /*: Html */ {
+                function l0(s /*: Scope */, [v3] /*: Readonly<[Tracked<string>]> */) /*: Html */ {
                   const v2 /*: DomElement */ = t0();
-                  $.effect([v3], () => { $.setText(v2, $.read(v3)); });
+                  $.effect(s, [v3], () => { $.setText(v2, $.read(v3)); });
                   return v2;
                 }
-                export function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v4 /*: RenderFn<[], Html> */ = $.renderFn(0, l0, [v0]);
-                  const v5 /*: Html */ = $.applyHtml(5, $.constant(v4));
+                  const v5 /*: Html */ = $.applyHtml(s, 5, $.constant(v4));
                   return v5;
                 }
             "#]],
@@ -2302,7 +2393,7 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: boolean */, v1 /*: Html */, v2 /*: Html */) /*: Html */ {
                   const v3s /*: boolean */ = v0;
@@ -2314,7 +2405,7 @@ mod tests {
                   }
                   return v3;
                 }
-                export function entry(args /*: { "on": boolean } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "on": boolean } */) /*: Html */ {
                   const v4 /*: boolean */ = args["on"];
                   const v5 /*: DomText */ = $.text("yes");
                   const v6 /*: DomText */ = $.text("no");
@@ -2356,9 +2447,9 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v3 /*: Fn<[], Html> */ = ((v2 /*: string */) => () /*: Html */ => {
                     const v1 /*: DomText */ = $.text(v2);
@@ -2403,11 +2494,11 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
-                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(3, () => {
+                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 3, () => {
                     const v1 /*: DomText */ = $.text(v0);
                     const v2 /*: number */ = 0;
                     return v2;
@@ -2476,7 +2567,7 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 function f0(v0 /*: Html */) /*: number */ {
                   const v1 /*: number */ = 0;
@@ -2494,7 +2585,7 @@ mod tests {
                   const v9 /*: number */ = ((v7 + v8) | 0);
                   return v9;
                 }
-                export function entry(args /*: { "name": string } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
                   const v10 /*: string */ = args["name"];
                   const v11 /*: number */ = f2(v10);
                   const v12 /*: string */ = String(v11);
@@ -2595,7 +2686,7 @@ mod tests {
                 // @flow strict
                 import * as $ from "./runtime.js";
                 import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Tracked } from "./runtime.js"; */
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
                 function f0(v0 /*: T_Item */) /*: number */ {
@@ -2620,17 +2711,17 @@ mod tests {
                   }
                   return v5;
                 }
-                export function entry(args /*: { "item": T_Item } */) /*: Html */ {
+                export function entry(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
                   const v6 /*: T_Item */ = args["item"];
-                  const v12a0 = () /*: Html */ => {
+                  const v12a0 = (v12scope /*: Scope */) /*: Html */ => {
                     const v7 /*: DomText */ = $.text("A");
                     return v7;
                   };
-                  const v12a1 = () /*: Html */ => {
+                  const v12a1 = (v12scope /*: Scope */) /*: Html */ => {
                     const v8 /*: DomText */ = $.text("B");
                     return v8;
                   };
-                  const v12a2 = () /*: Html */ => {
+                  const v12a2 = (v12scope /*: Scope */) /*: Html */ => {
                     const v9 /*: number */ = f0(v6);
                     const v10 /*: string */ = String(v9);
                     const v11 /*: DomText */ = $.text(v10);
@@ -2639,11 +2730,11 @@ mod tests {
                   const v12s /*: T_Item */ = v6;
                   const v12 /*: Html */ = (
                     v12s._tag === "A" ? (
-                      v12s["value"] ? $.armScope(12, 0, () => v12a0()) :
-                      $.armScope(12, 2, () => v12a2())
+                      v12s["value"] ? v12a0($.createArmScope(s, 12, 0)) :
+                      v12a2($.createArmScope(s, 12, 2))
                     ) :
-                    v12s["value"]._tag === "None" ? $.armScope(12, 2, () => v12a2()) :
-                    $.armScope(12, 1, () => v12a1())
+                    v12s["value"]._tag === "None" ? v12a2($.createArmScope(s, 12, 2)) :
+                    v12a1($.createArmScope(s, 12, 1))
                   );
                   return v12;
                 }
@@ -2864,23 +2955,23 @@ mod tests {
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
                 mount                     462       33184      284        +280     +20760      +102       +24
-                create 10 rows           2990      194819     1374       +1883    +124992      +630      +200
-                replace 10 rows          2914      188717     1318        +326     +20088      +113       +50
+                create 10 rows           2940      192659     1374       +1883    +124992      +630      +200
+                replace 10 rows          2864      186557     1318        +326     +20088      +113       +50
                 select 2nd row             44        2893       21          +5       +432        +1        +0
                 update 1st row            194       10985       74          +2       +128        +1        +0
                 set same store             27        1677       16          +0         +0        +0        +0
                 swap 2nd and 2nd-last     195       10549       73          +0         +0        +0        +0
                 remove 4th row            156        8693       60        -500     -31320      -170       -70
-                append 10 rows           2992      192893     1355       +1822    +120088      +611      +200
+                append 10 rows           2942      190733     1355       +1822    +120088      +611      +200
                 clear                      58        3669       16       -3468    -228552     -1160      -380
-                create 1000 rows       284999    18487619   127117     +182005  +12026632    +61000    +20000
-                replace 1000 rows      285068    18494045   127104      +32000   +1973504    +11000     +5000
+                create 1000 rows       279999    18271619   127117     +182005  +12026632    +61000    +20000
+                replace 1000 rows      280068    18278045   127104      +32000   +1973504    +11000     +5000
                 select 2nd row             44        2893       35          +5     +17104        +1        +0
                 update 1st row           9101      470191      180          +0         +0        +0        +0
                 set same store             27        1677       16          +0         +0        +0        +0
                 swap 2nd and 2nd-last    9105      469909      180          +0         +0        +0        +0
                 remove 4th row           6094      349149      162      -32182   -1955408    -11061     -5020
-                append 10 rows           8940      533889     1445       +1820    +119600      +610      +200
+                append 10 rows           8890      531729     1445       +1820    +119600      +610      +200
                 clear                      58        3669       16     -183648  -12110536    -61550    -20180
 
                 computation            created  disposed  marked  queued   run
@@ -3037,7 +3128,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   8010      541147     4361       +3300    +243416     +1136      +207
+                mount   7510      519547     4361       +3300    +243416     +1136      +207
                 bump     140        6941       31          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
@@ -3098,7 +3189,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    677       42724      357        +461     +30920      +163       +55
+                mount    665       42212      357        +461     +30920      +163       +55
                 first     54        3871       17          +5       +280        +2        +0
                 count     43        3327       16          +0         +0        +0        +0
 
@@ -3172,12 +3263,12 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12539      741080     3196       +7790    +511768     +2689      +621
-                forward 1      755       43341      148         +15       +880        +7        +0
-                forward 10    1253       74061      406          +0         +0        +0        +0
-                forward 100   6359      387629     2964          +0      +1024        +0        +0
-                backward 10   1258       76805      412          +0         +0        +0        +0
-                backward 1     746       47557      153          +0         +0        +0        +0
+                mount        12039      719480     3196       +7790    +511768     +2689      +621
+                forward 1      750       43125      148         +15       +880        +7        +0
+                forward 10    1203       71901      406          +0         +0        +0        +0
+                forward 100   5859      366029     2964          +0      +1024        +0        +0
+                backward 10   1208       74645      412          +0         +0        +0        +0
+                backward 1     741       47341      153          +0         +0        +0        +0
 
                 computation  created  disposed  marked  queued  run
                 mount            106         0       0       0  106
