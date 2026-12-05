@@ -55,13 +55,23 @@ impl Worker {
         mounted
     }
 
-    pub fn load(&mut self, program: &FlatProgram, entrypoint: EntrypointId) -> Result<(), String> {
+    pub fn load(
+        &mut self,
+        program: &FlatProgram,
+        entrypoint: EntrypointId,
+        hot_reload: bool,
+    ) -> Result<(), String> {
         self.mounts += 1;
         self.labels.clear();
         (self.chromium).serve_module("/program.js", &emit(program, &[("body", entrypoint)]));
         let loaded = (self.chromium.evaluate(&format!(
-            "Promise.all([import(\"{ORIGIN}/runtime.js\"), import(\"{ORIGIN}/program.js?{}\")])
-              .then(([runtime, program]) => harness.load(runtime, program.body))",
+            "Promise.all([
+                import(\"{ORIGIN}/runtime.js\"),
+                import(\"{ORIGIN}/program.js?{}\"),
+                import(\"{ORIGIN}/hot_reload.js\"),
+              ])
+              .then(([runtime, program, {{ HotReload }}]) =>
+                harness.load(runtime, program.body, {hot_reload} ? new HotReload() : null))",
             self.mounts
         )))
         .map(drop)

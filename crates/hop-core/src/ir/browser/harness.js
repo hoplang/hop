@@ -185,12 +185,14 @@ const harness = {
     runtime /*: {
       readonly createRoot: (container: DomElement) => Root,
       readonly program: (args: {}, entry: (scope: empty, args: {}) => unknown) => unknown,
+      readonly installHotReload: (hooks: unknown) => void,
       ...
     } */,
     body /*: (scope: empty, args: {}) => unknown */,
   ) {
     const container = document.createElement("div");
     document.body.replaceChildren(container);
+    runtime.installHotReload(null);
     const root = runtime.createRoot(container);
     root.load(runtime.program({}, body));
     const observer = new MutationObserver(() => {});
@@ -206,11 +208,17 @@ const harness = {
   },
 
   load(
-    runtime /*: { readonly program: (args: {}, entry: (scope: empty, args: {}) => unknown) => unknown, ... } */,
+    runtime /*: {
+      readonly program: (args: {}, entry: (scope: empty, args: {}) => unknown) => unknown,
+      readonly installHotReload: (hooks: unknown) => void,
+      ...
+    } */,
     body /*: (scope: empty, args: {}) => unknown */,
+    hotReload /*: unknown */,
   ) {
     if (!page) throw new Error("no page is mounted");
     const { container, root, observer } = page;
+    runtime.installHotReload(hotReload);
     root.load(runtime.program({}, body));
     observer.takeRecords();
     page = { container, root, observer, labels: new WeakMap() };

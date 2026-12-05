@@ -1,6 +1,7 @@
 // @flow strict
 
-import { createRoot } from "/hop/runtime.js";
+import { createRoot, installHotReload } from "/hop/runtime.js";
+import { HotReload } from "/hop/hot_reload.js";
 
 /*::
 import type { DomElement as RuntimeElement, Program, Root } from "/hop/runtime.js";
@@ -76,6 +77,7 @@ type View = {
 */
 
 function main() {
+  installHotReload(new HotReload());
   const panicked = registerPanicHandler();
   const host = elementById(document, "hop-dev");
   const ui = host.shadowRoot;

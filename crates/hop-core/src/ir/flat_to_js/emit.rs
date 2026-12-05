@@ -998,7 +998,7 @@ mod tests {
             (worker.mount(&flat, entry))
                 .and_then(|()| worker.check(&runtime))
                 .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
-            (worker.load(&flat, entry))
+            (worker.load(&flat, entry, false))
                 .and_then(|()| worker.check(&runtime))
                 .unwrap_or_else(|error| panic!("after loading again: {error}\n\n{}", context()));
             (worker.mount(&flat, entry))
@@ -1007,7 +1007,17 @@ mod tests {
                     panic!("after mounting in a second root: {error}\n\n{}", context())
                 });
             let mut steps = Vec::new();
-            for choice in choices {
+            for (position, choice) in choices.into_iter().enumerate() {
+                if position == choices.len() / 2 {
+                    (worker.load(&flat, entry, true))
+                        .and_then(|()| worker.check(&runtime))
+                        .unwrap_or_else(|error| {
+                            panic!(
+                                "after clicks {steps:?} and a hot reload: {error}\n\n{}",
+                                context()
+                            )
+                        });
+                }
                 let clickable: Vec<usize> = (runtime.shown().iter().enumerate())
                     .filter(|(_, shown)| shown.clickable)
                     .map(|(index, _)| index)
@@ -1030,9 +1040,17 @@ mod tests {
                         panic!("after clicks {steps:?}: {error}\n\n{}", context())
                     });
             }
+            (worker.load(&flat, entry, true))
+                .and_then(|()| worker.check(&runtime))
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "after clicks {steps:?} and a hot reload: {error}\n\n{}",
+                        context()
+                    )
+                });
             let reopened = PageRuntime::open(&flat, entry, HashMap::new())
                 .expect("the evaluator opens the program again");
-            (worker.load(&flat, entry))
+            (worker.load(&flat, entry, false))
                 .and_then(|()| worker.check(&reopened))
                 .unwrap_or_else(|error| {
                     panic!(
@@ -1041,7 +1059,7 @@ mod tests {
                     )
                 });
             if let Ok(other_runtime) = PageRuntime::open(&other, entry, HashMap::new()) {
-                (worker.load(&other, entry))
+                (worker.load(&other, entry, false))
                     .and_then(|()| worker.check(&other_runtime))
                     .unwrap_or_else(|error| {
                         panic!(
@@ -3039,7 +3057,7 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     470       33336      281        +288     +20816      +103       +24
+                mount                     470       33344      283        +288     +20816      +103       +24
                 create 10 rows           2940      192659     1374       +1883    +124992      +630      +200
                 replace 10 rows          2864      186557     1318        +326     +20088      +113       +50
                 select 2nd row             44        2893       21          +5       +432        +1        +0
@@ -3213,7 +3231,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   7510      519547     4361       +3300    +243416     +1136      +207
+                mount   7510      519555     4363       +3300    +243416     +1136      +207
                 bump     140        6941       31          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
@@ -3274,7 +3292,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    659       41684      341        +465     +30632      +160       +53
+                mount    659       41692      343        +465     +30632      +160       +53
                 first     54        3871       17          +5       +280        +2        +0
                 count     43        3327       16          +0         +0        +0        +0
 
@@ -3348,7 +3366,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12047      719632     3193       +7798    +511824     +2690      +621
+                mount        12047      719640     3195       +7798    +511824     +2690      +621
                 forward 1      750       43125      148         +15       +880        +7        +0
                 forward 10    1203       71901      406          +0         +0        +0        +0
                 forward 100   5859      366029     2964          +0      +1024        +0        +0
@@ -3471,7 +3489,7 @@ mod tests {
             ],
             expect![[r#"
                 step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount            29647     1785628    12848      +21821   +1374744     +7577     +2618
+                mount            29647     1785636    12850      +21821   +1374744     +7577     +2618
                 raise first        794       46063      156         +42      +2624       +15        +3
                 raise all         9121      530789     3010       +2573    +152992      +792      +297
                 raise all again   2290      169637      517          +0         +0        +0        +0

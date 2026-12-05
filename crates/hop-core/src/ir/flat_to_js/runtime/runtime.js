@@ -9,6 +9,7 @@ export { memo, effect, createCallScope, createArmScope, each } from "./scopes.js
 /*::
 import type { Tracked, Writable } from "./signals.js";
 import type { Key, Scope } from "./scopes.js";
+import type { HotReload } from "./hot_reload.js";
 export type { Tracked } from "./signals.js";
 export type { Scope } from "./scopes.js";
 */
@@ -94,6 +95,12 @@ const MARKERS = 0;
 const OWNER = 1;
 
 const clickHandler /*: symbol */ = Symbol();
+
+let hotReload /*: HotReload | null */ = null;
+
+export function installHotReload(hooks /*: HotReload | null */) /*: void */ {
+  hotReload = hooks;
+}
 
 class Region {
   anchor /*: Anchor | null */ = null;
@@ -183,7 +190,8 @@ export function cell/*:: <T extends StorableValue> */(
   site /*: number */,
   initial /*: () => T */,
 ) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
-  const value /*: Writable<T> */ = state(scope, site, initial());
+  const loadedValue /*: T | void */ = hotReload?.cell(scope, site);
+  const value /*: Writable<T> */ = state(scope, site, loadedValue ?? initial());
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
     write(value, update(read(value)));
     return [];
@@ -375,10 +383,11 @@ export function createRoot(container /*: DomElement */) /*: Root */ {
     ASSERT(event.target instanceof Node, "a click has no target node");
     dispatchClick(container, event.target);
   });
-  let loaded /*: { dispose(): void, ... } | null */ = null;
+  let loaded /*: { readonly scope: Scope, dispose(): void, ... } | null */ = null;
   return {
     load(program) {
-      const next = createRootScope(program);
+      const previous = loaded?.scope ?? null;
+      const next = hotReload?.load(previous, () => createRootScope(program)) ?? createRootScope(program);
       loaded?.dispose();
       loaded = next;
       for (let node = start.nextSibling; node !== end; ) {

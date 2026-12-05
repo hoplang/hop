@@ -14,6 +14,7 @@ use std::sync::Mutex;
 
 enum Event {
     Click(usize),
+    Reload,
 }
 
 fn check(source: &str, events: &[Event], expected: Expect) {
@@ -64,7 +65,20 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
         .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
     let mut steps = Vec::new();
     for event in events {
-        let Event::Click(label) = *event;
+        let label = match *event {
+            Event::Click(label) => label,
+            Event::Reload => {
+                (worker.load(program, page.body, true))
+                    .and_then(|()| worker.check(&runtime))
+                    .unwrap_or_else(|error| {
+                        panic!(
+                            "after clicks {steps:?} and a hot reload: {error}\n\n{}",
+                            context()
+                        )
+                    });
+                continue;
+            }
+        };
         steps.push(label);
         let index = (runtime.shown().iter())
             .position(|shown| shown.label == label)
@@ -96,6 +110,7 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
                     break;
                 }
             }
+            Event::Reload => out.push_str("-- reload --\n"),
         }
         out.push_str(&runtime.to_string());
     }
@@ -3901,6 +3916,158 @@ fn state_a_match_gives_starts_over_when_the_match_takes_the_arm_again() {
             <b@e1>flip</b>
             <i@e2>raise</i>
             <p@e3>0</p>
+        "#]],
+    );
+}
+
+#[test]
+fn a_reload_keeps_the_state_of_a_keyed_loop_by_its_keys() {
+    check(
+        indoc! {r#"
+            fn Counter(label: String) -> Html {
+              let (count, set_count) = state!(0);
+              let raise = mut fn() { set_count(fn(curr) { curr + 1 }) };
+
+              <button on:click={raise}>
+                {label}:{count.to_string()}
+              </button>
+            }
+
+            page Test {
+              fn body() -> Html {
+                let (reversed, set_reversed) = state!(false);
+                let flip = mut fn() { set_reversed(fn(curr) { !curr }) };
+                let names = match reversed {
+                  true => ["b/c", "a"],
+                  false => ["a", "b/c"],
+                };
+
+                <>
+                  <b on:click={flip}>flip</b>
+                  {for name in names key name {
+                    <Counter label={name}/>
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Click(3),
+            Event::Reload,
+            Event::Click(1),
+            Event::Click(3),
+        ],
+        expect![[r#"
+            -- render --
+            <b@e1>flip</b>
+            <button@e2>a:0</button>
+            <button@e3>b/c:0</button>
+            -- click button@e3 --
+            <b@e1>flip</b>
+            <button@e2>a:0</button>
+            <button@e3>b/c:1</button>
+            -- reload --
+            <b@e1>flip</b>
+            <button@e2>a:0</button>
+            <button@e3>b/c:1</button>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <button@e3>b/c:1</button>
+            <button@e2>a:0</button>
+            -- click button@e3 --
+            <b@e1>flip</b>
+            <button@e3>b/c:2</button>
+            <button@e2>a:0</button>
+        "#]],
+    );
+}
+
+#[test]
+fn state_a_reload_kept_starts_over_when_the_match_takes_the_arm_again() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (big, set_big) = state!(false);
+                let flip = mut fn() { set_big(fn(curr) { !curr }) };
+                let (count, set_count) = match big {
+                  true => state!(100),
+                  false => state!(0),
+                };
+                let raise = mut fn() { set_count(fn(curr) { curr + 1 }) };
+
+                <>
+                  <b on:click={flip}>flip</b>
+                  <i on:click={raise}>raise</i>
+                  <p>{count.to_string()}</p>
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Click(2),
+            Event::Reload,
+            Event::Click(1),
+            Event::Click(1),
+        ],
+        expect![[r#"
+            -- render --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>0</p>
+            -- click i@e2 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>1</p>
+            -- reload --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>1</p>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>100</p>
+            -- click b@e1 --
+            <b@e1>flip</b>
+            <i@e2>raise</i>
+            <p@e3>0</p>
+        "#]],
+    );
+}
+
+#[test]
+fn a_reload_keeps_the_states_of_a_repeated_key_by_the_order_they_take_it_in() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                <>
+                  {for id in [1, 1] key id {
+                    let (count, set_count) = state!(0);
+                    let raise = mut fn() { set_count(fn(curr) { curr + 1 }) };
+
+                    <button on:click={raise}>
+                      {id.to_string()}:{count.to_string()}
+                    </button>
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(2), Event::Reload, Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>1:0</button>
+            <button@e2>1:0</button>
+            -- click button@e2 --
+            <button@e1>1:0</button>
+            <button@e2>1:1</button>
+            -- reload --
+            <button@e1>1:0</button>
+            <button@e2>1:1</button>
+            -- click button@e1 --
+            <button@e1>1:1</button>
+            <button@e2>1:1</button>
         "#]],
     );
 }

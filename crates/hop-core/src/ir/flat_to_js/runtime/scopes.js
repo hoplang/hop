@@ -19,6 +19,17 @@ export opaque type Scope = {
   readonly computations: Array<Computed<unknown>>,
   readonly cells: Array<{ readonly site: number, readonly signal: Tracked<unknown> }>,
 };
+export type ScopeInfo = {
+  readonly parent: Scope | null,
+  readonly step: {
+    readonly kind: number,
+    readonly site: number,
+    readonly id: Key,
+    readonly occurrence: number,
+  } | null,
+  readonly subScopes: ReadonlyArray<Scope>,
+  readonly cells: ReadonlyArray<{ readonly site: number, readonly value: unknown }>,
+};
 */
 
 const CALL = 0;
@@ -32,10 +43,30 @@ function createScope(parentScope /*: Scope | null */, step /*: Step | null */) /
   return scope;
 }
 
-export function createRootScope/*:: <T> */(fn /*: (scope: Scope) => T */) /*: { readonly value: T, dispose(): void } */ {
+export function createRootScope/*:: <T> */(
+  fn /*: (scope: Scope) => T */,
+) /*: { readonly scope: Scope, readonly value: T, dispose(): void } */ {
   const scope = createScope(null, null);
   ROOT(scope);
-  return { value: fn(scope), dispose: () => disposeScope(scope) };
+  return { scope, value: fn(scope), dispose: () => disposeScope(scope) };
+}
+
+export function inspectScope(scope /*: Scope */) /*: ScopeInfo */ {
+  const step = scope.step;
+  return {
+    parent: scope.parentScope,
+    step:
+      step === null
+        ? null
+        : {
+            kind: step.kind,
+            site: step.site,
+            id: step.kind === ARM ? step.arm : step.kind === APPLY ? step.lambda : step.kind === ITERATION ? step.key : 0,
+            occurrence: step.kind === ITERATION ? step.occurrence : 0,
+          },
+    subScopes: [...scope.subScopes],
+    cells: scope.cells.map((cell) => ({ site: cell.site, value: read(cell.signal) })),
+  };
 }
 
 export function createCallScope(parent /*: Scope */, site /*: number */) /*: Scope */ {
