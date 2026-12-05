@@ -1,12 +1,16 @@
 // @flow strict
 
-import { read, write, flush, createRootScope, state, constant, memo, effect, branch, loop, ARM, APPLY } from "./signals.js";
+import { read, write, flush } from "./signals.js";
+import { createRootScope, state, memo, effect, join, branch, loop, ARM, APPLY } from "./scopes.js";
 import { ASSERT } from "./probes.js";
-export { read, memo, effect, constant, createCallScope, createArmScope, each } from "./signals.js";
+export { read, constant } from "./signals.js";
+export { memo, effect, createCallScope, createArmScope, each } from "./scopes.js";
 
 /*::
-import type { Key, Scope, Tracked, Writable } from "./signals.js";
-export type { Scope, Tracked } from "./signals.js";
+import type { Tracked, Writable } from "./signals.js";
+import type { Key, Scope } from "./scopes.js";
+export type { Tracked } from "./signals.js";
+export type { Scope } from "./scopes.js";
 */
 
 /*::
@@ -110,7 +114,10 @@ export function match/*:: <V extends Value> */(
   sources /*: ReadonlyArray<Tracked<unknown>> */,
   select /*: () => Arm<Tracked<V>> */,
 ) /*: Tracked<V> */ {
-  return branch(scope, site, ARM, sources, select, (scope, fn, inputs) => fn(scope, inputs));
+  return join(
+    scope,
+    branch(scope, site, ARM, sources, select, (scope, fn, inputs) => fn(scope, inputs)),
+  );
 }
 
 export function matchHtml(
@@ -121,7 +128,7 @@ export function matchHtml(
 ) /*: Region */ {
   return show(
     scope,
-    branch(scope, site, ARM, sources, select, (scope, fn, inputs) => constant(fn(scope, inputs))),
+    branch(scope, site, ARM, sources, select, (scope, fn, inputs) => fn(scope, inputs)),
   );
 }
 
@@ -139,8 +146,11 @@ export function apply/*:: <P extends ReadonlyArray<ReactiveValue>, V extends Val
   closure /*: Tracked<RenderFn<P, Tracked<V>>> */,
   ...args /*: P */
 ) /*: Tracked<V> */ {
-  return branch(scope, site, APPLY, [closure], () => read(closure), (scope, fn, captures) =>
-    fn(scope, captures, ...args),
+  return join(
+    scope,
+    branch(scope, site, APPLY, [closure], () => read(closure), (scope, fn, captures) =>
+      fn(scope, captures, ...args),
+    ),
   );
 }
 
@@ -153,7 +163,7 @@ export function applyHtml/*:: <P extends ReadonlyArray<ReactiveValue>> */(
   return show(
     scope,
     branch(scope, site, APPLY, [closure], () => read(closure), (scope, fn, captures) =>
-      constant(fn(scope, captures, ...args)),
+      fn(scope, captures, ...args),
     ),
   );
 }

@@ -542,7 +542,7 @@ fn write_match(
                         Some(&arm_scope),
                         &arm.body,
                         "return",
-                    )
+                    );
                 });
             }
             false => {
@@ -2954,7 +2954,7 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     462       33184      284        +280     +20760      +102       +24
+                mount                     470       33336      281        +288     +20816      +103       +24
                 create 10 rows           2940      192659     1374       +1883    +124992      +630      +200
                 replace 10 rows          2864      186557     1318        +326     +20088      +113       +50
                 select 2nd row             44        2893       21          +5       +432        +1        +0
@@ -3189,7 +3189,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    665       42212      357        +461     +30920      +163       +55
+                mount    659       41684      341        +465     +30632      +160       +53
                 first     54        3871       17          +5       +280        +2        +0
                 count     43        3327       16          +0         +0        +0        +0
 
@@ -3214,7 +3214,7 @@ mod tests {
                 count                 0     1              0
 
                 observers  added
-                mount         18
+                mount         16
                 first          0
                 count          0
             "#]],
@@ -3263,7 +3263,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12039      719480     3196       +7790    +511768     +2689      +621
+                mount        12047      719632     3193       +7798    +511824     +2690      +621
                 forward 1      750       43125      148         +15       +880        +7        +0
                 forward 10    1203       71901      406          +0         +0        +0        +0
                 forward 100   5859      366029     2964          +0      +1024        +0        +0
@@ -3317,6 +3317,122 @@ mod tests {
                 forward 100    100        100
                 backward 10     10         10
                 backward 1       1          1
+            "#]],
+        );
+    }
+
+    #[test]
+    fn costs_of_branches_in_rows() {
+        check_costs(
+            indoc! {r#"
+                record Row {
+                  id: Int,
+                  level: Option[Int],
+                }
+
+                fn raise(level: Option[Int]) -> Option[Int] {
+                  match level {
+                    Some(n) => Some(n + 1),
+                    None => Some(1),
+                  }
+                }
+
+                page Test {
+                  fn body() -> Html {
+                    let (rows, set_rows) = state!((1..=100).map(fn(id) { Row {id: id, level: None} }));
+                    let raise_first = mut fn() {
+                      set_rows(fn(rs) {
+                        rs.map(fn(row) {
+                          match row.id == 1 {
+                            true => Row {...row, level: raise(row.level)},
+                            false => row,
+                          }
+                        })
+                      })
+                    };
+                    let raise_all = mut fn() {
+                      set_rows(fn(rs) { rs.map(fn(row) { Row {...row, level: raise(row.level)} }) })
+                    };
+                    let reset_all = mut fn() {
+                      set_rows(fn(rs) { rs.map(fn(row) { Row {...row, level: None} }) })
+                    };
+                    let badge = render fn(id: Int) -> Html {
+                      <em>{id.to_string()}</em>
+                    };
+                    <div>
+                      <button on:click={raise_first}>raise first</button>
+                      <button on:click={raise_all}>raise all</button>
+                      <button on:click={reset_all}>reset all</button>
+                      <ul>
+                        {for row in rows key row.id {
+                          <li>
+                            {match row.level {
+                              Some(n) => <b>{n.to_string()}</b>,
+                              None => <i></i>,
+                            }}
+                            {badge(row.id)}
+                          </li>
+                        }}
+                      </ul>
+                    </div>
+                  }
+                }
+            "#},
+            &[
+                ("raise first", "button", 0),
+                ("raise all", "button", 1),
+                ("raise all again", "button", 1),
+                ("reset all", "button", 2),
+            ],
+            expect![[r#"
+                step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
+                mount            29647     1785628    12848      +21821   +1374744     +7577     +2618
+                raise first        794       46063      156         +42      +2624       +15        +3
+                raise all         9121      530789     3010       +2573    +152992      +792      +297
+                raise all again   2290      169637      517          +0         +0        +0        +0
+                reset all         5888      347821     1623       -2600    -149600      -800      -300
+
+                computation      created  disposed  marked  queued  run
+                mount                704         0       0       0  704
+                raise first            1         0       9       5    9
+                raise all             99         0     505     303  503
+                raise all again        0         0     604     402  404
+                reset all              0       100     504     302  404
+
+                dom_create       clone_node  create_comment  create_element  create_text_node
+                mount                   301               6               8                 3
+                raise first               1               0               1                 0
+                raise all                99               0               0                 0
+                raise all again           0               0               0                 0
+                reset all               100               0               0                 0
+
+                dom_read         first_child  next_sibling  parent_node
+                mount                    201           304            0
+                raise first                3           204            3
+                raise all                102           498          101
+                raise all again          102           201            2
+                reset all                  2           501          102
+
+                dom_write        append_child  data  insert_before  remove_child  text_content
+                mount                      13     0            301             0           100
+                raise first                 0     0              1             1             1
+                raise all                   0     1             99            99            99
+                raise all again             0   100              0             0             0
+                reset all                   0     0            100           100             0
+
+                loop             item_created  item_reused
+                mount                     100            0
+                raise first                 0          100
+                raise all                   0          100
+                raise all again             0          100
+                reset all                   0          100
+
+                observers        added  compacted
+                mount              705          0
+                raise first          1          0
+                raise all           99          0
+                raise all again      0          0
+                reset all            0        100
             "#]],
         );
     }
