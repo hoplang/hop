@@ -546,42 +546,34 @@ fn write_match(
                 });
             }
             false => {
-                let scope_parameter = fixed.then(|| format!("{arm_scope} /*: Scope */"));
-                let parameters =
-                    scope_parameter
-                        .into_iter()
-                        .chain((binds.iter()).map(|binder| {
-                            format!("{} /*: {} */", binder.var, types::data(&binder.typ))
-                        }));
+                let parameters = (binds.iter())
+                    .map(|binder| format!("{} /*: {} */", binder.var, types::data(&binder.typ)));
                 out.line(format!(
                     "const {var}a{index} = ({}) /*: {result} */ => {{",
                     join(parameters, ", ")
                 ));
-                let scope = if fixed {
-                    Some(arm_scope.as_str())
-                } else {
-                    scope
-                };
-                out.nest(|out| write_block(out, program, analysis, scope, &arm.body, "return"));
+                out.nest(|out| {
+                    let scope = match fixed {
+                        true => {
+                            out.line(format!(
+                                "const {arm_scope} /*: Scope */ = $.createArmScope({}, {}, {index});",
+                                scope.expect("render code has a scope"),
+                                var.index()
+                            ));
+                            Some(arm_scope.as_str())
+                        }
+                        false => scope,
+                    };
+                    write_block(out, program, analysis, scope, &arm.body, "return");
+                });
             }
         }
         out.line("};");
         binders.push(binds.into_iter().map(|binder| binder.var).collect());
     }
-    let leaf = |arm: usize, args: String| match (tracked_arms, fixed) {
-        (true, _) => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
-        (false, true) => {
-            let scope = format!(
-                "$.createArmScope({}, {}, {arm})",
-                scope.expect("render code has a scope"),
-                var.index()
-            );
-            match args.is_empty() {
-                true => format!("{var}a{arm}({scope})"),
-                false => format!("{var}a{arm}({scope}, {args})"),
-            }
-        }
-        (false, false) => format!("{var}a{arm}({args})"),
+    let leaf = |arm: usize, args: String| match tracked_arms {
+        true => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
+        false => format!("{var}a{arm}({args})"),
     };
     let paths = &mut HashMap::from([(CaseVar(0), subject)]);
     let lines = tree(&decision, &binders, paths, &leaf);
@@ -2713,15 +2705,18 @@ mod tests {
                 }
                 export function entry(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
                   const v6 /*: T_Item */ = args["item"];
-                  const v12a0 = (v12scope /*: Scope */) /*: Html */ => {
+                  const v12a0 = () /*: Html */ => {
+                    const v12scope /*: Scope */ = $.createArmScope(s, 12, 0);
                     const v7 /*: DomText */ = $.text("A");
                     return v7;
                   };
-                  const v12a1 = (v12scope /*: Scope */) /*: Html */ => {
+                  const v12a1 = () /*: Html */ => {
+                    const v12scope /*: Scope */ = $.createArmScope(s, 12, 1);
                     const v8 /*: DomText */ = $.text("B");
                     return v8;
                   };
-                  const v12a2 = (v12scope /*: Scope */) /*: Html */ => {
+                  const v12a2 = () /*: Html */ => {
+                    const v12scope /*: Scope */ = $.createArmScope(s, 12, 2);
                     const v9 /*: number */ = f0(v6);
                     const v10 /*: string */ = String(v9);
                     const v11 /*: DomText */ = $.text(v10);
@@ -2730,13 +2725,103 @@ mod tests {
                   const v12s /*: T_Item */ = v6;
                   const v12 /*: Html */ = (
                     v12s._tag === "A" ? (
-                      v12s["value"] ? v12a0($.createArmScope(s, 12, 0)) :
-                      v12a2($.createArmScope(s, 12, 2))
+                      v12s["value"] ? v12a0() :
+                      v12a2()
                     ) :
-                    v12s["value"]._tag === "None" ? v12a2($.createArmScope(s, 12, 2)) :
-                    v12a1($.createArmScope(s, 12, 1))
+                    v12s["value"]._tag === "None" ? v12a2() :
+                    v12a1()
                   );
                   return v12;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn match_in_render_code_that_binds_inside_a_field_it_tests() {
+        let types = FlatTypeDeclarationsBuilder::new()
+            .enum_(
+                "Item",
+                [
+                    ("A", vec![("value", Ty::Bool)]),
+                    ("B", vec![("value", Ty::option(Ty::Int))]),
+                ],
+            )
+            .build();
+        check(
+            FlatProgramBuilder::with_types(types)
+                .entrypoint("Test", [("item", Ty::named("Item"))], |t| {
+                    t.match_(t.param("item"), |m| {
+                        m.arm(Pat::variant("A", [("value", Pat::True)]), |t, _| {
+                            t.text("A")
+                        });
+                        m.arm(
+                            Pat::variant("B", [("value", Pat::some(Pat::bind("n")))]),
+                            |t, arm| t.escape(t.int_to_string(arm.binding("n"))),
+                        );
+                        m.arm(Pat::Wildcard, |t, _| t.text("other"));
+                    })
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- flat --
+                entrypoint Test@e0(
+                  item@v0: Item,
+                ) -> Html {
+                  let v6: Html = match v0 {
+                    Item::A {value: true} => {
+                      let v1: Html = text("A")
+                      v1
+                    }
+                    Item::B {value: Some(v2: Int)} => {
+                      let v3: String = int_to_string(v2)
+                      let v4: Html = escape(v3)
+                      v4
+                    }
+                    _ => {
+                      let v5: Html = text("other")
+                      v5
+                    }
+                  }
+                  v6
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
+                export function entry(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
+                  const v0 /*: T_Item */ = args["item"];
+                  const v6a0 = () /*: Html */ => {
+                    const v6scope /*: Scope */ = $.createArmScope(s, 6, 0);
+                    const v1 /*: DomText */ = $.text("A");
+                    return v1;
+                  };
+                  const v6a1 = (v2 /*: number */) /*: Html */ => {
+                    const v6scope /*: Scope */ = $.createArmScope(s, 6, 1);
+                    const v3 /*: string */ = String(v2);
+                    const v4 /*: DomText */ = $.text(v3);
+                    return v4;
+                  };
+                  const v6a2 = () /*: Html */ => {
+                    const v6scope /*: Scope */ = $.createArmScope(s, 6, 2);
+                    const v5 /*: DomText */ = $.text("other");
+                    return v5;
+                  };
+                  const v6s /*: T_Item */ = v0;
+                  const v6 /*: Html */ = (
+                    v6s._tag === "A" ? (
+                      v6s["value"] ? v6a0() :
+                      v6a2()
+                    ) :
+                    v6s["value"]._tag === "None" ? v6a2() :
+                    v6a1(v6s["value"].value)
+                  );
+                  return v6;
                 }
             "#]],
         );
