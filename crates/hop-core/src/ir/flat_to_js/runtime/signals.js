@@ -166,7 +166,7 @@ class Branch/*:: <F, V> */ {
         this.parent,
         this.kind === ARM ? { kind: ARM, site, arm: id } : { kind: APPLY, site, lambda: id },
       );
-      const output = within(scope, () => this.make(selected[1], inputs));
+      const output = withinScope(scope, () => this.make(selected[1], inputs));
       COUNT("observers added");
       this.sources[this.fixed] = output;
       output.observers.push(this);
@@ -245,7 +245,7 @@ class Loop/*:: <T, R> */ {
           key: id,
           occurrence: same ? same.length : 0,
         });
-        item = { value: tracked, scope, result: within(scope, () => this.body(tracked)) };
+        item = { value: tracked, scope, result: withinScope(scope, () => this.body(tracked)) };
       }
       if (same) same.push(item);
       else next.set(id, [item]);
@@ -332,7 +332,7 @@ export function flush() /*: void */ {
   }
 }
 
-function within/*:: <T> */(scope /*: Scope */, fn /*: () => T */) /*: T */ {
+function withinScope/*:: <T> */(scope /*: Scope */, fn /*: () => T */) /*: T */ {
   const outerScope = currentScope;
   currentScope = scope;
   const result = fn();
@@ -375,17 +375,17 @@ function dispose(scope /*: Scope */) /*: void */ {
 export function rootScope/*:: <T> */(fn /*: () => T */) /*: { readonly value: T, dispose(): void } */ {
   const scope = createScope(null, null);
   ROOT(scope);
-  return { value: within(scope, fn), dispose: () => dispose(scope) };
+  return { value: withinScope(scope, fn), dispose: () => dispose(scope) };
 }
 
 export function callScope/*:: <T> */(site /*: number */, fn /*: () => T */) /*: T */ {
   ASSERT(currentScope !== null, "a scope is made outside a scope");
-  return within(createScope(currentScope, { kind: CALL, site }), fn);
+  return withinScope(createScope(currentScope, { kind: CALL, site }), fn);
 }
 
 export function armScope/*:: <T> */(site /*: number */, arm /*: number */, fn /*: () => T */) /*: T */ {
   ASSERT(currentScope !== null, "a scope is made outside a scope");
-  return within(createScope(currentScope, { kind: ARM, site, arm }), fn);
+  return withinScope(createScope(currentScope, { kind: ARM, site, arm }), fn);
 }
 
 export function each/*:: <T, R> */(
@@ -404,7 +404,7 @@ export function each/*:: <T, R> */(
     const occurrence = occurrences.get(id) ?? 0;
     occurrences.set(id, occurrence + 1);
     const scope = createScope(parent, { kind: ITERATION, site, key: id, occurrence });
-    results.push(within(scope, () => body(item)));
+    results.push(withinScope(scope, () => body(item)));
   }
   return results;
 }
