@@ -3063,24 +3063,24 @@ mod tests {
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
                 mount                     470       33344      283        +288     +20816      +103       +24
-                create 10 rows           2940      192659     1374       +1883    +124992      +630      +200
-                replace 10 rows          2864      186557     1318        +326     +20088      +113       +50
-                select 2nd row             44        2893       21          +5       +432        +1        +0
-                update 1st row            194       10985       74          +2       +128        +1        +0
-                set same store             27        1677       16          +0         +0        +0        +0
-                swap 2nd and 2nd-last     195       10549       73          +0         +0        +0        +0
-                remove 4th row            156        8693       60        -500     -31320      -170       -70
-                append 10 rows           2942      190733     1355       +1822    +120088      +611      +200
-                clear                      58        3669       16       -3468    -228552     -1160      -380
-                create 1000 rows       279999    18271619   127117     +182005  +12026632    +61000    +20000
-                replace 1000 rows      280068    18278045   127104      +32000   +1973504    +11000     +5000
-                select 2nd row             44        2893       35          +5     +17104        +1        +0
-                update 1st row           9101      470191      180          +0         +0        +0        +0
-                set same store             27        1677       16          +0         +0        +0        +0
-                swap 2nd and 2nd-last    9105      469909      180          +0         +0        +0        +0
-                remove 4th row           6094      349149      162      -32182   -1955408    -11061     -5020
-                append 10 rows           8890      531729     1445       +1820    +119600      +610      +200
-                clear                      58        3669       16     -183648  -12110536    -61550    -20180
+                create 10 rows           2940      192595     1374       +1883    +124992      +630      +200
+                replace 10 rows          2864      186493     1318        +326     +20088      +113       +50
+                select 2nd row             44        2829       21          +5       +432        +1        +0
+                update 1st row            194       10921       74          +2       +128        +1        +0
+                set same store             27        1613       16          +0         +0        +0        +0
+                swap 2nd and 2nd-last     195       10485       73          +0         +0        +0        +0
+                remove 4th row            156        8629       60        -500     -31320      -170       -70
+                append 10 rows           2942      190669     1355       +1822    +120088      +611      +200
+                clear                      58        3605       16       -3468    -228552     -1160      -380
+                create 1000 rows       279999    18271555   127117     +182005  +12026632    +61000    +20000
+                replace 1000 rows      280068    18277981   127104      +32000   +1973504    +11000     +5000
+                select 2nd row             44        2829       35          +5     +17104        +1        +0
+                update 1st row           9101      470127      180          +0         +0        +0        +0
+                set same store             27        1613       16          +0         +0        +0        +0
+                swap 2nd and 2nd-last    9105      469845      180          +0         +0        +0        +0
+                remove 4th row           6094      349085      162      -32182   -1955408    -11061     -5020
+                append 10 rows           8890      531665     1445       +1820    +119600      +610      +200
+                clear                      58        3605       16     -183648  -12110536    -61550    -20180
 
                 computation            created  disposed  marked  queued   run
                 mount                        7         0       0       0     6
@@ -3263,10 +3263,10 @@ mod tests {
             expect![[r#"
                 step               alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
                 mount                359       24610      197        +230     +16184       +80       +22
-                create 1000 items  63989     3963376    29119      +48022   +3067152    +17008     +6000
-                bump count            37        2655       16          +0         +0        +0        +0
-                bump count            37        2655       16          +0         +0        +0        +0
-                copy items          6094      349317      162          +6       +360        +3        +0
+                create 1000 items  63989     3963312    29119      +48022   +3067152    +17008     +6000
+                bump count            37        2591       16          +0         +0        +0        +0
+                bump count            37        2591       16          +0         +0        +0        +0
+                copy items          6094      349253      162          +6       +360        +3        +0
 
                 computation        created  marked  queued   run
                 mount                    7       0       0     7
@@ -3339,7 +3339,7 @@ mod tests {
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
                 mount   7510      519555     4363       +3300    +243416     +1136      +207
-                bump     140        6941       31          +7      +2624        +3        +0
+                bump     138        6773       31          +5      +2504        +2        +0
 
                 computation  created  marked  queued  run
                 mount            102       0       0  102
@@ -3400,8 +3400,8 @@ mod tests {
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
                 mount    659       41692      343        +465     +30632      +160       +53
-                first     54        3871       17          +5       +280        +2        +0
-                count     43        3327       16          +0         +0        +0        +0
+                first     54        3807       17          +5       +280        +2        +0
+                count     43        3263       16          +0         +0        +0        +0
 
                 computation  created  marked  queued  run
                 mount             15       0       0   15
@@ -3474,11 +3474,11 @@ mod tests {
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
                 mount        12046      719594     3195       +7797    +511768     +2690      +621
-                forward 1      750       43125      148         +15       +880        +7        +0
-                forward 10    1203       71901      406          +0         +0        +0        +0
-                forward 100   5859      366029     2964          +0      +1024        +0        +0
-                backward 10   1208       74645      412          +0         +0        +0        +0
-                backward 1     741       47341      153          +0         +0        +0        +0
+                forward 1      750       43061      148         +15       +880        +7        +0
+                forward 10    1203       71837      406          +0         +0        +0        +0
+                forward 100   5859      365965     2964          +0      +1024        +0        +0
+                backward 10   1208       74581      412          +0         +0        +0        +0
+                backward 1     741       47277      153          +0         +0        +0        +0
 
                 computation  created  disposed  marked  queued  run
                 mount            106         0       0       0  106
@@ -3597,10 +3597,10 @@ mod tests {
             expect![[r#"
                 step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
                 mount            29647     1785636    12850      +21821   +1374744     +7577     +2618
-                raise first        794       46063      156         +42      +2624       +15        +3
-                raise all         9121      530789     3010       +2573    +152992      +792      +297
-                raise all again   2290      169637      517          +0         +0        +0        +0
-                reset all         5888      347821     1623       -2600    -149600      -800      -300
+                raise first        794       45999      156         +42      +2624       +15        +3
+                raise all         9121      530725     3010       +2573    +152992      +792      +297
+                raise all again   2290      169573      517          +0         +0        +0        +0
+                reset all         5888      347757     1623       -2600    -149600      -800      -300
 
                 computation      created  disposed  marked  queued  run
                 mount                704         0       0       0  704

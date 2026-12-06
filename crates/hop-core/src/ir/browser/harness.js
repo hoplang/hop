@@ -3,7 +3,7 @@
 /*::
 declare class DomNodeList<out T> {
   readonly [index: number]: T;
-  @@iterator(): Iterator<T>;
+  [Symbol.iterator](): Iterator<T>;
 }
 declare class DomAttr {
   readonly name: string;

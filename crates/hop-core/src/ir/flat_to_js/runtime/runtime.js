@@ -1,6 +1,6 @@
 // @flow strict
 
-import { read, write, flush } from "./signals.js";
+import { read, write, transaction } from "./signals.js";
 import { createRootScope, state, memo, effect, join, branch, loop, ARM, APPLY } from "./scopes.js";
 import { ASSERT } from "./probes.js";
 export { read, constant } from "./signals.js";
@@ -417,6 +417,7 @@ function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: v
     if (typeof click === "function") handlers.push(click);
     else if (click) handlers.push(read(click));
   }
-  for (const handler of handlers) handler();
-  flush();
+  transaction(() => {
+    for (let i = 0; i < handlers.length; i++) handlers[i]();
+  });
 }

@@ -22,16 +22,21 @@ interface Observer<out T> {
   readonly fixed: number;
   run(): boolean;
 }
-export opaque type Tracked<out T> = Observable<T>;
+export opaque type Tracked<out T>: interface {} = Observable<T>;
 export opaque type Writable<T>: Tracked<T> = Signal<T>;
 export opaque type Computed<out T>: Tracked<T> = Observer<T>;
 */
 
-const CLEAN = 0;
-const CHECK = 1;
-const DIRTY = 2;
-const DEAD = 3;
+const PHASE_IDLE = 0;
+const PHASE_MUTATING = 1;
+const PHASE_FLUSHING = 2;
 
+const STATE_CLEAN = 0;
+const STATE_CHECK = 1;
+const STATE_DIRTY = 2;
+const STATE_DEAD = 3;
+
+let phase /*: typeof PHASE_IDLE | typeof PHASE_MUTATING | typeof PHASE_FLUSHING */ = PHASE_IDLE;
 const queue /*: Array<Observer<unknown>> */ = [];
 let sorted = true;
 let nextId = 0;
@@ -40,7 +45,7 @@ class Signal/*:: <T> */ {
   value /*: T */;
   /*:: readonly */ observers /*: Array<Observer<unknown>> */ = [];
   deadObserverCount /*: number */ = 0;
-  /*:: readonly */ state /*: typeof CLEAN */ = CLEAN;
+  /*:: readonly */ state /*: typeof STATE_CLEAN */ = STATE_CLEAN;
 
   constructor(value /*: T */) {
     this.value = value;
@@ -51,7 +56,7 @@ class Computation/*:: <T> */ {
   value /*: T */;
   /*:: readonly */ observers /*: Array<Observer<unknown>> */ = [];
   deadObserverCount /*: number */ = 0;
-  state /*: ComputationState */ = DIRTY;
+  state /*: ComputationState */ = STATE_DIRTY;
 
   /*:: readonly */ sources /*: ReadonlyArray<Observable<unknown>> */;
   /*:: readonly */ fixed /*: number */;
@@ -88,7 +93,7 @@ class Join/*:: <T> */ {
   value /*: T */;
   /*:: readonly */ observers /*: Array<Observer<unknown>> */ = [];
   deadObserverCount /*: number */ = 0;
-  state /*: ComputationState */ = DIRTY;
+  state /*: ComputationState */ = STATE_DIRTY;
 
   /*:: readonly */ sources /*: Array<Observable<unknown>> */;
   /*:: readonly */ fixed /*: number */ = 1;
@@ -129,59 +134,65 @@ class Join/*:: <T> */ {
 }
 
 function update(node /*: Observer<unknown> */) /*: void */ {
-  ASSERT(node.state !== DEAD, "a disposed computation is read");
+  ASSERT(phase !== PHASE_MUTATING, "a computation runs while a transaction mutates");
+  ASSERT(node.state !== STATE_DEAD, "a disposed computation is read");
   const sources = node.sources;
-  if (node.state === CHECK) {
-    for (let i = 0; node.state === CHECK && i < sources.length; i++) {
+  if (node.state === STATE_CHECK) {
+    for (let i = 0; node.state === STATE_CHECK && i < sources.length; i++) {
       const source = sources[i];
-      if (source.state !== CLEAN) update(source);
+      if (source.state !== STATE_CLEAN) update(source);
     }
   }
-  if (node.state === DIRTY) {
+  if (node.state === STATE_DIRTY) {
     for (let i = 0; i < node.fixed; i++) {
       const source = sources[i];
-      if (source.state !== CLEAN) update(source);
+      if (source.state !== STATE_CLEAN) update(source);
     }
     COUNT("computation run");
     if (node.run()) {
       const observers = node.observers;
       for (let i = 0; i < observers.length; i++) {
         const observer = observers[i];
-        ASSERT(observer.state !== CLEAN, "a clean computation observes a changed one");
-        if (observer.state !== DEAD) observer.state = DIRTY;
+        ASSERT(observer.state !== STATE_CLEAN, "a clean computation observes a changed one");
+        if (observer.state !== STATE_DEAD) observer.state = STATE_DIRTY;
       }
     }
   }
-  ASSERT(node.state !== DEAD, "a computation is disposed while it updates");
-  node.state = CLEAN;
+  ASSERT(node.state !== STATE_DEAD, "a computation is disposed while it updates");
+  node.state = STATE_CLEAN;
 }
 
-function mark(node /*: Observer<unknown> */, state /*: typeof CHECK | typeof DIRTY */) /*: void */ {
+function mark(node /*: Observer<unknown> */, state /*: typeof STATE_CHECK | typeof STATE_DIRTY */) /*: void */ {
   if (node.state >= state) return;
   COUNT("computation marked");
-  if (node.eager && node.state === CLEAN) {
+  if (node.eager && node.state === STATE_CLEAN) {
     COUNT("computation queued");
     queue.push(node);
     sorted = false;
   }
   node.state = state;
   const observers = node.observers;
-  for (let i = 0; i < observers.length; i++) mark(observers[i], CHECK);
+  for (let i = 0; i < observers.length; i++) mark(observers[i], STATE_CHECK);
 }
 
 export function read/*:: <T> */(source /*: Tracked<T> */) /*: T */ {
-  if (source.state !== CLEAN) update(source);
+  if (source.state !== STATE_CLEAN) update(source);
   return source.value;
 }
 
 export function write/*:: <T> */(source /*: Writable<T> */, value /*: T */) /*: void */ {
+  ASSERT(phase !== PHASE_IDLE, "a signal is written outside a transaction");
   if (source.value === value) return;
   source.value = value;
   const observers = source.observers;
-  for (let i = 0; i < observers.length; i++) mark(observers[i], DIRTY);
+  for (let i = 0; i < observers.length; i++) mark(observers[i], STATE_DIRTY);
 }
 
-export function flush() /*: void */ {
+export function transaction(mutate /*: () => void */) /*: void */ {
+  ASSERT(phase === PHASE_IDLE, "a transaction starts inside another");
+  phase = PHASE_MUTATING;
+  mutate();
+  phase = PHASE_FLUSHING;
   for (;;) {
     if (!sorted) {
       queue.sort((a, b) => b.id - a.id);
@@ -189,17 +200,18 @@ export function flush() /*: void */ {
     }
     const node = queue.pop();
     if (!node) break;
-    if (node.state === DEAD) {
+    if (node.state === STATE_DEAD) {
       COUNT("computation skipped_dead");
       continue;
     }
     update(node);
   }
+  phase = PHASE_IDLE;
 }
 
 export function disposeComputation(node /*: Computed<unknown> */) /*: void */ {
   COUNT("computation disposed");
-  node.state = DEAD;
+  node.state = STATE_DEAD;
   const sources = node.sources;
   for (let i = 0; i < sources.length; i++) {
     const source = sources[i];
@@ -209,7 +221,7 @@ export function disposeComputation(node /*: Computed<unknown> */) /*: void */ {
       COUNT("observers compacted");
       let live = 0;
       for (let j = 0; j < observers.length; j++) {
-        if (observers[j].state !== DEAD) observers[live++] = observers[j];
+        if (observers[j].state !== STATE_DEAD) observers[live++] = observers[j];
       }
       observers.length = live;
       source.deadObserverCount = 0;
