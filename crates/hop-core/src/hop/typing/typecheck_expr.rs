@@ -408,7 +408,26 @@ pub fn typecheck_expr(
                         _ => TypedExpr::BoolLogicalOr { left, right },
                     })
                 }
-                ParsedBinaryOp::Plus | ParsedBinaryOp::Minus | ParsedBinaryOp::Multiply => {
+                ParsedBinaryOp::Remainder => {
+                    if left_type != Type::INT || right_type != Type::INT {
+                        errors.push(TypeError::new(
+                            TypeErrorKind::IncompatibleTypesForRemainder {
+                                left_type,
+                                right_type,
+                            },
+                            left.range().clone().to(right.range().clone()),
+                        ));
+                        return None;
+                    }
+                    Some(TypedExpr::IntRemainder {
+                        left: Box::new(typed_left),
+                        right: Box::new(typed_right),
+                    })
+                }
+                ParsedBinaryOp::Plus
+                | ParsedBinaryOp::Minus
+                | ParsedBinaryOp::Multiply
+                | ParsedBinaryOp::Divide => {
                     let operand_types =
                         match (left_type.as_numeric_type(), right_type.as_numeric_type()) {
                             _ if *operator == ParsedBinaryOp::Plus
@@ -439,7 +458,13 @@ pub fn typecheck_expr(
                                                 right_type,
                                             }
                                         }
-                                        _ => TypeErrorKind::IncompatibleTypesForMultiplication {
+                                        ParsedBinaryOp::Multiply => {
+                                            TypeErrorKind::IncompatibleTypesForMultiplication {
+                                                left_type,
+                                                right_type,
+                                            }
+                                        }
+                                        _ => TypeErrorKind::IncompatibleTypesForDivision {
                                             left_type,
                                             right_type,
                                         },
@@ -461,7 +486,12 @@ pub fn typecheck_expr(
                             right,
                             operand_types,
                         },
-                        _ => TypedExpr::NumericMultiply {
+                        ParsedBinaryOp::Multiply => TypedExpr::NumericMultiply {
+                            left,
+                            right,
+                            operand_types,
+                        },
+                        _ => TypedExpr::NumericDivide {
                             left,
                             right,
                             operand_types,
@@ -6313,6 +6343,92 @@ mod tests {
                 error: Method 'to_float' is not available on type String
                 name.to_float()
                 ^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_division_of_ints() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("count", Ty::Int), ("total", Ty::Int)],
+            "count / total",
+            expect!["Int"],
+        );
+    }
+
+    #[test]
+    fn accepts_division_of_floats() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("price", Ty::Float), ("rate", Ty::Float)],
+            "price / rate",
+            expect!["Float"],
+        );
+    }
+
+    #[test]
+    fn accepts_remainder_of_ints() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("count", Ty::Int), ("total", Ty::Int)],
+            "count % total",
+            expect!["Int"],
+        );
+    }
+
+    #[test]
+    fn rejects_division_of_int_by_float() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("count", Ty::Int), ("rate", Ty::Float)],
+            "count / rate",
+            expect![[r#"
+                error: Cannot divide values of incompatible types: Int / Float
+                count / rate
+                ^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_division_of_strings() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("name", Ty::String)],
+            "name / name",
+            expect![[r#"
+                error: Cannot divide values of incompatible types: String / String
+                name / name
+                ^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_remainder_of_floats() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("price", Ty::Float), ("rate", Ty::Float)],
+            "price % rate",
+            expect![[r#"
+                error: Cannot take the remainder of Float % Float, only Int % Int is supported
+                price % rate
+                ^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_remainder_of_int_by_float() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("count", Ty::Int), ("rate", Ty::Float)],
+            "count % rate",
+            expect![[r#"
+                error: Cannot take the remainder of Int % Float, only Int % Int is supported
+                count % rate
+                ^^^^^^^^^^^^
             "#]],
         );
     }

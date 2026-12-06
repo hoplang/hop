@@ -201,6 +201,12 @@ pub enum TypeErrorKind {
     #[error("Cannot multiply values of incompatible types: {left_type} * {right_type}")]
     IncompatibleTypesForMultiplication { left_type: Type, right_type: Type },
 
+    #[error("Cannot divide values of incompatible types: {left_type} / {right_type}")]
+    IncompatibleTypesForDivision { left_type: Type, right_type: Type },
+
+    #[error("Cannot take the remainder of {left_type} % {right_type}, only Int % Int is supported")]
+    IncompatibleTypesForRemainder { left_type: Type, right_type: Type },
+
     #[error("Type '{type_name}' is not defined")]
     UndefinedType { type_name: TypeName },
 

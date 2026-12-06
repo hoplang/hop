@@ -623,7 +623,7 @@ OperatorExpr ::= UnaryExpr | BinaryExpr
 UnaryExpr    ::= UnaryOp Expr
 BinaryExpr   ::= Expr BinaryOp Expr
 UnaryOp      ::= "!" | "-"
-BinaryOp     ::= "==" | "!=" | "<" | ">" | "<=" | ">=" | "+" | "-" | "*" | "&&" | "||" | ".." | "..="
+BinaryOp     ::= "==" | "!=" | "<" | ">" | "<=" | ">=" | "+" | "-" | "*" | "/" | "%" | "&&" | "||" | ".." | "..="
 ```
 
 Operators group by precedence, listed here from highest to lowest:
@@ -632,7 +632,7 @@ Operators group by precedence, listed here from highest to lowest:
 Precedence   Operators                  Kind      Associativity
 1            .field, .method()          postfix   –
 2            !, -                       unary     –
-3            *                          binary    left
+3            *, /, %                    binary    left
 4            +, -                       binary    left
 5            ==, !=, <, >, <=, >=       binary    none
 6            &&                         binary    left
@@ -675,6 +675,9 @@ Operator       Operands   Result       Semantics
                Float      Float        subtraction
 *              Int        Int          multiplication, wraps on overflow
                Float      Float        multiplication
+/              Int        Int          floored division, wraps on overflow
+               Float      Float        IEEE 754 division
+%              Int        Int          floored remainder
 &&             Bool       Bool         logical and, short-circuiting
 ||             Bool       Bool         logical or, short-circuiting
 ..             Int        Array[Int]   half-open, empty when left >= right

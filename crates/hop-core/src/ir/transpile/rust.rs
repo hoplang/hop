@@ -1511,6 +1511,42 @@ impl Transpiler for RustTranspiler {
             .append(arena.text(name_ident(right)))
     }
 
+    fn transpile_int_divide<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a> {
+        let (left, right) = (name_ident(left), name_ident(right));
+        arena.text(format!(
+            "match {right} {{ 0 => 0, _ => match {left}.wrapping_rem({right}) {{ r if r != 0 && (r < 0) != ({right} < 0) => {left}.wrapping_div({right}) - 1, _ => {left}.wrapping_div({right}) }} }}"
+        ))
+    }
+
+    fn transpile_float_divide<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a> {
+        arena
+            .text(name_ident(left))
+            .append(arena.text(" / "))
+            .append(arena.text(name_ident(right)))
+    }
+
+    fn transpile_int_remainder<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a> {
+        let (left, right) = (name_ident(left), name_ident(right));
+        arena.text(format!(
+            "match {right} {{ 0 => {left}, _ => match {left}.wrapping_rem({right}) {{ r if r != 0 && (r < 0) != ({right} < 0) => r + {right}, r => r }} }}"
+        ))
+    }
+
     fn transpile_record_literal<'a>(
         &mut self,
         arena: &'a Arena<'a>,

@@ -896,6 +896,11 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
             format!("Math.imul({}, {})", r(a), r(b))
         }
         IrDataOp::NumericMultiply(NumericType::Float, a, b) => format!("({} * {})", r(a), r(b)),
+        IrDataOp::NumericDivide(NumericType::Int, a, b) => {
+            format!("$.intDivide({}, {})", r(a), r(b))
+        }
+        IrDataOp::NumericDivide(NumericType::Float, a, b) => format!("({} / {})", r(a), r(b)),
+        IrDataOp::IntRemainder(a, b) => format!("$.intRemainder({}, {})", r(a), r(b)),
         IrDataOp::Equals(_, a, b) => format!("({} === {})", r(a), r(b)),
         IrDataOp::LessThan(_, a, b) => format!("({} < {})", r(a), r(b)),
         IrDataOp::LessThanOrEqual(_, a, b) => format!("({} <= {})", r(a), r(b)),
@@ -3468,7 +3473,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12047      719640     3195       +7798    +511824     +2690      +621
+                mount        12046      719594     3195       +7797    +511768     +2690      +621
                 forward 1      750       43125      148         +15       +880        +7        +0
                 forward 10    1203       71901      406          +0         +0        +0        +0
                 forward 100   5859      366029     2964          +0      +1024        +0        +0

@@ -1313,6 +1313,42 @@ impl Transpiler for TsTranspiler {
             .append(arena.text(name_ident(right)))
     }
 
+    fn transpile_int_divide<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a> {
+        let (left, right) = (name_ident(left), name_ident(right));
+        arena.text(format!(
+            "({right} === 0 ? 0 : globalThis.Math.floor({left} / {right}) | 0)"
+        ))
+    }
+
+    fn transpile_float_divide<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a> {
+        arena
+            .text(name_ident(left))
+            .append(arena.text(" / "))
+            .append(arena.text(name_ident(right)))
+    }
+
+    fn transpile_int_remainder<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a> {
+        let (left, right) = (name_ident(left), name_ident(right));
+        arena.text(format!(
+            "({right} === 0 ? {left} : ({left} - {right} * globalThis.Math.floor({left} / {right})) | 0)"
+        ))
+    }
+
     fn transpile_option_literal<'a>(
         &mut self,
         arena: &'a Arena<'a>,

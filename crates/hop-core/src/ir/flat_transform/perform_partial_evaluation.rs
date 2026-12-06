@@ -574,6 +574,39 @@ impl<'a> Evaluator<'a> {
                             _ => None,
                         }
                     }
+                    IrDataOp::NumericDivide(_, left, right) => {
+                        match (self.values.get(left), self.values.get(right)) {
+                            (Some(IrDataOp::IntLiteral(l)), Some(IrDataOp::IntLiteral(r))) => {
+                                Some(IrDataOp::IntLiteral(match *r {
+                                    0 => 0,
+                                    _ => match l.wrapping_rem(*r) {
+                                        m if m != 0 && (m < 0) != (*r < 0) => {
+                                            l.wrapping_div(*r) - 1
+                                        }
+                                        _ => l.wrapping_div(*r),
+                                    },
+                                }))
+                            }
+                            (Some(IrDataOp::FloatLiteral(l)), Some(IrDataOp::FloatLiteral(r))) => {
+                                Some(IrDataOp::FloatLiteral(l / r))
+                            }
+                            _ => None,
+                        }
+                    }
+                    IrDataOp::IntRemainder(left, right) => {
+                        match (self.values.get(left), self.values.get(right)) {
+                            (Some(IrDataOp::IntLiteral(l)), Some(IrDataOp::IntLiteral(r))) => {
+                                Some(IrDataOp::IntLiteral(match *r {
+                                    0 => *l,
+                                    _ => match l.wrapping_rem(*r) {
+                                        m if m != 0 && (m < 0) != (*r < 0) => m + r,
+                                        m => m,
+                                    },
+                                }))
+                            }
+                            _ => None,
+                        }
+                    }
                     IrDataOp::Equals(_, left, right) => {
                         match (self.values.get(left), self.values.get(right)) {
                             (Some(IrDataOp::BoolLiteral(l)), Some(IrDataOp::BoolLiteral(r))) => {

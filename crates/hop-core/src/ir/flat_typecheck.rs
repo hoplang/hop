@@ -513,7 +513,8 @@ impl<'a> Checker<'a> {
             }
             IrDataOp::NumericAdd(typ, left, right)
             | IrDataOp::NumericSubtract(typ, left, right)
-            | IrDataOp::NumericMultiply(typ, left, right) => {
+            | IrDataOp::NumericMultiply(typ, left, right)
+            | IrDataOp::NumericDivide(typ, left, right) => {
                 let typ = match typ {
                     NumericType::Int => FlatDataType::Int,
                     NumericType::Float => FlatDataType::Float,
@@ -603,6 +604,9 @@ impl<'a> Checker<'a> {
             }
             IrDataOp::IntIsMultipleOf(value, divisor) => {
                 all(&[*value, *divisor], FlatType::INT)? && *declared == FlatDataType::Bool
+            }
+            IrDataOp::IntRemainder(left, right) => {
+                all(&[*left, *right], FlatType::INT)? && *declared == FlatDataType::Int
             }
             IrDataOp::FieldAccess(object, field) => match self.data(*object)? {
                 Some(FlatDataType::Record(name)) => self

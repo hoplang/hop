@@ -271,6 +271,8 @@ module.exports = grammar({
         [PREC.additive, "+"],
         [PREC.additive, "-"],
         [PREC.multiplicative, "*"],
+        [PREC.multiplicative, "/"],
+        [PREC.multiplicative, "%"],
       ];
       return choice(
         ...table.map(([precedence, operator]) =>

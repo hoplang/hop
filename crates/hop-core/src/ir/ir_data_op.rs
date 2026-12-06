@@ -23,6 +23,8 @@ pub enum IrDataOp {
     NumericSubtract(NumericType, ValueId, ValueId),
     /// `(T, T) -> T` for the `T` it stores.
     NumericMultiply(NumericType, ValueId, ValueId),
+    NumericDivide(NumericType, ValueId, ValueId),
+    IntRemainder(ValueId, ValueId),
     /// `(T, T) -> Bool` for the `T` it stores.
     Equals(EquatableType, ValueId, ValueId),
     /// `(T, T) -> Bool` for the `T` it stores.
@@ -109,6 +111,8 @@ impl IrDataOp {
             IrDataOp::NumericAdd(_, left, right)
             | IrDataOp::NumericSubtract(_, left, right)
             | IrDataOp::NumericMultiply(_, left, right)
+            | IrDataOp::NumericDivide(_, left, right)
+            | IrDataOp::IntRemainder(left, right)
             | IrDataOp::Equals(_, left, right)
             | IrDataOp::LessThan(_, left, right)
             | IrDataOp::LessThanOrEqual(_, left, right)
@@ -167,6 +171,8 @@ impl IrDataOp {
             IrDataOp::NumericAdd(_, left, right)
             | IrDataOp::NumericSubtract(_, left, right)
             | IrDataOp::NumericMultiply(_, left, right)
+            | IrDataOp::NumericDivide(_, left, right)
+            | IrDataOp::IntRemainder(left, right)
             | IrDataOp::Equals(_, left, right)
             | IrDataOp::LessThan(_, left, right)
             | IrDataOp::LessThanOrEqual(_, left, right)
@@ -233,6 +239,11 @@ mod test_support {
                 IrDataOp::NumericMultiply(NumericType::Float, l, r) => {
                     write!(f, "float_mul({l}, {r})")
                 }
+                IrDataOp::NumericDivide(NumericType::Int, l, r) => write!(f, "int_div({l}, {r})"),
+                IrDataOp::NumericDivide(NumericType::Float, l, r) => {
+                    write!(f, "float_div({l}, {r})")
+                }
+                IrDataOp::IntRemainder(l, r) => write!(f, "int_rem({l}, {r})"),
                 IrDataOp::Equals(EquatableType::String, l, r) => write!(f, "string_eq({l}, {r})"),
                 IrDataOp::Equals(EquatableType::Bool, l, r) => write!(f, "bool_eq({l}, {r})"),
                 IrDataOp::Equals(EquatableType::Int, l, r) => write!(f, "int_eq({l}, {r})"),

@@ -2106,6 +2106,144 @@ fn int_is_multiple_of() {
 
 #[test]
 #[ignore]
+fn int_divide() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let min = -2147483648;
+                let max = 2147483647;
+                <>
+                  {for value in [min, -7, -1, 0, 7, max] {
+                    <>
+                      {for divisor in [min, -2, -1, 0, 2, 3] {
+                        <>{format!("{} ", value / divisor)}</>
+                      }}
+                      |
+                    </>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "1 1073741824 -2147483648 0 -1073741824 -715827883 |0 3 7 0 -4 -3 |0 0 1 0 -1 -1 |0 0 0 0 0 0 |-1 -4 -7 0 3 2 |-1 -1073741824 -2147483647 0 1073741823 715827882 |",
+    );
+}
+
+#[test]
+#[ignore]
+fn int_remainder() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let min = -2147483648;
+                let max = 2147483647;
+                <>
+                  {for value in [min, -7, -1, 0, 7, max] {
+                    <>
+                      {for divisor in [min, -2, -1, 0, 2, 3] {
+                        <>{format!("{} ", value % divisor)}</>
+                      }}
+                      |
+                    </>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "0 0 0 -2147483648 0 1 |-7 -1 0 -7 1 2 |-1 -1 0 -1 1 2 |0 0 0 0 0 0 |-2147483641 -1 0 7 1 1 |-1 -1 0 2147483647 1 1 |",
+    );
+}
+
+#[test]
+#[ignore]
+fn int_divide_and_remainder_recombine() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let min = -2147483648;
+                let max = 2147483647;
+                let values = [min, min + 1, -7, -1, 0, 1, 7, max - 1, max];
+                <>
+                  {for a in values {
+                    <>
+                      {for b in values {
+                        match b * (a / b) + a % b == a {
+                          true => <>t</>,
+                          false => <>f</>,
+                        }
+                      }}
+                    </>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+    );
+}
+
+#[test]
+#[ignore]
+fn int_divide_and_remainder_give_no_negative_zero() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let zero = 0;
+                let four = -4;
+                match (
+                  1.0 / (zero / -5).to_float() > 0.0,
+                  1.0 / (four % 2).to_float() > 0.0,
+                  1.0 / (four % -2).to_float() > 0.0,
+                  1.0 / (four / -2147483648).to_float() > 0.0,
+                ) {
+                  (true, true, true, true) => <>ok</>,
+                  _ => <>wrong</>,
+                }
+              }
+            }
+        "#},
+        "ok",
+    );
+}
+
+#[test]
+#[ignore]
+fn float_divide() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let zero = 0.0;
+                let one = 1.0;
+                match (
+                  (7.0 / 2.0).to_int() == 3,
+                  (-7.0 / 2.0).to_int() == -3,
+                  (one / zero).to_int() == 2147483647,
+                  (-one / zero).to_int() == -2147483648,
+                  (zero / zero).to_int() == 0,
+                  zero / zero != zero / zero,
+                ) {
+                  (true, true, true, true, true, true) => <>ok</>,
+                  _ => <>wrong</>,
+                }
+              }
+            }
+        "#},
+        "ok",
+    );
+}
+
+#[test]
+#[ignore]
 fn float_to_int() {
     check(
         indoc! {r#"

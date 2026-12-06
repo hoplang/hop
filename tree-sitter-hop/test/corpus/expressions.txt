@@ -27,6 +27,33 @@ fn f() -> Bool {
                 (identifier)))))))))
 
 ================================================================================
+division and remainder share precedence with multiplication
+================================================================================
+
+fn f() -> Int {
+  a + b / c % d * e // comment
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (block
+      (binary_expression
+        (identifier)
+        (binary_expression
+          (binary_expression
+            (binary_expression
+              (identifier)
+              (identifier))
+            (identifier))
+          (identifier)))
+      (comment))))
+
+================================================================================
 unary and postfix chains bind tighter than arithmetic
 ================================================================================
 

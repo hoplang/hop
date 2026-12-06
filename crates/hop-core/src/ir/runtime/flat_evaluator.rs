@@ -651,6 +651,29 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
         IrDataOp::NumericMultiply(NumericType::Float, left, right) => {
             Value::Float(env[left].as_float() * env[right].as_float())
         }
+        IrDataOp::NumericDivide(NumericType::Int, left, right) => {
+            let (a, b) = (env[left].as_int(), env[right].as_int());
+            Value::Int(match b {
+                0 => 0,
+                _ => match a.wrapping_rem(b) {
+                    r if r != 0 && (r < 0) != (b < 0) => a.wrapping_div(b) - 1,
+                    _ => a.wrapping_div(b),
+                },
+            })
+        }
+        IrDataOp::NumericDivide(NumericType::Float, left, right) => {
+            Value::Float(env[left].as_float() / env[right].as_float())
+        }
+        IrDataOp::IntRemainder(left, right) => {
+            let (a, b) = (env[left].as_int(), env[right].as_int());
+            Value::Int(match b {
+                0 => a,
+                _ => match a.wrapping_rem(b) {
+                    r if r != 0 && (r < 0) != (b < 0) => r + b,
+                    r => r,
+                },
+            })
+        }
         IrDataOp::Equals(EquatableType::Bool, left, right) => {
             Value::Bool(env[left].as_bool() == env[right].as_bool())
         }
@@ -913,8 +936,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2812704 allocations
-            program evaluation: 27526 allocations
+            program generation: 2538501 allocations
+            program evaluation: 24386 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

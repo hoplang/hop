@@ -779,6 +779,19 @@ impl<'a> Compiler<'a> {
                 self.compile_expr(left),
                 self.compile_expr(right),
             )),
+            TypedExpr::NumericDivide {
+                left,
+                right,
+                operand_types,
+            } => FlatOp::Data(IrDataOp::NumericDivide(
+                *operand_types,
+                self.compile_expr(left),
+                self.compile_expr(right),
+            )),
+            TypedExpr::IntRemainder { left, right } => FlatOp::Data(IrDataOp::IntRemainder(
+                self.compile_expr(left),
+                self.compile_expr(right),
+            )),
             TypedExpr::Enum {
                 variant_name,
                 fields,

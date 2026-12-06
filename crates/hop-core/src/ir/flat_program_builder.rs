@@ -382,6 +382,24 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
+    pub fn div(&self, typ: NumericType, left: ValueId, right: ValueId) -> ValueId {
+        let result = match typ {
+            NumericType::Int => FlatType::INT,
+            NumericType::Float => FlatType::FLOAT,
+        };
+        self.push(
+            result,
+            FlatOp::Data(IrDataOp::NumericDivide(typ, left, right)),
+        )
+    }
+
+    pub fn int_rem(&self, left: ValueId, right: ValueId) -> ValueId {
+        self.push(
+            FlatType::INT,
+            FlatOp::Data(IrDataOp::IntRemainder(left, right)),
+        )
+    }
+
     pub fn not(&self, operand: ValueId) -> ValueId {
         self.push(
             FlatType::BOOL,

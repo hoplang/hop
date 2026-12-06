@@ -58,6 +58,7 @@ pub fn step(iter: &mut DocumentCursor) -> Option<LexStep> {
             None => LexStep::Token(LangToken::Minus, start),
         },
         '*' => LexStep::Token(LangToken::Asterisk, start),
+        '%' => LexStep::Token(LangToken::Percent, start),
         '&' => match iter.next_if(|s| s.ch() == '&') {
             Some(end) => LexStep::Token(LangToken::LogicalAnd, start.to(end)),
             None => LexStep::Error(ParseErrorKind::UnexpectedCharacter { ch: '&' }, start),
@@ -72,7 +73,7 @@ pub fn step(iter: &mut DocumentCursor) -> Option<LexStep> {
                     .to(second_slash)
                     .extend(iter.peeking_take_while(|s| s.ch() != '\n')),
             ),
-            None => LexStep::Error(ParseErrorKind::UnexpectedCharacter { ch: '/' }, start),
+            None => LexStep::Token(LangToken::Slash, start),
         },
         '!' => match iter.next_if(|s| s.ch() == '=') {
             Some(end) => LexStep::Token(LangToken::NotEq, start.to(end)),
@@ -1746,21 +1747,53 @@ mod tests {
     }
 
     #[test]
-    fn rejects_single_slash() {
-        reject(
-            "foo / bar",
+    fn accepts_division_and_remainder_operators() {
+        accept(
+            "a / b % c",
             expect![[r#"
-                token: Identifier("foo")
-                foo / bar
-                ^^^
+                token: Identifier("a")
+                a / b % c
+                ^
 
-                error: Unexpected character: '/'
-                foo / bar
+                token: Slash
+                a / b % c
+                  ^
+
+                token: Identifier("b")
+                a / b % c
                     ^
 
-                token: Identifier("bar")
-                foo / bar
-                      ^^^
+                token: Percent
+                a / b % c
+                      ^
+
+                token: Identifier("c")
+                a / b % c
+                        ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_division_followed_by_comment() {
+        accept(
+            "a / b // c",
+            expect![[r#"
+                token: Identifier("a")
+                a / b // c
+                ^
+
+                token: Slash
+                a / b // c
+                  ^
+
+                token: Identifier("b")
+                a / b // c
+                    ^
+
+                comment: // c
+                a / b // c
+                      ^^^^
             "#]],
         );
     }

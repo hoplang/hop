@@ -40,7 +40,7 @@ const FLOAT_LITERALS_POSITIVE: &[&str] = &["0.5", "1.0", "3.25", "100.125"];
 const FLOAT_LITERALS_NEGATIVE: &[&str] = &["-0.5", "-3.25"];
 
 const COMPARISON_OPERATORS: &[&str] = &["==", "!=", "<", ">", "<=", ">="];
-const OTHER_BINARY_OPERATORS: &[&str] = &["&&", "||", "+", "-", "*"];
+const OTHER_BINARY_OPERATORS: &[&str] = &["&&", "||", "+", "-", "*", "/", "%"];
 
 const MARKUP_TEXT: &[&str] = &[
     "hello",

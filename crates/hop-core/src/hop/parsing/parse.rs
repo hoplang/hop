@@ -1996,15 +1996,10 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: Unexpected character: '/'
+                error: Unexpected token '/'
                 1 | fn Main() -> Html {
                 2 |     <div></div></div>
                   |                 ^
-
-                error: Unexpected token '}'
-                2 |     <div></div></div>
-                3 | }
-                  | ^
                 -- ast --
             "#]],
         );
@@ -2038,15 +2033,10 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: Unexpected character: '/'
+                error: Unexpected token '/'
                 2 |     <p>one</p>
                 3 |     <p>two</p>
                   |            ^
-
-                error: Unexpected token '}'
-                3 |     <p>two</p>
-                4 | }
-                  | ^
                 -- ast --
             "#]],
         );
@@ -2065,15 +2055,10 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: Unexpected character: '/'
+                error: Unexpected token '/'
                 3 |       <p>one</p>
                 4 |       <p>two</p>
                   |              ^
-
-                error: Unexpected token '}'
-                4 |       <p>two</p>
-                5 |   }
-                  |   ^
                 -- ast --
             "#]],
         );
@@ -2101,15 +2086,10 @@ mod tests {
                  4 |         <meta charset="utf-8"/>
                    |               ^^^^^^^
 
-                error: Unexpected character: '/'
+                error: Unexpected token '/'
                  7 |         <p>one</p>
                  8 |         <p>two</p>
                    |                ^
-
-                error: Unexpected token '}'
-                 8 |         <p>two</p>
-                 9 |     }
-                   |     ^
                 -- ast --
             "#]],
         );
@@ -6873,15 +6853,10 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: Unexpected character: '/'
+                error: Unexpected token '>'
                 1 | fn card() -> Html {
                 2 |   <div/><span/>
-                  |              ^
-
-                error: Unexpected token '}'
-                2 |   <div/><span/>
-                3 | }
-                  | ^
+                  |               ^
                 -- ast --
             "#]],
         );

@@ -370,6 +370,14 @@ export function isMultipleOf(value /*: number */, divisor /*: number */) /*: boo
   return divisor === 0 ? value === 0 : value % divisor === 0;
 }
 
+export function intDivide(left /*: number */, right /*: number */) /*: number */ {
+  return right === 0 ? 0 : Math.floor(left / right) | 0;
+}
+
+export function intRemainder(left /*: number */, right /*: number */) /*: number */ {
+  return right === 0 ? left : (left - right * Math.floor(left / right)) | 0;
+}
+
 export function program/*:: <A> */(args /*: A */, entry /*: (scope: Scope, args: A) => Html */) /*: Program */ {
   return (scope) => entry(scope, args);
 }

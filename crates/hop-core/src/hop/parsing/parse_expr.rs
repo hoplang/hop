@@ -3875,6 +3875,36 @@ mod tests {
     }
 
     #[test]
+    fn accepts_division_and_remainder_with_multiplicative_precedence() {
+        accept(
+            "a + b / c % d * e",
+            expect![[r#"
+                add(a, mul(rem(div(b, c), d), e))
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_division_as_left_associative() {
+        accept(
+            "a / b / c",
+            expect![[r#"
+                div(div(a, b), c)
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_remainder_of_negated_operand() {
+        accept(
+            "-a % b",
+            expect![[r#"
+                rem(neg(a), b)
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_function_call_with_no_arguments() {
         accept(
             "foo()",

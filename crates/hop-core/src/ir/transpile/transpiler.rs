@@ -302,6 +302,24 @@ pub trait Transpiler {
         left: ValueId,
         right: ValueId,
     ) -> Doc<'a>;
+    fn transpile_int_divide<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a>;
+    fn transpile_float_divide<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a>;
+    fn transpile_int_remainder<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        left: ValueId,
+        right: ValueId,
+    ) -> Doc<'a>;
     fn transpile_record_literal<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -455,6 +473,13 @@ pub trait Transpiler {
                 NumericType::Int => self.transpile_int_multiply(arena, *left, *right),
                 NumericType::Float => self.transpile_float_multiply(arena, *left, *right),
             },
+            WriterOp::Data(IrDataOp::NumericDivide(typ, left, right)) => match typ {
+                NumericType::Int => self.transpile_int_divide(arena, *left, *right),
+                NumericType::Float => self.transpile_float_divide(arena, *left, *right),
+            },
+            WriterOp::Data(IrDataOp::IntRemainder(left, right)) => {
+                self.transpile_int_remainder(arena, *left, *right)
+            }
             WriterOp::Data(IrDataOp::Equals(typ, left, right)) => match typ {
                 EquatableType::String => self.transpile_string_equals(arena, *left, *right),
                 EquatableType::Bool => self.transpile_bool_equals(arena, *left, *right),

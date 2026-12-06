@@ -290,6 +290,8 @@ pub enum ParsedBinaryOp {
     Plus,
     Minus,
     Multiply,
+    Divide,
+    Remainder,
     Range,
     RangeInclusive,
 }
@@ -337,6 +339,8 @@ impl ParsedBinaryOp {
             LangToken::Plus => ParsedBinaryOp::Plus,
             LangToken::Minus => ParsedBinaryOp::Minus,
             LangToken::Asterisk => ParsedBinaryOp::Multiply,
+            LangToken::Slash => ParsedBinaryOp::Divide,
+            LangToken::Percent => ParsedBinaryOp::Remainder,
             LangToken::DotDot => ParsedBinaryOp::Range,
             LangToken::DotDotEq => ParsedBinaryOp::RangeInclusive,
             _ => return None,
@@ -354,7 +358,9 @@ impl ParsedBinaryOp {
             | ParsedBinaryOp::LessThanOrEqual
             | ParsedBinaryOp::GreaterThanOrEqual => Precedence::Comparison,
             ParsedBinaryOp::Plus | ParsedBinaryOp::Minus => Precedence::Additive,
-            ParsedBinaryOp::Multiply => Precedence::Multiplicative,
+            ParsedBinaryOp::Multiply | ParsedBinaryOp::Divide | ParsedBinaryOp::Remainder => {
+                Precedence::Multiplicative
+            }
             ParsedBinaryOp::Range | ParsedBinaryOp::RangeInclusive => Precedence::Range,
         }
     }
@@ -472,6 +478,8 @@ impl ParsedBinaryOp {
             ParsedBinaryOp::Plus => "+",
             ParsedBinaryOp::Minus => "-",
             ParsedBinaryOp::Multiply => "*",
+            ParsedBinaryOp::Divide => "/",
+            ParsedBinaryOp::Remainder => "%",
             ParsedBinaryOp::Range => "..",
             ParsedBinaryOp::RangeInclusive => "..=",
         }
@@ -823,6 +831,8 @@ impl Display for ParsedExpr {
                     ParsedBinaryOp::Plus => "add",
                     ParsedBinaryOp::Minus => "sub",
                     ParsedBinaryOp::Multiply => "mul",
+                    ParsedBinaryOp::Divide => "div",
+                    ParsedBinaryOp::Remainder => "rem",
                     ParsedBinaryOp::Range => "range",
                     ParsedBinaryOp::RangeInclusive => "range_inclusive",
                 };
