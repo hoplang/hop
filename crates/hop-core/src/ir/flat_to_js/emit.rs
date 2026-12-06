@@ -3207,6 +3207,108 @@ mod tests {
     }
 
     #[test]
+    fn costs_of_updating_a_field_next_to_a_large_array() {
+        check_costs(
+            indoc! {r#"
+                record Item {
+                  id: Int,
+                  label: String,
+                }
+
+                record Store {
+                  items: Array[Item],
+                  count: Int,
+                }
+
+                page Test {
+                  fn body() -> Html {
+                    let (store, set_store) = state!(Store {items: [], count: 0});
+                    let create = mut fn() {
+                      set_store(fn(s) {
+                        Store {
+                          ...s,
+                          items: (1..=1000).map(fn(id) { Item {id: id, label: "item " + id.to_string()} }),
+                        }
+                      })
+                    };
+                    let bump = mut fn() { set_store(fn(s) { Store {...s, count: s.count + 1} }) };
+                    let copy = mut fn() {
+                      set_store(fn(s) { Store {...s, items: s.items.filter(fn(item) { item.id > 0 })} })
+                    };
+                    <div>
+                      <button on:click={create}>create</button>
+                      <button on:click={bump}>bump</button>
+                      <button on:click={copy}>copy</button>
+                      <p>{store.count.to_string()}</p>
+                      <ul>
+                        {for item in store.items key item.id {
+                          <li>{item.label}</li>
+                        }}
+                      </ul>
+                    </div>
+                  }
+                }
+            "#},
+            &[
+                ("create 1000 items", "button", 0),
+                ("bump count", "button", 1),
+                ("bump count", "button", 1),
+                ("copy items", "button", 2),
+            ],
+            expect![[r#"
+                step               alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
+                mount                359       24610      197        +230     +16184       +80       +22
+                create 1000 items  63989     3963376    29119      +48022   +3067152    +17008     +6000
+                bump count            37        2655       16          +0         +0        +0        +0
+                bump count            37        2655       16          +0         +0        +0        +0
+                copy items          6094      349317      162          +6       +360        +3        +0
+
+                computation        created  marked  queued   run
+                mount                    7       0       0     7
+                create 1000 items     1000       7       3  1006
+                bump count               0       7       3     5
+                bump count               0       7       3     5
+                copy items               0       7       3     6
+
+                dom_create         clone_node  create_comment  create_element  create_text_node
+                mount                       1               2               6                 3
+                create 1000 items        1000               0               1                 0
+                bump count                  0               0               0                 0
+                bump count                  0               0               0                 0
+                copy items                  0               0               0                 0
+
+                dom_read           first_child  next_sibling  parent_node
+                mount                        2             5            0
+                create 1000 items         1002             0            2
+                bump count                   1             0            2
+                bump count                   1             0            2
+                copy items                   2          2001            2
+
+                dom_write          append_child  data  insert_before  text_content
+                mount                        10     0              1             1
+                create 1000 items             0     0           1000          1000
+                bump count                    0     1              0             0
+                bump count                    0     1              0             0
+                copy items                    0     0              0             0
+
+                loop               item_created  item_reused
+                mount                         0            0
+                create 1000 items          1000            0
+                bump count                    0            0
+                bump count                    0            0
+                copy items                    0         1000
+
+                observers          added
+                mount                  8
+                create 1000 items   1000
+                bump count             0
+                bump count             0
+                copy items             0
+            "#]],
+        );
+    }
+
+    #[test]
     fn costs_of_a_loop_over_a_range() {
         check_costs(
             indoc! {r#"
