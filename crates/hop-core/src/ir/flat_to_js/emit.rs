@@ -334,6 +334,8 @@ fn write_binding(
                     ("map", types::data(result))
                 }
                 (ArrayLoopKind::Map, typ) => unreachable!("a map gives an Array, not {typ:?}"),
+                (ArrayLoopKind::All, _) => ("every", "boolean".to_string()),
+                (ArrayLoopKind::Any, _) => ("some", "boolean".to_string()),
             };
             let head = format!(
                 "{}.{method}(({} /*: {} */) /*: {result} */ => {{",

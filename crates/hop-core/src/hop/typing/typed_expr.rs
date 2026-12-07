@@ -285,6 +285,16 @@ pub enum TypedExpr {
         typ: Type,
     },
 
+    ArrayAll {
+        array: Box<Self>,
+        f: Box<Self>,
+    },
+
+    ArrayAny {
+        array: Box<Self>,
+        f: Box<Self>,
+    },
+
     /// Array concatenation, e.g. items.concat(more).
     ArrayConcat {
         left: Box<Self>,
@@ -529,6 +539,8 @@ impl TypedExpr {
             | TypedExpr::BoolLogicalAnd { .. }
             | TypedExpr::BoolLogicalOr { .. }
             | TypedExpr::ArrayIsEmpty { .. }
+            | TypedExpr::ArrayAll { .. }
+            | TypedExpr::ArrayAny { .. }
             | TypedExpr::StringIsEmpty { .. }
             | TypedExpr::OptionIsSome { .. }
             | TypedExpr::OptionIsNone { .. }
@@ -678,6 +690,8 @@ impl Display for TypedExpr {
             }
             TypedExpr::ArrayFilter { array, f: keep } => write!(f, "{array}.filter({keep})"),
             TypedExpr::ArrayMap { array, f: map, .. } => write!(f, "{array}.map({map})"),
+            TypedExpr::ArrayAll { array, f: test } => write!(f, "{array}.all({test})"),
+            TypedExpr::ArrayAny { array, f: test } => write!(f, "{array}.any({test})"),
             TypedExpr::Range { start, end } => write!(f, "range({start}, {end})"),
             TypedExpr::RangeInclusive { start, end } => {
                 write!(f, "range_inclusive({start}, {end})")

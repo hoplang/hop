@@ -1423,7 +1423,7 @@ pub fn typecheck_expr(
                 (Type::Data(DataType::Array(_)), "get") => (1, Some(Type::INT)),
                 (Type::Data(DataType::Array(_)), "concat") => (1, Some(receiver_type.clone())),
                 (Type::Data(DataType::Array(_)), "slice") => (2, Some(Type::INT)),
-                (Type::Data(DataType::Array(element)), "filter") => (
+                (Type::Data(DataType::Array(element)), "filter" | "all" | "any") => (
                     1,
                     Some(Type::Data(DataType::Function(FunctionType {
                         modifier: Modifier::Pure,
@@ -1590,35 +1590,41 @@ pub fn typecheck_expr(
                         typed,
                     )
                 }
-                (Type::Data(DataType::Array(_)), "filter") => {
-                    let expected = arg_type.clone().expect("filter takes a function");
+                (Type::Data(DataType::Array(_)), "filter" | "all" | "any") => {
+                    let expected = arg_type
+                        .clone()
+                        .expect("filter, all and any take a function");
                     let typed = match (args.as_slice(), typed_args.pop().flatten()) {
-                        ([keep], Some(typed_keep)) => {
-                            if typed_keep.typ() != expected {
+                        ([f], Some(typed_f)) => {
+                            if typed_f.typ() != expected {
                                 errors.push(TypeError::new(
                                     TypeErrorKind::TypeMismatch {
                                         context: TypeMismatchContext::MethodArgument,
                                         expected,
-                                        found: typed_keep.typ(),
+                                        found: typed_f.typ(),
                                     },
-                                    keep.range().clone(),
+                                    f.range().clone(),
                                 ));
                                 None
                             } else {
-                                Some(TypedExpr::ArrayFilter {
-                                    array: Box::new(typed_receiver),
-                                    f: Box::new(typed_keep),
+                                let array = Box::new(typed_receiver);
+                                let f = Box::new(typed_f);
+                                Some(match method.as_str() {
+                                    "all" => TypedExpr::ArrayAll { array, f },
+                                    "any" => TypedExpr::ArrayAny { array, f },
+                                    _ => TypedExpr::ArrayFilter { array, f },
                                 })
                             }
                         }
                         _ => None,
                     };
-                    (
-                        HoverAnnotation::ArrayFilter {
-                            range: method_range.clone(),
-                        },
-                        typed,
-                    )
+                    let range = method_range.clone();
+                    let annotation = match method.as_str() {
+                        "all" => HoverAnnotation::ArrayAll { range },
+                        "any" => HoverAnnotation::ArrayAny { range },
+                        _ => HoverAnnotation::ArrayFilter { range },
+                    };
+                    (annotation, typed)
                 }
                 (Type::Data(DataType::Array(element)), "map") => {
                     let parameter = Type::Data(element.as_ref().clone());
@@ -5920,6 +5926,57 @@ mod tests {
             &[("items", Ty::array(Ty::Int)), ("min", Ty::Int)],
             "items.filter(fn(n) { n > min })",
             expect!["Array[Int]"],
+        );
+    }
+
+    #[test]
+    fn accepts_all_with_lambda() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int)), ("min", Ty::Int)],
+            "items.all(fn(n) { n > min })",
+            expect!["Bool"],
+        );
+    }
+
+    #[test]
+    fn accepts_any_with_function_value() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[
+                ("items", Ty::array(Ty::String)),
+                ("check", Ty::function([Ty::String], Ty::Bool)),
+            ],
+            "items.any(check)",
+            expect!["Bool"],
+        );
+    }
+
+    #[test]
+    fn rejects_any_with_lambda_that_gives_no_bool() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.any(fn(n) { n })",
+            expect![[r#"
+                error: Expected fn(Int) -> Bool got fn(Int) -> Int
+                items.any(fn(n) { n })
+                          ^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_all_with_lambda_of_two_parameters() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.all(fn(a, b) { true })",
+            expect![[r#"
+                error: Expected a lambda with 1 parameter(s), found 2
+                items.all(fn(a, b) { true })
+                          ^^^^^^^^^^^^^^^^^
+            "#]],
         );
     }
 

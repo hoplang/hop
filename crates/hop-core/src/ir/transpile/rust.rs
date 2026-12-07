@@ -1791,13 +1791,15 @@ impl Transpiler for RustTranspiler {
         _typ: &'a WriterType,
     ) -> Doc<'a> {
         self.names.insert(loop_.var.var, loop_.var.typ.clone());
-        let (method, pattern) = match loop_.kind {
-            ArrayLoopKind::Filter => ("filter", "&"),
-            ArrayLoopKind::Map => ("map", ""),
+        let (open, method, pattern, close) = match loop_.kind {
+            ArrayLoopKind::Filter => ("arena.alloc_iter(", "filter", "&", "}))"),
+            ArrayLoopKind::Map => ("arena.alloc_iter(", "map", "", "}))"),
+            ArrayLoopKind::All => ("", "all", "", "})"),
+            ArrayLoopKind::Any => ("", "any", "", "})"),
         };
         arena
             .text(format!(
-                "arena.alloc_iter({}.iter().copied().{method}(|{pattern}{}| {{",
+                "{open}{}.iter().copied().{method}(|{pattern}{}| {{",
                 name_ident(loop_.array),
                 name_ident(loop_.var.var)
             ))
@@ -1808,7 +1810,7 @@ impl Transpiler for RustTranspiler {
                     .nest(4),
             )
             .append(arena.hardline())
-            .append(arena.text("}))"))
+            .append(arena.text(close))
     }
 
     fn transpile_array_enumerate<'a>(

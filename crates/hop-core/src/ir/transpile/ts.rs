@@ -1520,6 +1520,8 @@ impl Transpiler for TsTranspiler {
                 ("map", self.transpile_type(arena, result))
             }
             (ArrayLoopKind::Map, _) => unreachable!("a map gives an Array"),
+            (ArrayLoopKind::All, _) => ("every", arena.text("boolean")),
+            (ArrayLoopKind::Any, _) => ("some", arena.text("boolean")),
         };
         arena
             .text(format!(

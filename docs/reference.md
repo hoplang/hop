@@ -591,6 +591,8 @@ Array[T]    concat(a)          Array[T]              the elements followed by th
 Array[T]    slice(i, j)        Array[T]              the elements at indices i up to but not including j, with i and j clamped to 0..=len()
 Array[T]    filter(f)          Array[T]              the elements x for which f(x) is true, in order
 Array[T]    map(f)             Array[U]              f(x) for each element x, in order
+Array[T]    all(f)             Bool                  true if f(x) is true for every element x
+Array[T]    any(f)             Bool                  true if f(x) is true for some element x
 String      is_empty()         Bool                  true if the string is ""
 Int         to_string()        String                decimal representation, such as -42
 Int         to_float()         Float                 the same value as a float (exact, since Int is 32-bit)

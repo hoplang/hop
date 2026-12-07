@@ -866,6 +866,27 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
+    pub fn array_predicate<F>(&self, kind: ArrayLoopKind, array: ValueId, body_fn: F) -> ValueId
+    where
+        F: FnOnce(&FlatBlockBuilder<'_>, ValueId) -> ValueId,
+    {
+        let FlatType::Data(FlatDataType::Array(element_type)) = self.typ(array) else {
+            panic!();
+        };
+        let element = *element_type;
+        let var = self.program.binder(FlatType::Data(element.clone()));
+        let body = self.block(|t| body_fn(t, var)).into_block();
+        self.push(
+            FlatType::BOOL,
+            FlatOp::ArrayLoop(FlatArrayLoop {
+                kind,
+                var: IrBinder { var, typ: element },
+                array,
+                body,
+            }),
+        )
+    }
+
     pub fn array_map<F>(&self, array: ValueId, result: FlatDataType, body_fn: F) -> ValueId
     where
         F: FnOnce(&FlatBlockBuilder<'_>, ValueId) -> ValueId,

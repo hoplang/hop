@@ -1142,12 +1142,17 @@ impl<'a> Compiler<'a> {
                     self.compile_expr(end),
                 ))
             }
-            TypedExpr::ArrayFilter { array, f } | TypedExpr::ArrayMap { array, f, .. } => {
+            TypedExpr::ArrayFilter { array, f }
+            | TypedExpr::ArrayMap { array, f, .. }
+            | TypedExpr::ArrayAll { array, f }
+            | TypedExpr::ArrayAny { array, f } => {
                 let Type::Data(DataType::Array(element_type)) = array.typ() else {
-                    unreachable!("filter and map loop over an Array");
+                    unreachable!("filter, map, all and any loop over an Array");
                 };
                 let (kind, result) = match (expr, &typ) {
                     (TypedExpr::ArrayFilter { .. }, _) => (ArrayLoopKind::Filter, Type::BOOL),
+                    (TypedExpr::ArrayAll { .. }, _) => (ArrayLoopKind::All, Type::BOOL),
+                    (TypedExpr::ArrayAny { .. }, _) => (ArrayLoopKind::Any, Type::BOOL),
                     (_, Type::Data(DataType::Array(result))) => {
                         (ArrayLoopKind::Map, Type::Data((**result).clone()))
                     }

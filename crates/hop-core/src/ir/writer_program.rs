@@ -149,6 +149,8 @@ mod test_support {
                     let name = match kind {
                         ArrayLoopKind::Filter => "array_filter",
                         ArrayLoopKind::Map => "array_map",
+                        ArrayLoopKind::All => "array_all",
+                        ArrayLoopKind::Any => "array_any",
                     };
                     write!(f, "{name} {var} in {array} {{")?;
                     write!(Indent::new(f), "\n{body}")?;

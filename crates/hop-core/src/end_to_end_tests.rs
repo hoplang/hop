@@ -3648,6 +3648,46 @@ fn array_filter() {
 
 #[test]
 #[ignore]
+fn array_all_and_any() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn spin() -> Bool {
+              spin()
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let items = [3, -1, 4];
+                let empty: Array[Int] = [];
+                let positive = fn(n: Int) { n > 0 };
+                let show = fn(b: Bool) {
+                  match b {
+                    true => "T",
+                    false => "F",
+                  }
+                };
+                <>
+                  {show(items.all(positive))}
+                  {show(items.any(positive))}
+                  {show(items.all(fn(n) { n > -2 }))}
+                  {show(items.any(fn(n) { n > 4 }))}
+                  |
+                  {show(empty.all(fn(_) { false }))}
+                  {show(empty.any(fn(_) { true }))}
+                  |
+                  {show([0, 1].all(fn(n) { n == 1 && spin() }))}
+                  {show([1, 0].any(fn(n) { n == 1 || spin() }))}
+                </>
+              }
+            }
+        "#},
+        "FTTF|TF|FT",
+    );
+}
+
+#[test]
+#[ignore]
 fn array_map() {
     check(
         indoc! {r#"
