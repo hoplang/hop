@@ -1820,7 +1820,7 @@ mod tests {
     fn should_specialize_a_function_for_each_attribute_list_it_is_called_with() {
         check(
             indoc! {r#"
-                fn Button(...rest) -> Html {
+                render fn Button(...rest) -> Html {
                   <button ...rest>
                     Go
                   </button>
@@ -1874,7 +1874,7 @@ mod tests {
     fn should_forward_a_rest_through_a_function_into_an_element() {
         check(
             indoc! {r#"
-                fn Card(
+                render fn Card(
                   title: String,
                   ...rest,
                 ) -> Html {
@@ -1883,7 +1883,7 @@ mod tests {
                   </div>
                 }
 
-                fn Panel(...rest) -> Html {
+                render fn Panel(...rest) -> Html {
                   <Card id="panel" ...rest/>
                 }
 
@@ -1927,7 +1927,7 @@ mod tests {
     fn should_specialize_a_recursive_function_with_a_rest() {
         check(
             indoc! {r#"
-                fn Nest(
+                render fn Nest(
                   depth: Int,
                   ...rest,
                 ) -> Html {
@@ -2007,7 +2007,7 @@ mod tests {
     fn should_name_a_parameter_after_the_attribute_it_receives() {
         check(
             indoc! {r#"
-                fn Button(...rest) -> Html {
+                render fn Button(...rest) -> Html {
                   <button ...rest>
                     Go
                   </button>
@@ -2044,15 +2044,15 @@ mod tests {
     fn should_compile_only_the_functions_the_pages_reach() {
         check(
             indoc! {r#"
-                fn Used() -> Html {
+                render fn Used() -> Html {
                   <p>used</p>
                 }
 
-                fn Unused() -> Html {
+                render fn Unused() -> Html {
                   <p>unused</p>
                 }
 
-                fn Uncalled(...rest) -> Html {
+                render fn Uncalled(...rest) -> Html {
                   <div ...rest>
                   </div>
                 }
@@ -2159,7 +2159,7 @@ mod tests {
     fn should_compile_lambdas_and_their_applications() {
         check(
             indoc! {r#"
-                fn Rows(labels: Array[String], row: fn(String) -> Html) -> Html {
+                render fn Rows(labels: Array[String], row: render fn(String) -> Html) -> Html {
                   <ul>
                     {for label in labels {
                       row(label)
@@ -2170,7 +2170,7 @@ mod tests {
                 page Test(labels: Array[String], scale: Int) {
                   fn body() -> Html {
                     let times = fn(n: Int) { n * scale };
-                    <Rows labels={labels} row={fn(label) {
+                    <Rows labels={labels} row={render fn(label) {
                       <li>{label}{times(2).to_string()}</li>
                     }}/>
                   }
@@ -2272,20 +2272,59 @@ mod tests {
     }
 
     #[test]
+    fn should_compile_a_function_without_render_modifier_that_returns_the_html_it_takes() {
+        check(
+            indoc! {r#"
+                fn pass(content: Html) -> Html {
+                  content
+                }
+
+                page Test() {
+                  fn body() -> Html {
+                    let wrap = fn(content: Html) { pass(content) };
+                    wrap(<b></b>)
+                  }
+                }
+            "#},
+            expect![[r#"
+                fn pass@f0(
+                  content@v6: Html,
+                ) -> Html {
+                  v6
+                }
+                lambda l0[](
+                  v0: Html,
+                ) -> Html {
+                  let v1: Html = f0(v0)
+                  v1
+                }
+                entrypoint body@e0() -> Html {
+                  let v2: (Html) -> Html = l0[]
+                  let v3: Html = concat()
+                  let v4: Html = element("b", {}, v3)
+                  let v5: Html = v2(v4)
+                  v5
+                }
+                page Test: e0
+            "#]],
+        );
+    }
+
+    #[test]
     fn should_keep_the_html_lambdas_of_a_function_that_returns_a_value() {
         check(
             indoc! {r#"
-                fn width(icon: fn() -> Html, scale: fn(Int) -> Int, n: Int) -> Int {
-                  let wrap = fn(content: Html) { <b>{content}{icon()}</b> };
+                fn width(icon: render fn() -> Html, scale: fn(Int) -> Int, n: Int) -> Int {
+                  let wrap = render fn(content: Html) { <b>{content}{icon()}</b> };
                   match n <= 0 {
                     true => scale(2),
-                    false => width(fn() { wrap(<i>*</i>) }, scale, n - 1),
+                    false => width(render fn() { wrap(<i>*</i>) }, scale, n - 1),
                   }
                 }
 
                 page Test(n: Int) {
                   fn body() -> Html {
-                    <p>{width(fn() { <i>*</i> }, fn(m) { m + n }, 3).to_string()}</p>
+                    <p>{width(render fn() { <i>*</i> }, fn(m) { m + n }, 3).to_string()}</p>
                   }
                 }
             "#},
@@ -2376,7 +2415,7 @@ mod tests {
                   }
                 }
 
-                fn count(mark: fn() -> Html, n: Int) -> Int {
+                fn count(mark: render fn() -> Html, n: Int) -> Int {
                   match n <= 0 {
                     true => 0,
                     false => count(mark, n - 1) + 1,
@@ -2387,7 +2426,7 @@ mod tests {
                   let mark = {
                     let badge = <b>{star}</b>;
                     let weight = weigh(badge, 1);
-                    fn() { <i>{weight.to_string()}</i> }
+                    render fn() { <i>{weight.to_string()}</i> }
                   };
                   format!("{} {}", name, count(mark, 3).to_string())
                 }
@@ -2565,14 +2604,14 @@ mod tests {
     fn should_forward_children_through_a_rest_and_read_html_once_in_each_arm() {
         check(
             indoc! {r#"
-                fn Callout(open: Bool, children: Html) -> Html {
+                render fn Callout(open: Bool, children: Html) -> Html {
                   match open {
                     true => <aside>{children}</aside>,
                     false => <details>{children}</details>,
                   }
                 }
 
-                fn Tip(...rest) -> Html {
+                render fn Tip(...rest) -> Html {
                   <Callout ...rest/>
                 }
 
@@ -2633,7 +2672,7 @@ mod tests {
                   id: Int,
                   label: String,
                 }
-                fn Counter(label: String) -> Html {
+                render fn Counter(label: String) -> Html {
                   let (count, set_count) = state!(0);
                   <button on:click={mut fn() { set_count(fn(old) { old + 1 }) }}>
                     {label} {count.to_string()}
@@ -2718,7 +2757,7 @@ mod tests {
     fn should_pass_a_handler_to_an_element_through_a_parameter() {
         check(
             indoc! {r#"
-                fn Button(on_press: mut fn() -> Tuple[], children: Html) -> Html {
+                render fn Button(on_press: mut fn() -> Tuple[], children: Html) -> Html {
                   <button on:click={on_press}>{children}</button>
                 }
                 page Test() {
@@ -2830,7 +2869,7 @@ mod tests {
                   fn body() -> Html {
                     let row = {
                       let (shown, set_shown) = state!(false);
-                      fn(label: String) {
+                      render fn(label: String) {
                         <li on:click={mut fn() { set_shown(fn(_) { !shown }) }}>{label}</li>
                       }
                     };

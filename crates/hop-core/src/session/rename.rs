@@ -256,23 +256,23 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- components.hop --
-                pub fn HelloWorld() -> Html {
+                pub render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
                 -- main.hop --
                 import components::HelloWorld
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld />
                    ^
                 }
             "#},
             expect![[r#"
                 Rename
-                  --> components.hop (line 1, col 8)
-                1 | pub fn HelloWorld() -> Html {
-                  |        ^^^^^^^^^^
+                  --> components.hop (line 1, col 15)
+                1 | pub render fn HelloWorld() -> Html {
+                  |               ^^^^^^^^^^
 
                 Rename
                   --> main.hop (line 1, col 20)
@@ -292,20 +292,20 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- main.hop --
-                fn HelloWorld() -> Html {
+                render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld />
                    ^
                 }
             "#},
             expect![[r#"
                 Rename
-                  --> main.hop (line 1, col 4)
-                1 | fn HelloWorld() -> Html {
-                  |    ^^^^^^^^^^
+                  --> main.hop (line 1, col 11)
+                1 | render fn HelloWorld() -> Html {
+                  |           ^^^^^^^^^^
 
                 Rename
                   --> main.hop (line 6, col 4)
@@ -320,20 +320,20 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- main.hop --
-                fn Card(title: String, children: Html) -> Html {
+                render fn Card(title: String, children: Html) -> Html {
                   <div>{title}{children}</div>
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <Card title={1}>x</Card>
                    ^
                 }
             "#},
             expect![[r#"
                 Rename
-                  --> main.hop (line 1, col 4)
-                1 | fn Card(title: String, children: Html) -> Html {
-                  |    ^^^^
+                  --> main.hop (line 1, col 11)
+                1 | render fn Card(title: String, children: Html) -> Html {
+                  |           ^^^^
 
                 Rename
                   --> main.hop (line 6, col 4)
@@ -353,23 +353,23 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- components.hop --
-                pub fn HelloWorld() -> Html {
-                        ^
+                pub render fn HelloWorld() -> Html {
+                               ^
                   <h1>Hello World</h1>
                 }
 
                 -- main.hop --
                 import components::HelloWorld
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld />
                 }
             "#},
             expect![[r#"
                 Rename
-                  --> components.hop (line 1, col 8)
-                1 | pub fn HelloWorld() -> Html {
-                  |        ^^^^^^^^^^
+                  --> components.hop (line 1, col 15)
+                1 | pub render fn HelloWorld() -> Html {
+                  |               ^^^^^^^^^^
 
                 Rename
                   --> main.hop (line 1, col 20)
@@ -392,28 +392,28 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- components.hop --
-                fn HelloWorld() -> Html {
+                render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
-                fn Main() -> Html {
-                   ^
+                render fn Main() -> Html {
+                          ^
                   <HelloWorld />
                 }
 
                 -- main.hop --
                 import components::HelloWorld
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld />
                 }
             "#},
             // The result here should not contain rename locations in main.hop.
             expect![[r#"
                 Rename
-                  --> components.hop (line 5, col 4)
-                5 | fn Main() -> Html {
-                  |    ^^^^
+                  --> components.hop (line 5, col 11)
+                5 | render fn Main() -> Html {
+                  |           ^^^^
             "#]],
         );
     }
@@ -423,14 +423,14 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- components.hop --
-                pub fn HelloWorld() -> Html {
+                pub render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
                 -- main.hop --
                 import components::HelloWorld
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     <HelloWorld />
                     {HelloWorld()}
@@ -440,9 +440,9 @@ mod tests {
             "#},
             expect![[r#"
                 Rename
-                  --> components.hop (line 1, col 8)
-                1 | pub fn HelloWorld() -> Html {
-                  |        ^^^^^^^^^^
+                  --> components.hop (line 1, col 15)
+                1 | pub render fn HelloWorld() -> Html {
+                  |               ^^^^^^^^^^
 
                 Rename
                   --> main.hop (line 1, col 20)
@@ -495,7 +495,7 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- components.hop --
-                pub fn HelloWorld() -> Html {
+                pub render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
@@ -503,15 +503,15 @@ mod tests {
                 import components::HelloWorld
                                    ^
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld />
                 }
             "#},
             expect![[r#"
                 Rename
-                  --> components.hop (line 1, col 8)
-                1 | pub fn HelloWorld() -> Html {
-                  |        ^^^^^^^^^^
+                  --> components.hop (line 1, col 15)
+                1 | pub render fn HelloWorld() -> Html {
+                  |               ^^^^^^^^^^
 
                 Rename
                   --> main.hop (line 1, col 20)
@@ -531,7 +531,7 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div>
                      ^
                         <span>Content</span>
@@ -557,7 +557,7 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     <div>
                      ^
@@ -585,7 +585,7 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div>
                         <span>Content</span>
                     </div>
@@ -611,7 +611,7 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <br />
                      ^
                 }
@@ -638,7 +638,7 @@ mod tests {
                   description: String,
                 }
 
-                fn IconItem(
+                render fn IconItem(
                   icon: Icon,
                 ) -> Html {
                   <a class="flex flex-col gap-2" href={
@@ -654,7 +654,7 @@ mod tests {
                   </a>
                 }
 
-                fn IconsPage(
+                render fn IconsPage(
                   icons: Array[Icon],
                 ) -> Html {
                   <div class="flex">
@@ -664,7 +664,7 @@ mod tests {
                   </div>
                 }
 
-                fn IconShowPage(
+                render fn IconShowPage(
                   icon: Icon,
                 ) -> Html {
                   <div class="flex">
@@ -716,7 +716,7 @@ mod tests {
                   name: String,
                 }
 
-                fn Greeting(user: User) -> Html {
+                render fn Greeting(user: User) -> Html {
                   match user {
                     User {name} => <span>{name}</span>,
                   }
@@ -729,9 +729,9 @@ mod tests {
                   |        ^^^^
 
                 Rename
-                  --> main.hop (line 5, col 19)
-                5 | fn Greeting(user: User) -> Html {
-                  |                   ^^^^
+                  --> main.hop (line 5, col 26)
+                5 | render fn Greeting(user: User) -> Html {
+                  |                          ^^^^
 
                 Rename
                   --> main.hop (line 7, col 5)
@@ -752,14 +752,14 @@ mod tests {
                   Inactive,
                 }
 
-                fn UserBadge(status: Status) -> Html {
+                render fn UserBadge(status: Status) -> Html {
                   match status {
                     Status::Active => <span>Active</span>,
                     Status::Inactive => <span>Inactive</span>,
                   }
                 }
 
-                fn UsersPage(statuses: Array[Status]) -> Html {
+                render fn UsersPage(statuses: Array[Status]) -> Html {
                   for status in statuses {
                     <UserBadge status={status}/>
                   }
@@ -772,9 +772,9 @@ mod tests {
                    |      ^^^^^^
 
                 Rename
-                  --> main.hop (line 6, col 22)
-                 6 | fn UserBadge(status: Status) -> Html {
-                   |                      ^^^^^^
+                  --> main.hop (line 6, col 29)
+                 6 | render fn UserBadge(status: Status) -> Html {
+                   |                             ^^^^^^
 
                 Rename
                   --> main.hop (line 8, col 5)
@@ -787,9 +787,9 @@ mod tests {
                    |     ^^^^^^
 
                 Rename
-                  --> main.hop (line 13, col 30)
-                13 | fn UsersPage(statuses: Array[Status]) -> Html {
-                   |                              ^^^^^^
+                  --> main.hop (line 13, col 37)
+                13 | render fn UsersPage(statuses: Array[Status]) -> Html {
+                   |                                     ^^^^^^
             "#]],
         );
     }
@@ -808,7 +808,7 @@ mod tests {
                 -- main.hop --
                 import types::Status
 
-                fn Main(status: Status) -> Html {
+                render fn Main(status: Status) -> Html {
                   match status {
                     Status::Active => <span>Active</span>,
                     Status::Inactive => <span>Inactive</span>,
@@ -822,9 +822,9 @@ mod tests {
                   |               ^^^^^^
 
                 Rename
-                  --> main.hop (line 3, col 17)
-                3 | fn Main(status: Status) -> Html {
-                  |                 ^^^^^^
+                  --> main.hop (line 3, col 24)
+                3 | render fn Main(status: Status) -> Html {
+                  |                        ^^^^^^
 
                 Rename
                   --> main.hop (line 5, col 5)
@@ -904,17 +904,17 @@ mod tests {
         check_rename_locations(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
-                    ^
+                render fn Main() -> Html {
+                           ^
                   <div>
                   <span>
                 }
             "#},
             expect![[r#"
                 Rename
-                  --> main.hop (line 1, col 4)
-                1 | fn Main() -> Html {
-                  |    ^^^^
+                  --> main.hop (line 1, col 11)
+                1 | render fn Main() -> Html {
+                  |           ^^^^
             "#]],
         );
     }
@@ -924,16 +924,16 @@ mod tests {
         check_renameable_symbol(
             indoc! {r#"
                 -- main.hop --
-                fn HelloWorld() -> Html {
-                   ^
+                render fn HelloWorld() -> Html {
+                          ^
                   <h1>Hello World</h1>
                 }
             "#},
             expect![[r#"
                 HelloWorld
-                  --> main.hop (line 1, col 4)
-                1 | fn HelloWorld() -> Html {
-                  |    ^^^^^^^^^^
+                  --> main.hop (line 1, col 11)
+                1 | render fn HelloWorld() -> Html {
+                  |           ^^^^^^^^^^
             "#]],
         );
     }
@@ -968,7 +968,7 @@ mod tests {
                 -- main.hop --
                 enum Status { Active, Inactive }
                      ^
-                fn Main(status: Status) -> Html {
+                render fn Main(status: Status) -> Html {
                   <div>{status}</div>
                 }
             "#},
@@ -986,7 +986,7 @@ mod tests {
         check_renameable_symbol(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div>Content</div>
                      ^
                 }

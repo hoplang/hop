@@ -1806,7 +1806,7 @@ mod tests {
     fn html_passed_to_a_recursive_function() {
         check(
             indoc! {r#"
-                fn Nest(depth: Int, children: Html) -> Html {
+                render fn Nest(depth: Int, children: Html) -> Html {
                   match depth > 0 {
                     true => <div><Nest depth={depth - 1}>{children}</Nest></div>,
                     false => children,
@@ -3545,7 +3545,7 @@ mod tests {
     fn fragment_returning_function_called_in_value_position() {
         check(
             indoc! {r#"
-                fn Frag() -> Html {
+                render fn Frag() -> Html {
                   <b>hi</b>
                 }
 
@@ -3680,7 +3680,7 @@ mod tests {
     fn passes_a_parameter_whose_name_is_not_an_identifier_by_position() {
         check(
             indoc! {r#"
-                fn Button(...rest) -> Html {
+                render fn Button(...rest) -> Html {
                   <button ...rest></button>
                 }
 

@@ -64,8 +64,8 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User {name: String}
-                fn Main(user: User) -> Html {
-                        ^
+                render fn Main(user: User) -> Html {
+                               ^
                   <h1>Hello {user.name}</h1>
                 }
             "#},
@@ -73,9 +73,9 @@ mod tests {
                 ```
                 user : User
                 ```
-                  --> main.hop (line 2, col 9)
-                2 | fn Main(user: User) -> Html {
-                  |         ^^^^
+                  --> main.hop (line 2, col 16)
+                2 | render fn Main(user: User) -> Html {
+                  |                ^^^^
             "#]],
         );
     }
@@ -85,7 +85,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Greeting(name: String) -> Html {
+                render fn Greeting(name: String) -> Html {
                   <div>{name}</div>
                         ^
                 }
@@ -106,7 +106,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Greeting(name: String) -> Html {
+                render fn Greeting(name: String) -> Html {
                   let greeting = "Hello " + name;
                         ^
                   <div>{greeting}</div>
@@ -124,7 +124,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Greeting(name: String) -> Html {
+                render fn Greeting(name: String) -> Html {
                   let greeting = "Hello " + name;
                   <div>{greeting}</div>
                           ^
@@ -146,7 +146,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Items(items: Array[String]) -> Html {
+                render fn Items(items: Array[String]) -> Html {
                   for item in items {
                       ^
                     <li>{item}</li>
@@ -165,7 +165,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Items(items: Array[String]) -> Html {
+                render fn Items(items: Array[String]) -> Html {
                   for item in items {
                     <li>{item}</li>
                            ^
@@ -189,7 +189,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User {name: String}
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let user: User = User{name: "John"};
                                    ^
                   <>{user.name}</>
@@ -212,7 +212,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 enum Color { Red, Green, Blue }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let color: Color = Color::Red;
                                      ^
                   match color {
@@ -238,7 +238,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 enum Outcome { Success{value: String}, Failure{message: String} }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let result: Outcome = Outcome::Success{value: "ok"};
                                         ^
                   match result {
@@ -263,7 +263,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                   match items.len() == 0 {
                               ^
                     true => <>Empty</>,
@@ -289,7 +289,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                   match items.is_empty() {
                               ^
                     true => <>Empty</>,
@@ -315,7 +315,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(count: Int) -> Html {
+                render fn Main(count: Int) -> Html {
                   <div>{count.to_string()}</div>
                               ^
                 }
@@ -338,7 +338,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(count: Int) -> Html {
+                render fn Main(count: Int) -> Html {
                   match count.to_float() > 1.5 {
                               ^
                     true => <>Many</>,
@@ -364,7 +364,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(ratio: Float) -> Html {
+                render fn Main(ratio: Float) -> Html {
                   <div>{ratio.to_int().to_string()}</div>
                               ^
                 }
@@ -387,7 +387,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(a: String, b: String) -> Html {
+                render fn Main(a: String, b: String) -> Html {
                   <div class={
                     join!(a, b)
                     ^
@@ -413,7 +413,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <img src={
                     asset!("/logo.svg")
                     ^
@@ -438,7 +438,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(a: String, b: Int) -> Html {
+                render fn Main(a: String, b: Int) -> Html {
                   <div>
                     {format!("a: {}, b: {}", a, b)}
                       ^

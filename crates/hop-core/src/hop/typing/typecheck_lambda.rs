@@ -104,13 +104,11 @@ pub fn typecheck_lambda(
     };
     let expected_result = declared_result.as_ref().or(expected_result);
 
-    let outer = var_env.enter_lambda(match (declared, expected_result) {
-        (Some(ParsedModifier::Mut), _) => Context::Outside(Position::MutFn),
-        (Some(ParsedModifier::Render), _) => Context::Render,
-        (Some(ParsedModifier::Test), _) => unreachable!("the parser has no test lambda"),
-        (None, Some(result)) if result.renders_html() => Context::Render,
-        (None, Some(_)) => Context::Outside(Position::PureFn),
-        (None, None) => Context::Undecided,
+    let outer = var_env.enter_lambda(match declared {
+        Some(ParsedModifier::Mut) => Context::Outside(Position::MutFn),
+        Some(ParsedModifier::Render) => Context::Render,
+        Some(ParsedModifier::Test) => unreachable!("the parser has no test lambda"),
+        None => Context::Outside(Position::PureFn),
     });
     let mut pushed = 0;
     for (param, typ) in &typed_params {
@@ -156,11 +154,7 @@ pub fn typecheck_lambda(
             ));
         }
     }
-    let renders_html = match (&typed_body, failed) {
-        (Some(typed_body), false) => Some(typed_body.typ().renders_html()),
-        _ => None,
-    };
-    var_env.exit_lambda(outer, renders_html, errors);
+    var_env.exit_lambda(outer);
 
     let typed_body = typed_body?;
     if failed {
@@ -182,7 +176,7 @@ pub fn typecheck_lambda(
     }
 
     let function = FunctionType {
-        modifier: Modifier::of(declared, &body_type),
+        modifier: Modifier::of(declared),
         parameters: typed_params.iter().map(|(_, typ)| typ.clone()).collect(),
         result: Box::new(body_type),
     };

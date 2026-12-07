@@ -2876,7 +2876,7 @@ mod tests {
     fn passes_markup_to_a_recursive_function_as_a_closure_and_passes_it_on() {
         check(
             indoc! {r#"
-                fn Nest(depth: Int, children: Html) -> Html {
+                render fn Nest(depth: Int, children: Html) -> Html {
                   match 0 < depth {
                     true => <div><Nest depth={depth - 1}>{children}</Nest></div>,
                     false => children,

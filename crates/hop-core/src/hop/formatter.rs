@@ -1626,22 +1626,22 @@ mod tests {
     fn formats_function_types_and_lambdas() {
         check(
             indoc! {"
-                fn Main(labels: Array[String], row: fn(String,Int)->Html) -> Html {
+                render fn Main(labels: Array[String], row: render fn(String,Int)->Html) -> Html {
                   let double = fn(n:Int)->Int{n*2};
-                  <Rows labels={labels} row={fn(label,depth){ let n = double(depth); <li>{label}</li> }}/>
+                  <Rows labels={labels} row={render fn(label,depth){ let n = double(depth); <li>{label}</li> }}/>
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   labels: Array[String],
-                  row: fn(String, Int) -> Html,
+                  row: render fn(String, Int) -> Html,
                 ) -> Html {
                   let double = fn(n: Int) -> Int {
                     n * 2
                   };
                   <Rows
                     labels={labels}
-                    row={fn(label, depth) {
+                    row={render fn(label, depth) {
                       let n = double(depth);
                       <li>
                         {label}
@@ -1759,20 +1759,20 @@ mod tests {
     fn spread_call_argument() {
         check(
             indoc! {r#"
-                fn Button(kind: String, ...rest) -> Html {
+                render fn Button(kind: String, ...rest) -> Html {
                   <button class={kind} ...rest>{kind}</button>
                 }
 
-                fn Primary(...rest) -> Html {
+                render fn Primary(...rest) -> Html {
                   Button(kind: "primary", ...rest)
                 }
 
-                fn Wide(...rest) -> Html {
+                render fn Wide(...rest) -> Html {
                   Button(...rest, kind: "a very long kind that does not fit", "aria-label": "Wide")
                 }
             "#},
             expect![[r#"
-                fn Button(
+                render fn Button(
                   kind: String,
                   ...rest,
                 ) -> Html {
@@ -1781,11 +1781,11 @@ mod tests {
                   </button>
                 }
 
-                fn Primary(...rest) -> Html {
+                render fn Primary(...rest) -> Html {
                   Button(kind: "primary", ...rest)
                 }
 
-                fn Wide(...rest) -> Html {
+                render fn Wide(...rest) -> Html {
                   Button(
                     ...rest,
                     kind: "a very long kind that does not fit",
@@ -1800,7 +1800,7 @@ mod tests {
     fn quoted_call_argument_names() {
         check(
             indoc! {r#"
-                fn Button(kind: String, ...rest) -> Html {
+                render fn Button(kind: String, ...rest) -> Html {
                   <button class={kind} ...rest>{kind}</button>
                 }
 
@@ -1811,7 +1811,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Button(
+                render fn Button(
                   kind: String,
                   ...rest,
                 ) -> Html {
@@ -1863,14 +1863,14 @@ mod tests {
     fn pub_function() {
         check(
             indoc! {"
-                pub fn Button(label: String) -> Html {
+                pub render fn Button(label: String) -> Html {
                   <button>{label}</button>
                 }
 
                 pub fn label(x: Int) -> Int { x + 10 }
             "},
             expect![[r#"
-                pub fn Button(label: String) -> Html {
+                pub render fn Button(label: String) -> Html {
                   <button>
                     {label}
                   </button>
@@ -2029,7 +2029,7 @@ mod tests {
             indoc! {"
                 pub record A { x: Int }
                 record B { y: Int }
-                pub fn C() -> Html {<p>hi</p>}
+                pub render fn C() -> Html {<p>hi</p>}
             "},
             expect![[r#"
                 pub record A {
@@ -2040,7 +2040,7 @@ mod tests {
                   y: Int,
                 }
 
-                pub fn C() -> Html {
+                pub render fn C() -> Html {
                   <p>
                     hi
                   </p>
@@ -2162,12 +2162,12 @@ mod tests {
     fn function_declaration() {
         check(
             indoc! {"
-                fn Main(name: String, count: Int) -> Html {
+                render fn Main(name: String, count: Int) -> Html {
                   <div>{name}</div>
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   name: String,
                   count: Int,
                 ) -> Html {
@@ -2183,10 +2183,10 @@ mod tests {
     fn function_declaration_with_many_parameters() {
         check(
             indoc! {"
-                fn Main(first_name: String, last_name: String, email: String, age: Int, active: Bool, role: String) -> Html {<></>}
+                render fn Main(first_name: String, last_name: String, email: String, age: Int, active: Bool, role: String) -> Html {<></>}
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   first_name: String,
                   last_name: String,
                   email: String,
@@ -2207,7 +2207,7 @@ mod tests {
                 mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
                   press(); press()
                 }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let reset = mut fn() { set_count(0) };
                   <button on:click={mut fn() { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
@@ -2221,7 +2221,7 @@ mod tests {
                   press()
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let reset = mut fn() {
                     set_count(0)
@@ -2241,7 +2241,7 @@ mod tests {
     fn let_pairs() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let (count,set_count)=state!(0);
                   // the label
                   let ( label , set_label ) = state!("none");
@@ -2249,7 +2249,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   // the label
                   let (label, set_label) = state!("none");
@@ -2267,7 +2267,7 @@ mod tests {
     fn let_patterns() {
         check(
             indoc! {r#"
-                fn Main(user: User) -> Html {
+                render fn Main(user: User) -> Html {
                   let ( count , _ ) = state!(0);
                   // the parts
                   let (User{name:n,age:_},(a,b)):Tuple[User,Tuple[Int,Int]]=(user,(1,2));
@@ -2275,7 +2275,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main(user: User) -> Html {
+                render fn Main(user: User) -> Html {
                   let (count, _) = state!(0);
                   // the parts
                   let (User {
@@ -2327,13 +2327,13 @@ mod tests {
     fn let_in_function_body() {
         check(
             indoc! {r#"
-                fn Greeting(first: String, last: String) -> Html {
+                render fn Greeting(first: String, last: String) -> Html {
                   let name = first + " " + last; let greeting: String = "Hello " + name;
                   <h1>{greeting}</h1>
                 }
             "#},
             expect![[r#"
-                fn Greeting(
+                render fn Greeting(
                   first: String,
                   last: String,
                 ) -> Html {
@@ -2373,12 +2373,12 @@ mod tests {
     fn let_in_interpolation_and_attribute() {
         check(
             indoc! {r#"
-                fn Main(a: Int) -> Html {
+                render fn Main(a: Int) -> Html {
                   <div class={ let base = "btn"; base }>{ let b = a + 1; b }</div>
                 }
             "#},
             expect![[r#"
-                fn Main(a: Int) -> Html {
+                render fn Main(a: Int) -> Html {
                   <div class={
                     let base = "btn";
                     base
@@ -2397,7 +2397,7 @@ mod tests {
     fn let_as_match_subject() {
         check(
             indoc! {r#"
-                fn Main(a: Int) -> Html {
+                render fn Main(a: Int) -> Html {
                   match { let n = a; n == 1 } {
                     true => {
                       match { let m = a; m == 1 } {
@@ -2410,7 +2410,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main(a: Int) -> Html {
+                render fn Main(a: Int) -> Html {
                   match {
                     let n = a;
                     n == 1
@@ -2523,7 +2523,7 @@ mod tests {
         check(
             indoc! {r#"
                 enum Color { Red, Green, Blue }
-                fn Main(color: Color) -> Html {
+                render fn Main(color: Color) -> Html {
                   <div class={match color { Color::Red => "red", Color::Green => "green", Color::Blue => "blue" }}></div>
                 }
             "#},
@@ -2534,7 +2534,7 @@ mod tests {
                   Blue,
                 }
 
-                fn Main(color: Color) -> Html {
+                render fn Main(color: Color) -> Html {
                   <div class={
                     match color {
                       Color::Red => "red",
@@ -2554,7 +2554,7 @@ mod tests {
         check(
             indoc! {r#"
                 enum Color { Red }
-                fn Main(color: Color) -> Html {
+                render fn Main(color: Color) -> Html {
                   <div class={match color { Color::Red{} => "red" }}></div>
                 }
             "#},
@@ -2563,7 +2563,7 @@ mod tests {
                   Red,
                 }
 
-                fn Main(color: Color) -> Html {
+                render fn Main(color: Color) -> Html {
                   <div class={match color {Color::Red => "red"}}>
                   </div>
                 }
@@ -2576,7 +2576,7 @@ mod tests {
         check(
             indoc! {r#"
                 enum Outcome { Success {value: String}, Failure {message: String} }
-                fn Main(result: Outcome) -> Html {
+                render fn Main(result: Outcome) -> Html {
                   match result {
                     Outcome::Success {value} => <>{value}</>,
                     Outcome::Failure {message} => <>{message}</>,
@@ -2593,7 +2593,7 @@ mod tests {
                   },
                 }
 
-                fn Main(result: Outcome) -> Html {
+                render fn Main(result: Outcome) -> Html {
                   match result {
                     Outcome::Success {value} => {
                       <>
@@ -2616,7 +2616,7 @@ mod tests {
         check(
             indoc! {r#"
                 enum Event { Click {x: Int, y: Int} }
-                fn Main(event: Event) -> Html {
+                render fn Main(event: Event) -> Html {
                   <div>{match event { Event::Click {x, y: b} => x + b }}</div>
                 }
             "#},
@@ -2628,7 +2628,7 @@ mod tests {
                   },
                 }
 
-                fn Main(event: Event) -> Html {
+                render fn Main(event: Event) -> Html {
                   <div>
                     {match event {Event::Click {x, y: b} => x + b}}
                   </div>
@@ -2642,7 +2642,7 @@ mod tests {
         check(
             indoc! {r#"
                 enum Outcome { Success {value: String} }
-                fn Main(result: Outcome) -> Html {
+                render fn Main(result: Outcome) -> Html {
                   match result {
                     Outcome::Success {value: value} => <>{value}</>,
                   }
@@ -2655,7 +2655,7 @@ mod tests {
                   },
                 }
 
-                fn Main(result: Outcome) -> Html {
+                render fn Main(result: Outcome) -> Html {
                   match result {Outcome::Success {value} => <>{value}</>}
                 }
             "#]],
@@ -2675,7 +2675,7 @@ mod tests {
                     popover_trigger: Boolean,
                   }
                 }
-                fn Main(event: Event) -> Html {
+                render fn Main(event: Event) -> Html {
                   match event {
                     Event::Button {type, name, value, dialog_trigger, popover_trigger} => <></>,
                   }
@@ -2692,7 +2692,7 @@ mod tests {
                   },
                 }
 
-                fn Main(event: Event) -> Html {
+                render fn Main(event: Event) -> Html {
                   match event {
                     Event::Button {
                       type,
@@ -2715,14 +2715,14 @@ mod tests {
         check(
             indoc! {r#"
                 enum Foo { Bar{} }
-                fn Main() -> Html {<></>}
+                render fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 enum Foo {
                   Bar,
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <></>
                 }
             "#]],
@@ -2733,10 +2733,10 @@ mod tests {
     fn function_declaration_with_text_child() {
         check(
             indoc! {"
-                fn Main() -> Html {hello}
+                render fn Main() -> Html {hello}
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   hello
                 }
             "#]],
@@ -2748,7 +2748,7 @@ mod tests {
         check(
             indoc! {r#"
                 record Character { name: String }
-                fn Main(character: Character) -> Html {
+                render fn Main(character: Character) -> Html {
                   <h1 class="text-2xl font-bold">{character.name}</h1>
                 }
             "#},
@@ -2757,7 +2757,7 @@ mod tests {
                   name: String,
                 }
 
-                fn Main(character: Character) -> Html {
+                render fn Main(character: Character) -> Html {
                   <h1 class="text-2xl font-bold">
                     {character.name}
                   </h1>
@@ -2770,12 +2770,12 @@ mod tests {
     fn html_with_single_class_expression() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div class={"p-2"}></div>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div class={"p-2"}>
                   </div>
                 }
@@ -2787,7 +2787,7 @@ mod tests {
     fn match_subject_with_equality() {
         check(
             indoc! {"
-                fn Main(a: String, b: String) -> Html {
+                render fn Main(a: String, b: String) -> Html {
                   match a == b {
                     true => <div>equal</div>,
                     false => <></>,
@@ -2795,7 +2795,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   a: String,
                   b: String,
                 ) -> Html {
@@ -2809,7 +2809,7 @@ mod tests {
     fn match_subject_with_logical_and() {
         check(
             indoc! {"
-                fn Main(a: Bool, b: Bool) -> Html {
+                render fn Main(a: Bool, b: Bool) -> Html {
                   match a && b {
                     true => <div>both true</div>,
                     false => <></>,
@@ -2817,7 +2817,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   a: Bool,
                   b: Bool,
                 ) -> Html {
@@ -2840,7 +2840,7 @@ mod tests {
     fn match_subject_with_nested_logical_operators() {
         check(
             indoc! {"
-                fn Main(a: Bool, b: Bool, c: Bool) -> Html {
+                render fn Main(a: Bool, b: Bool, c: Bool) -> Html {
                   match a && b || c {
                     true => <div>complex</div>,
                     false => <></>,
@@ -2848,7 +2848,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   a: Bool,
                   b: Bool,
                   c: Bool,
@@ -2872,7 +2872,7 @@ mod tests {
     fn match_subject_with_negation() {
         check(
             indoc! {"
-                fn Main(a: Bool) -> Html {
+                render fn Main(a: Bool) -> Html {
                   match !a {
                     true => <div>not a</div>,
                     false => <></>,
@@ -2880,7 +2880,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(a: Bool) -> Html {
+                render fn Main(a: Bool) -> Html {
                   match !a {true => <div>not a</div>, false => <></>}
                 }
             "#]],
@@ -2891,7 +2891,7 @@ mod tests {
     fn match_subject_with_negated_equality() {
         check(
             indoc! {"
-                fn Main(a: String, b: String) -> Html {
+                render fn Main(a: String, b: String) -> Html {
                   match !(a == b) {
                     true => <div>not equal</div>,
                     false => <></>,
@@ -2899,7 +2899,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   a: String,
                   b: String,
                 ) -> Html {
@@ -2922,7 +2922,7 @@ mod tests {
     fn whitespace_removal_multiline_text() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     hello
                     world
@@ -2930,7 +2930,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     hello
                     world
@@ -2944,14 +2944,14 @@ mod tests {
     fn whitespace_removal_nested_html() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     content
                   </div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     content
                   </div>
@@ -2964,14 +2964,14 @@ mod tests {
     fn splits_two_text_expressions_onto_their_own_lines() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let hello = "Hello";
                   let world = "World";
                   <>{hello} {world}</>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let hello = "Hello";
                   let world = "World";
                   <>
@@ -2988,14 +2988,14 @@ mod tests {
     fn adds_a_space_between_a_text_expression_and_a_tag_on_the_same_line() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let hello = "Hello";
                   let world = "World";
                   <>{hello} <b>{world}</b></>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let hello = "Hello";
                   let world = "World";
                   <>
@@ -3014,12 +3014,12 @@ mod tests {
     fn adds_a_space_between_two_tags_on_same_line() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <><i>i</i> <b>b</b></>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     <i>
                       i
@@ -3038,12 +3038,12 @@ mod tests {
     fn adds_a_space_expression_between_text_and_tag_on_single_line() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>hello <b>world</b></>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     hello
                     {" "}
@@ -3060,12 +3060,12 @@ mod tests {
     fn keeps_a_run_of_spaces_beside_a_tag() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>a  <b>x</b></>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     a
                     {"  "}
@@ -3082,12 +3082,12 @@ mod tests {
     fn keeps_whitespace_on_the_side_that_has_no_linebreak() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <><b>x</b>  a {"y"}</>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     <b>
                       x
@@ -3106,7 +3106,7 @@ mod tests {
     fn whitespace_removal_empty_lines() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
 
                     hello
@@ -3115,7 +3115,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     hello
                   </>
@@ -3128,13 +3128,13 @@ mod tests {
     fn whitespace_between_script_tags_is_stripped() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <script src="/app.js">
                         </script>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <script src="/app.js"></script>
                 }
             "#]],
@@ -3145,7 +3145,7 @@ mod tests {
     fn nested_functions_with_record_attributes() {
         check(
             indoc! {r#"
-                fn IconsPage() -> Html {
+                render fn IconsPage() -> Html {
                   <div class="flex">
                     <div class="border-r max-w-80 h-screen">
                       <Sidebar />
@@ -3157,7 +3157,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn IconsPage() -> Html {
+                render fn IconsPage() -> Html {
                   <div class="flex">
                     <div class="border-r max-w-80 h-screen">
                       <Sidebar/>
@@ -3182,7 +3182,7 @@ mod tests {
             indoc! {r#"
                 import hop::ui::lucide::ChevronDown
 
-                fn NativeSelect() -> Html {
+                render fn NativeSelect() -> Html {
                   <ChevronDown
                     class={"text-muted-foreground"}
                   />
@@ -3191,7 +3191,7 @@ mod tests {
             expect![[r#"
                 import hop::ui::lucide::ChevronDown
 
-                fn NativeSelect() -> Html {
+                render fn NativeSelect() -> Html {
                   <ChevronDown class={"text-muted-foreground"}/>
                 }
             "#]],
@@ -3203,7 +3203,7 @@ mod tests {
         check(
             indoc! {r#"
                 record Product { id: String }
-                fn IconShowPage(product: Product) -> Html {
+                render fn IconShowPage(product: Product) -> Html {
                   <Button href={"/download/" + product.id}>
                     hello
                   </Button>
@@ -3214,7 +3214,7 @@ mod tests {
                   id: String,
                 }
 
-                fn IconShowPage(product: Product) -> Html {
+                render fn IconShowPage(product: Product) -> Html {
                   <Button href={"/download/" + product.id}>
                     hello
                   </Button>
@@ -3227,12 +3227,12 @@ mod tests {
     fn function_with_optional_string_parameter() {
         check(
             indoc! {r#"
-                fn Greeting(name?: String = "World") -> Html {
+                render fn Greeting(name?: String = "World") -> Html {
                   <>Hello, {name}!</>
                 }
             "#},
             expect![[r#"
-                fn Greeting(name?: String = "World") -> Html {
+                render fn Greeting(name?: String = "World") -> Html {
                   <>
                     Hello,
                     {" "}
@@ -3248,14 +3248,14 @@ mod tests {
     fn function_with_optional_int_parameter() {
         check(
             indoc! {"
-                fn Counter(count?: Int = 0) -> Html {
+                render fn Counter(count?: Int = 0) -> Html {
                   <>
                     {count}
                   </>
                 }
             "},
             expect![[r#"
-                fn Counter(count?: Int = 0) -> Html {
+                render fn Counter(count?: Int = 0) -> Html {
                   <>
                     {count}
                   </>
@@ -3268,10 +3268,10 @@ mod tests {
     fn function_with_optional_bool_parameter() {
         check(
             indoc! {"
-                fn Toggle(enabled?: Bool = true) -> Html {<></>}
+                render fn Toggle(enabled?: Bool = true) -> Html {<></>}
             "},
             expect![[r#"
-                fn Toggle(enabled?: Bool = true) -> Html {
+                render fn Toggle(enabled?: Bool = true) -> Html {
                   <></>
                 }
             "#]],
@@ -3282,14 +3282,14 @@ mod tests {
     fn function_with_mixed_required_and_optional_parameters() {
         check(
             indoc! {r#"
-                fn UserCard(name: String, role?: String = "user", active?: Bool = true) -> Html {
+                render fn UserCard(name: String, role?: String = "user", active?: Bool = true) -> Html {
                   <>
                     {name}
                   </>
                 }
             "#},
             expect![[r#"
-                fn UserCard(
+                render fn UserCard(
                   name: String,
                   role?: String = "user",
                   active?: Bool = true,
@@ -3306,10 +3306,10 @@ mod tests {
     fn function_with_empty_tuple_parameter() {
         check(
             indoc! {r#"
-                fn Row(nothing: Tuple[  ], rows: Array[Tuple[]]) -> Html {<></>}
+                render fn Row(nothing: Tuple[  ], rows: Array[Tuple[]]) -> Html {<></>}
             "#},
             expect![[r#"
-                fn Row(
+                render fn Row(
                   nothing: Tuple[],
                   rows: Array[Tuple[]],
                 ) -> Html {
@@ -3323,10 +3323,10 @@ mod tests {
     fn function_with_tuple_parameter() {
         check(
             indoc! {r#"
-                fn Row(cell:   Tuple[ Int ,Array[String] ]) -> Html {<></>}
+                render fn Row(cell:   Tuple[ Int ,Array[String] ]) -> Html {<></>}
             "#},
             expect![[r#"
-                fn Row(cell: Tuple[Int, Array[String]]) -> Html {
+                render fn Row(cell: Tuple[Int, Array[String]]) -> Html {
                   <></>
                 }
             "#]],
@@ -3337,10 +3337,10 @@ mod tests {
     fn function_with_one_tuple_parameter_drops_the_trailing_comma() {
         check(
             indoc! {r#"
-                fn Row(only: Tuple[ Int , ], also: Tuple[Int]) -> Html {<></>}
+                render fn Row(only: Tuple[ Int , ], also: Tuple[Int]) -> Html {<></>}
             "#},
             expect![[r#"
-                fn Row(
+                render fn Row(
                   only: Tuple[Int],
                   also: Tuple[Int],
                 ) -> Html {
@@ -3354,13 +3354,13 @@ mod tests {
     fn match_with_tuple_pattern() {
         check(
             indoc! {r#"
-                fn Main(pair: Tuple[Bool, String]) -> Html {
+                render fn Main(pair: Tuple[Bool, String]) -> Html {
                   <div class={match pair { ( true ,name ) => name, (false,_) => "none" }}>
                   </div>
                 }
             "#},
             expect![[r#"
-                fn Main(pair: Tuple[Bool, String]) -> Html {
+                render fn Main(pair: Tuple[Bool, String]) -> Html {
                   <div class={
                     match pair {(true, name) => name, (false, _) => "none"}
                   }>
@@ -3374,13 +3374,13 @@ mod tests {
     fn match_with_one_tuple_pattern_keeps_the_trailing_comma() {
         check(
             indoc! {r#"
-                fn Main(single: Tuple[String]) -> Html {
+                render fn Main(single: Tuple[String]) -> Html {
                   <div class={match single { ( name , ) => name }}>
                   </div>
                 }
             "#},
             expect![[r#"
-                fn Main(single: Tuple[String]) -> Html {
+                render fn Main(single: Tuple[String]) -> Html {
                   <div class={match single {(name,) => name}}>
                   </div>
                 }
@@ -3392,13 +3392,13 @@ mod tests {
     fn match_with_parenthesized_pattern_drops_the_parentheses() {
         check(
             indoc! {r#"
-                fn Main(maybe: Option[String]) -> Html {
+                render fn Main(maybe: Option[String]) -> Html {
                   <div class={match maybe { (Some(name)) => name, (None) => "none" }}>
                   </div>
                 }
             "#},
             expect![[r#"
-                fn Main(maybe: Option[String]) -> Html {
+                render fn Main(maybe: Option[String]) -> Html {
                   <div class={
                     match maybe {Some(name) => name, None => "none"}
                   }>
@@ -3412,7 +3412,7 @@ mod tests {
     fn tuple_literals() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let pair = ( 1 ,"two" );
                   let single = ( pair , );
                   let empty = (  );
@@ -3421,7 +3421,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let pair = (1, "two");
                   let single = (pair,);
                   let empty = ();
@@ -3436,13 +3436,13 @@ mod tests {
     fn long_tuple_literal_breaks_over_multiple_lines() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let row = ("a very long string value", "another very long string value", 1234567);
                   <></>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let row = (
                     "a very long string value",
                     "another very long string value",
@@ -3458,10 +3458,10 @@ mod tests {
     fn function_with_optional_tuple_parameter() {
         check(
             indoc! {"
-                fn Point(xy?: Tuple[Int, Int] = (0,0)) -> Html {<></>}
+                render fn Point(xy?: Tuple[Int, Int] = (0,0)) -> Html {<></>}
             "},
             expect![[r#"
-                fn Point(xy?: Tuple[Int, Int] = (0, 0)) -> Html {
+                render fn Point(xy?: Tuple[Int, Int] = (0, 0)) -> Html {
                   <></>
                 }
             "#]],
@@ -3472,10 +3472,10 @@ mod tests {
     fn function_with_optional_array_parameter() {
         check(
             indoc! {r#"
-                fn ItemList(items?: Array[String] = ["one", "two"]) -> Html {<></>}
+                render fn ItemList(items?: Array[String] = ["one", "two"]) -> Html {<></>}
             "#},
             expect![[r#"
-                fn ItemList(
+                render fn ItemList(
                   items?: Array[String] = ["one", "two"],
                 ) -> Html {
                   <></>
@@ -3488,10 +3488,10 @@ mod tests {
     fn function_with_optional_empty_array_parameter() {
         check(
             indoc! {"
-                fn ItemList(items?: Array[String] = []) -> Html {<></>}
+                render fn ItemList(items?: Array[String] = []) -> Html {<></>}
             "},
             expect![[r#"
-                fn ItemList(items?: Array[String] = []) -> Html {
+                render fn ItemList(items?: Array[String] = []) -> Html {
                   <></>
                 }
             "#]],
@@ -3502,10 +3502,10 @@ mod tests {
     fn function_with_optional_empty_fragment_parameter() {
         check(
             indoc! {"
-                fn Card(children?: Html = <></>) -> Html {<></>}
+                render fn Card(children?: Html = <></>) -> Html {<></>}
             "},
             expect![[r#"
-                fn Card(children?: Html = <></>) -> Html {
+                render fn Card(children?: Html = <></>) -> Html {
                   <></>
                 }
             "#]],
@@ -3517,7 +3517,7 @@ mod tests {
         check(
             indoc! {r#"
                 record Config { debug: Bool, timeout: Int }
-                fn Settings(config?: Config = Config {debug: false, timeout: 30}) -> Html {<></>}
+                render fn Settings(config?: Config = Config {debug: false, timeout: 30}) -> Html {<></>}
             "#},
             expect![[r#"
                 record Config {
@@ -3525,7 +3525,7 @@ mod tests {
                   timeout: Int,
                 }
 
-                fn Settings(
+                render fn Settings(
                   config?: Config = Config {debug: false, timeout: 30},
                 ) -> Html {
                   <></>
@@ -3539,7 +3539,7 @@ mod tests {
         check(
             indoc! {"
                 enum Status { Active, Inactive, Pending }
-                fn Badge(status?: Status = Status::Active) -> Html {<></>}
+                render fn Badge(status?: Status = Status::Active) -> Html {<></>}
             "},
             expect![[r#"
                 enum Status {
@@ -3548,7 +3548,7 @@ mod tests {
                   Pending,
                 }
 
-                fn Badge(status?: Status = Status::Active) -> Html {
+                render fn Badge(status?: Status = Status::Active) -> Html {
                   <></>
                 }
             "#]],
@@ -3560,7 +3560,7 @@ mod tests {
         check(
             indoc! {r#"
                 record User { name: String, age: Int }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let user: User = User {name: "Alice", age: 30};
                   <>{user.name}</>
                 }
@@ -3571,7 +3571,7 @@ mod tests {
                   age: Int,
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let user: User = User {name: "Alice", age: 30};
                   <>
                     {user.name}
@@ -3586,7 +3586,7 @@ mod tests {
         check(
             indoc! {r#"
                 record User { name: String, age: Int }
-                fn Main(base: User) -> Html {
+                render fn Main(base: User) -> Html {
                   let user: User = User {...base, name: "Alice"};
                   <>{user.name}</>
                 }
@@ -3597,7 +3597,7 @@ mod tests {
                   age: Int,
                 }
 
-                fn Main(base: User) -> Html {
+                render fn Main(base: User) -> Html {
                   let user: User = User {...base, name: "Alice"};
                   <>
                     {user.name}
@@ -3612,7 +3612,7 @@ mod tests {
         check(
             indoc! {r#"
                 record User { name: String, age: Int }
-                fn Main(base: User) -> Html {
+                render fn Main(base: User) -> Html {
                   let user: User = User {name: "Alice", ...base};
                   <>{user.name}</>
                 }
@@ -3623,7 +3623,7 @@ mod tests {
                   age: Int,
                 }
 
-                fn Main(base: User) -> Html {
+                render fn Main(base: User) -> Html {
                   let user: User = User {...base, name: "Alice"};
                   <>
                     {user.name}
@@ -3638,7 +3638,7 @@ mod tests {
         check(
             indoc! {r#"
                 record User { name: String, age: Int }
-                fn Main(base: User) -> Html {
+                render fn Main(base: User) -> Html {
                   let user: User = User {...base};
                   <>{user.name}</>
                 }
@@ -3649,7 +3649,7 @@ mod tests {
                   age: Int,
                 }
 
-                fn Main(base: User) -> Html {
+                render fn Main(base: User) -> Html {
                   let user: User = User {...base};
                   <>
                     {user.name}
@@ -3664,7 +3664,7 @@ mod tests {
         check(
             indoc! {r#"
                 record User { name: String, age: Int, email: String }
-                fn Main(base: User) -> Html {
+                render fn Main(base: User) -> Html {
                   let user: User = User {...base, name: "Alexandra", email: "alexandra@example.com"};
                   <>{user.name}</>
                 }
@@ -3676,7 +3676,7 @@ mod tests {
                   email: String,
                 }
 
-                fn Main(base: User) -> Html {
+                render fn Main(base: User) -> Html {
                   let user: User = User {
                     ...base,
                     name: "Alexandra",
@@ -3694,13 +3694,13 @@ mod tests {
     fn inferred_let_binding_is_preserved() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let name = "World";
                   <>{name}</>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let name = "World";
                   <>
                     {name}
@@ -3715,7 +3715,7 @@ mod tests {
         check(
             indoc! {"
                 record Empty {}
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let e: Empty = Empty {};
                   <></>
                 }
@@ -3723,7 +3723,7 @@ mod tests {
             expect![[r#"
                 record Empty {}
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let e: Empty = Empty {};
                   <></>
                 }
@@ -3736,7 +3736,7 @@ mod tests {
         check(
             indoc! {r#"
                 record Empty {}
-                fn Main(e: Empty) -> Html {
+                render fn Main(e: Empty) -> Html {
                   <div class={match e { Empty {} => "yes" }}>
                   </div>
                 }
@@ -3744,7 +3744,7 @@ mod tests {
             expect![[r#"
                 record Empty {}
 
-                fn Main(e: Empty) -> Html {
+                render fn Main(e: Empty) -> Html {
                   <div class={match e {Empty {} => "yes"}}>
                   </div>
                 }
@@ -3757,7 +3757,7 @@ mod tests {
         check(
             indoc! {r#"
                 record Point {x: Int, y: Int}
-                fn Main(p: Point) -> Html {
+                render fn Main(p: Point) -> Html {
                   <div class={match p { Point {} => "any" }}>
                   </div>
                 }
@@ -3768,7 +3768,7 @@ mod tests {
                   y: Int,
                 }
 
-                fn Main(p: Point) -> Html {
+                render fn Main(p: Point) -> Html {
                   <div class={match p {Point {} => "any"}}>
                   </div>
                 }
@@ -3781,7 +3781,7 @@ mod tests {
         check(
             indoc! {r#"
                 enum Shape { Circle {radius: Float}, Rect {w: Float, h: Float} }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let s: Shape = Shape::Circle {radius: 5.0};
                   <></>
                 }
@@ -3797,7 +3797,7 @@ mod tests {
                   },
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let s: Shape = Shape::Circle {radius: 5.0};
                   <></>
                 }
@@ -3810,7 +3810,7 @@ mod tests {
         check(
             indoc! {"
                 enum Shape { Circle {radius: Float}, Rect {w: Float, h: Float} }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let s: Shape = Shape::Rect {w: 3.0, h: 4.0};
                   <></>
                 }
@@ -3826,7 +3826,7 @@ mod tests {
                   },
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let s: Shape = Shape::Rect {w: 3.0, h: 4.0};
                   <></>
                 }
@@ -3839,7 +3839,7 @@ mod tests {
         check(
             indoc! {r#"
                 enum PopoverMenuItemElement { Link {href: String}, Button {href: String, name: String, value: String} }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let el: PopoverMenuItemElement = PopoverMenuItemElement::Button {href: "/path/to/some/page", name: "button_name", value: "button_value"};
                   <></>
                 }
@@ -3856,7 +3856,7 @@ mod tests {
                   },
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let el: PopoverMenuItemElement = PopoverMenuItemElement::Button {
                     href: "/path/to/some/page",
                     name: "button_name",
@@ -3873,7 +3873,7 @@ mod tests {
         check(
             indoc! {r#"
                 record Button { href: String, name: String, value: String, dialog_trigger: String }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let btn: Button = Button {href: "/path/to/some/page", name: "button_name", value: "button_value", dialog_trigger: "dialog_trigger_value"};
                   <></>
                 }
@@ -3886,7 +3886,7 @@ mod tests {
                   dialog_trigger: String,
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let btn: Button = Button {
                     href: "/path/to/some/page",
                     name: "button_name",
@@ -3903,13 +3903,13 @@ mod tests {
     fn some_literal_stays_on_one_line_when_short() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let x: Option[String] = Some("short");
                   <></>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let x: Option[String] = Some("short");
                   <></>
                 }
@@ -3921,10 +3921,10 @@ mod tests {
     fn some_literal_inserts_soft_lines_when_long() {
         check(
             indoc! {r#"
-                fn Main(x?: Option[String] = Some("this is a very long string that causes a line break because Some uses soft lines")) -> Html {<></>}
+                render fn Main(x?: Option[String] = Some("this is a very long string that causes a line break because Some uses soft lines")) -> Html {<></>}
             "#},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   x?: Option[String] = Some(
                     "this is a very long string that causes a line break because Some uses soft lines"
                   ),
@@ -3940,7 +3940,7 @@ mod tests {
         check(
             indoc! {r#"
                 record Product { img_src: String }
-                fn ProductImage(product: Product) -> Html {
+                render fn ProductImage(product: Product) -> Html {
                   <img class="rounded-lg" src={product.img_src}/>
                 }
             "#},
@@ -3949,7 +3949,7 @@ mod tests {
                   img_src: String,
                 }
 
-                fn ProductImage(product: Product) -> Html {
+                render fn ProductImage(product: Product) -> Html {
                   <img class="rounded-lg" src={product.img_src}/>
                 }
             "#]],
@@ -3960,12 +3960,12 @@ mod tests {
     fn quoted_attribute_keeps_escape_sequences_as_written() {
         check(
             indoc! {r#"
-                fn Field() -> Html {
+                render fn Field() -> Html {
                   <input title="say \"hi\"" pattern="\\d+"/>
                 }
             "#},
             expect![[r#"
-                fn Field() -> Html {
+                render fn Field() -> Html {
                   <input title="say \"hi\"" pattern="\\d+"/>
                 }
             "#]],
@@ -3976,12 +3976,12 @@ mod tests {
     fn join_macro_expands_spaces_in_string_literals() {
         check(
             indoc! {r#"
-                fn Card() -> Html {
+                render fn Card() -> Html {
                   <div class={join!("foo bar")}></div>
                 }
             "#},
             expect![[r#"
-                fn Card() -> Html {
+                render fn Card() -> Html {
                   <div class={
                     join!(
                       "foo",
@@ -3998,12 +3998,12 @@ mod tests {
     fn join_macro_splits_on_written_spaces_not_escaped_ones() {
         check(
             indoc! {r#"
-                fn Card() -> Html {
+                render fn Card() -> Html {
                   <div class={join!("foo\nbar baz")}></div>
                 }
             "#},
             expect![[r#"
-                fn Card() -> Html {
+                render fn Card() -> Html {
                   <div class={
                     join!(
                       "foo\nbar",
@@ -4036,12 +4036,12 @@ mod tests {
     fn join_macro_expands_mixed_variables_and_literals() {
         check(
             indoc! {r#"
-                fn Card(a: String, b: String) -> Html {
+                render fn Card(a: String, b: String) -> Html {
                   <div class={join!(a, "foo bar", b)}></div>
                 }
             "#},
             expect![[r#"
-                fn Card(
+                render fn Card(
                   a: String,
                   b: String,
                 ) -> Html {
@@ -4063,12 +4063,12 @@ mod tests {
     fn asset_macro_formats_inline() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <img src={asset!("/logo.svg")} />
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <img src={asset!("/logo.svg")}/>
                 }
             "#]],
@@ -4079,14 +4079,14 @@ mod tests {
     fn format_macro_formats_inline() {
         check(
             indoc! {r#"
-                fn Main(name: String, count: Int) -> Html {
+                render fn Main(name: String, count: Int) -> Html {
                   <p>{format!(
                      "a: {}, b: {}", 
                      name,   count)}</p>
                 }
             "#},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   name: String,
                   count: Int,
                 ) -> Html {
@@ -4102,7 +4102,7 @@ mod tests {
     fn should_format_deeply_nested_elements() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <p><p><p><p><p><p><p><p><p><p>
                   <p><p><p><p><p><p><p><p><p><p>
                   <p><p><p><p><p><p><p><p><p><p>
@@ -4117,7 +4117,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <p>
                     <p>
                       <p>
@@ -4230,13 +4230,13 @@ mod tests {
             indoc! {"
                 // External function
                 import functions::Button
-                fn Main() -> Html {<></>}
+                render fn Main() -> Html {<></>}
             "},
             expect![[r#"
                 // External function
                 import functions::Button
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <></>
                 }
             "#]],
@@ -4304,7 +4304,7 @@ mod tests {
         check(
             indoc! {"
                 // Main function
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     hello
                   </>
@@ -4312,7 +4312,7 @@ mod tests {
             "},
             expect![[r#"
                 // Main function
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <>
                     hello
                   </>
@@ -4444,7 +4444,7 @@ mod tests {
                 enum Status { Active, Inactive }
 
                 // Main function
-                fn Main() -> Html {<></>}
+                render fn Main() -> Html {<></>}
             "},
             expect![[r#"
                 // User record
@@ -4459,7 +4459,7 @@ mod tests {
                 }
 
                 // Main function
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <></>
                 }
             "#]],
@@ -4556,7 +4556,7 @@ mod tests {
                 // d
                 }
                 // e
-                fn Main() -> Html {<></>}
+                render fn Main() -> Html {<></>}
             "},
             expect![[r#"
                 // a
@@ -4569,7 +4569,7 @@ mod tests {
                 }
 
                 // e
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <></>
                 }
             "#]],
@@ -4613,7 +4613,7 @@ mod tests {
         check(
             indoc! {r#"
                 enum Orientation { Horizontal, Vertical }
-                fn Main(orientation: Orientation) -> Html {
+                render fn Main(orientation: Orientation) -> Html {
                   <div class={match orientation {
                     // a
                     Orientation::Horizontal => "horizontal",
@@ -4629,7 +4629,7 @@ mod tests {
                   Vertical,
                 }
 
-                fn Main(orientation: Orientation) -> Html {
+                render fn Main(orientation: Orientation) -> Html {
                   <div class={
                     match orientation {
                       // a
@@ -4649,7 +4649,7 @@ mod tests {
     fn comment_before_macro_arg() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div class={join!(
                     // base styles
                     "flex",
@@ -4660,7 +4660,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div class={
                     join!(
                       // base styles
@@ -4680,7 +4680,7 @@ mod tests {
     fn comment_before_macro_arg_with_string_expansion() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div class={join!(
                     // base styles
                     "flex items-center",
@@ -4691,7 +4691,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div class={
                     join!(
                       // base styles
@@ -4713,7 +4713,7 @@ mod tests {
     fn comment_before_function_parameter() {
         check(
             indoc! {r#"
-                fn Button(
+                render fn Button(
                     // The button label
                     label: String,
                     // Whether the button is disabled
@@ -4724,7 +4724,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Button(
+                render fn Button(
                   // The button label
                   label: String,
                   // Whether the button is disabled
@@ -4743,7 +4743,7 @@ mod tests {
     fn trailing_comment_in_function_parameters_single_param() {
         check(
             indoc! {r#"
-                fn X(
+                render fn X(
                   x: String,
                   // ?
                 ) -> Html {
@@ -4751,7 +4751,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn X(x: String) -> Html {
+                render fn X(x: String) -> Html {
                   // ?
                   <>
                     {x}
@@ -4765,12 +4765,12 @@ mod tests {
     fn join_macro_with_multiple_string_literals() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <h1 class={join!("text-4xl", "font-bold", "tracking-tight", "dark:hover:text-blue-300")}>Hello</h1>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <h1 class={
                     join!(
                       "text-4xl",
@@ -4790,12 +4790,12 @@ mod tests {
     fn markup_call_with_single_long_attribute() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <Button class={join!("text-4xl", "font-bold", "tracking-tight", "dark:hover:text-blue-300")}>Click me</Button>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <Button class={
                     join!(
                       "text-4xl",
@@ -4815,12 +4815,12 @@ mod tests {
     fn simple_method_call() {
         check(
             indoc! {"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>{x.foo()}</div>
                 }
             "},
             expect![[r#"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>
                     {x.foo()}
                   </div>
@@ -4833,12 +4833,12 @@ mod tests {
     fn method_call_with_arguments() {
         check(
             indoc! {"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>{x.foo(1,2 , 3)}</div>
                 }
             "},
             expect![[r#"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>
                     {x.foo(1, 2, 3)}
                   </div>
@@ -4851,12 +4851,12 @@ mod tests {
     fn chained_method_calls() {
         check(
             indoc! {"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>{x.foo().bar().baz()}</div>
                 }
             "},
             expect![[r#"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>
                     {x.foo().bar().baz()}
                   </div>
@@ -4869,12 +4869,12 @@ mod tests {
     fn mixed_field_access_and_method_call() {
         check(
             indoc! {"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>{x.field.method()}</div>
                 }
             "},
             expect![[r#"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>
                     {x.field.method()}
                   </div>
@@ -4887,12 +4887,12 @@ mod tests {
     fn method_call_then_field_access() {
         check(
             indoc! {"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>{x.method().field}</div>
                 }
             "},
             expect![[r#"
-                fn Main(x: String) -> Html {
+                render fn Main(x: String) -> Html {
                   <div>
                     {x.method().field}
                   </div>
@@ -4905,13 +4905,13 @@ mod tests {
     fn float_literal() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let x: Float = 5.0;
                   <>{x}</>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let x: Float = 5.0;
                   <>
                     {x}
@@ -4925,7 +4925,7 @@ mod tests {
     fn float_literals_small_values() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let a: Float = 0.000;
                   let b: Float = 0.001;
                   let c: Float = 0.002;
@@ -4933,7 +4933,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let a: Float = 0.000;
                   let b: Float = 0.001;
                   let c: Float = 0.002;
@@ -4949,14 +4949,14 @@ mod tests {
     fn inline_text_with_nested_element() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     foo<p>bar</p>
                   </div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     foo
                     <p>
@@ -4972,12 +4972,12 @@ mod tests {
     fn nested_elements_inline() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div><p>x</p></div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     <p>
                       x
@@ -4992,12 +4992,12 @@ mod tests {
     fn text_around_inline_element() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>hello <b>world</b>!</div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     hello
                     {" "}
@@ -5015,12 +5015,12 @@ mod tests {
     fn text_with_multiple_inline_links() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <p>By clicking continue, you agree to our <a href="/tos">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>.</p>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <p>
                     By clicking continue, you agree to our
                     {" "}
@@ -5044,7 +5044,7 @@ mod tests {
     fn empty_lines_between_text_collapsed() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
 
                   foo
@@ -5055,7 +5055,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     foo
                     bar
@@ -5069,12 +5069,12 @@ mod tests {
     fn text_around_void_element() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div>hello <br/> world</div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     hello
                     {" "}
@@ -5091,7 +5091,7 @@ mod tests {
     fn keeps_the_authored_form_of_svg_elements() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <svg>
                     <path d="M0 0"/>
                     <circle r="1"></circle>
@@ -5099,7 +5099,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <svg>
                     <path d="M0 0"/>
                     <circle r="1">
@@ -5114,7 +5114,7 @@ mod tests {
     fn void_element_on_separate_line() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div>
                         hello
                         <br></br>
@@ -5123,7 +5123,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     hello
                     <br/>
@@ -5138,12 +5138,12 @@ mod tests {
     fn text_around_input_element() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <label>Name: <input type="text"/> (required)</label>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <label>
                     Name:
                     {" "}
@@ -5160,7 +5160,7 @@ mod tests {
     fn input_element_on_separate_line() {
         check(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <label>
                         Name:
                         <input type="text" />
@@ -5169,7 +5169,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <label>
                     Name:
                     <input type="text"/>
@@ -5184,12 +5184,12 @@ mod tests {
     fn text_with_multiple_expressions() {
         check(
             indoc! {"
-                fn Main(rating: String, num_reviews: String) -> Html {
+                render fn Main(rating: String, num_reviews: String) -> Html {
                   <span>{rating} ({num_reviews} reviews)</span>
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   rating: String,
                   num_reviews: String,
                 ) -> Html {
@@ -5210,12 +5210,12 @@ mod tests {
     fn method_call_on_negated_int_preserves_parens() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>{(-42).to_string()}</div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     {(-42).to_string()}
                   </div>
@@ -5228,12 +5228,12 @@ mod tests {
     fn method_call_on_negated_float_preserves_parens() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>{(-3.14).to_string()}</div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     {(-3.14).to_string()}
                   </div>
@@ -5246,12 +5246,12 @@ mod tests {
     fn method_call_on_binary_expr_preserves_parens() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>{(1 + 2).to_string()}</div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     {(1 + 2).to_string()}
                   </div>
@@ -5264,12 +5264,12 @@ mod tests {
     fn field_access_on_negated_int_preserves_parens() {
         check(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>{(-42).foo}</div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div>
                     {(-42).foo}
                   </div>
@@ -5282,12 +5282,12 @@ mod tests {
     fn binary_expr_with_parens_preserves_precedence() {
         check(
             indoc! {"
-                fn Main(x: Int) -> Html {
+                render fn Main(x: Int) -> Html {
                   <div>{(1 + 2) * 3}</div>
                 }
             "},
             expect![[r#"
-                fn Main(x: Int) -> Html {
+                render fn Main(x: Int) -> Html {
                   <div>
                     {(1 + 2) * 3}
                   </div>
@@ -5300,12 +5300,12 @@ mod tests {
     fn binary_expr_keeps_parens_around_right_operand_of_same_precedence() {
         check(
             indoc! {"
-                fn Main(a: Bool, b: Bool, c: Bool) -> Html {
+                render fn Main(a: Bool, b: Bool, c: Bool) -> Html {
                   <div>{1 - (1 - 1)}{1 - (2 + 3)}{2 * (3 * 4)}{a == (b == c)}{a || (b || c)}</div>
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   a: Bool,
                   b: Bool,
                   c: Bool,
@@ -5326,12 +5326,12 @@ mod tests {
     fn binary_expr_drops_redundant_parens_around_left_operand_of_same_precedence() {
         check(
             indoc! {"
-                fn Main(a: Bool, b: Bool, c: Bool) -> Html {
+                render fn Main(a: Bool, b: Bool, c: Bool) -> Html {
                   <div>{(1 - 1) - 1}{(1 + 2) - 3}{1 - 2 * 3}</div>
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   a: Bool,
                   b: Bool,
                   c: Bool,
@@ -5350,12 +5350,12 @@ mod tests {
     fn binary_expr_keeps_parens_around_comparison_operand_of_comparison() {
         check(
             indoc! {"
-                fn Main(a: Bool, b: Bool, c: Int, d: Int) -> Html {
+                render fn Main(a: Bool, b: Bool, c: Int, d: Int) -> Html {
                   <div>{(a == b) == (c < d)}{a != (c <= d)}{(c > d) == a}</div>
                 }
             "},
             expect![[r#"
-                fn Main(
+                render fn Main(
                   a: Bool,
                   b: Bool,
                   c: Int,
@@ -5685,12 +5685,12 @@ mod tests {
     fn spread_attribute_on_html_element_formats_correctly() {
         check(
             indoc! {"
-                fn Foo(...rest) -> Html {
+                render fn Foo(...rest) -> Html {
                   <button ...rest></button>
                 }
             "},
             expect![[r#"
-                fn Foo(...rest) -> Html {
+                render fn Foo(...rest) -> Html {
                   <button ...rest>
                   </button>
                 }
@@ -5702,12 +5702,12 @@ mod tests {
     fn spread_attribute_on_markup_call_formats_correctly() {
         check(
             indoc! {"
-                fn Bar(...rest) -> Html {
+                render fn Bar(...rest) -> Html {
                   <Foo ...rest></Foo>
                 }
             "},
             expect![[r#"
-                fn Bar(...rest) -> Html {
+                render fn Bar(...rest) -> Html {
                   <Foo ...rest>
                   </Foo>
                 }
@@ -5719,12 +5719,12 @@ mod tests {
     fn formats_rest_param_and_spread() {
         check(
             indoc! {"
-                fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest) -> Html {
                   <button ...rest></button>
                 }
             "},
             expect![[r#"
-                fn Foo(
+                render fn Foo(
                   class: String,
                   ...rest,
                 ) -> Html {
@@ -5739,12 +5739,12 @@ mod tests {
     fn formats_only_rest_param() {
         check(
             indoc! {"
-                fn Foo(...rest) -> Html {
+                render fn Foo(...rest) -> Html {
                   <button ...rest></button>
                 }
             "},
             expect![[r#"
-                fn Foo(...rest) -> Html {
+                render fn Foo(...rest) -> Html {
                   <button ...rest>
                   </button>
                 }
@@ -5844,12 +5844,12 @@ mod tests {
     fn markup_as_a_function_body() {
         check(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   <div>hello</div>
                 }
             "},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   <div>
                     hello
                   </div>
@@ -5886,12 +5886,12 @@ mod tests {
     fn markup_as_a_call_argument() {
         check(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(<span>a<b>c</b></span>)
                 }
             "},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(<span>a<b>c</b></span>)
                 }
             "#]],
@@ -5922,12 +5922,12 @@ mod tests {
     fn significant_whitespace_in_flat_markup() {
         check(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(<span>a <b>c</b> d</span>)
                 }
             "},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(<span>a{" "}<b>c</b>{" "}d</span>)
                 }
             "#]],
@@ -5938,12 +5938,12 @@ mod tests {
     fn markup_in_an_interpolation_short() {
         check(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(<span>a{<b>c</b>}d</span>)
                 }
             "},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(<span>a{<b>c</b>}d</span>)
                 }
             "#]],
@@ -5954,12 +5954,12 @@ mod tests {
     fn markup_in_match_arms() {
         check(
             indoc! {"
-                fn badge(on: Bool) -> Html {
+                render fn badge(on: Bool) -> Html {
                   match on {true => <b>yes</b>, false => <i>no</i>}
                 }
             "},
             expect![[r#"
-                fn badge(on: Bool) -> Html {
+                render fn badge(on: Bool) -> Html {
                   match on {true => <b>yes</b>, false => <i>no</i>}
                 }
             "#]],
@@ -5970,12 +5970,12 @@ mod tests {
     fn markup_in_match_arms_long() {
         check(
             indoc! {r#"
-                fn badge(on: Bool) -> Html {
+                render fn badge(on: Bool) -> Html {
                   match on {true => <span class="a-fairly-long-class">yes <b>indeed</b></span>, false => <i>no</i>}
                 }
             "#},
             expect![[r#"
-                fn badge(on: Bool) -> Html {
+                render fn badge(on: Bool) -> Html {
                   match on {
                     true => {
                       <span class="a-fairly-long-class">
@@ -6001,12 +6001,12 @@ mod tests {
     fn markup_as_multiple_call_arguments() {
         check(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   pair(<b>a</b>, <i>c</i>)
                 }
             "},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   pair(<b>a</b>, <i>c</i>)
                 }
             "#]],
@@ -6017,12 +6017,12 @@ mod tests {
     fn markup_as_multiple_call_arguments_long() {
         check(
             indoc! {r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   pair(<span class="a-fairly-long-class">first <b>one</b></span>, <span class="another-long-one">second one</span>)
                 }
             "#},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   pair(
                     <span class="a-fairly-long-class">
                       first
@@ -6044,10 +6044,10 @@ mod tests {
     fn for_expression_over_array() {
         check(
             indoc! {"
-                fn Dots(items: Array[String]) -> Html { for item in items { <span>{item}</span> } }
+                render fn Dots(items: Array[String]) -> Html { for item in items { <span>{item}</span> } }
             "},
             expect![[r#"
-                fn Dots(items: Array[String]) -> Html {
+                render fn Dots(items: Array[String]) -> Html {
                   for item in items {
                     <span>
                       {item}
@@ -6062,14 +6062,14 @@ mod tests {
     fn for_expression_over_range() {
         check(
             indoc! {"
-                fn Dots(n: Int) -> Html {
+                render fn Dots(n: Int) -> Html {
                   for _ in 1..=n {
                     <span>.</span>
                   }
                 }
             "},
             expect![[r#"
-                fn Dots(n: Int) -> Html {
+                render fn Dots(n: Int) -> Html {
                   for _ in 1..=n {
                     <span>
                       .
@@ -6084,7 +6084,7 @@ mod tests {
     fn range_expressions() {
         check(
             indoc! {"
-                fn Dots(n: Int) -> Html {
+                render fn Dots(n: Int) -> Html {
                   let first = 0 .. n+1;
                   let second = ( 1 ..= n ).concat([n]);
                   for _ in first.concat(second) {
@@ -6093,7 +6093,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Dots(n: Int) -> Html {
+                render fn Dots(n: Int) -> Html {
                   let first = 0..n + 1;
                   let second = (1..=n).concat([n]);
                   for _ in first.concat(second) {
@@ -6110,14 +6110,14 @@ mod tests {
     fn for_expression_with_let_statements_in_body() {
         check(
             indoc! {"
-                fn ItemList(items: Array[Item]) -> Html {
+                render fn ItemList(items: Array[Item]) -> Html {
                   <ul>
                     {for item in items { let name = item.name; let title = name; <li>{title}</li> }}
                   </ul>
                 }
             "},
             expect![[r#"
-                fn ItemList(items: Array[Item]) -> Html {
+                render fn ItemList(items: Array[Item]) -> Html {
                   <ul>
                     {for item in items {
                       let name = item.name;
@@ -6136,7 +6136,7 @@ mod tests {
     fn for_expression_in_match_arm() {
         check(
             indoc! {"
-                fn Main(x: Option[Array[String]]) -> Html {
+                render fn Main(x: Option[Array[String]]) -> Html {
                   match x {
                     Some(items) => for item in items { <li>{item}</li> },
                     None => <></>,
@@ -6144,7 +6144,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(x: Option[Array[String]]) -> Html {
+                render fn Main(x: Option[Array[String]]) -> Html {
                   match x {
                     Some(items) => for item in items {
                       <li>
@@ -6164,7 +6164,7 @@ mod tests {
     fn for_expression_with_comments() {
         check(
             indoc! {"
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                   // before
                   for item in items {
                     // inside
@@ -6174,7 +6174,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                   // before
                   for item in items {
                     // inside
@@ -6192,7 +6192,7 @@ mod tests {
     fn should_format_states_clicks_and_keys() {
         check(
             indoc! {r#"
-                fn Counter(ids: Array[Int]) -> Html {
+                render fn Counter(ids: Array[Int]) -> Html {
                   let   (count,set_count)=state!(0);
                   let (on, set_on) = state!(false);
                   <ul on:click={mut fn()->Tuple[]{set_count(count+1);set_on(!on)}}>
@@ -6206,7 +6206,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Counter(ids: Array[Int]) -> Html {
+                render fn Counter(ids: Array[Int]) -> Html {
                   let (count, set_count) = state!(0);
                   let (on, set_on) = state!(false);
                   <ul on:click={mut fn() -> Tuple[] {

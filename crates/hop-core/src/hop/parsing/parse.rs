@@ -943,12 +943,12 @@ mod tests {
     fn accepts_children_round_trip() {
         accept(
             indoc! {"
-                fn Card(children: Html) -> Html {
+                render fn Card(children: Html) -> Html {
                   <div>{children}</div>
                 }
             "},
             expect![[r#"
-                fn Card(children: Html) -> Html {
+                render fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -965,13 +965,13 @@ mod tests {
     fn accepts_let_in_function_body() {
         accept(
             indoc! {"
-                fn Greeting(first: String, last: String) -> Html {
+                render fn Greeting(first: String, last: String) -> Html {
                   let name = first + \" \" + last;
                   <h1>{name}</h1>
                 }
             "},
             expect![[r#"
-                fn Greeting(first: String, last: String) -> Html {
+                render fn Greeting(first: String, last: String) -> Html {
                   let name = add(add(first, " "), last);
                   element(
                     tag: "h1",
@@ -989,12 +989,12 @@ mod tests {
     fn accepts_let_in_interpolation_and_attribute() {
         accept(
             indoc! {"
-                fn Main(a: Int) -> Html {
+                render fn Main(a: Int) -> Html {
                   <div class={ let base = \"btn\"; base }>{ let b = a + 1; b }</div>
                 }
             "},
             expect![[r#"
-                fn Main(a: Int) -> Html {
+                render fn Main(a: Int) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -1019,7 +1019,7 @@ mod tests {
     fn accepts_let_as_match_subject() {
         accept(
             indoc! {"
-                fn Main(a: Int) -> Html {
+                render fn Main(a: Int) -> Html {
                   match { let n = a; n == 1 } {
                     true => {
                       match { let m = a; m == 1 } {
@@ -1032,7 +1032,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(a: Int) -> Html {
+                render fn Main(a: Int) -> Html {
                   match {
                     let n = a;
                     eq(n, 1)
@@ -1076,12 +1076,12 @@ mod tests {
     fn accepts_pub_on_function() {
         accept(
             indoc! {"
-                pub fn Button(label: String) -> Html {
+                pub render fn Button(label: String) -> Html {
                   <button>{label}</button>
                 }
             "},
             expect![[r#"
-                pub fn Button(label: String) -> Html {
+                pub render fn Button(label: String) -> Html {
                   element(
                     tag: "button",
                     attrs: [],
@@ -1126,7 +1126,7 @@ mod tests {
             indoc! {"
                 pub import other::Foo
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <Foo/>
                 }
             "},
@@ -1138,7 +1138,7 @@ mod tests {
                 -- ast --
                 import other::Foo
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   Foo(
                     attrs: [],
                   )
@@ -1165,16 +1165,16 @@ mod tests {
     fn accepts_comment_between_functions() {
         accept(
             indoc! {"
-                fn First() -> Html {<></>}
+                render fn First() -> Html {<></>}
                 // This is a comment
-                fn Second() -> Html {<></>}
+                render fn Second() -> Html {<></>}
             "},
             expect![[r#"
-                fn First() -> Html {
+                render fn First() -> Html {
                   fragment()
                 }
 
-                fn Second() -> Html {
+                render fn Second() -> Html {
                   fragment()
                 }
             "#]],
@@ -1224,12 +1224,12 @@ mod tests {
     fn accepts_keyword_function_syntax() {
         accept(
             indoc! {"
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   <div>hello</div>
                 }
             "},
             expect![[r#"
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1246,12 +1246,12 @@ mod tests {
     fn accepts_keyword_function_with_params() {
         accept(
             indoc! {"
-                fn Foo(name: String, count: Int) -> Html {
+                render fn Foo(name: String, count: Int) -> Html {
                   <div>{name}</div>
                 }
             "},
             expect![[r#"
-                fn Foo(name: String, count: Int) -> Html {
+                render fn Foo(name: String, count: Int) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1268,7 +1268,7 @@ mod tests {
     fn accepts_keyword_function_with_trailing_comment() {
         accept(
             indoc! {r#"
-                fn Button(
+                render fn Button(
                   // The button label
                   label: String,
                   // Whether the button is disabled
@@ -1279,7 +1279,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Button(label: String, disabled?: Bool = false) -> Html {
+                render fn Button(label: String, disabled?: Bool = false) -> Html {
                   fragment(
                     interpolate(label),
                   )
@@ -1298,7 +1298,7 @@ mod tests {
                 record S {
                   s: T,
                 }
-                fn Main(i: Array[S]) -> Html {
+                render fn Main(i: Array[S]) -> Html {
                     <>
                         {for j in i {
                           for k in j.s.t {
@@ -1325,7 +1325,7 @@ mod tests {
                   s: T,
                 }
 
-                fn Main(i: Array[S]) -> Html {
+                render fn Main(i: Array[S]) -> Html {
                   fragment(
                     interpolate(for j in i {
                       for k in j.s.t {
@@ -1352,7 +1352,7 @@ mod tests {
     fn accepts_form_with_inputs() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <form id="form">
                         <input type="text" required/>
                         <button type="submit">Send</button>
@@ -1360,7 +1360,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "form",
                     attrs: [
@@ -1394,12 +1394,12 @@ mod tests {
     fn accepts_fragment_with_several_children() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <><p>one</p><p>two</p></>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     element(
                       tag: "p",
@@ -1425,12 +1425,12 @@ mod tests {
     fn accepts_empty_fragment() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <></>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment()
                 }
             "#]],
@@ -1441,12 +1441,12 @@ mod tests {
     fn accepts_nested_fragments() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <><>one</>two</>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     fragment(
                       text("one"),
@@ -1462,12 +1462,12 @@ mod tests {
     fn accepts_fragment_inside_an_element() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div><>one</></div>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1486,12 +1486,12 @@ mod tests {
     fn accepts_whitespace_in_a_closing_fragment_tag() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <>one</ >
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     text("one"),
                   )
@@ -1504,18 +1504,18 @@ mod tests {
     fn reads_a_fragment_in_raw_text_as_text() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <script><></script>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Inline <script> content is not allowed: move the code to a file and reference it with <script src="...">
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <script><></script>
                   |             ^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "script",
                     attrs: [],
@@ -1532,12 +1532,12 @@ mod tests {
     fn accepts_script_referencing_an_external_file() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <script src="/app.js"></script>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "script",
                     attrs: [
@@ -1554,13 +1554,13 @@ mod tests {
     fn accepts_whitespace_between_script_tags() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <script src="/app.js">
                     </script>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "script",
                     attrs: [
@@ -1577,18 +1577,18 @@ mod tests {
     fn rejects_inline_script_content() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <script>alert(1)</script>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Inline <script> content is not allowed: move the code to a file and reference it with <script src="...">
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <script>alert(1)</script>
                   |             ^^^^^^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "script",
                     attrs: [],
@@ -1605,18 +1605,18 @@ mod tests {
     fn rejects_style_element() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <style>.a { color: red; }</style>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: <style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel="stylesheet"/>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <style>.a { color: red; }</style>
                   |      ^^^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "style",
                     attrs: [],
@@ -1633,7 +1633,7 @@ mod tests {
     fn rejects_base_embed_and_object_elements() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <>
                         <base href=\"/\"/>
                         <embed src=\"/a.pdf\"/>
@@ -1658,7 +1658,7 @@ mod tests {
                 5 |         <object data="/a.pdf"></object>
                   |          ^^^^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment()
                 }
             "#]],
@@ -1669,18 +1669,18 @@ mod tests {
     fn rejects_empty_style_element() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <style></style>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: <style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel="stylesheet"/>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <style></style>
                   |      ^^^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "style",
                     attrs: [],
@@ -1695,18 +1695,18 @@ mod tests {
     fn rejects_self_closing_style_element() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <style />
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: <style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel="stylesheet"/>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <style />
                   |      ^^^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "style",
                     attrs: [],
@@ -1721,7 +1721,7 @@ mod tests {
     fn rejects_when_tags_are_not_closed() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div>
                     <p>
                 }
@@ -1729,7 +1729,7 @@ mod tests {
             expect![[r#"
                 -- errors --
                 error: Unclosed <div>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div>
                   |      ^^^
 
@@ -1738,7 +1738,7 @@ mod tests {
                 3 |     <p>
                   |      ^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1765,7 +1765,7 @@ mod tests {
                 }
                 enum Color { Red, Green }
                 fn double(x: Int) -> Int { x }
-                fn Card(title: String) -> Html {
+                render fn Card(title: String) -> Html {
                   <div>{title}</div>
                 }
                 page Home() {
@@ -1794,7 +1794,7 @@ mod tests {
                   x
                 }
 
-                fn Card(title: String) -> Html {
+                render fn Card(title: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1821,21 +1821,21 @@ mod tests {
     fn recovers_after_broken_expression_inside_a_body() {
         reject(
             indoc! {"
-                fn First() -> Html {
+                render fn First() -> Html {
                   <div>{1 +}</div>
                 }
-                fn Second() -> Html {
+                render fn Second() -> Html {
                   <></>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unexpected token '}'
-                1 | fn First() -> Html {
+                1 | render fn First() -> Html {
                 2 |   <div>{1 +}</div>
                   |            ^
                 -- ast --
-                fn First() -> Html {
+                render fn First() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1843,7 +1843,7 @@ mod tests {
                   )
                 }
 
-                fn Second() -> Html {
+                render fn Second() -> Html {
                   fragment()
                 }
             "#]],
@@ -1855,18 +1855,18 @@ mod tests {
         reject(
             indoc! {"
                 fn broken(x: Int
-                fn Whole() -> Html {
+                render fn Whole() -> Html {
                   <></>
                 }
             "},
             expect![[r#"
                 -- errors --
-                error: Expected token ')' but got 'fn'
+                error: Expected token ')' but got 'render'
                 1 | fn broken(x: Int
-                2 | fn Whole() -> Html {
-                  | ^^
+                2 | render fn Whole() -> Html {
+                  | ^^^^^^
                 -- ast --
-                fn Whole() -> Html {
+                render fn Whole() -> Html {
                   fragment()
                 }
             "#]],
@@ -1877,18 +1877,18 @@ mod tests {
     fn rejects_when_a_closing_tag_closes_an_outer_tag() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div><span></div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unclosed <span>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div><span></div>
                   |           ^^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1909,28 +1909,28 @@ mod tests {
     fn rejects_when_a_closing_tag_closes_past_several_open_tags() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div><span><><b></div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unclosed <span>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div><span><><b></div>
                   |           ^^^^
 
                 error: Unclosed <>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div><span><><b></div>
                   |                ^^
 
                 error: Unclosed <b>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div><span><><b></div>
                   |                   ^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1959,23 +1959,23 @@ mod tests {
     fn rejects_closing_tag_for_a_tag_that_was_never_opened() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div></p></></div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unmatched </p>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div></p></></div>
                   |          ^^^^
 
                 error: Unmatched </>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div></p></></div>
                   |              ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1990,14 +1990,14 @@ mod tests {
     fn rejects_closing_tag_once_the_tag_it_names_is_already_closed() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div></div></div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unexpected token '/'
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div></div></div>
                   |                 ^
                 -- ast --
@@ -2009,14 +2009,14 @@ mod tests {
     fn rejects_an_empty_body() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Function 'Main' has an empty body: a function body must be a single expression
-                1 | fn Main() -> Html {
-                  |    ^^^^
+                1 | render fn Main() -> Html {
+                  |           ^^^^
                 -- ast --
             "#]],
         );
@@ -2026,7 +2026,7 @@ mod tests {
     fn rejects_several_roots_in_a_function_body() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <p>one</p>
                     <p>two</p>
                 }
@@ -2099,12 +2099,12 @@ mod tests {
     fn accepts_text_beside_an_expression_inside_a_fragment() {
         accept(
             indoc! {"
-                fn Greeting(name: String) -> Html {
+                render fn Greeting(name: String) -> Html {
                     <>Hello, {name}!</>
                 }
             "},
             expect![[r#"
-                fn Greeting(name: String) -> Html {
+                render fn Greeting(name: String) -> Html {
                   fragment(
                     text("Hello, "),
                     interpolate(name),
@@ -2119,18 +2119,18 @@ mod tests {
     fn rejects_when_a_fragment_is_not_closed() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <>one
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unclosed <>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <>one
                   |     ^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     text("one"),
                   )
@@ -2143,18 +2143,18 @@ mod tests {
     fn rejects_closing_fragment_for_a_fragment_that_was_never_opened() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div></></div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unmatched </>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <div></></div>
                   |          ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2169,18 +2169,18 @@ mod tests {
     fn rejects_when_a_closing_fragment_closes_an_outer_tag() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <><div></>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unclosed <div>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <><div></>
                   |        ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     element(
                       tag: "div",
@@ -2197,14 +2197,14 @@ mod tests {
     fn rejects_left_angle_that_does_not_open_a_fragment() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     < >
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unterminated tag start
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     < >
                   |     ^
                 -- ast --
@@ -2216,7 +2216,7 @@ mod tests {
     fn accepts_void_tags_with_closing_tags() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <>
                         <hr></hr>
                         <br></br>
@@ -2225,7 +2225,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     element(
                       tag: "hr",
@@ -2249,18 +2249,18 @@ mod tests {
     fn rejects_unclosed_void_tag() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <p>one<br>two</p>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unclosed <br>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <p>one<br>two</p>
                   |            ^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -2285,21 +2285,21 @@ mod tests {
         accept(
             indoc! {r#"
                 import bar::Bar
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <>
                         <hr/>
                         <br/>
                         <input/>
                     </>
                 }
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                     <></>
                 }
             "#},
             expect![[r#"
                 import bar::Bar
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     element(
                       tag: "hr",
@@ -2316,7 +2316,7 @@ mod tests {
                   )
                 }
 
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   fragment()
                 }
             "#]],
@@ -2326,14 +2326,14 @@ mod tests {
     #[test]
     fn rejects_unquoted_attribute_value() {
         reject(
-            "fn Main() -> Html {<div class=foo></div>}",
+            "render fn Main() -> Html {<div class=foo></div>}",
             expect![[r#"
                 -- errors --
                 error: Expected quoted attribute value or expression
-                1 | fn Main() -> Html {<div class=foo></div>}
-                  |                         ^^^^^^
+                1 | render fn Main() -> Html {<div class=foo></div>}
+                  |                                ^^^^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -2349,14 +2349,14 @@ mod tests {
     #[test]
     fn rejects_single_quoted_attribute_value() {
         reject(
-            "fn Main() -> Html {<input type='number'/>}",
+            "render fn Main() -> Html {<input type='number'/>}",
             expect![[r#"
                 -- errors --
                 error: Single-quoted attribute values are not supported: use double quotes
-                1 | fn Main() -> Html {<input type='number'/>}
-                  |                                ^^^^^^^^
+                1 | render fn Main() -> Html {<input type='number'/>}
+                  |                                       ^^^^^^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "input",
                     attrs: [],
@@ -2370,12 +2370,12 @@ mod tests {
     fn accepts_escaped_double_quote_in_quoted_attribute_value() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div title="say \"hi\"" class="a\\"></div>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -2392,24 +2392,24 @@ mod tests {
     #[test]
     fn rejects_quoted_attribute_value_closed_by_escaped_double_quote() {
         reject(
-            r#"fn Main() -> Html {<div title="a\"></div>}"#,
+            r#"render fn Main() -> Html {<div title="a\"></div>}"#,
             expect![[r#"
                 -- errors --
                 error: Unmatched '{'
-                1 | fn Main() -> Html {<div title="a\"></div>}
-                  |                   ^
+                1 | render fn Main() -> Html {<div title="a\"></div>}
+                  |                          ^
 
                 error: Unterminated opening tag
-                1 | fn Main() -> Html {<div title="a\"></div>}
-                  |                     ^^^
+                1 | render fn Main() -> Html {<div title="a\"></div>}
+                  |                            ^^^
 
                 error: Unclosed <div>
-                1 | fn Main() -> Html {<div title="a\"></div>}
-                  |                     ^^^
+                1 | render fn Main() -> Html {<div title="a\"></div>}
+                  |                            ^^^
 
                 error: Unmatched "
-                1 | fn Main() -> Html {<div title="a\"></div>}
-                  |                               ^
+                1 | render fn Main() -> Html {<div title="a\"></div>}
+                  |                                      ^
                 -- ast --
             "#]],
         );
@@ -2418,12 +2418,12 @@ mod tests {
     #[test]
     fn rejects_invalid_markup_declaration() {
         reject(
-            "fn Main() -> Html {<!foo>}",
+            "render fn Main() -> Html {<!foo>}",
             expect![[r#"
                 -- errors --
                 error: Invalid markup declaration
-                1 | fn Main() -> Html {<!foo>}
-                  |                    ^^
+                1 | render fn Main() -> Html {<!foo>}
+                  |                           ^^
                 -- ast --
             "#]],
         );
@@ -2432,12 +2432,12 @@ mod tests {
     #[test]
     fn rejects_unterminated_comment() {
         reject(
-            "fn Main() -> Html {<!--",
+            "render fn Main() -> Html {<!--",
             expect![[r#"
                 -- errors --
                 error: Unterminated comment
-                1 | fn Main() -> Html {<!--
-                  |                    ^^^^
+                1 | render fn Main() -> Html {<!--
+                  |                           ^^^^
                 -- ast --
             "#]],
         );
@@ -2446,22 +2446,22 @@ mod tests {
     #[test]
     fn rejects_unterminated_opening_tag() {
         reject(
-            "fn Main() -> Html {<div <div>}",
+            "render fn Main() -> Html {<div <div>}",
             expect![[r#"
                 -- errors --
                 error: Unterminated opening tag
-                1 | fn Main() -> Html {<div <div>}
-                  |                     ^^^
+                1 | render fn Main() -> Html {<div <div>}
+                  |                            ^^^
 
                 error: Unclosed <div>
-                1 | fn Main() -> Html {<div <div>}
-                  |                     ^^^
+                1 | render fn Main() -> Html {<div <div>}
+                  |                            ^^^
 
                 error: Unclosed <div>
-                1 | fn Main() -> Html {<div <div>}
-                  |                          ^^^
+                1 | render fn Main() -> Html {<div <div>}
+                  |                                 ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2481,18 +2481,18 @@ mod tests {
     #[test]
     fn rejects_unterminated_closing_tag() {
         reject(
-            "fn Main() -> Html {<div></div }",
+            "render fn Main() -> Html {<div></div }",
             expect![[r#"
                 -- errors --
                 error: Unclosed <div>
-                1 | fn Main() -> Html {<div></div }
-                  |                     ^^^
+                1 | render fn Main() -> Html {<div></div }
+                  |                            ^^^
 
                 error: Unterminated closing tag
-                1 | fn Main() -> Html {<div></div }
-                  |                           ^^^
+                1 | render fn Main() -> Html {<div></div }
+                  |                                  ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2506,14 +2506,14 @@ mod tests {
     #[test]
     fn rejects_spread_without_a_name() {
         reject(
-            "fn Main() -> Html {<div ...>text</div>}",
+            "render fn Main() -> Html {<div ...>text</div>}",
             expect![[r#"
                 -- errors --
                 error: Missing variable name for spread
-                1 | fn Main() -> Html {<div ...>text</div>}
-                  |                         ^^^
+                1 | render fn Main() -> Html {<div ...>text</div>}
+                  |                                ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2529,12 +2529,12 @@ mod tests {
     #[test]
     fn rejects_unterminated_tag_start() {
         reject(
-            "fn Main() -> Html {< div>}",
+            "render fn Main() -> Html {< div>}",
             expect![[r#"
                 -- errors --
                 error: Unterminated tag start
-                1 | fn Main() -> Html {< div>}
-                  |                    ^
+                1 | render fn Main() -> Html {< div>}
+                  |                           ^
                 -- ast --
             "#]],
         );
@@ -2544,7 +2544,7 @@ mod tests {
     fn rejects_doctype_tags_inside_functions() {
         reject(
             indoc! {"
-                fn Main(foo: String) -> Html {
+                render fn Main(foo: String) -> Html {
                     <!DOCTYPE html>
                     <html>
                         <body>
@@ -2556,7 +2556,7 @@ mod tests {
             expect![[r#"
                 -- errors --
                 error: <!doctype> declarations are not allowed: one is inserted automatically
-                1 | fn Main(foo: String) -> Html {
+                1 | render fn Main(foo: String) -> Html {
                 2 |     <!DOCTYPE html>
                   |     ^^^^^^^^^^^^^^^
                 -- ast --
@@ -2599,7 +2599,7 @@ mod tests {
                   url: String,
                   theme: String,
                 }
-                fn Main(user: User) -> Html {
+                render fn Main(user: User) -> Html {
                     <a href={user.url} class={user.theme}>Link</a>
                 }
             "#},
@@ -2609,7 +2609,7 @@ mod tests {
                   theme: String,
                 }
 
-                fn Main(user: User) -> Html {
+                render fn Main(user: User) -> Html {
                   element(
                     tag: "a",
                     attrs: [
@@ -2652,18 +2652,18 @@ mod tests {
     fn rejects_multiple_expressions_in_attribute() {
         reject(
             indoc! {r#"
-                fn Main(style1: String, style2: String, style3: String) -> Html {
+                render fn Main(style1: String, style2: String, style3: String) -> Html {
                     <div class={style1, style2, style3}>Content</div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Expected token '}' but got ','
-                1 | fn Main(style1: String, style2: String, style3: String) -> Html {
+                1 | render fn Main(style1: String, style2: String, style3: String) -> Html {
                 2 |     <div class={style1, style2, style3}>Content</div>
                   |                       ^
                 -- ast --
-                fn Main(style1: String, style2: String, style3: String) -> Html {
+                render fn Main(style1: String, style2: String, style3: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2682,7 +2682,7 @@ mod tests {
             indoc! {r#"
                 import Foo
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                 	<Foo/>
                 }
             "#},
@@ -2692,7 +2692,7 @@ mod tests {
                 1 | import Foo
                   |        ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   Foo(
                     attrs: [],
                   )
@@ -2705,7 +2705,7 @@ mod tests {
     fn accepts_markup_calls() {
         accept(
             indoc! {"
-                fn Main(p: String) -> Html {
+                render fn Main(p: String) -> Html {
                     <>
                         <Foo/>
                         <Foo/>
@@ -2713,7 +2713,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(p: String) -> Html {
+                render fn Main(p: String) -> Html {
                   fragment(
                     Foo(
                       attrs: [],
@@ -2736,7 +2736,7 @@ mod tests {
                 record Data {
                   user: String,
                 }
-                fn Main(data: Data) -> Html {
+                render fn Main(data: Data) -> Html {
                     <>
                         <Foo a={data}/>
                         <Bar b={data.user}/>
@@ -2752,7 +2752,7 @@ mod tests {
                   user: String,
                 }
 
-                fn Main(data: Data) -> Html {
+                render fn Main(data: Data) -> Html {
                   fragment(
                     Foo(
                       attrs: [
@@ -2774,12 +2774,12 @@ mod tests {
     fn accepts_for_loop() {
         accept(
             indoc! {"
-                fn Main(item: Array[String]) -> Html {
+                render fn Main(item: Array[String]) -> Html {
                     for item in items { <div>Item content</div> }
                 }
             "},
             expect![[r#"
-                fn Main(item: Array[String]) -> Html {
+                render fn Main(item: Array[String]) -> Html {
                   for item in items {
                     element(
                       tag: "div",
@@ -2798,12 +2798,12 @@ mod tests {
     fn accepts_for_loop_with_text_expression() {
         accept(
             indoc! {"
-                fn Main(foo: Array[String]) -> Html {
+                render fn Main(foo: Array[String]) -> Html {
                     for v in foo { <div>{v}</div> }
                 }
             "},
             expect![[r#"
-                fn Main(foo: Array[String]) -> Html {
+                render fn Main(foo: Array[String]) -> Html {
                   for v in foo {
                     element(
                       tag: "div",
@@ -2822,12 +2822,12 @@ mod tests {
     fn accepts_for_loop_with_inclusive_range() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     for i in 0..=5 { <>{i}</> }
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   for i in range_inclusive(0, 5) {
                     fragment(
                       interpolate(i),
@@ -2842,12 +2842,12 @@ mod tests {
     fn accepts_for_loop_with_variable_range_bounds() {
         accept(
             indoc! {"
-                fn Main(start: Int, end: Int) -> Html {
+                render fn Main(start: Int, end: Int) -> Html {
                     for x in start..=end { <>{x}</> }
                 }
             "},
             expect![[r#"
-                fn Main(start: Int, end: Int) -> Html {
+                render fn Main(start: Int, end: Int) -> Html {
                   for x in range_inclusive(start, end) {
                     fragment(
                       interpolate(x),
@@ -2862,12 +2862,12 @@ mod tests {
     fn accepts_for_loop_with_expression_range_bounds() {
         accept(
             indoc! {"
-                fn Main(count: Int) -> Html {
+                render fn Main(count: Int) -> Html {
                     for i in 1..=count + 1 { <>{i}</> }
                 }
             "},
             expect![[r#"
-                fn Main(count: Int) -> Html {
+                render fn Main(count: Int) -> Html {
                   for i in range_inclusive(1, add(count, 1)) {
                     fragment(
                       interpolate(i),
@@ -2882,12 +2882,12 @@ mod tests {
     fn accepts_for_loop_with_underscore_binding() {
         accept(
             indoc! {"
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                     for _ in items { <>item</> }
                 }
             "},
             expect![[r#"
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                   for _ in items {
                     fragment(
                       text("item"),
@@ -2902,12 +2902,12 @@ mod tests {
     fn accepts_for_loop_with_underscore_and_range() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     for _ in 0..=5 { <>item</> }
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   for _ in range_inclusive(0, 5) {
                     fragment(
                       text("item"),
@@ -2922,12 +2922,12 @@ mod tests {
     fn accepts_for_loop_with_underscore_and_variable_range() {
         accept(
             indoc! {"
-                fn Main(start: Int, end: Int) -> Html {
+                render fn Main(start: Int, end: Int) -> Html {
                     for _ in start..=end { <>item</> }
                 }
             "},
             expect![[r#"
-                fn Main(start: Int, end: Int) -> Html {
+                render fn Main(start: Int, end: Int) -> Html {
                   for _ in range_inclusive(start, end) {
                     fragment(
                       text("item"),
@@ -2942,14 +2942,14 @@ mod tests {
     fn accepts_for_expression_as_function_body() {
         accept(
             indoc! {"
-                fn Dots(n: Int) -> Html {
+                render fn Dots(n: Int) -> Html {
                     for _ in 1..=n {
                         <span>.</span>
                     }
                 }
             "},
             expect![[r#"
-                fn Dots(n: Int) -> Html {
+                render fn Dots(n: Int) -> Html {
                   for _ in range_inclusive(1, n) {
                     element(
                       tag: "span",
@@ -2968,7 +2968,7 @@ mod tests {
     fn accepts_for_expression_in_interpolation() {
         accept(
             indoc! {"
-                fn ItemList(items: Array[Item]) -> Html {
+                render fn ItemList(items: Array[Item]) -> Html {
                     <ul>
                         {for item in items {
                             let name = item.name;
@@ -2978,7 +2978,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn ItemList(items: Array[Item]) -> Html {
+                render fn ItemList(items: Array[Item]) -> Html {
                   element(
                     tag: "ul",
                     attrs: [],
@@ -3004,12 +3004,12 @@ mod tests {
     fn accepts_for_expression_in_attribute() {
         accept(
             indoc! {"
-                fn Main(items: Array[Item]) -> Html {
+                render fn Main(items: Array[Item]) -> Html {
                     <Table rows={for item in items { <tr>{item.name}</tr> }}/>
                 }
             "},
             expect![[r#"
-                fn Main(items: Array[Item]) -> Html {
+                render fn Main(items: Array[Item]) -> Html {
                   Table(
                     attrs: [
                       rows: for item in items {
@@ -3032,7 +3032,7 @@ mod tests {
     fn accepts_match_on_bool_with_nested_for_loop() {
         accept(
             indoc! {"
-                fn Main(x: Bool, data: Array[String]) -> Html {
+                render fn Main(x: Bool, data: Array[String]) -> Html {
 	                match x {
 	                  true => for d in data { <>{d}</> },
 	                  false => <></>,
@@ -3040,7 +3040,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main(x: Bool, data: Array[String]) -> Html {
+                render fn Main(x: Bool, data: Array[String]) -> Html {
                   match x {
                     true => for d in data {
                       fragment(
@@ -3058,14 +3058,14 @@ mod tests {
     fn rejects_unknown_html_element() {
         reject(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <dvi>oops</dvi>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Unknown element <dvi>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <dvi>oops</dvi>
                   |      ^^^
                 -- ast --
@@ -3077,14 +3077,14 @@ mod tests {
     fn rejects_mathml_element() {
         reject(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <math></math>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Unknown element <math>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     <math></math>
                   |      ^^^^
                 -- ast --
@@ -3096,12 +3096,12 @@ mod tests {
     fn accepts_custom_hyphenated_element() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <my-widget>hi</my-widget>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "my-widget",
                     attrs: [],
@@ -3118,7 +3118,7 @@ mod tests {
     fn accepts_complex_svg_structure() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <div class="navbar">
                         <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" version="1.1" viewBox="0 0 128 128" class="size-12">
                             <g style="fill: none; stroke: currentcolor; stroke-width: 5px; stroke-linecap: round; stroke-linejoin: round;">
@@ -3134,7 +3134,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -3215,12 +3215,12 @@ mod tests {
     fn accepts_function_parameter_with_string_type() {
         accept(
             indoc! {"
-                fn Main(data: String) -> Html {
+                render fn Main(data: String) -> Html {
                     <div>{data}</div>
                 }
             "},
             expect![[r#"
-                fn Main(data: String) -> Html {
+                render fn Main(data: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3241,7 +3241,7 @@ mod tests {
                   message: String,
                 }
 
-                fn Main(data: Data) -> Html {
+                render fn Main(data: Data) -> Html {
                     <>
                         <h1>Hello World</h1>
                         <p>{data.message}</p>
@@ -3253,7 +3253,7 @@ mod tests {
                   message: String,
                 }
 
-                fn Main(data: Data) -> Html {
+                render fn Main(data: Data) -> Html {
                   fragment(
                     element(
                       tag: "h1",
@@ -3279,12 +3279,12 @@ mod tests {
     fn accepts_function_parameter_with_array_type() {
         accept(
             indoc! {"
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                     for item in items { <div>{item}</div> }
                 }
             "},
             expect![[r#"
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                   for item in items {
                     element(
                       tag: "div",
@@ -3303,12 +3303,12 @@ mod tests {
     fn accepts_function_parameter_with_tuple_type() {
         accept(
             indoc! {"
-                fn Main(pair: Tuple[Int, String]) -> Html {
+                render fn Main(pair: Tuple[Int, String]) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(pair: Tuple[Int, String]) -> Html {
+                render fn Main(pair: Tuple[Int, String]) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3323,12 +3323,12 @@ mod tests {
     fn accepts_nested_tuple_type() {
         accept(
             indoc! {"
-                fn Main(rows: Array[Tuple[Int, Tuple[String, Bool]]]) -> Html {
+                render fn Main(rows: Array[Tuple[Int, Tuple[String, Bool]]]) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(rows: Array[Tuple[Int, Tuple[String, Bool]]]) -> Html {
+                render fn Main(rows: Array[Tuple[Int, Tuple[String, Bool]]]) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3343,12 +3343,12 @@ mod tests {
     fn accepts_one_tuple_type() {
         accept(
             indoc! {"
-                fn Main(only: Tuple[Int], rows: Array[Tuple[String,]]) -> Html {
+                render fn Main(only: Tuple[Int], rows: Array[Tuple[String,]]) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(only: Tuple[Int], rows: Array[Tuple[String]]) -> Html {
+                render fn Main(only: Tuple[Int], rows: Array[Tuple[String]]) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3363,19 +3363,19 @@ mod tests {
     fn rejects_parenthesized_type() {
         reject(
             indoc! {"
-                fn Main(plain: (Int)) -> Html {
+                render fn Main(plain: (Int)) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Expected type name but got '('
-                1 | fn Main(plain: (Int)) -> Html {
-                  |                ^
+                1 | render fn Main(plain: (Int)) -> Html {
+                  |                       ^
 
                 error: Expected token '->' but got ')'
-                1 | fn Main(plain: (Int)) -> Html {
-                  |                     ^
+                1 | render fn Main(plain: (Int)) -> Html {
+                  |                            ^
                 -- ast --
             "#]],
         );
@@ -3385,12 +3385,12 @@ mod tests {
     fn accepts_empty_tuple_type() {
         accept(
             indoc! {"
-                fn Main(nothing: Tuple[], rows: Array[Tuple[]]) -> Html {
+                render fn Main(nothing: Tuple[], rows: Array[Tuple[]]) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(nothing: Tuple[], rows: Array[Tuple[]]) -> Html {
+                render fn Main(nothing: Tuple[], rows: Array[Tuple[]]) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3405,12 +3405,12 @@ mod tests {
     fn accepts_function_types() {
         accept(
             indoc! {"
-                fn Main(row: fn(String, Int) -> Html, none: fn() -> Int, nested: fn(fn(Int) -> Int,) -> Html) -> Html {
+                render fn Main(row: render fn(String, Int) -> Html, none: fn() -> Int, nested: render fn(fn(Int) -> Int,) -> Html) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(row: fn(String, Int) -> Html, none: fn() -> Int, nested: fn(fn(Int) -> Int) -> Html) -> Html {
+                render fn Main(row: render fn(String, Int) -> Html, none: fn() -> Int, nested: render fn(fn(Int) -> Int) -> Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3428,7 +3428,7 @@ mod tests {
                 mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
                   press(); press()
                 }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let reset = mut fn() { set_count(0) };
                   <button on:click={mut fn() { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
@@ -3442,7 +3442,7 @@ mod tests {
                   press()
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let reset = mut fn() {
                     set_count(0)
@@ -3471,14 +3471,14 @@ mod tests {
     fn accepts_let_pairs() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let (label,set_label)=state!(\"none\");
                   <button on:click={mut fn() { set_count(count + 1) }}>{label}</button>
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let (label, set_label) = state!("none");
                   element(
@@ -3576,17 +3576,17 @@ mod tests {
     fn accepts_lambdas() {
         accept(
             indoc! {"
-                fn Main(labels: Array[String]) -> Html {
+                render fn Main(labels: Array[String]) -> Html {
                     let double = fn(n: Int) -> Int { n * 2 };
                     let none = fn() { 1 };
-                    <Rows labels={labels} row={fn(label, depth: Int,) {
+                    <Rows labels={labels} row={render fn(label, depth: Int,) {
                         let n = double(depth);
                         <li>{label}</li>
                     }}/>
                 }
             "},
             expect![[r#"
-                fn Main(labels: Array[String]) -> Html {
+                render fn Main(labels: Array[String]) -> Html {
                   let double = fn(n: Int) -> Int {
                     mul(n, 2)
                   };
@@ -3596,7 +3596,7 @@ mod tests {
                   Rows(
                     attrs: [
                       labels: labels,
-                      row: fn(label, depth: Int) {
+                      row: render fn(label, depth: Int) {
                         let n = double(depth);
                         element(
                           tag: "li",
@@ -3617,25 +3617,25 @@ mod tests {
     fn rejects_a_lambda_without_a_body_and_resumes_at_the_next_declaration() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     f(fn(x: Int), 1)
                 }
-                fn Other() -> Html {
+                render fn Other() -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Expected token '{' but got ','
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |     f(fn(x: Int), 1)
                   |                 ^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   f(1)
                 }
 
-                fn Other() -> Html {
+                render fn Other() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3655,7 +3655,7 @@ mod tests {
                   items: Array[String],
                 }
 
-                fn Main(data: Array[Section]) -> Html {
+                render fn Main(data: Array[Section]) -> Html {
                     for section in data {
                         <>
                             <h1>{section.title}</h1>
@@ -3672,7 +3672,7 @@ mod tests {
                   items: Array[String],
                 }
 
-                fn Main(data: Array[Section]) -> Html {
+                render fn Main(data: Array[Section]) -> Html {
                   for section in data {
                     fragment(
                       element(
@@ -3701,9 +3701,9 @@ mod tests {
     #[test]
     fn accepts_text_with_single_expression() {
         accept(
-            "fn Main() -> Html {<h1>Hello {name}!</h1>}",
+            "render fn Main() -> Html {<h1>Hello {name}!</h1>}",
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "h1",
                     attrs: [],
@@ -3721,9 +3721,9 @@ mod tests {
     #[test]
     fn accepts_text_with_multiple_expressions() {
         accept(
-            "fn Main() -> Html {<p>User {user.name} has {user.count} items</p>}",
+            "render fn Main() -> Html {<p>User {user.name} has {user.count} items</p>}",
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -3743,9 +3743,9 @@ mod tests {
     #[test]
     fn accepts_text_with_expression_at_start() {
         accept(
-            "fn Main() -> Html {<span>{greeting} world!</span>}",
+            "render fn Main() -> Html {<span>{greeting} world!</span>}",
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "span",
                     attrs: [],
@@ -3762,9 +3762,9 @@ mod tests {
     #[test]
     fn accepts_text_with_expression_at_end() {
         accept(
-            "fn Main() -> Html {<div>Price: {price}</div>}",
+            "render fn Main() -> Html {<div>Price: {price}</div>}",
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3781,9 +3781,9 @@ mod tests {
     #[test]
     fn accepts_text_with_only_expression() {
         accept(
-            "fn Main() -> Html {<h2>{title}</h2>}",
+            "render fn Main() -> Html {<h2>{title}</h2>}",
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "h2",
                     attrs: [],
@@ -3799,14 +3799,14 @@ mod tests {
     #[test]
     fn rejects_empty_expression_in_text() {
         reject(
-            "fn Main() -> Html {<div>Empty: {}</div>}",
+            "render fn Main() -> Html {<div>Empty: {}</div>}",
             expect![[r#"
                 -- errors --
                 error: Unexpected token '}'
-                1 | fn Main() -> Html {<div>Empty: {}</div>}
-                  |                                 ^
+                1 | render fn Main() -> Html {<div>Empty: {}</div>}
+                  |                                        ^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3822,9 +3822,9 @@ mod tests {
     #[test]
     fn accepts_complex_expression_in_text() {
         accept(
-            r#"fn Main() -> Html {<p>Status: {user.profile.status == "active"}</p>}"#,
+            r#"render fn Main() -> Html {<p>Status: {user.profile.status == "active"}</p>}"#,
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -3841,9 +3841,9 @@ mod tests {
     #[test]
     fn accepts_adjacent_expressions_in_text() {
         accept(
-            "fn Main() -> Html {<span>{first}{second}</span>}",
+            "render fn Main() -> Html {<span>{first}{second}</span>}",
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "span",
                     attrs: [],
@@ -3860,9 +3860,9 @@ mod tests {
     #[test]
     fn accepts_text_expression_with_string_containing_html() {
         accept(
-            r#"fn Main() -> Html {<div>{"<div></div>"}</div>}"#,
+            r#"render fn Main() -> Html {<div>{"<div></div>"}</div>}"#,
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3880,20 +3880,20 @@ mod tests {
         reject(
             indoc! {"
                 record
-                fn Main() -> Html {
+                render fn Main() -> Html {
                 }
             "},
             expect![[r#"
                 -- errors --
-                error: Expected identifier but got 'fn'
+                error: Expected identifier but got 'render'
                 1 | record
-                2 | fn Main() -> Html {
-                  | ^^
+                2 | render fn Main() -> Html {
+                  | ^^^^^^
 
                 error: Function 'Main' has an empty body: a function body must be a single expression
                 1 | record
-                2 | fn Main() -> Html {
-                  |    ^^^^
+                2 | render fn Main() -> Html {
+                  |           ^^^^
                 -- ast --
             "#]],
         );
@@ -4117,7 +4117,7 @@ mod tests {
         reject(
             indoc! {"
                 foo
-                fn Main() -> Html {
+                render fn Main() -> Html {
                 }
             "},
             expect![[r#"
@@ -4128,8 +4128,8 @@ mod tests {
 
                 error: Function 'Main' has an empty body: a function body must be a single expression
                 1 | foo
-                2 | fn Main() -> Html {
-                  |    ^^^^
+                2 | render fn Main() -> Html {
+                  |           ^^^^
                 -- ast --
             "#]],
         );
@@ -4141,7 +4141,7 @@ mod tests {
             indoc! {r#"
                 enum Color {Red, Green, Blue}
 
-                fn Main(color: Color) -> Html {
+                render fn Main(color: Color) -> Html {
                     <>{match color {Color::Red => "red", Color::Blue => "blue"}}</>
                 }
             "#},
@@ -4152,7 +4152,7 @@ mod tests {
                   Blue,
                 }
 
-                fn Main(color: Color) -> Html {
+                render fn Main(color: Color) -> Html {
                   fragment(
                     interpolate(match color {
                       Color::Red => "red",
@@ -4170,7 +4170,7 @@ mod tests {
             indoc! {r#"
                 enum Color {Red, Green, Blue}
 
-                fn Main(color: Color) -> Html {
+                render fn Main(color: Color) -> Html {
                     <div class={match color {Color::Red => "text-red", Color::Blue => "text-blue"}}></div>
                 }
             "#},
@@ -4181,7 +4181,7 @@ mod tests {
                   Blue,
                 }
 
-                fn Main(color: Color) -> Html {
+                render fn Main(color: Color) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -4203,7 +4203,7 @@ mod tests {
             indoc! {r#"
                 enum Status {Active, Inactive, Pending}
 
-                fn Main(status: Status) -> Html {
+                render fn Main(status: Status) -> Html {
                     <>
                         {match status {
                             Status::Active => "active",
@@ -4220,7 +4220,7 @@ mod tests {
                   Pending,
                 }
 
-                fn Main(status: Status) -> Html {
+                render fn Main(status: Status) -> Html {
                   fragment(
                     interpolate(match status {
                       Status::Active => "active",
@@ -4237,12 +4237,12 @@ mod tests {
     fn accepts_optional_parameter_with_string_fallback() {
         accept(
             indoc! {r#"
-                fn Main(name?: String = "World") -> Html {
+                render fn Main(name?: String = "World") -> Html {
                     <div>{name}</div>
                 }
             "#},
             expect![[r#"
-                fn Main(name?: String = "World") -> Html {
+                render fn Main(name?: String = "World") -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4259,12 +4259,12 @@ mod tests {
     fn accepts_optional_parameter_with_int_fallback() {
         accept(
             indoc! {"
-                fn Main(count?: Int = 42) -> Html {
+                render fn Main(count?: Int = 42) -> Html {
                     <span>{count}</span>
                 }
             "},
             expect![[r#"
-                fn Main(count?: Int = 42) -> Html {
+                render fn Main(count?: Int = 42) -> Html {
                   element(
                     tag: "span",
                     attrs: [],
@@ -4281,12 +4281,12 @@ mod tests {
     fn accepts_optional_parameter_with_bool_fallback() {
         accept(
             indoc! {"
-                fn Main(enabled?: Bool = true) -> Html {
+                render fn Main(enabled?: Bool = true) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(enabled?: Bool = true) -> Html {
+                render fn Main(enabled?: Bool = true) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4301,12 +4301,12 @@ mod tests {
     fn accepts_mixed_required_and_optional_parameters() {
         accept(
             indoc! {r#"
-                fn Main(name: String, role?: String = "user", active?: Bool = true) -> Html {
+                render fn Main(name: String, role?: String = "user", active?: Bool = true) -> Html {
                     <div>{name}</div>
                 }
             "#},
             expect![[r#"
-                fn Main(name: String, role?: String = "user", active?: Bool = true) -> Html {
+                render fn Main(name: String, role?: String = "user", active?: Bool = true) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4323,12 +4323,12 @@ mod tests {
     fn accepts_optional_parameter_with_array_fallback() {
         accept(
             indoc! {r#"
-                fn Main(items?: Array[String] = ["a", "b"]) -> Html {
+                render fn Main(items?: Array[String] = ["a", "b"]) -> Html {
                     for item in items { <>{item}</> }
                 }
             "#},
             expect![[r#"
-                fn Main(items?: Array[String] = ["a", "b"]) -> Html {
+                render fn Main(items?: Array[String] = ["a", "b"]) -> Html {
                   for item in items {
                     fragment(
                       interpolate(item),
@@ -4344,7 +4344,7 @@ mod tests {
         accept(
             indoc! {r#"
                 record Config { debug: Bool, timeout: Int }
-                fn Main(config?: Config = Config {debug: false, timeout: 30}) -> Html {
+                render fn Main(config?: Config = Config {debug: false, timeout: 30}) -> Html {
                     <div></div>
                 }
             "#},
@@ -4354,7 +4354,7 @@ mod tests {
                   timeout: Int,
                 }
 
-                fn Main(config?: Config = Config {debug: false, timeout: 30}) -> Html {
+                render fn Main(config?: Config = Config {debug: false, timeout: 30}) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4370,7 +4370,7 @@ mod tests {
         accept(
             indoc! {"
                 enum Status { Active, Inactive, Pending }
-                fn Main(status?: Status = Status::Active) -> Html {
+                render fn Main(status?: Status = Status::Active) -> Html {
                     <div></div>
                 }
             "},
@@ -4381,7 +4381,7 @@ mod tests {
                   Pending,
                 }
 
-                fn Main(status?: Status = Status::Active) -> Html {
+                render fn Main(status?: Status = Status::Active) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4396,12 +4396,12 @@ mod tests {
     fn accepts_parameter_with_option_type() {
         accept(
             indoc! {"
-                fn Main(name: Option[String]) -> Html {
+                render fn Main(name: Option[String]) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(name: Option[String]) -> Html {
+                render fn Main(name: Option[String]) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4416,12 +4416,12 @@ mod tests {
     fn accepts_optional_parameter_with_none_fallback() {
         accept(
             indoc! {"
-                fn Main(name?: Option[String] = None) -> Html {
+                render fn Main(name?: Option[String] = None) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(name?: Option[String] = None) -> Html {
+                render fn Main(name?: Option[String] = None) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4436,12 +4436,12 @@ mod tests {
     fn accepts_optional_parameter_with_some_fallback() {
         accept(
             indoc! {r#"
-                fn Main(name?: Option[String] = Some("default")) -> Html {
+                render fn Main(name?: Option[String] = Some("default")) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
-                fn Main(name?: Option[String] = Some("default")) -> Html {
+                render fn Main(name?: Option[String] = Some("default")) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4456,12 +4456,12 @@ mod tests {
     fn accepts_optional_parameter_with_int_array_fallback() {
         accept(
             indoc! {"
-                fn Main(offsets?: Array[Int] = [1, 2]) -> Html {
+                render fn Main(offsets?: Array[Int] = [1, 2]) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(offsets?: Array[Int] = [1, 2]) -> Html {
+                render fn Main(offsets?: Array[Int] = [1, 2]) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4476,12 +4476,12 @@ mod tests {
     fn accepts_optional_parameter_with_empty_fragment_fallback() {
         accept(
             indoc! {"
-                fn Main(children?: Html = <></>) -> Html {
+                render fn Main(children?: Html = <></>) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                fn Main(children?: Html = fragment()) -> Html {
+                render fn Main(children?: Html = fragment()) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4496,17 +4496,17 @@ mod tests {
     fn rejects_parameter_with_malformed_fallback_value() {
         reject(
             indoc! {"
-                fn Main(x?: Int = = 1, y: Int) -> Html {
+                render fn Main(x?: Int = = 1, y: Int) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unexpected token '='
-                1 | fn Main(x?: Int = = 1, y: Int) -> Html {
-                  |                   ^
+                1 | render fn Main(x?: Int = = 1, y: Int) -> Html {
+                  |                          ^
                 -- ast --
-                fn Main(y: Int) -> Html {
+                render fn Main(y: Int) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4521,7 +4521,7 @@ mod tests {
     fn accepts_match_expression_with_empty_arm() {
         accept(
             indoc! {r#"
-                fn Main(x: Option[String]) -> Html {
+                render fn Main(x: Option[String]) -> Html {
                     match x {
                         Some(y) => <>found {y}</>,
                         None => <></>,
@@ -4529,7 +4529,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main(x: Option[String]) -> Html {
+                render fn Main(x: Option[String]) -> Html {
                   match x {
                     Some(y) => fragment(
                       text("found "),
@@ -4547,7 +4547,7 @@ mod tests {
         accept(
             indoc! {r#"
                 enum Outcome { Success {value: Int}, Failure {message: String} }
-                fn Main(r: Outcome) -> Html {
+                render fn Main(r: Outcome) -> Html {
                     match r {
                         Outcome::Success{value: v} => <>Success: {v}</>,
                         Outcome::Failure{message: m} => <>Error: {m}</>,
@@ -4560,7 +4560,7 @@ mod tests {
                   Failure {message: String},
                 }
 
-                fn Main(r: Outcome) -> Html {
+                render fn Main(r: Outcome) -> Html {
                   match r {
                     Outcome::Success {value: v} => fragment(
                       text("Success: "),
@@ -4581,7 +4581,7 @@ mod tests {
         accept(
             indoc! {r#"
                 enum Status { Active {name: String}, Inactive }
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     match (Status::Active {name: "test"}) {
                         Status::Active{name: n} => <>{n}</>,
                         Status::Inactive => <>none</>,
@@ -4594,7 +4594,7 @@ mod tests {
                   Inactive,
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   match Status::Active {name: "test"} {
                     Status::Active {name: n} => fragment(
                       interpolate(n),
@@ -4612,14 +4612,14 @@ mod tests {
     fn accepts_nested_let_blocks() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     let a: Int = 1;
                     let b: Int = 2;
                     <div>{a} + {b}</div>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let a: Int = 1;
                   let b: Int = 2;
                   element(
@@ -4640,14 +4640,14 @@ mod tests {
     fn accepts_let_with_multiple_bindings() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     let first: String = "Hello";
                     let second: String = "World";
                     <div>{first} {second}</div>
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let first: String = "Hello";
                   let second: String = "World";
                   element(
@@ -4668,7 +4668,7 @@ mod tests {
     fn accepts_multiple_sibling_let_blocks() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <>
                         {
                             let a: String = "Hello";
@@ -4682,7 +4682,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     interpolate({
                       let a: String = "Hello";
@@ -4706,7 +4706,7 @@ mod tests {
     fn accepts_let_after_html_element() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <>
                         <div>First</div>
                         {
@@ -4717,7 +4717,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     element(
                       tag: "div",
@@ -4747,7 +4747,7 @@ mod tests {
     fn accepts_let_before_html_element() {
         accept(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                     <>
                         {
                             let name: String = "World";
@@ -4758,7 +4758,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   fragment(
                     interpolate({
                       let name: String = "World";
@@ -4856,7 +4856,7 @@ mod tests {
     fn accepts_page_with_markup_call() {
         accept(
             indoc! {"
-                fn Header(title: String) -> Html {
+                render fn Header(title: String) -> Html {
                     <h1>{title}</h1>
                 }
 
@@ -4867,7 +4867,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Header(title: String) -> Html {
+                render fn Header(title: String) -> Html {
                   element(
                     tag: "h1",
                     attrs: [],
@@ -4980,15 +4980,15 @@ mod tests {
     fn rejects_function_with_reserved_name() {
         reject(
             indoc! {"
-                fn Error() -> Html {
+                render fn Error() -> Html {
                     <div>Hello</div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Type name 'Error' is a reserved word
-                1 | fn Error() -> Html {
-                  |    ^^^^^
+                1 | render fn Error() -> Html {
+                  |           ^^^^^
                 -- ast --
             "#]],
         );
@@ -4998,14 +4998,14 @@ mod tests {
     fn rejects_markup_call_with_invalid_character() {
         reject(
             indoc! {"
-                fn Card() -> Html {
+                render fn Card() -> Html {
                     <Foo-Bar />
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Type name contains invalid character: '-'
-                1 | fn Card() -> Html {
+                1 | render fn Card() -> Html {
                 2 |     <Foo-Bar />
                   |      ^^^^^^^
                 -- ast --
@@ -5718,11 +5718,11 @@ mod tests {
     fn accepts_page_with_nested_functions() {
         accept(
             indoc! {"
-                fn Header(title: String) -> Html {
+                render fn Header(title: String) -> Html {
                     <h1>{title}</h1>
                 }
 
-                fn Footer() -> Html {
+                render fn Footer() -> Html {
                     <p>Copyright 2024</p>
                 }
 
@@ -5737,7 +5737,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Header(title: String) -> Html {
+                render fn Header(title: String) -> Html {
                   element(
                     tag: "h1",
                     attrs: [],
@@ -5747,7 +5747,7 @@ mod tests {
                   )
                 }
 
-                fn Footer() -> Html {
+                render fn Footer() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -5790,7 +5790,7 @@ mod tests {
     fn accepts_page_between_functions() {
         accept(
             indoc! {"
-                fn Header() -> Html {
+                render fn Header() -> Html {
                     <h1>Header</h1>
                 }
 
@@ -5800,12 +5800,12 @@ mod tests {
                   }
                 }
 
-                fn Footer() -> Html {
+                render fn Footer() -> Html {
                     <p>Footer</p>
                 }
             "},
             expect![[r#"
-                fn Header() -> Html {
+                render fn Header() -> Html {
                   element(
                     tag: "h1",
                     attrs: [],
@@ -5827,7 +5827,7 @@ mod tests {
                   }
                 }
 
-                fn Footer() -> Html {
+                render fn Footer() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -5962,7 +5962,7 @@ mod tests {
     fn accepts_escape_sequences_in_strings() {
         accept(
             indoc! {r#"
-                fn Test() -> Html {
+                render fn Test() -> Html {
                     <>
                         {"hello\nworld"}
                         {"tab\there"}
@@ -5972,7 +5972,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn Test() -> Html {
+                render fn Test() -> Html {
                   fragment(
                     interpolate("hello\nworld"),
                     interpolate("tab\there"),
@@ -6001,12 +6001,12 @@ mod tests {
     fn accepts_rest_param() {
         accept(
             indoc! {r#"
-                fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest) -> Html {
                   <div ...rest></div>
                 }
             "#},
             expect![[r#"
-                fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6023,17 +6023,17 @@ mod tests {
     fn rejects_rest_param_not_last() {
         reject(
             indoc! {r#"
-                fn Foo(...rest, a: String, b: String) -> Html {
+                render fn Foo(...rest, a: String, b: String) -> Html {
                   <div ...rest></div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Rest parameter must be the last parameter
-                1 | fn Foo(...rest, a: String, b: String) -> Html {
-                  |        ^^^^^^^
+                1 | render fn Foo(...rest, a: String, b: String) -> Html {
+                  |               ^^^^^^^
                 -- ast --
-                fn Foo(a: String, b: String, ...rest) -> Html {
+                render fn Foo(a: String, b: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6050,21 +6050,21 @@ mod tests {
     fn rejects_duplicate_rest_param() {
         reject(
             indoc! {r#"
-                fn Foo(...a, ...b) -> Html {
+                render fn Foo(...a, ...b) -> Html {
                   <div ...a></div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Rest parameter must be the last parameter
-                1 | fn Foo(...a, ...b) -> Html {
-                  |        ^^^^
+                1 | render fn Foo(...a, ...b) -> Html {
+                  |               ^^^^
 
                 error: At most one rest parameter is allowed
-                1 | fn Foo(...a, ...b) -> Html {
-                  |              ^^^^
+                1 | render fn Foo(...a, ...b) -> Html {
+                  |                     ^^^^
                 -- ast --
-                fn Foo(...a) -> Html {
+                render fn Foo(...a) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6081,12 +6081,12 @@ mod tests {
     fn accepts_spread_attribute_on_element() {
         accept(
             indoc! {r#"
-                fn Foo(...rest) -> Html {
+                render fn Foo(...rest) -> Html {
                   <button ...rest></button>
                 }
             "#},
             expect![[r#"
-                fn Foo(...rest) -> Html {
+                render fn Foo(...rest) -> Html {
                   element(
                     tag: "button",
                     attrs: [
@@ -6103,12 +6103,12 @@ mod tests {
     fn accepts_spread_attribute_on_function() {
         accept(
             indoc! {r#"
-                fn Bar(...rest) -> Html {
+                render fn Bar(...rest) -> Html {
                   <Foo ...rest></Foo>
                 }
             "#},
             expect![[r#"
-                fn Bar(...rest) -> Html {
+                render fn Bar(...rest) -> Html {
                   Foo(
                     attrs: [
                       ...rest,
@@ -6124,18 +6124,18 @@ mod tests {
     fn rejects_spread_attribute_with_uppercase_name() {
         reject(
             indoc! {r#"
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   <button ...Bar></button>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Variable name must be lowercase (found uppercase: 'B')
-                1 | fn Foo() -> Html {
+                1 | render fn Foo() -> Html {
                 2 |   <button ...Bar></button>
                   |              ^^^
                 -- ast --
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   element(
                     tag: "button",
                     attrs: [],
@@ -6150,18 +6150,18 @@ mod tests {
     fn rejects_spread_attribute_with_leading_underscore() {
         reject(
             indoc! {r#"
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   <button ..._x></button>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Variable name cannot start with underscore
-                1 | fn Foo() -> Html {
+                1 | render fn Foo() -> Html {
                 2 |   <button ..._x></button>
                   |              ^^
                 -- ast --
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   element(
                     tag: "button",
                     attrs: [],
@@ -6180,7 +6180,7 @@ mod tests {
                   x + 10
                 }
 
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   <div>
                     {for x in 0..=foo(10) {
                       <>{x.to_string()}</>
@@ -6194,7 +6194,7 @@ mod tests {
                   add(x, 10)
                 }
 
-                fn Foo() -> Html {
+                render fn Foo() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6429,12 +6429,12 @@ mod tests {
     fn accepts_rest_param_on_function() {
         accept(
             indoc! {"
-                fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest) -> Html {
                   <div class={class} ...rest></div>
                 }
             "},
             expect![[r#"
-                fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6481,17 +6481,17 @@ mod tests {
     fn rejects_param_after_rest_param() {
         reject(
             indoc! {r#"
-                fn Foo(...rest, class: String) -> Html {
+                render fn Foo(...rest, class: String) -> Html {
                   <div ...rest></div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Rest parameter must be the last parameter
-                1 | fn Foo(...rest, class: String) -> Html {
-                  |        ^^^^^^^
+                1 | render fn Foo(...rest, class: String) -> Html {
+                  |               ^^^^^^^
                 -- ast --
-                fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6508,12 +6508,12 @@ mod tests {
     fn accepts_markup_as_a_function_body() {
         accept(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   <div>hello</div>
                 }
             "},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6530,12 +6530,12 @@ mod tests {
     fn accepts_a_fragment_as_a_function_body() {
         accept(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   <></>
                 }
             "},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   fragment()
                 }
             "#]],
@@ -6616,16 +6616,16 @@ mod tests {
     fn accepts_markup_as_a_call_argument() {
         accept(
             indoc! {"
-                fn wrap(children: Html) -> Html {
+                render fn wrap(children: Html) -> Html {
                   <div>{children}</div>
                 }
 
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(<span>hello</span>)
                 }
             "},
             expect![[r#"
-                fn wrap(children: Html) -> Html {
+                render fn wrap(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6635,7 +6635,7 @@ mod tests {
                   )
                 }
 
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(element(
                     tag: "span",
                     attrs: [],
@@ -6680,7 +6680,7 @@ mod tests {
     fn accepts_markup_in_a_match_arm() {
         accept(
             indoc! {"
-                fn badge(on: Bool) -> Html {
+                render fn badge(on: Bool) -> Html {
                   match on {
                     true => <b>yes</b>,
                     false => <i>no</i>,
@@ -6688,7 +6688,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn badge(on: Bool) -> Html {
+                render fn badge(on: Bool) -> Html {
                   match on {
                     true => element(
                       tag: "b",
@@ -6714,7 +6714,7 @@ mod tests {
     fn accepts_markup_as_a_function_attribute_value() {
         accept(
             indoc! {"
-                fn Card(slot: Html) -> Html {
+                render fn Card(slot: Html) -> Html {
                   <div>{slot}</div>
                 }
 
@@ -6725,7 +6725,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Card(slot: Html) -> Html {
+                render fn Card(slot: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6758,13 +6758,13 @@ mod tests {
     fn accepts_a_comment_before_markup_in_expression_position() {
         accept(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   // a note
                   <div>hello</div>
                 }
             "},
             expect![[r#"
-                fn card() -> Html {
+                render fn card() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6781,7 +6781,7 @@ mod tests {
     fn rejects_a_markup_comment_in_expression_position() {
         reject(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   <!-- a note -->
                   <div>hello</div>
                 }
@@ -6789,7 +6789,7 @@ mod tests {
             expect![[r#"
                 -- errors --
                 error: A markup comment can only appear in markup content: use // instead
-                1 | fn card() -> Html {
+                1 | render fn card() -> Html {
                 2 |   <!-- a note -->
                   |   ^^^^^^^^^^^^^^^
                 -- ast --
@@ -6801,18 +6801,18 @@ mod tests {
     fn rejects_a_markup_comment_as_a_call_argument() {
         reject(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap(<!-- a note -->)
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: A markup comment can only appear in markup content: use // instead
-                1 | fn card() -> Html {
+                1 | render fn card() -> Html {
                 2 |   wrap(<!-- a note -->)
                   |        ^^^^^^^^^^^^^^^
                 -- ast --
-                fn card() -> Html {
+                render fn card() -> Html {
                   wrap()
                 }
             "#]],
@@ -6847,14 +6847,14 @@ mod tests {
     fn rejects_a_second_root_in_expression_position() {
         reject(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   <div/><span/>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unexpected token '>'
-                1 | fn card() -> Html {
+                1 | render fn card() -> Html {
                 2 |   <div/><span/>
                   |               ^
                 -- ast --
@@ -6866,14 +6866,14 @@ mod tests {
     fn rejects_a_space_between_the_angle_and_the_tag_name() {
         reject(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   < div
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unterminated tag start
-                1 | fn card() -> Html {
+                1 | render fn card() -> Html {
                 2 |   < div
                   |   ^
                 -- ast --
@@ -6885,18 +6885,18 @@ mod tests {
     fn rejects_an_unclosed_tag_in_expression_position() {
         reject(
             indoc! {"
-                fn card() -> Html {
+                render fn card() -> Html {
                   <div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unclosed <div>
-                1 | fn card() -> Html {
+                1 | render fn card() -> Html {
                 2 |   <div>
                   |    ^^^
                 -- ast --
-                fn card() -> Html {
+                render fn card() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6911,7 +6911,7 @@ mod tests {
     fn accepts_newline_between_text_lines() {
         accept(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <p>
                     first line
                     second line
@@ -6919,7 +6919,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -6938,18 +6938,18 @@ mod tests {
     fn rejects_unexpected_token_inside_opening_tag() {
         reject(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div class="a" @ id="b">hi</div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Unexpected character: '@'
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div class="a" @ id="b">hi</div>
                   |                  ^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6969,18 +6969,18 @@ mod tests {
     fn rejects_slash_inside_opening_tag() {
         reject(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div / class="a">hi</div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Unexpected character: '/'
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div / class="a">hi</div>
                   |        ^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6999,23 +6999,23 @@ mod tests {
     fn rejects_opening_tag_ended_by_next_tag() {
         reject(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div class="a" <span>hi</span>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Unterminated opening tag
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div class="a" <span>hi</span>
                   |    ^^^
 
                 error: Unclosed <div>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div class="a" <span>hi</span>
                   |    ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -7040,22 +7040,22 @@ mod tests {
     fn rejects_unclosed_raw_text_element() {
         reject(
             indoc! {r#"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <script>alert(1)
             "#},
             expect![[r#"
                 -- errors --
                 error: Unmatched '{'
-                1 | fn Main() -> Html {
-                  |                   ^
+                1 | render fn Main() -> Html {
+                  |                          ^
 
                 error: Unclosed <script>
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <script>alert(1)
                   |    ^^^^^^
 
                 error: Inline <script> content is not allowed: move the code to a file and reference it with <script src="...">
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <script>alert(1)
                   |           ^^^^^^^^
                 -- ast --
@@ -7066,24 +7066,24 @@ mod tests {
     #[test]
     fn rejects_unterminated_raw_text_opening_tag() {
         reject(
-            "fn Main() -> Html {<style",
+            "render fn Main() -> Html {<style",
             expect![[r#"
                 -- errors --
                 error: Unmatched '{'
-                1 | fn Main() -> Html {<style
-                  |                   ^
+                1 | render fn Main() -> Html {<style
+                  |                          ^
 
                 error: Unterminated opening tag
-                1 | fn Main() -> Html {<style
-                  |                     ^^^^^
+                1 | render fn Main() -> Html {<style
+                  |                            ^^^^^
 
                 error: <style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel="stylesheet"/>
-                1 | fn Main() -> Html {<style
-                  |                     ^^^^^
+                1 | render fn Main() -> Html {<style
+                  |                            ^^^^^
 
                 error: Unclosed <style>
-                1 | fn Main() -> Html {<style
-                  |                     ^^^^^
+                1 | render fn Main() -> Html {<style
+                  |                            ^^^^^
                 -- ast --
             "#]],
         );
@@ -7093,18 +7093,18 @@ mod tests {
     fn rejects_expression_on_html_element() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div {x}>hi</div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unexpected expression on <div>: use attribute syntax instead (e.g. attr={value})
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div {x}>hi</div>
                   |        ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -7121,18 +7121,18 @@ mod tests {
     fn rejects_expression_on_function() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <Card {x} title=\"a\"/>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unexpected expression on <Card>: use attribute syntax instead (e.g. attr={value})
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <Card {x} title="a"/>
                   |         ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   Card(
                     attrs: [
                       title: "a",
@@ -7147,23 +7147,23 @@ mod tests {
     fn rejects_duplicate_expression_on_html_element() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div {x} {y}>hi</div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unexpected expression on <div>: use attribute syntax instead (e.g. attr={value})
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div {x} {y}>hi</div>
                   |        ^^^
 
                 error: Unexpected expression on <div>: use attribute syntax instead (e.g. attr={value})
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div {x} {y}>hi</div>
                   |            ^^^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -7180,23 +7180,23 @@ mod tests {
     fn rejects_unparseable_expression_on_html_element() {
         reject(
             indoc! {"
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <div {x +}>hi</div>
                 }
             "},
             expect![[r#"
                 -- errors --
                 error: Unexpected expression on <div>: use attribute syntax instead (e.g. attr={value})
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div {x +}>hi</div>
                   |        ^
 
                 error: Unexpected token '}'
-                1 | fn Main() -> Html {
+                1 | render fn Main() -> Html {
                 2 |   <div {x +}>hi</div>
                   |            ^
                 -- ast --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],

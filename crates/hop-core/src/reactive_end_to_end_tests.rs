@@ -121,7 +121,7 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
 fn the_state_of_a_loop_without_a_key_follows_the_index() {
     check(
         indoc! {r#"
-            fn Counter(label: String) -> Html {
+            render fn Counter(label: String) -> Html {
               let (count, set_count) = state!(0);
               let incr_count = mut fn() {
                 set_count(fn(curr) { curr + 1 })
@@ -174,7 +174,7 @@ fn the_state_of_a_loop_without_a_key_follows_the_index() {
 fn state_and_an_element_of_a_call_in_an_arm_start_over_when_the_match_takes_the_arm_again() {
     check(
         indoc! {r#"
-            fn Counter() -> Html {
+            render fn Counter() -> Html {
               let (count, set_count) = state!(0);
               let incr_count = mut fn() {
                 set_count(fn(curr) { curr + 1 })
@@ -520,7 +520,7 @@ fn state_takes_its_initial_value_only_when_it_is_first_bound() {
 fn state_keeps_its_value_when_the_argument_its_initial_value_reads_changes() {
     check(
         indoc! {r#"
-            fn Counter(start: Int) -> Html {
+            render fn Counter(start: Int) -> Html {
               let (count, set_count) = state!(start);
               let incr_count = mut fn() {
                 set_count(fn(curr) { curr + 1 })
@@ -563,7 +563,7 @@ fn state_keeps_its_value_when_the_argument_its_initial_value_reads_changes() {
 fn each_application_of_a_lambda_has_states_of_its_own_and_shares_the_states_it_captures() {
     check(
         indoc! {r#"
-            fn Twice(row: fn() -> Html) -> Html {
+            render fn Twice(row: render fn() -> Html) -> Html {
               <>
                 {row()}
                 {row()}
@@ -574,7 +574,7 @@ fn each_application_of_a_lambda_has_states_of_its_own_and_shares_the_states_it_c
               fn body() -> Html {
                 let (outer, set_outer) = state!(0);
                 
-                <Twice row={fn() {
+                <Twice row={render fn() {
                   let (inner, set_inner) = state!(0);
                   let incr_both = mut fn() {
                     set_inner(fn(curr) { curr + 1 });
@@ -1161,7 +1161,7 @@ fn an_element_keeps_its_identity_when_the_value_of_an_attribute_changes() {
 fn each_level_of_a_recursive_call_has_states_of_its_own() {
     check(
         indoc! {r#"
-            fn Level(depth: Int, levels: Int) -> Html {
+            render fn Level(depth: Int, levels: Int) -> Html {
               let (count, set_count) = state!(0);
               let incr_count = mut fn() {
                 set_count(fn(curr) { curr + 1 })
@@ -1281,7 +1281,7 @@ fn a_handler_calls_a_mut_fn_that_applies_the_mut_fns_it_takes() {
 fn a_handler_passed_as_a_parameter_is_the_click_of_the_element_that_takes_it() {
     check(
         indoc! {r#"
-            fn Button(press: mut fn() -> Tuple[], children: Html) -> Html {
+            render fn Button(press: mut fn() -> Tuple[], children: Html) -> Html {
               <button on:click={press}>
                 {children}
               </button>
@@ -1385,7 +1385,7 @@ fn a_handler_updates_a_field_of_a_record_in_state_and_keeps_the_others() {
 fn each_call_has_state_of_its_own() {
     check(
         indoc! {r#"
-            fn Counter() -> Html {
+            render fn Counter() -> Html {
               let (count, set_count) = state!(0);
               
               <button on:click={mut fn() {
@@ -1513,7 +1513,7 @@ fn a_handler_that_updates_a_record_state_twice_applies_both_updates() {
 fn the_states_of_a_keyed_loop_follow_the_keys() {
     check(
         indoc! {r#"
-            fn Counter(label: String) -> Html {
+            render fn Counter(label: String) -> Html {
               let (count, set_count) = state!(0);
               let incr_count = mut fn() {
                 set_count(fn(curr) { curr + 1 })
@@ -1564,7 +1564,7 @@ fn the_states_of_a_keyed_loop_follow_the_keys() {
 fn a_component_reads_and_writes_a_state_its_caller_passes() {
     check(
         indoc! {r#"
-            fn Stepper(value: Int, set_value: mut fn(fn(Int) -> Int) -> Tuple[]) -> Html {
+            render fn Stepper(value: Int, set_value: mut fn(fn(Int) -> Int) -> Tuple[]) -> Html {
               let step = mut fn() {
                 set_value(fn(curr) { curr + 1 });
                 set_value(fn(curr) { curr * 2 })
@@ -1649,7 +1649,7 @@ fn each_closure_a_render_fn_returns_reads_and_writes_the_state_of_its_own_call()
                 set_count(fn(curr) { curr + 1 })
               };
 
-              fn(label) {
+              render fn(label) {
                 <button on:click={incr_count}>
                   {label}:{count.to_string()}
                 </button>
@@ -1805,12 +1805,12 @@ fn state_of_a_closure_starts_over_when_a_match_produces_another_lambda() {
                 let (bold, set_bold) = state!(false);
                 let flip = mut fn() { set_bold(fn(curr) { !curr }) };
                 let counter = match bold {
-                  true => fn() {
+                  true => render fn() {
                     let (count, set_count) = state!(0);
                     let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                     <b on:click={incr}>{count.to_string()}</b>
                   },
-                  false => fn() {
+                  false => render fn() {
                     let (count, set_count) = state!(0);
                     let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                     <i on:click={incr}>{count.to_string()}</i>
@@ -1861,7 +1861,7 @@ fn state_of_a_closure_stays_when_every_arm_of_a_match_produces_the_same_closure(
               fn body() -> Html {
                 let (flag, set_flag) = state!(false);
                 let flip = mut fn() { set_flag(fn(curr) { !curr }) };
-                let counter = fn() {
+                let counter = render fn() {
                   let (count, set_count) = state!(0);
                   let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                   <i on:click={incr}>{count.to_string()}</i>
@@ -1911,8 +1911,8 @@ fn state_of_a_closure_stays_when_every_arm_of_a_match_produces_the_same_closure(
 fn state_of_a_closure_stays_when_a_match_produces_the_same_lambda_with_other_captures() {
     check(
         indoc! {r#"
-            fn counter(step: Int) -> fn() -> Html {
-              fn() {
+            render fn counter(step: Int) -> render fn() -> Html {
+              render fn() {
                 let (count, set_count) = state!(0);
                 let incr = mut fn() { set_count(fn(curr) { curr + step }) };
                 <i on:click={incr}>{count.to_string()}</i>
@@ -1972,7 +1972,7 @@ fn state_of_a_closure_applied_in_each_arm_starts_over_when_the_match_takes_anoth
               fn body() -> Html {
                 let (flag, set_flag) = state!(false);
                 let flip = mut fn() { set_flag(fn(curr) { !curr }) };
-                let counter = fn() {
+                let counter = render fn() {
                   let (count, set_count) = state!(0);
                   let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                   <i on:click={incr}>{count.to_string()}</i>
@@ -2028,9 +2028,9 @@ fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
                 let drop = mut fn() { set_place(fn(_) { Place::Drop }) };
                 let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                 let show = match place {
-                  Place::Wrap => fn(content: Html) -> Html { <b>{content}</b> },
-                  Place::Bare => fn(content: Html) -> Html { content },
-                  Place::Drop => fn(_: Html) -> Html { <s>dropped</s> },
+                  Place::Wrap => render fn(content: Html) -> Html { <b>{content}</b> },
+                  Place::Bare => render fn(content: Html) -> Html { content },
+                  Place::Drop => render fn(_: Html) -> Html { <s>dropped</s> },
                 };
                 <>
                   <button on:click={wrap}>wrap</button>
@@ -2162,13 +2162,13 @@ fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_a
         indoc! {r#"
             record Counter {
               label: String,
-              show: fn() -> Html,
+              show: render fn() -> Html,
             }
 
             fn counter(label: String) -> Counter {
               Counter {
                 label: label,
-                show: fn() {
+                show: render fn() {
                   let (count, set_count) = state!(0);
                   let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                   <b on:click={incr}>{label}{count.to_string()}</b>
@@ -2234,7 +2234,7 @@ fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_a
 fn state_of_a_closure_in_an_option_starts_over_when_the_option_holds_another_lambda() {
     check(
         indoc! {r#"
-            fn Counter(tag: String) -> Html {
+            render fn Counter(tag: String) -> Html {
               let (count, set_count) = state!(0);
               let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
               <b on:click={incr}>{tag}{count.to_string()}</b>
@@ -2245,11 +2245,11 @@ fn state_of_a_closure_in_an_option_starts_over_when_the_option_holds_another_lam
                 let (step, set_step) = state!(0);
                 let next = mut fn() { set_step(fn(curr) { curr + 1 }) };
                 let shown = match step == 0 {
-                  true => Some(fn() {
+                  true => Some(render fn() {
                     <Counter tag="a"/>
                   }),
                   false => match step == 1 {
-                    true => Some(fn() {
+                    true => Some(render fn() {
                       <Counter tag="b"/>
                     }),
                     false => None,
@@ -2431,7 +2431,7 @@ fn handlers_in_a_record_a_render_fn_returns_write_the_state_of_its_call() {
               }
             }
 
-            fn Counter() -> Html {
+            render fn Counter() -> Html {
               let CounterModel {count, incr, decr} = use_counter();
               <div>
                 {count.to_string()}
@@ -2545,7 +2545,7 @@ fn an_updater_chooses_the_next_record_state_from_the_current_one() {
               }
             }
 
-            fn Counter() -> Html {
+            render fn Counter() -> Html {
               let CounterModel {count, err, incr, decr} = use_counter();
               <div>
                 {count.to_string()}
@@ -2785,12 +2785,12 @@ fn each_lambda_in_an_array_has_state_of_its_own() {
             page Test {
               fn body() -> Html {
                 let shows = [
-                  fn() {
+                  render fn() {
                     let (count, set_count) = state!(0);
                     let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                     <b on:click={incr}>{count.to_string()}</b>
                   },
-                  fn() {
+                  render fn() {
                     let (count, set_count) = state!(0);
                     let incr = mut fn() { set_count(fn(curr) { curr + 10 }) };
                     <i on:click={incr}>{count.to_string()}</i>
@@ -2839,12 +2839,12 @@ fn state_of_lambdas_in_an_array_starts_over_when_a_loop_without_a_key_applies_an
               fn body() -> Html {
                 let (flipped, set_flipped) = state!(false);
                 let flip = mut fn() { set_flipped(fn(curr) { !curr }) };
-                let first = fn() {
+                let first = render fn() {
                   let (count, set_count) = state!(0);
                   let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                   <b on:click={incr}>{count.to_string()}</b>
                 };
-                let second = fn() {
+                let second = render fn() {
                   let (count, set_count) = state!(0);
                   let incr = mut fn() { set_count(fn(curr) { curr + 10 }) };
                   <i on:click={incr}>{count.to_string()}</i>
@@ -2914,7 +2914,7 @@ fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() 
         indoc! {r#"
             record Item {
               label: String,
-              show: fn() -> Html,
+              show: render fn() -> Html,
             }
 
             page Test {
@@ -2923,7 +2923,7 @@ fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() 
                 let flip = mut fn() { set_flipped(fn(curr) { !curr }) };
                 let first = Item {
                   label: "A",
-                  show: fn() {
+                  show: render fn() {
                     let (count, set_count) = state!(0);
                     let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
                     <b on:click={incr}>{count.to_string()}</b>
@@ -2931,7 +2931,7 @@ fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() 
                 };
                 let second = Item {
                   label: "B",
-                  show: fn() {
+                  show: render fn() {
                     let (count, set_count) = state!(0);
                     let incr = mut fn() { set_count(fn(curr) { curr + 10 }) };
                     <i on:click={incr}>{count.to_string()}</i>
@@ -3924,7 +3924,7 @@ fn state_a_match_gives_starts_over_when_the_match_takes_the_arm_again() {
 fn a_reload_keeps_the_state_of_a_keyed_loop_by_its_keys() {
     check(
         indoc! {r#"
-            fn Counter(label: String) -> Html {
+            render fn Counter(label: String) -> Html {
               let (count, set_count) = state!(0);
               let raise = mut fn() { set_count(fn(curr) { curr + 1 }) };
 

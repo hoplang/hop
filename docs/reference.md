@@ -110,17 +110,7 @@ Tuple[T1, T2, …]  (v1, v2, …)
 
 A function type `fn(T1, T2, …) -> R` is the type of a
 [lambda](#lambda-expressions) that takes arguments of the types `T1, T2, …` and
-evaluates to a value of type `R`. `R` may itself be a function type:
-
-```hop
-fn Rows(row: fn(String, Int) -> Html) -> Html {
-  row("a", 1)
-}
-
-fn adder(n: Int) -> fn(Int) -> Int {
-  fn(m) { n + m }
-}
-```
+evaluates to a value of type `R`.
 
 `Html` cannot be part of another type. It is a compile error as the element
 type of an array or an option, as an element type of a tuple, and as the type
@@ -1124,7 +1114,7 @@ other type is a compile error.
 accept is a compile error.
 
 ```hop
-fn Badge(
+render fn Badge(
   label: String,
   children: Html,
 ) -> Html {
@@ -1134,7 +1124,7 @@ fn Badge(
   </span>
 }
 
-fn Dot() -> Html {
+render fn Dot() -> Html {
   <i></i>
 }
 
@@ -1278,7 +1268,7 @@ parameter, or that the body does not spread exactly once, is a compile error.
 For example:
 
 ```hop
-fn Button(
+render fn Button(
   kind: String,
   ...rest,
 ) -> Html {
@@ -1287,11 +1277,11 @@ fn Button(
   </button>
 }
 
-fn PrimaryButton(...rest) -> Html {
+render fn PrimaryButton(...rest) -> Html {
   <Button kind="primary" ...rest/>
 }
 
-fn SecondaryButton(...rest) -> Html {
+render fn SecondaryButton(...rest) -> Html {
   Button(kind: "secondary", ...rest)
 }
 
@@ -1310,7 +1300,7 @@ Since the spread places its arguments at the end, a spread written before an
 attribute renders after it:
 
 ```hop
-fn Link(...rest) -> Html {
+render fn Link(...rest) -> Html {
   <a ...rest href="/">Home</a>
 }
 
@@ -1324,7 +1314,7 @@ on the `<button>` where `Button` spreads `rest`, so `Button` does not accept
 it:
 
 ```hop
-fn Button(
+render fn Button(
   kind: String,
   ...rest,
 ) -> Html {
@@ -1340,7 +1330,7 @@ A parameter that the function declares itself is not added, so an argument for
 it does not reach the element, even when the element accepts its name:
 
 ```hop
-fn Field(
+render fn Field(
   name: String,
   ...rest,
 ) -> Html {
@@ -1360,7 +1350,7 @@ if it is required there. In the example below, `Panel` adds the parameter
 for the `<div>`:
 
 ```hop
-fn Card(
+render fn Card(
   title: String,
   ...rest,
 ) -> Html {
@@ -1369,7 +1359,7 @@ fn Card(
   </div>
 }
 
-fn Panel(...rest) -> Html {
+render fn Panel(...rest) -> Html {
   <section>
     <Card ...rest/>
   </section>
@@ -1386,17 +1376,17 @@ markup call with an end tag, which passes `children` itself, even when it has
 no content:
 
 ```hop
-fn Callout(children: Html) -> Html {
+render fn Callout(children: Html) -> Html {
   <aside>
     {children}
   </aside>
 }
 
-fn Tip(...rest) -> Html {
+render fn Tip(...rest) -> Html {
   <Callout ...rest/>
 }
 
-fn Warning(...rest) -> Html {
+render fn Warning(...rest) -> Html {
   <Callout ...rest>
     <b>Warning</b>
   </Callout>
@@ -1414,13 +1404,13 @@ spread inside a `for` body or a lambda body that adds a parameter of type
 body it is bound outside of, which is a compile error:
 
 ```hop
-fn Callout(children: Html) -> Html {
+render fn Callout(children: Html) -> Html {
   <aside>
     {children}
   </aside>
 }
 
-fn Tips(count: Int, ...rest) -> Html {
+render fn Tips(count: Int, ...rest) -> Html {
   for _ in 1..=count {
     <Callout ...rest/> // error: Html value children is bound outside the loop it is used in
   }
@@ -1430,11 +1420,11 @@ fn Tips(count: Int, ...rest) -> Html {
 Spreading rest parameters in a cycle is a compile error:
 
 ```hop
-fn A(...rest) -> Html {
+render fn A(...rest) -> Html {
   <B ...rest/> // error: Rest spread of A forms a cycle and never reaches an element
 }
 
-fn B(...rest) -> Html {
+render fn B(...rest) -> Html {
   <A ...rest/> // error: Rest spread of B forms a cycle and never reaches an element
 }
 ```
@@ -1635,7 +1625,7 @@ record Item {
   children: Array[Item],
 }
 
-fn Tree(item: Item) -> Html {
+render fn Tree(item: Item) -> Html {
   <li>
     {item.label}
     <ul>

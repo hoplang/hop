@@ -90,7 +90,7 @@ impl Display for TypedFunctionDeclaration {
         write!(
             f,
             "{}fn {}({}",
-            self.modifier.prefix(&self.return_type),
+            self.modifier.prefix(),
             self.name.as_str(),
             join(&self.params, ", ")
         )?;

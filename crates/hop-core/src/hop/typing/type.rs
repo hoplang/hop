@@ -31,20 +31,18 @@ pub enum Modifier {
 }
 
 impl Modifier {
-    pub fn of(declared: Option<ParsedModifier>, result: &Type) -> Modifier {
+    pub fn of(declared: Option<ParsedModifier>) -> Modifier {
         match declared {
             Some(ParsedModifier::Render) => Modifier::Render,
             Some(ParsedModifier::Mut) => Modifier::Mut,
             Some(ParsedModifier::Test) => Modifier::Test,
-            None if result.renders_html() => Modifier::Render,
             None => Modifier::Pure,
         }
     }
 
-    pub fn prefix(self, result: &Type) -> &'static str {
+    pub fn prefix(self) -> &'static str {
         match self {
             Modifier::Pure => "",
-            Modifier::Render if result.renders_html() => "",
             Modifier::Render => "render ",
             Modifier::Mut => "mut ",
             Modifier::Test => "test ",
@@ -221,7 +219,7 @@ impl fmt::Display for DataType {
             DataType::Function(function) => write!(
                 f,
                 "{}fn({}) -> {}",
-                function.modifier.prefix(&function.result),
+                function.modifier.prefix(),
                 join(&function.parameters, ", "),
                 function.result
             ),

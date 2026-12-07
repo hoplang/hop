@@ -357,19 +357,19 @@ mod tests {
         let mut session = session_from_archive(&Archive::from(indoc! {r#"
             -- a.hop --
             import b::BComp
-            pub fn AComp() -> Html {
+            pub render fn AComp() -> Html {
               <BComp />
             }
 
             -- b.hop --
             import a::AComp
-            pub fn BComp() -> Html {
+            pub render fn BComp() -> Html {
               <AComp />
             }
 
             -- c.hop --
             import a::AComp
-            fn CComp() -> Html {
+            render fn CComp() -> Html {
               <AComp />
             }
         "#}));
@@ -393,7 +393,7 @@ mod tests {
             Document::new(
                 RootContainedFilePath::new("a.hop").unwrap(),
                 indoc! {r#"
-                    pub fn AComp() -> Html {
+                    pub render fn AComp() -> Html {
                       <></>
                     }
                 "#}
@@ -409,25 +409,25 @@ mod tests {
         let mut session = session_from_archive(&Archive::from(indoc! {r#"
             -- a.hop --
             import b::BComp
-            pub fn AComp() -> Html {
+            pub render fn AComp() -> Html {
               <BComp />
             }
 
             -- b.hop --
             import c::CComp
-            pub fn BComp() -> Html {
+            pub render fn BComp() -> Html {
               <CComp />
             }
 
             -- c.hop --
             import d::DComp
-            pub fn CComp() -> Html {
+            pub render fn CComp() -> Html {
               <DComp />
             }
 
             -- d.hop --
             import a::AComp
-            pub fn DComp() -> Html {
+            pub render fn DComp() -> Html {
               <AComp />
             }
         "#}));
@@ -461,7 +461,7 @@ mod tests {
             Document::new(
                 RootContainedFilePath::new("c.hop").unwrap(),
                 indoc! {r#"
-                    pub fn CComp() -> Html {
+                    pub render fn CComp() -> Html {
                       <></>
                     }
                 "#}
@@ -477,7 +477,7 @@ mod tests {
                 RootContainedFilePath::new("b.hop").unwrap(),
                 indoc! {r#"
                     import a::AComp
-                    pub fn BComp() -> Html {
+                    pub render fn BComp() -> Html {
                       <AComp />
                     }
                 "#}
@@ -504,7 +504,7 @@ mod tests {
             Document::new(
                 RootContainedFilePath::new("b.hop").unwrap(),
                 indoc! {r#"
-                    pub fn BComp() -> Html {
+                    pub render fn BComp() -> Html {
                       <></>
                     }
                 "#}
@@ -519,14 +519,14 @@ mod tests {
     fn should_report_type_error_when_imported_module_is_removed() {
         let mut session = session_from_archive(&Archive::from(indoc! {r#"
             -- components.hop --
-            pub fn HelloWorld() -> Html {
+            pub render fn HelloWorld() -> Html {
               <h1>Hello World</h1>
             }
 
             -- main.hop --
             import components::HelloWorld
 
-            fn Main() -> Html {
+            render fn Main() -> Html {
               <HelloWorld />
             }
         "#}));
@@ -559,7 +559,7 @@ mod tests {
             Document::new(
                 RootContainedFilePath::new("components.hop").unwrap(),
                 indoc! {r#"
-                    fn HelloWorld() -> Html {
+                    render fn HelloWorld() -> Html {
                       <h1>Hello World</h1>
                     }
                 "#}

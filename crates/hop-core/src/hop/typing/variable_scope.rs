@@ -18,23 +18,17 @@ pub struct VariableScope {
     context: Context,
 }
 
-/// A loop or lambda body around the code being checked. A lambda whose
-/// modifier waits on the type of its body renders if its body renders Html,
-/// and is plain otherwise: it holds the errors of what needs it to render.
-#[derive(Debug, Clone)]
+/// A loop or lambda body around the code being checked.
+#[derive(Debug, Clone, Copy)]
 enum Body {
     Loop,
-    Lambda {
-        needs_render: Option<Vec<TypeError>>,
-    },
+    Lambda,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub enum Context {
     Render,
     Outside(Position),
-    /// The body of an undecided lambda, which holds what needs it to render.
-    Undecided,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,20 +134,6 @@ impl VariableScope {
             Context::Outside(position) => {
                 errors.push(TypeError::new(error(position), range.clone()));
             }
-            Context::Undecided => {
-                // A loop body may lie between the code and its lambda.
-                let Some(Body::Lambda {
-                    needs_render: Some(needs_render),
-                }) = self
-                    .bodies
-                    .iter_mut()
-                    .rev()
-                    .find(|body| matches!(body, Body::Lambda { .. }))
-                else {
-                    unreachable!("an undecided context is the body of an undecided lambda");
-                };
-                needs_render.push(TypeError::new(error(Position::PureFn), range.clone()));
-            }
         }
     }
 
@@ -231,29 +211,16 @@ impl VariableScope {
     /// of a lambda, which runs any number of times, in `context`. Returns
     /// the context around the lambda.
     pub fn enter_lambda(&mut self, context: Context) -> Context {
-        self.bodies.push(Body::Lambda {
-            needs_render: matches!(context, Context::Undecided).then(Vec::new),
-        });
+        self.bodies.push(Body::Lambda);
         self.set_context(context)
     }
 
     /// Leave the body of a lambda, back to the context `outer` around it.
-    /// `renders_html` is whether the body renders Html, or None if it did
-    /// not typecheck. An undecided lambda whose body does not render Html is
-    /// plain, which makes the errors it holds errors.
-    pub fn exit_lambda(
-        &mut self,
-        outer: Context,
-        renders_html: Option<bool>,
-        errors: &mut Vec<TypeError>,
-    ) {
+    pub fn exit_lambda(&mut self, outer: Context) {
         self.context = outer;
-        let Some(Body::Lambda { needs_render }) = self.bodies.pop() else {
+        let Some(Body::Lambda) = self.bodies.pop() else {
             panic!("exit_lambda without a matching enter_lambda");
         };
-        if let (Some(needs_render), Some(false)) = (needs_render, renders_html) {
-            errors.extend(needs_render);
-        }
     }
 
     /// The outermost loop or lambda body around the code being checked, in
@@ -262,7 +229,7 @@ impl VariableScope {
     pub fn outermost_body(&self) -> Option<RepeatedBody> {
         self.bodies.first().map(|body| match body {
             Body::Loop => RepeatedBody::Loop,
-            Body::Lambda { .. } => RepeatedBody::Lambda,
+            Body::Lambda => RepeatedBody::Lambda,
         })
     }
 
@@ -275,7 +242,7 @@ impl VariableScope {
         if let Some(body) = self.bodies.get(entry.bodies) {
             return Err(HtmlMisuse::Outside(match body {
                 Body::Loop => RepeatedBody::Loop,
-                Body::Lambda { .. } => RepeatedBody::Lambda,
+                Body::Lambda => RepeatedBody::Lambda,
             }));
         }
         if entry.used {

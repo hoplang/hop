@@ -61,23 +61,23 @@ mod tests {
         check(
             indoc! {r#"
                 -- hop/components.hop --
-                pub fn HelloWorld() -> Html {
+                pub render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
                 -- main.hop --
                 import hop::components::HelloWorld
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld />
                    ^
                 }
             "#},
             expect![[r#"
                 Definition
-                  --> hop/components.hop (line 1, col 8)
-                1 | pub fn HelloWorld() -> Html {
-                  |        ^^^^^^^^^^
+                  --> hop/components.hop (line 1, col 15)
+                1 | pub render fn HelloWorld() -> Html {
+                  |               ^^^^^^^^^^
             "#]],
         );
     }
@@ -87,14 +87,14 @@ mod tests {
         check(
             indoc! {r#"
                 -- hop/components.hop --
-                pub fn HelloWorld(children: Html) -> Html {
+                pub render fn HelloWorld(children: Html) -> Html {
                   <h1>Hello World {children}</h1>
                 }
 
                 -- main.hop --
                 import hop::components::HelloWorld
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld>
                     World
                   </HelloWorld>
@@ -103,9 +103,9 @@ mod tests {
             "#},
             expect![[r#"
                 Definition
-                  --> hop/components.hop (line 1, col 8)
-                1 | pub fn HelloWorld(children: Html) -> Html {
-                  |        ^^^^^^^^^^
+                  --> hop/components.hop (line 1, col 15)
+                1 | pub render fn HelloWorld(children: Html) -> Html {
+                  |               ^^^^^^^^^^
             "#]],
         );
     }
@@ -115,7 +115,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- hop/components.hop --
-                pub fn HelloWorld() -> Html {
+                pub render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
@@ -123,15 +123,15 @@ mod tests {
                 import hop::components::HelloWorld
                                         ^
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld />
                 }
             "#},
             expect![[r#"
                 Definition
-                  --> hop/components.hop (line 1, col 8)
-                1 | pub fn HelloWorld() -> Html {
-                  |        ^^^^^^^^^^
+                  --> hop/components.hop (line 1, col 15)
+                1 | pub render fn HelloWorld() -> Html {
+                  |               ^^^^^^^^^^
             "#]],
         );
     }
@@ -146,7 +146,7 @@ mod tests {
                 import types::User
                               ^
 
-                fn Main(user: User) -> Html {
+                render fn Main(user: User) -> Html {
                   <div>{user.name}</div>
                 }
             "#},
@@ -169,7 +169,7 @@ mod tests {
                 import types::Status
                               ^
 
-                fn Main(status: Status) -> Html {
+                render fn Main(status: Status) -> Html {
                   match status {
                     Status::Active => <span>Active</span>,
                     Status::Inactive => <span>Inactive</span>,
@@ -192,7 +192,7 @@ mod tests {
                 -- main.hop --
                 record User {name: String}
 
-                fn Main(user: User) -> Html {
+                render fn Main(user: User) -> Html {
                   match user {
                     User {name} => <span>{name}</span>,
                     ^
@@ -213,16 +213,16 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn HelloWorld() -> Html {
-                     ^
+                render fn HelloWorld() -> Html {
+                            ^
                   <h1>Hello World</h1>
                 }
             "#},
             expect![[r#"
                 Definition
-                  --> main.hop (line 1, col 4)
-                1 | fn HelloWorld() -> Html {
-                  |    ^^^^^^^^^^
+                  --> main.hop (line 1, col 11)
+                1 | render fn HelloWorld() -> Html {
+                  |           ^^^^^^^^^^
             "#]],
         );
     }
@@ -274,20 +274,20 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn HelloWorld() -> Html {
+                render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   <HelloWorld />
                    ^
                 }
             "#},
             expect![[r#"
                 Definition
-                  --> main.hop (line 1, col 4)
-                1 | fn HelloWorld() -> Html {
-                  |    ^^^^^^^^^^
+                  --> main.hop (line 1, col 11)
+                1 | render fn HelloWorld() -> Html {
+                  |           ^^^^^^^^^^
             "#]],
         );
     }
@@ -297,11 +297,11 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn HelloWorld() -> Html {
+                render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
-                fn Main(x: Option[String]) -> Html {
+                render fn Main(x: Option[String]) -> Html {
                   match x {
                     Some(_) => {
                       <HelloWorld />
@@ -313,9 +313,9 @@ mod tests {
             "#},
             expect![[r#"
                 Definition
-                  --> main.hop (line 1, col 4)
-                 1 | fn HelloWorld() -> Html {
-                   |    ^^^^^^^^^^
+                  --> main.hop (line 1, col 11)
+                 1 | render fn HelloWorld() -> Html {
+                   |           ^^^^^^^^^^
             "#]],
         );
     }
@@ -325,7 +325,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn HelloWorld() -> Html {
+                render fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
@@ -338,9 +338,9 @@ mod tests {
             "#},
             expect![[r#"
                 Definition
-                  --> main.hop (line 1, col 4)
-                1 | fn HelloWorld() -> Html {
-                  |    ^^^^^^^^^^
+                  --> main.hop (line 1, col 11)
+                1 | render fn HelloWorld() -> Html {
+                  |           ^^^^^^^^^^
             "#]],
         );
     }
@@ -350,16 +350,16 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(name: String) -> Html {
+                render fn Main(name: String) -> Html {
                   <span>{name}</span>
                          ^
                 }
             "#},
             expect![[r#"
                 Definition
-                  --> main.hop (line 1, col 9)
-                1 | fn Main(name: String) -> Html {
-                  |         ^^^^
+                  --> main.hop (line 1, col 16)
+                1 | render fn Main(name: String) -> Html {
+                  |                ^^^^
             "#]],
         );
     }
@@ -369,7 +369,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main(items: Array[String]) -> Html {
+                render fn Main(items: Array[String]) -> Html {
                   <ul>
                     {for item in items {
                       <li>{item}</li>
@@ -392,7 +392,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
+                render fn Main() -> Html {
                   let greeting: String = "Hello";
                   <span>{greeting}</span>
                          ^
@@ -414,8 +414,8 @@ mod tests {
                 -- main.hop --
                 record User {name: String}
 
-                fn Main(user: User) -> Html {
-                              ^
+                render fn Main(user: User) -> Html {
+                                     ^
                   <span>{user.name}</span>
                 }
             "#},
@@ -435,8 +435,8 @@ mod tests {
                 -- main.hop --
                 record Item {name: String}
 
-                fn Main(items: Array[Item]) -> Html {
-                                     ^
+                render fn Main(items: Array[Item]) -> Html {
+                                            ^
                   for item in items {
                     <span>{item.name}</span>
                   }
@@ -461,8 +461,8 @@ mod tests {
                 -- main.hop --
                 import types::User
 
-                fn Main(user: User) -> Html {
-                              ^
+                render fn Main(user: User) -> Html {
+                                     ^
                   <span>{user.name}</span>
                 }
             "#},

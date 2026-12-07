@@ -5953,11 +5953,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.map(fn(n) { <b>{n.to_string()}</b> })",
+            "items.map(render fn(n) { <b>{n.to_string()}</b> })",
             expect![[r#"
                 error: Html is not allowed inside another type
-                items.map(fn(n) { <b>{n.to_string()}</b> })
-                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                items.map(render fn(n) { <b>{n.to_string()}</b> })
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }

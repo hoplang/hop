@@ -74,7 +74,7 @@ impl TestModuleBuilder {
                 })
                 .collect();
             let signature = FunctionSignature {
-                modifier: Modifier::of(None, &decl.return_type),
+                modifier: Modifier::Pure,
                 declared: params.len(),
                 row: Row {
                     fields: params,
