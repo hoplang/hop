@@ -877,6 +877,52 @@ fn a_filter_that_reads_a_cell_keeps_what_passes_after_each_click() {
 }
 
 #[test]
+fn a_record_cell_compared_to_a_saved_record_follows_clicks() {
+    check(
+        indoc! {r#"
+            record Draft {
+              title: String,
+              tags: Array[String],
+            }
+
+            page Test {
+              fn body() -> Html {
+                let saved = Draft {title: "A", tags: ["x"]};
+                let (draft, set_draft) = state!(Draft {title: "A", tags: ["x"]});
+                let edit = mut fn() { set_draft(fn(curr) { Draft {title: curr.title, tags: ["x", "y"]} }) };
+                let reset = mut fn() { set_draft(fn(_) { Draft {title: "A", tags: ["x"]} }) };
+                <>
+                  <button on:click={edit}>edit</button>
+                  <button on:click={reset}>reset</button>
+                  <p>
+                    {match draft == saved {
+                      true => <>saved</>,
+                      false => <>unsaved</>,
+                    }}
+                  </p>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <button@e1>edit</button>
+            <button@e2>reset</button>
+            <p@e3>saved</p>
+            -- click button@e1 --
+            <button@e1>edit</button>
+            <button@e2>reset</button>
+            <p@e3>unsaved</p>
+            -- click button@e2 --
+            <button@e1>edit</button>
+            <button@e2>reset</button>
+            <p@e3>saved</p>
+        "#]],
+    );
+}
+
+#[test]
 fn an_any_that_reads_a_cell_flips_after_a_click() {
     check(
         indoc! {r#"

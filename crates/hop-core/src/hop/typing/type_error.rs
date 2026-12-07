@@ -192,6 +192,9 @@ pub enum TypeErrorKind {
     #[error("Type {t} is not comparable")]
     TypeIsNotComparable { t: Type },
 
+    #[error("Type {t} can not be compared for equality{reason}")]
+    TypeIsNotEquatable { t: Type, reason: String },
+
     #[error("Cannot add values of incompatible types: {left_type} + {right_type}")]
     IncompatibleTypesForAddition { left_type: Type, right_type: Type },
 
@@ -476,9 +479,6 @@ pub enum TypeErrorKind {
 
     #[error("assert_eq! takes exactly two arguments, got {actual}")]
     AssertEqMacroArity { actual: usize },
-
-    #[error("assert_eq! cannot compare {typ}")]
-    AssertEqMacroNotComparable { typ: Type },
 
     #[error("Call to a mut fn from a non-mut fn")]
     MutCallOutsideMut,

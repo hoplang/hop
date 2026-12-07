@@ -641,9 +641,14 @@ A binary operator whose operands have different types is a compile error, so
 `to_int()`.
 
 The tables below list every combination of operator and type that is allowed,
-and any other is a compile error. In particular, comparing an option with `None`
-is a compile error. Whether an option is `None` is tested with `is_none()` or a
-`match`.
+and any other is a compile error.
+
+Equality is structural. Two arrays or tuples are equal when they have the same
+length and their elements are equal in order, two records are equal when their
+fields are, and two enum values are equal when they are the same variant and
+its fields are equal. A type is equatable when it holds no `Float` and no
+function at any depth, so comparing two values of a record with a `Float`
+field is a compile error.
 
 ```
 Unary
@@ -654,10 +659,7 @@ Operator       Operand    Result   Semantics
 
 Binary
 Operator       Operands   Result       Semantics
-==, !=         Bool       Bool         equality
-               Int        Bool         equality
-               Float      Bool         IEEE 754 equality
-               String     Bool         equality
+==, !=         equatable  Bool         structural equality
 <, >, <=, >=   Int        Bool         numeric ordering
                Float      Bool         IEEE 754 ordering
 +              Int        Int          addition, wraps on overflow

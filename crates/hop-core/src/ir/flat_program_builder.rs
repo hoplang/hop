@@ -1,7 +1,5 @@
 use crate::document::CheapString;
-use crate::hop::typing::{
-    ComparableType, Constructor, EquatableType, NumericType, Pattern, PatternField, Ty,
-};
+use crate::hop::typing::{ComparableType, Constructor, NumericType, Pattern, PatternField, Ty};
 use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
@@ -331,7 +329,10 @@ impl<'a> FlatBlockBuilder<'a> {
             .var
     }
 
-    pub fn eq(&self, typ: EquatableType, left: ValueId, right: ValueId) -> ValueId {
+    pub fn eq(&self, typ: FlatType, left: ValueId, right: ValueId) -> ValueId {
+        let FlatType::Data(typ) = typ else {
+            panic!();
+        };
         self.push(
             FlatType::BOOL,
             FlatOp::Data(IrDataOp::Equals(typ, left, right)),

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use crate::hop::typing::{ComparableType, EquatableType, NumericType};
+use crate::hop::typing::{ComparableType, NumericType};
 use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
@@ -681,18 +681,7 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
                 },
             })
         }
-        IrDataOp::Equals(EquatableType::Bool, left, right) => {
-            Value::Bool(env[left].as_bool() == env[right].as_bool())
-        }
-        IrDataOp::Equals(EquatableType::String, left, right) => {
-            Value::Bool(env[left].as_string() == env[right].as_string())
-        }
-        IrDataOp::Equals(EquatableType::Int, left, right) => {
-            Value::Bool(env[left].as_int() == env[right].as_int())
-        }
-        IrDataOp::Equals(EquatableType::Float, left, right) => {
-            Value::Bool(env[left].as_float() == env[right].as_float())
-        }
+        IrDataOp::Equals(_, left, right) => Value::Bool(env[left].equals(&env[right])),
         IrDataOp::LessThan(ComparableType::Int, left, right) => {
             Value::Bool(env[left].as_int() < env[right].as_int())
         }
@@ -943,8 +932,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2888849 allocations
-            program evaluation: 13306 allocations
+            program generation: 3076526 allocations
+            program evaluation: 32699 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

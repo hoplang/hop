@@ -1,6 +1,4 @@
-use crate::hop::typing::{
-    ComparableType, Constructor, EquatableType, NumericType, Pattern, compile_arms,
-};
+use crate::hop::typing::{ComparableType, Constructor, NumericType, Pattern, compile_arms};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatBinding, FlatBlock, FlatFunction, FlatLambda, FlatMatch, FlatOp,
@@ -310,7 +308,7 @@ impl<'a> Checker<'a> {
                 (BoundType::Data(left), BoundType::Data(right)) => {
                     declared == BoundType::Data(&FlatDataType::UNIT)
                         && left == right
-                        && !self.declarations.holds_closure(left)
+                        && self.declarations.is_equatable(left)
                 }
                 _ => false,
             },
@@ -526,13 +524,9 @@ impl<'a> Checker<'a> {
                 all(&[*left, *right], FlatType::Data(typ.clone()))? && *declared == typ
             }
             IrDataOp::Equals(typ, left, right) => {
-                let typ = match typ {
-                    EquatableType::String => FlatType::STRING,
-                    EquatableType::Bool => FlatType::BOOL,
-                    EquatableType::Int => FlatType::INT,
-                    EquatableType::Float => FlatType::FLOAT,
-                };
-                all(&[*left, *right], typ)? && *declared == FlatDataType::Bool
+                all(&[*left, *right], FlatType::Data(typ.clone()))?
+                    && *declared == FlatDataType::Bool
+                    && self.declarations.is_equatable(typ)
             }
             IrDataOp::LessThan(typ, left, right) | IrDataOp::LessThanOrEqual(typ, left, right) => {
                 let typ = match typ {
@@ -740,7 +734,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::FlatTypeError;
-    use crate::hop::typing::{ComparableType, EquatableType, NumericType, Ty};
+    use crate::hop::typing::{ComparableType, NumericType, Ty};
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_type::{FlatType, IrModifier};
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
@@ -902,7 +896,7 @@ mod tests {
     fn should_reject_an_equality_of_a_type_its_operands_do_not_have() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let same = t.eq(EquatableType::Int, t.str("a"), t.str("a"));
+                let same = t.eq(FlatType::INT, t.str("a"), t.str("a"));
                 t.match_(same, |m| {
                     m.arm(Pat::True, |t, _| t.text("same"));
                     m.arm(Pat::False, |t, _| t.text("other"));

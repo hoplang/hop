@@ -179,6 +179,35 @@ impl RustTranspiler {
         }
     }
 
+    fn is_equatable(&self, t: &WriterType, visiting: &mut Vec<TypeName>) -> bool {
+        match t {
+            WriterType::String | WriterType::Bool | WriterType::Int => true,
+            WriterType::Float | WriterType::Function(_) => false,
+            WriterType::Array(element) | WriterType::Option(element) => {
+                self.is_equatable(element, visiting)
+            }
+            WriterType::Tuple(elements) => {
+                (elements.iter()).all(|element| self.is_equatable(element, visiting))
+            }
+            WriterType::Record(name) | WriterType::Enum(name) => {
+                if visiting.contains(name) {
+                    return true;
+                }
+                visiting.push(name.clone());
+                let fields: Vec<WriterType> = match self.types.record(name) {
+                    Some(record) => record.fields.iter().map(|f| f.typ.clone()).collect(),
+                    None => (self.types.enumeration(name).into_iter())
+                        .flat_map(|e| e.variants.iter())
+                        .flat_map(|v| v.fields.iter().map(|f| f.typ.clone()))
+                        .collect(),
+                };
+                let equatable = (fields.iter()).all(|field| self.is_equatable(field, visiting));
+                visiting.pop();
+                equatable
+            }
+        }
+    }
+
     fn holds_reference(borrowing: &HashSet<TypeName>, t: &WriterType) -> bool {
         match t {
             WriterType::Bool | WriterType::Int | WriterType::Float => false,
@@ -472,8 +501,13 @@ impl Transpiler for RustTranspiler {
             variants,
         } in &program.types.enums
         {
+            let derive =
+                match self.is_equatable(&WriterType::Enum(enum_name.clone()), &mut Vec::new()) {
+                    true => "#[derive(Clone, Copy, PartialEq, Eq)]",
+                    false => "#[derive(Clone, Copy)]",
+                };
             result = result
-                .append(arena.text("#[derive(Clone, Copy)]"))
+                .append(arena.text(derive))
                 .append(arena.line())
                 .append(arena.text("pub enum "))
                 .append(self.named_type(arena, enum_name.as_str()))
@@ -522,8 +556,14 @@ impl Transpiler for RustTranspiler {
             fields,
         } in &program.types.records
         {
+            let derive = match self
+                .is_equatable(&WriterType::Record(record_name.clone()), &mut Vec::new())
+            {
+                true => "#[derive(Clone, Copy, PartialEq, Eq)]",
+                false => "#[derive(Clone, Copy)]",
+            };
             result = result
-                .append(arena.text("#[derive(Clone, Copy)]"))
+                .append(arena.text(derive))
                 .append(arena.line())
                 .append(arena.text("pub struct "))
                 .append(self.named_type(arena, record_name.as_str()))
@@ -1347,7 +1387,7 @@ impl Transpiler for RustTranspiler {
             .append(arena.text(name_ident(right)))
     }
 
-    fn transpile_float_equals<'a>(
+    fn transpile_data_equals<'a>(
         &mut self,
         arena: &'a Arena<'a>,
         left: ValueId,
@@ -2664,7 +2704,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Holder {
                     pub nothing: (),
                 }
@@ -3115,7 +3155,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Node<'a> {
                     pub value: i32,
                     pub next: &'a Option<Node<'a>>,
@@ -3177,7 +3217,7 @@ mod tests {
                     fn write(self, arena: &'a impl Arena, output: &mut String);
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub enum IntList<'a> {
                     Cons { head: i32, tail: &'a IntList<'a> },
                     Nil,
@@ -3245,7 +3285,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Node<'a> {
                     pub value: i32,
                     pub next: &'a Option<Node<'a>>,
@@ -3332,7 +3372,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub enum Expr<'a> {
                     Literal { value: &'a str },
                     Neg { inner: &'a Expr<'a> },
@@ -3419,7 +3459,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Node<'a> {
                     pub value: &'a str,
                     pub next: &'a Option<Node<'a>>,
@@ -3495,7 +3535,7 @@ mod tests {
                     fn write(self, arena: &'a impl Arena, output: &mut String);
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub enum Chain<'a> {
                     Link { next: &'a Option<Chain<'a>> },
                     End,
@@ -3586,7 +3626,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub enum IntList<'a> {
                     Cons { head: i32, tail: &'a IntList<'a> },
                     Nil,
@@ -3658,12 +3698,12 @@ mod tests {
                     fn write(self, arena: &'a impl Arena, output: &mut String);
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct A<'a> {
                     pub b: &'a B<'a>,
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct B<'a> {
                     pub a: &'a Option<A<'a>>,
                 }
@@ -3762,18 +3802,18 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Label<'a> {
                     pub name: Name<'a>,
                     pub at: Point,
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Name<'a> {
                     pub value: &'a str,
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Point {
                     pub x: i32,
                     pub y: i32,
@@ -3885,7 +3925,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub enum TimeAgo {
                     JustNow,
                     MinutesAgo { count: i32 },
@@ -4064,7 +4104,7 @@ mod tests {
                     fn write(self, arena: &'a impl Arena, output: &mut String);
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub enum Color {
                     Red,
                     Green,
@@ -4151,7 +4191,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Post<'a> {
                     pub title: &'a str,
                     pub views: i32,
@@ -4241,12 +4281,12 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Tag<'a> {
                     pub name: &'a str,
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Wrap<'a> {
                     pub tag: Tag<'a>,
                 }
@@ -4323,7 +4363,7 @@ mod tests {
                     }
                 }
 
-                #[derive(Clone, Copy)]
+                #[derive(Clone, Copy, PartialEq, Eq)]
                 pub struct Post<'a> {
                     pub title: &'a str,
                     pub body: &'a str,

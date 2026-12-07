@@ -1,4 +1,5 @@
-use crate::hop::typing::{ComparableType, EquatableType, NumericType};
+use crate::hop::typing::{ComparableType, NumericType};
+use crate::ir::flat_type::FlatDataType;
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_data_op::IrDataOp;
@@ -228,7 +229,7 @@ pub trait Transpiler {
         left: ValueId,
         right: ValueId,
     ) -> Doc<'a>;
-    fn transpile_float_equals<'a>(
+    fn transpile_data_equals<'a>(
         &mut self,
         arena: &'a Arena<'a>,
         left: ValueId,
@@ -481,10 +482,10 @@ pub trait Transpiler {
                 self.transpile_int_remainder(arena, *left, *right)
             }
             WriterOp::Data(IrDataOp::Equals(typ, left, right)) => match typ {
-                EquatableType::String => self.transpile_string_equals(arena, *left, *right),
-                EquatableType::Bool => self.transpile_bool_equals(arena, *left, *right),
-                EquatableType::Int => self.transpile_int_equals(arena, *left, *right),
-                EquatableType::Float => self.transpile_float_equals(arena, *left, *right),
+                FlatDataType::String => self.transpile_string_equals(arena, *left, *right),
+                FlatDataType::Bool => self.transpile_bool_equals(arena, *left, *right),
+                FlatDataType::Int => self.transpile_int_equals(arena, *left, *right),
+                _ => self.transpile_data_equals(arena, *left, *right),
             },
             WriterOp::Data(IrDataOp::LessThan(typ, left, right)) => match typ {
                 ComparableType::Int => self.transpile_int_less_than(arena, *left, *right),

@@ -13,7 +13,7 @@ use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 use indexmap::IndexMap;
 
-use super::r#type::{ComparableType, DataType, EquatableType, NumericType, Type};
+use super::r#type::{ComparableType, DataType, NumericType, Type};
 
 #[derive(Debug, Clone)]
 pub enum TypedExpr {
@@ -177,14 +177,14 @@ pub enum TypedExpr {
     Equals {
         left: Box<Self>,
         right: Box<Self>,
-        operand_type: EquatableType,
+        operand_type: DataType,
     },
 
     /// Not equals expression
     NotEquals {
         left: Box<Self>,
         right: Box<Self>,
-        operand_type: EquatableType,
+        operand_type: DataType,
     },
 
     /// Less than expression

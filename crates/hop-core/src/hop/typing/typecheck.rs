@@ -5099,7 +5099,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 render fn CounterComp(count: Float) -> Html {
-                  match count == 0.0 {
+                  match count < 1.0 {
                     true => <div>Zero</div>,
                     false => <></>,
                   }
@@ -5108,7 +5108,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn CounterComp(count: Float) -> Html {
-                  match eq(count, 0) {
+                  match lt(count, 1) {
                     true => element(
                       tag: "div",
                       attrs: [],
@@ -5725,8 +5725,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_when_records_are_used_in_equals_expression() {
-        reject(
+    fn accepts_when_records_are_used_in_equals_expression() {
+        accept(
             indoc! {r#"
                 -- main.hop --
                 record Params {
@@ -5740,18 +5740,27 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Type Params is not comparable
-                  --> main.hop (line 5, col 9)
-                4 | render fn Main(p1: Params, p2: Params) -> Html {
-                5 |   match p1 == p2 {
-                  |         ^^
+                -- main.hop --
+                render fn Main(p1: Params, p2: Params) -> Html {
+                  match eq(p1, p2) {
+                    true => concat(
+                      text("eq 2"),
+                    ),
+                    false => concat(),
+                  }
+                }
+
+                -- type registry --
+                record Params {
+                  foo: String,
+                }
             "#]],
         );
     }
 
     #[test]
-    fn rejects_array_compared_to_empty_array_with_not_equals() {
-        reject(
+    fn accepts_array_compared_to_empty_array_with_not_equals() {
+        accept(
             indoc! {r#"
                 -- main.hop --
                 render fn Main(xs: Array[Int]) -> Html {
@@ -5762,11 +5771,15 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Type Array[Int] is not comparable
-                  --> main.hop (line 2, col 9)
-                1 | render fn Main(xs: Array[Int]) -> Html {
-                2 |   match xs != [] {
-                  |         ^^
+                -- main.hop --
+                render fn Main(xs: Array[Int]) -> Html {
+                  match not_eq(xs, []) {
+                    true => concat(
+                      text("nonempty"),
+                    ),
+                    false => concat(),
+                  }
+                }
             "#]],
         );
     }
@@ -6498,8 +6511,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_function_declaration_with_enum_equality() {
-        reject(
+    fn accepts_function_declaration_with_enum_equality() {
+        accept(
             indoc! {r#"
                 -- main.hop --
                 enum Color {Red, Green, Blue}
@@ -6512,11 +6525,20 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Type Color is not comparable
-                  --> main.hop (line 4, col 11)
-                3 | render fn Main(a: Color, b: Color) -> Html {
-                4 |     match a == b {
-                  |           ^
+                -- main.hop --
+                render fn Main(a: Color, b: Color) -> Html {
+                  match eq(a, b) {
+                    true => concat(),
+                    false => concat(),
+                  }
+                }
+
+                -- type registry --
+                enum Color {
+                  Red,
+                  Green,
+                  Blue,
+                }
             "#]],
         );
     }
@@ -6791,8 +6813,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_match_expression_with_enum_equality() {
-        reject(
+    fn accepts_match_expression_with_enum_equality() {
+        accept(
             indoc! {r#"
                 -- main.hop --
                 enum Color {
@@ -6813,11 +6835,30 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Type Color is not comparable
-                  --> main.hop (line 8, col 12)
-                 7 | render fn Main(color: Color) -> Html {
-                 8 |     match (color == Color::Red) {
-                   |            ^^^^^
+                -- main.hop --
+                render fn Main(color: Color) -> Html {
+                  match eq(color, Color::Red) {
+                    true => element(
+                      tag: "div",
+                      attrs: [],
+                      children: concat(
+                        escape(match color {
+                          Color::Red => "red",
+                          Color::Green => "green",
+                          Color::Blue => "blue",
+                        }),
+                      ),
+                    ),
+                    false => concat(),
+                  }
+                }
+
+                -- type registry --
+                enum Color {
+                  Red,
+                  Green,
+                  Blue,
+                }
             "#]],
         );
     }
@@ -7013,34 +7054,54 @@ mod tests {
     }
 
     #[test]
-    fn rejects_enum_field_in_conditional() {
-        reject(
+    fn accepts_enum_field_in_conditional() {
+        accept(
             indoc! {r#"
                 -- main.hop --
-                enum Role {
-                    Admin,
-                    User,
-                    Guest,
+                enum Status {
+                    Active,
+                    Inactive,
+                    Pending,
                 }
 
-                record Person {
+                record Item {
                     name: String,
-                    role: Role,
+                    status: Status,
                 }
 
-                render fn Main(person: Person) -> Html {
-                    match (person.role == Role::Admin) {
-                      true => <div>Welcome, admin!</div>,
+                render fn Main(item: Item) -> Html {
+                    match (item.status == Status::Active) {
+                      true => <div>Active</div>,
                       false => <></>,
                     }
                 }
             "#},
             expect![[r#"
-                error: Type Role is not comparable
-                  --> main.hop (line 13, col 12)
-                12 | render fn Main(person: Person) -> Html {
-                13 |     match (person.role == Role::Admin) {
-                   |            ^^^^^^^^^^^
+                -- main.hop --
+                render fn Main(item: Item) -> Html {
+                  match eq(item.status, Status::Active) {
+                    true => element(
+                      tag: "div",
+                      attrs: [],
+                      children: concat(
+                        text("Active"),
+                      ),
+                    ),
+                    false => concat(),
+                  }
+                }
+
+                -- type registry --
+                record Item {
+                  name: String,
+                  status: Status,
+                }
+
+                enum Status {
+                  Active,
+                  Inactive,
+                  Pending,
+                }
             "#]],
         );
     }
@@ -17461,30 +17522,48 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
+                record Item {
+                  price: Float,
+                }
+
                 test fn compares() -> Tuple[] {
                   assert!(1);
                   assert_eq!(1, "1");
-                  assert_eq!(fn(x: Int) { x }, fn(x: Int) { x })
+                  assert_eq!(fn(x: Int) { x }, fn(x: Int) { x });
+                  assert_eq!(1.5, 1.5);
+                  assert_eq!(Item {price: 1.5}, Item {price: 1.5})
                 }
             "#},
             expect![[r#"
                 error: Expected Bool got Int
-                  --> main.hop (line 2, col 11)
-                1 | test fn compares() -> Tuple[] {
-                2 |   assert!(1);
-                  |           ^
+                  --> main.hop (line 6, col 11)
+                 5 | test fn compares() -> Tuple[] {
+                 6 |   assert!(1);
+                   |           ^
 
                 error: Expected Int got String
-                  --> main.hop (line 3, col 17)
-                2 |   assert!(1);
-                3 |   assert_eq!(1, "1");
-                  |                 ^^^
+                  --> main.hop (line 7, col 17)
+                 6 |   assert!(1);
+                 7 |   assert_eq!(1, "1");
+                   |                 ^^^
 
-                error: assert_eq! cannot compare fn(Int) -> Int
-                  --> main.hop (line 4, col 14)
-                3 |   assert_eq!(1, "1");
-                4 |   assert_eq!(fn(x: Int) { x }, fn(x: Int) { x })
-                  |              ^^^^^^^^^^^^^^^^
+                error: Type fn(Int) -> Int can not be compared for equality
+                  --> main.hop (line 8, col 14)
+                 7 |   assert_eq!(1, "1");
+                 8 |   assert_eq!(fn(x: Int) { x }, fn(x: Int) { x });
+                   |              ^^^^^^^^^^^^^^^^
+
+                error: Type Float can not be compared for equality
+                  --> main.hop (line 9, col 14)
+                 8 |   assert_eq!(fn(x: Int) { x }, fn(x: Int) { x });
+                 9 |   assert_eq!(1.5, 1.5);
+                   |              ^^^
+
+                error: Type Item can not be compared for equality, as Item.price holds a Float
+                  --> main.hop (line 10, col 14)
+                 9 |   assert_eq!(1.5, 1.5);
+                10 |   assert_eq!(Item {price: 1.5}, Item {price: 1.5})
+                   |              ^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -17539,7 +17618,7 @@ mod tests {
                 18 |   assert_eq!(<Badge label="A"/>, <span>A</span>)
                    |              ^^^^^^^^^^^^^^^^^^
 
-                error: assert_eq! cannot compare Html
+                error: Type Html can not be compared for equality
                   --> main.hop (line 18, col 14)
                 17 |   press();
                 18 |   assert_eq!(<Badge label="A"/>, <span>A</span>)

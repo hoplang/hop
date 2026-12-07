@@ -57,6 +57,7 @@ pub struct TsTranspiler {
     needs_escape_html: bool,
     /// Tracks whether the floatToInt helper is used during transpilation
     needs_float_to_int: bool,
+    needs_equals: bool,
     /// The type of every name bound so far. A match binds its subject to
     /// a fresh constant of the subject's declared type, so a nested match
     /// on the same name is not narrowed by the arm it sits in.
@@ -71,6 +72,7 @@ impl TsTranspiler {
             needs_option: false,
             needs_escape_html: false,
             needs_float_to_int: false,
+            needs_equals: false,
             name_types: HashMap::new(),
             subjects: 0,
         }
@@ -409,6 +411,7 @@ impl Transpiler for TsTranspiler {
         self.needs_option = false;
         self.needs_escape_html = false;
         self.needs_float_to_int = false;
+        self.needs_equals = false;
         self.name_types.clear();
         self.subjects = 0;
 
@@ -655,6 +658,35 @@ impl Transpiler for TsTranspiler {
                 arena.hardline(),
             );
             result = float_to_int_fn
+                .append(arena.hardline())
+                .append(arena.hardline())
+                .append(result);
+        }
+
+        if self.needs_equals {
+            let equals_fn = arena.intersperse(
+                [
+                    arena.text("function equals(a: unknown, b: unknown): boolean {"),
+                    arena.text("    if (a === b) return true;"),
+                    arena.text(
+                        "    if (typeof a !== \"object\" || typeof b !== \"object\" || a === null || b === null) return false;",
+                    ),
+                    arena.text("    if (globalThis.Array.isArray(a)) {"),
+                    arena.text(
+                        "        return globalThis.Array.isArray(b) && a.length === b.length && a.every((x, i) => equals(x, b[i]));",
+                    ),
+                    arena.text("    }"),
+                    arena.text("    if (globalThis.Array.isArray(b)) return false;"),
+                    arena.text("    const x = a as { readonly [key: string]: unknown };"),
+                    arena.text("    const y = b as { readonly [key: string]: unknown };"),
+                    arena.text(
+                        "    return globalThis.Object.keys(x).every((key) => equals(x[key], y[key]));",
+                    ),
+                    arena.text("}"),
+                ],
+                arena.hardline(),
+            );
+            result = equals_fn
                 .append(arena.hardline())
                 .append(arena.hardline())
                 .append(result);
@@ -1143,16 +1175,18 @@ impl Transpiler for TsTranspiler {
             .append(arena.text(name_ident(right)))
     }
 
-    fn transpile_float_equals<'a>(
+    fn transpile_data_equals<'a>(
         &mut self,
         arena: &'a Arena<'a>,
         left: ValueId,
         right: ValueId,
     ) -> Doc<'a> {
-        arena
-            .text(name_ident(left))
-            .append(arena.text(" === "))
-            .append(arena.text(name_ident(right)))
+        self.needs_equals = true;
+        arena.text(format!(
+            "equals({}, {})",
+            name_ident(left),
+            name_ident(right)
+        ))
     }
 
     fn transpile_int_less_than<'a>(

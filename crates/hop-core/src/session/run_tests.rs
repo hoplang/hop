@@ -172,7 +172,7 @@ mod tests {
                   assert_eq!(item, Item {label: "B", count: 1});
                   assert_eq!(item, Item {label: "A", count: 1});
                   assert_eq!([Some(1), None], [Some(2), None]);
-                  assert_eq!((1.5, "a\"b"), (1.5, "a\nb"));
+                  assert_eq!((2, "a\"b"), (2, "a\nb"));
                   assert_eq!(Status::Away {since: "A"}, Status::Active)
                 }
             "#},
@@ -200,11 +200,11 @@ mod tests {
                    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 Assertion failed
-                  left:  (1.5, "a\"b")
-                  right: (1.5, "a\nb")
+                  left:  (2, "a\"b")
+                  right: (2, "a\nb")
                   --> main.hop (line 17, col 3)
-                17 |   assert_eq!((1.5, "a\"b"), (1.5, "a\nb"));
-                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                17 |   assert_eq!((2, "a\"b"), (2, "a\nb"));
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 Assertion failed
                   left:  Away {since: "A"}

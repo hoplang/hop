@@ -619,9 +619,6 @@ impl<'a> Evaluator<'a> {
                             (Some(IrDataOp::IntLiteral(l)), Some(IrDataOp::IntLiteral(r))) => {
                                 Some(IrDataOp::BoolLiteral(l == r))
                             }
-                            (Some(IrDataOp::FloatLiteral(l)), Some(IrDataOp::FloatLiteral(r))) => {
-                                Some(IrDataOp::BoolLiteral(l == r))
-                            }
                             _ => None,
                         }
                     }
@@ -769,7 +766,7 @@ mod tests {
 
     use super::*;
     use crate::document::Document;
-    use crate::hop::typing::{EquatableType, NumericType, Ty};
+    use crate::hop::typing::{NumericType, Ty};
     use crate::ir::flat_program::FlatProgram;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_program_generator::{random_entrypoint_args, random_program};
@@ -1636,7 +1633,7 @@ mod tests {
         check(
             FlatProgramBuilder::new()
                 .entrypoint("Test", [], |t| {
-                    t.match_(t.eq(EquatableType::String, t.str("a"), t.str("a")), |m| {
+                    t.match_(t.eq(FlatType::STRING, t.str("a"), t.str("a")), |m| {
                         m.arm(Pat::True, |t, _| t.text("same"));
                         m.arm(Pat::False, |t, _| t.text("other"));
                     })

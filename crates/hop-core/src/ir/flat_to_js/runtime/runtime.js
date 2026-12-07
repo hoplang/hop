@@ -69,7 +69,6 @@ type StorableValue =
   | string
   | number
   | boolean
-  | Option<StorableValue>
   | ReadonlyArray<StorableValue>
   | { readonly [key: string]: StorableValue };
 type Markers = { readonly kind: 0, readonly start: DomComment, readonly end: DomComment };
@@ -359,6 +358,19 @@ export function arrayFromRange(from /*: number */, until /*: number */) /*: Arra
 export function arrayGet/*:: <T extends Value> */(array /*: ReadonlyArray<T> */, index /*: number */) /*: Option<T> */ {
   const item = array[index];
   return item === undefined ? { _tag: "None" } : { _tag: "Some", value: item };
+}
+
+export function equals(a /*: StorableValue */, b /*: StorableValue */) /*: boolean */ {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equals(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  for (const key in a) if (!equals(a[key], b[key])) return false;
+  return true;
 }
 
 export function floatToInt(value /*: number */) /*: number */ {

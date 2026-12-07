@@ -194,6 +194,54 @@ impl TypeRegistry {
         }
         is_data(self, typ, &mut Vec::new())
     }
+
+    pub fn inequatable_part<'a>(
+        &'a self,
+        typ: &'a DataType,
+    ) -> Option<(Option<(&'a TypeName, &'a FieldName)>, &'a DataType)> {
+        fn find<'a>(
+            registry: &'a TypeRegistry,
+            typ: &'a DataType,
+            field: Option<(&'a TypeName, &'a FieldName)>,
+            visiting: &mut Vec<(&'a RootContainedFilePath, &'a TypeName)>,
+        ) -> Option<(Option<(&'a TypeName, &'a FieldName)>, &'a DataType)> {
+            match typ {
+                DataType::String | DataType::Bool | DataType::Int => None,
+                DataType::Float | DataType::Function(_) => Some((field, typ)),
+                DataType::Array(element) | DataType::Option(element) => {
+                    find(registry, element, field, visiting)
+                }
+                DataType::Tuple(elements) => {
+                    (elements.iter()).find_map(|element| find(registry, element, field, visiting))
+                }
+                DataType::Named { module, name } => {
+                    if visiting.contains(&(module, name)) {
+                        return None;
+                    }
+                    visiting.push((module, name));
+                    let fields: Vec<&RecordField> =
+                        match registry.defs.get(module).and_then(|defs| defs.get(name)) {
+                            Some(TypeDef::Record { fields }) => fields.iter().collect(),
+                            Some(TypeDef::Enum { variants }) => (variants.iter())
+                                .flat_map(|variant| &variant.fields)
+                                .collect(),
+                            None => Vec::new(),
+                        };
+                    let part = (fields.into_iter()).find_map(|record_field| {
+                        find(
+                            registry,
+                            &record_field.typ,
+                            Some((name, &record_field.name)),
+                            visiting,
+                        )
+                    });
+                    visiting.pop();
+                    part
+                }
+            }
+        }
+        find(self, typ, None, &mut Vec::new())
+    }
 }
 
 impl MatchTypes for TypeRegistry {

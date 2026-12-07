@@ -32,6 +32,29 @@ use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::var_name::VarName;
 
+pub fn not_equatable(typ: &Type, registry: &TypeRegistry) -> Option<TypeErrorKind> {
+    let reason = match typ {
+        Type::Data(data) => registry.inequatable_part(data).map(|part| match part {
+            (_, part) if part == data => String::new(),
+            (None, DataType::Float) => ", as it holds a Float".to_string(),
+            (None, _) => ", as it holds a function".to_string(),
+            (Some((record, field)), DataType::Float) => {
+                format!(", as {}.{} holds a Float", record.as_str(), field.as_str())
+            }
+            (Some((record, field)), _) => format!(
+                ", as {}.{} holds a function",
+                record.as_str(),
+                field.as_str()
+            ),
+        }),
+        Type::Html(_) => Some(String::new()),
+    }?;
+    Some(TypeErrorKind::TypeIsNotEquatable {
+        t: typ.clone(),
+        reason,
+    })
+}
+
 /// Resolve a parsed Expr to a typed Expr.
 ///
 /// The optional `expected_type` is used for bidirectional type checking, allowing
@@ -291,21 +314,14 @@ pub fn typecheck_expr(
                     })
                 }
                 ParsedBinaryOp::Eq | ParsedBinaryOp::NotEq => {
-                    let Some(left_comparable) = left_type.as_equatable_type() else {
-                        errors.push(TypeError::new(
-                            TypeErrorKind::TypeIsNotComparable { t: left_type },
-                            left.range().clone(),
-                        ));
+                    if let Some(error) = not_equatable(&left_type, registry) {
+                        errors.push(TypeError::new(error, left.range().clone()));
                         return None;
+                    }
+                    let Type::Data(operand_type) = left_type.clone() else {
+                        unreachable!("Html is not equatable");
                     };
-                    let Some(right_comparable) = right_type.as_equatable_type() else {
-                        errors.push(TypeError::new(
-                            TypeErrorKind::TypeIsNotComparable { t: right_type },
-                            right.range().clone(),
-                        ));
-                        return None;
-                    };
-                    if left_comparable != right_comparable {
+                    if left_type != right_type {
                         errors.push(TypeError::new(
                             TypeErrorKind::CannotCompareTypes {
                                 left: left_type,
@@ -320,12 +336,12 @@ pub fn typecheck_expr(
                         ParsedBinaryOp::Eq => TypedExpr::Equals {
                             left,
                             right,
-                            operand_type: left_comparable,
+                            operand_type,
                         },
                         ParsedBinaryOp::NotEq => TypedExpr::NotEquals {
                             left,
                             right,
-                            operand_type: left_comparable,
+                            operand_type,
                         },
                         _ => unreachable!(),
                     })
@@ -2485,10 +2501,154 @@ mod tests {
             &[("count", Ty::Float)],
             "count == 42",
             expect![[r#"
-                error: Cannot compare Float to Int
+                error: Type Float can not be compared for equality
                 count == 42
-                ^^^^^^^^^^^
+                ^^^^^
             "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_float_equality() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("a", Ty::Float), ("b", Ty::Float)],
+            "a == b",
+            expect![[r#"
+                error: Type Float can not be compared for equality
+                a == b
+                ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_equality_of_an_array_of_floats() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("a", Ty::array(Ty::Float)), ("b", Ty::array(Ty::Float))],
+            "a == b",
+            expect![[r#"
+                error: Type Array[Float] can not be compared for equality, as it holds a Float
+                a == b
+                ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_equality_of_a_record_with_a_float_field() {
+        reject(
+            TypeRegistryBuilder::new().record("Item", [("name", Ty::String), ("price", Ty::Float)]),
+            &[("a", Ty::named("Item")), ("b", Ty::named("Item"))],
+            "a != b",
+            expect![[r#"
+                error: Type Item can not be compared for equality, as Item.price holds a Float
+                a != b
+                ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_equality_of_a_record_with_a_function_field() {
+        reject(
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::function([], Ty::String))]),
+            &[("a", Ty::named("Item")), ("b", Ty::named("Item"))],
+            "a == b",
+            expect![[r#"
+                error: Type Item can not be compared for equality, as Item.label holds a function
+                a == b
+                ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_equality_of_records_that_nest_an_enum_with_a_float() {
+        reject(
+            TypeRegistryBuilder::new()
+                .enum_(
+                    "Shape",
+                    [("Circle", vec![("radius", Ty::Float)]), ("Empty", vec![])],
+                )
+                .record("Column", [("shapes", Ty::array(Ty::named("Shape")))]),
+            &[
+                ("a", Ty::option(Ty::named("Column"))),
+                ("b", Ty::option(Ty::named("Column"))),
+            ],
+            "a == b",
+            expect![[r#"
+                error: Type Option[Column] can not be compared for equality, as Shape.radius holds a Float
+                a == b
+                ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_function_equality() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("f", Ty::function([], Ty::Int))],
+            "f == f",
+            expect![[r#"
+                error: Type fn() -> Int can not be compared for equality
+                f == f
+                ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_equality_of_arrays_of_records() {
+        accept(
+            TypeRegistryBuilder::new().record("Item", [("name", Ty::String), ("count", Ty::Int)]),
+            &[
+                ("a", Ty::array(Ty::named("Item"))),
+                ("b", Ty::array(Ty::named("Item"))),
+            ],
+            "a == b",
+            expect!["Bool"],
+        );
+    }
+
+    #[test]
+    fn accepts_equality_of_tuples() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("a", Ty::tuple([Ty::Int, Ty::String]))],
+            "a == (1, \"A\")",
+            expect!["Bool"],
+        );
+    }
+
+    #[test]
+    fn accepts_array_compared_to_empty_array() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("a", Ty::array(Ty::Int))],
+            "a == []",
+            expect!["Bool"],
+        );
+    }
+
+    #[test]
+    fn accepts_equality_of_a_recursive_enum() {
+        accept(
+            TypeRegistryBuilder::new().enum_(
+                "Chain",
+                [
+                    (
+                        "Cons",
+                        vec![("head", Ty::Int), ("tail", Ty::named("Chain"))],
+                    ),
+                    ("Nil", vec![]),
+                ],
+            ),
+            &[("a", Ty::named("Chain")), ("b", Ty::named("Chain"))],
+            "a == b",
+            expect!["Bool"],
         );
     }
 
@@ -3540,30 +3700,22 @@ mod tests {
     ///////////////////////////////////////////////////////////////////////////
 
     #[test]
-    fn rejects_enum_equality() {
-        reject(
+    fn accepts_enum_equality() {
+        accept(
             TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
             &[("a", Ty::named("Color")), ("b", Ty::named("Color"))],
             "a == b",
-            expect![[r#"
-                error: Type Color is not comparable
-                a == b
-                ^
-            "#]],
+            expect!["Bool"],
         );
     }
 
     #[test]
-    fn rejects_enum_inequality() {
-        reject(
+    fn accepts_enum_inequality() {
+        accept(
             TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
             &[("a", Ty::named("Color")), ("b", Ty::named("Color"))],
             "a != b",
-            expect![[r#"
-                error: Type Color is not comparable
-                a != b
-                ^
-            "#]],
+            expect!["Bool"],
         );
     }
 
@@ -3576,9 +3728,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("size", Ty::named("Size"))],
             "color == size",
             expect![[r#"
-                error: Type Color is not comparable
+                error: Cannot compare Color to Size
                 color == size
-                ^^^^^
+                ^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -3592,9 +3744,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("size", Ty::named("Size"))],
             "color != size",
             expect![[r#"
-                error: Type Color is not comparable
+                error: Cannot compare Color to Size
                 color != size
-                ^^^^^
+                ^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -3606,9 +3758,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("name", Ty::String)],
             "color == name",
             expect![[r#"
-                error: Type Color is not comparable
+                error: Cannot compare Color to String
                 color == name
-                ^^^^^
+                ^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -3620,9 +3772,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("count", Ty::Int)],
             "color == count",
             expect![[r#"
-                error: Type Color is not comparable
+                error: Cannot compare Color to Int
                 color == count
-                ^^^^^
+                ^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -3634,9 +3786,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("flag", Ty::Bool)],
             "color == flag",
             expect![[r#"
-                error: Type Color is not comparable
+                error: Cannot compare Color to Bool
                 color == flag
-                ^^^^^
+                ^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -3670,38 +3822,30 @@ mod tests {
     }
 
     #[test]
-    fn rejects_enum_in_record_field_equality() {
-        reject(
+    fn accepts_enum_in_record_field_equality() {
+        accept(
             TypeRegistryBuilder::new()
                 .enum_unit("Status", ["Active", "Inactive", "Pending"])
                 .record(
-                    "User",
+                    "Item",
                     [("name", Ty::String), ("status", Ty::named("Status"))],
                 ),
-            &[("user", Ty::named("User")), ("status", Ty::named("Status"))],
-            "user.status == status",
-            expect![[r#"
-                error: Type Status is not comparable
-                user.status == status
-                ^^^^^^^^^^^
-            "#]],
+            &[("item", Ty::named("Item")), ("status", Ty::named("Status"))],
+            "item.status == status",
+            expect!["Bool"],
         );
     }
 
     #[test]
-    fn rejects_enum_equality_with_field_access() {
-        reject(
+    fn accepts_enum_equality_with_field_access() {
+        accept(
             TypeRegistryBuilder::new()
                 .enum_unit("Status", ["Active", "Inactive"])
-                .record("User", [("status", Ty::named("Status"))])
-                .record("Admin", [("status", Ty::named("Status"))]),
-            &[("user", Ty::named("User")), ("admin", Ty::named("Admin"))],
-            "user.status == admin.status",
-            expect![[r#"
-                error: Type Status is not comparable
-                user.status == admin.status
-                ^^^^^^^^^^^
-            "#]],
+                .record("Item", [("status", Ty::named("Status"))])
+                .record("Column", [("status", Ty::named("Status"))]),
+            &[("item", Ty::named("Item")), ("column", Ty::named("Column"))],
+            "item.status == column.status",
+            expect!["Bool"],
         );
     }
 
@@ -3902,16 +4046,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_enum_variant_in_equality() {
-        reject(
+    fn accepts_enum_variant_in_equality() {
+        accept(
             TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
             &[("color", Ty::named("Color"))],
             "Color::Red == color",
-            expect![[r#"
-                error: Type Color is not comparable
-                Color::Red == color
-                ^^^^^^^^^^
-            "#]],
+            expect!["Bool"],
         );
     }
 
@@ -3931,16 +4071,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_two_enum_variants_in_equality() {
-        reject(
+    fn accepts_two_enum_variants_in_equality() {
+        accept(
             TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
             &[],
             "Color::Red == Color::Green",
-            expect![[r#"
-                error: Type Color is not comparable
-                Color::Red == Color::Green
-                ^^^^^^^^^^
-            "#]],
+            expect!["Bool"],
         );
     }
 
@@ -3953,9 +4089,9 @@ mod tests {
             &[],
             "Color::Red == Shade::Red",
             expect![[r#"
-                error: Type Color is not comparable
+                error: Cannot compare Color to Shade
                 Color::Red == Shade::Red
-                ^^^^^^^^^^
+                ^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -4198,44 +4334,32 @@ mod tests {
     }
 
     #[test]
-    fn rejects_option_equality() {
-        reject(
+    fn accepts_option_equality() {
+        accept(
             TypeRegistryBuilder::new(),
             &[],
             "Some(1) == Some(2)",
-            expect![[r#"
-                error: Type Option[Int] is not comparable
-                Some(1) == Some(2)
-                ^^^^^^^
-            "#]],
+            expect!["Bool"],
         );
     }
 
     #[test]
-    fn rejects_option_of_array_equality() {
-        reject(
+    fn accepts_option_of_array_equality() {
+        accept(
             TypeRegistryBuilder::new(),
             &[],
             "Some([1]) == Some([1])",
-            expect![[r#"
-                error: Type Option[Array[Int]] is not comparable
-                Some([1]) == Some([1])
-                ^^^^^^^^^
-            "#]],
+            expect!["Bool"],
         );
     }
 
     #[test]
-    fn rejects_some_equals_none() {
-        reject(
+    fn accepts_some_equals_none() {
+        accept(
             TypeRegistryBuilder::new(),
             &[],
             "Some(1) == None",
-            expect![[r#"
-                error: Type Option[Int] is not comparable
-                Some(1) == None
-                ^^^^^^^
-            "#]],
+            expect!["Bool"],
         );
     }
 
@@ -4254,30 +4378,22 @@ mod tests {
     }
 
     #[test]
-    fn rejects_nested_some_equals_some_none() {
-        reject(
+    fn accepts_nested_some_equals_some_none() {
+        accept(
             TypeRegistryBuilder::new(),
             &[],
             "Some(Some(1)) == Some(None)",
-            expect![[r#"
-                error: Type Option[Option[Int]] is not comparable
-                Some(Some(1)) == Some(None)
-                ^^^^^^^^^^^^^
-            "#]],
+            expect!["Bool"],
         );
     }
 
     #[test]
-    fn rejects_nested_some_equals_none() {
-        reject(
+    fn accepts_nested_some_equals_none() {
+        accept(
             TypeRegistryBuilder::new(),
             &[],
             "Some(Some(1)) == None",
-            expect![[r#"
-                error: Type Option[Option[Int]] is not comparable
-                Some(Some(1)) == None
-                ^^^^^^^^^^^^^
-            "#]],
+            expect!["Bool"],
         );
     }
 
@@ -4288,9 +4404,9 @@ mod tests {
             &[],
             r#"Some(Some(1)) == Some(Some("2"))"#,
             expect![[r#"
-                error: Type Option[Option[Int]] is not comparable
+                error: Cannot compare Option[Option[Int]] to Option[Option[String]]
                 Some(Some(1)) == Some(Some("2"))
-                ^^^^^^^^^^^^^
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }

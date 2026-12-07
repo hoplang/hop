@@ -656,7 +656,7 @@ impl<'a> Compiler<'a> {
                 right,
                 operand_type,
             } => FlatOp::Data(IrDataOp::Equals(
-                *operand_type,
+                lower_data_type(self.registry, operand_type),
                 self.compile_expr(left),
                 self.compile_expr(right),
             )),
@@ -667,7 +667,7 @@ impl<'a> Compiler<'a> {
             } => {
                 // Desugar NotEquals into BoolNegation(Equals(...))
                 let equals = FlatOp::Data(IrDataOp::Equals(
-                    *operand_type,
+                    lower_data_type(self.registry, operand_type),
                     self.compile_expr(left),
                     self.compile_expr(right),
                 ));

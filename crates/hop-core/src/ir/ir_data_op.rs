@@ -1,5 +1,6 @@
 use crate::document::CheapString;
-use crate::hop::typing::{ComparableType, EquatableType, NumericType};
+use crate::hop::typing::{ComparableType, NumericType};
+use crate::ir::flat_type::FlatDataType;
 use crate::ir::value_id::ValueId;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
@@ -26,7 +27,7 @@ pub enum IrDataOp {
     NumericDivide(NumericType, ValueId, ValueId),
     IntRemainder(ValueId, ValueId),
     /// `(T, T) -> Bool` for the `T` it stores.
-    Equals(EquatableType, ValueId, ValueId),
+    Equals(FlatDataType, ValueId, ValueId),
     /// `(T, T) -> Bool` for the `T` it stores.
     LessThan(ComparableType, ValueId, ValueId),
     /// `(T, T) -> Bool` for the `T` it stores.
@@ -198,7 +199,8 @@ impl IrDataOp {
 mod test_support {
     use super::IrDataOp;
     use crate::display::{join, write_tuple};
-    use crate::hop::typing::{ComparableType, EquatableType, NumericType};
+    use crate::hop::typing::{ComparableType, NumericType};
+    use crate::ir::flat_type::FlatDataType;
     use std::fmt;
 
     impl fmt::Display for IrDataOp {
@@ -244,10 +246,10 @@ mod test_support {
                     write!(f, "float_div({l}, {r})")
                 }
                 IrDataOp::IntRemainder(l, r) => write!(f, "int_rem({l}, {r})"),
-                IrDataOp::Equals(EquatableType::String, l, r) => write!(f, "string_eq({l}, {r})"),
-                IrDataOp::Equals(EquatableType::Bool, l, r) => write!(f, "bool_eq({l}, {r})"),
-                IrDataOp::Equals(EquatableType::Int, l, r) => write!(f, "int_eq({l}, {r})"),
-                IrDataOp::Equals(EquatableType::Float, l, r) => write!(f, "float_eq({l}, {r})"),
+                IrDataOp::Equals(FlatDataType::String, l, r) => write!(f, "string_eq({l}, {r})"),
+                IrDataOp::Equals(FlatDataType::Bool, l, r) => write!(f, "bool_eq({l}, {r})"),
+                IrDataOp::Equals(FlatDataType::Int, l, r) => write!(f, "int_eq({l}, {r})"),
+                IrDataOp::Equals(typ, l, r) => write!(f, "eq[{typ}]({l}, {r})"),
                 IrDataOp::LessThan(ComparableType::Int, l, r) => write!(f, "int_lt({l}, {r})"),
                 IrDataOp::LessThan(ComparableType::Float, l, r) => write!(f, "float_lt({l}, {r})"),
                 IrDataOp::LessThanOrEqual(ComparableType::Int, l, r) => {

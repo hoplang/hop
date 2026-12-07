@@ -1,6 +1,6 @@
 use super::r#type::{DataType, FunctionType, Modifier, Type};
 use super::type_registry::TypeRegistry;
-use super::typecheck_expr::typecheck_expr;
+use super::typecheck_expr::{not_equatable, typecheck_expr};
 use super::variable_scope::{Context, Position, VariableScope};
 use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
@@ -425,11 +425,8 @@ pub fn typecheck_assert_eq(
         errors,
     );
     let (typed_left, typed_right, left_type) = (typed_left?, typed_right?, left_type?);
-    if !matches!(&left_type, Type::Data(data) if registry.is_data(data)) {
-        errors.push(TypeError::new(
-            TypeErrorKind::AssertEqMacroNotComparable { typ: left_type },
-            left.range().clone(),
-        ));
+    if let Some(error) = not_equatable(&left_type, registry) {
+        errors.push(TypeError::new(error, left.range().clone()));
         return None;
     }
     if typed_right.typ() != left_type {

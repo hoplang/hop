@@ -903,7 +903,10 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         }
         IrDataOp::NumericDivide(NumericType::Float, a, b) => format!("({} / {})", r(a), r(b)),
         IrDataOp::IntRemainder(a, b) => format!("$.intRemainder({}, {})", r(a), r(b)),
-        IrDataOp::Equals(_, a, b) => format!("({} === {})", r(a), r(b)),
+        IrDataOp::Equals(FlatDataType::String | FlatDataType::Bool | FlatDataType::Int, a, b) => {
+            format!("({} === {})", r(a), r(b))
+        }
+        IrDataOp::Equals(_, a, b) => format!("$.equals({}, {})", r(a), r(b)),
         IrDataOp::LessThan(_, a, b) => format!("({} < {})", r(a), r(b)),
         IrDataOp::LessThanOrEqual(_, a, b) => format!("({} <= {})", r(a), r(b)),
         IrDataOp::ArrayFromRange(a, b) => format!("$.arrayFromRange({}, {})", r(a), r(b)),

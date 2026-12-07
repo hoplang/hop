@@ -2138,8 +2138,6 @@ fn nan_comparisons() {
                 let inf = e100 * e100 * e100 * e100;
                 let nan = inf * 0.0;
                 match (
-                  nan == nan,
-                  nan != nan,
                   nan < nan,
                   nan <= nan,
                   nan > nan,
@@ -2148,7 +2146,7 @@ fn nan_comparisons() {
                   -inf < nan,
                   nan.to_int() == 0,
                 ) {
-                  (false, true, false, false, false, false, false, false, true) => <>ok</>,
+                  (false, false, false, false, false, false, true) => <>ok</>,
                   _ => <>wrong</>,
                 }
               }
@@ -2341,7 +2339,7 @@ fn float_divide() {
                   (one / zero).to_int() == 2147483647,
                   (-one / zero).to_int() == -2147483648,
                   (zero / zero).to_int() == 0,
-                  zero / zero != zero / zero,
+                  !(zero / zero <= zero / zero),
                 ) {
                   (true, true, true, true, true, true) => <>ok</>,
                   _ => <>wrong</>,
@@ -2409,9 +2407,9 @@ fn special_numeric_literals() {
                 <>
                   {match (
                     0.0 < inf,
-                    inf * 2.0 == inf,
+                    inf * 2.0 <= inf && inf * 2.0 >= inf,
                     neg_inf < 0.0,
-                    neg_inf * 2.0 == neg_inf,
+                    neg_inf * 2.0 <= neg_inf && neg_inf * 2.0 >= neg_inf,
                     min - 1 == 2147483647,
                   ) {
                     (true, true, true, true, true) => <>ok</>,
@@ -2419,7 +2417,7 @@ fn special_numeric_literals() {
                   }}
                   {for i in 0..=1 {
                     let x = i.to_float();
-                    match nan + x != nan + x {
+                    match !(nan + x <= nan + x) {
                       true => <>ok</>,
                       false => <>wrong</>,
                     }
@@ -3683,6 +3681,75 @@ fn array_all_and_any() {
             }
         "#},
         "FTTF|TF|FT",
+    );
+}
+
+#[test]
+#[ignore]
+fn structural_equality() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            enum Status {
+              Active,
+              Blocked {
+                reason: String,
+              },
+            }
+
+            record Item {
+              name: String,
+              tags: Array[String],
+              status: Status,
+              parent: Option[Tuple[Int, String]],
+            }
+
+            enum Chain {
+              Link {
+                head: Int,
+                tail: Chain,
+              },
+              End,
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let show = fn(b: Bool) {
+                  match b {
+                    true => "T",
+                    false => "F",
+                  }
+                };
+                let a = Item {name: "A", tags: ["x", "y"], status: Status::Blocked {reason: "r"}, parent: Some((1, "B"))};
+                let same = Item {name: "A", tags: ["x", "y"], status: Status::Blocked {reason: "r"}, parent: Some((1, "B"))};
+                let fewer_tags = Item {name: "A", tags: ["x"], status: Status::Blocked {reason: "r"}, parent: Some((1, "B"))};
+                let active = Item {name: "A", tags: ["x", "y"], status: Status::Active, parent: Some((1, "B"))};
+                let orphan = Item {name: "A", tags: ["x", "y"], status: Status::Blocked {reason: "r"}, parent: None};
+                let chain = Chain::Link {head: 1, tail: Chain::Link {head: 2, tail: Chain::End}};
+                let chain_again = Chain::Link {head: 1, tail: Chain::Link {head: 2, tail: Chain::End}};
+                let shorter = Chain::Link {head: 1, tail: Chain::End};
+                <>
+                  {show(a == a)}
+                  {show(a == same)}
+                  {show(a != same)}
+                  |
+                  {show(a == fewer_tags)}
+                  {show(a == active)}
+                  {show(a == orphan)}
+                  {show(a != orphan)}
+                  |
+                  {show(chain == chain_again)}
+                  {show(chain == shorter)}
+                  |
+                  {show([a, same] == [same, a])}
+                  {show([a] == [a, a])}
+                  {show(Some(a) == None)}
+                  {show((1, "A") == (1, "A"))}
+                </>
+              }
+            }
+        "#},
+        "TTF|FFFT|TF|TFFT",
     );
 }
 

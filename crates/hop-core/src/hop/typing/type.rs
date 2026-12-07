@@ -67,14 +67,6 @@ pub enum DataType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EquatableType {
-    String,
-    Bool,
-    Int,
-    Float,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComparableType {
     Int,
     Float,
@@ -117,10 +109,6 @@ impl Type {
         }
     }
 
-    pub fn as_equatable_type(&self) -> Option<EquatableType> {
-        self.as_data()?.as_equatable_type()
-    }
-
     pub fn as_comparable_type(&self) -> Option<ComparableType> {
         self.as_data()?.as_comparable_type()
     }
@@ -147,20 +135,6 @@ impl Type {
 }
 
 impl DataType {
-    pub fn as_equatable_type(&self) -> Option<EquatableType> {
-        match self {
-            DataType::Bool => Some(EquatableType::Bool),
-            DataType::String => Some(EquatableType::String),
-            DataType::Int => Some(EquatableType::Int),
-            DataType::Float => Some(EquatableType::Float),
-            DataType::Option(_)
-            | DataType::Array(_)
-            | DataType::Tuple(_)
-            | DataType::Named { .. }
-            | DataType::Function(_) => None,
-        }
-    }
-
     pub fn as_comparable_type(&self) -> Option<ComparableType> {
         match self {
             DataType::Int => Some(ComparableType::Int),

@@ -150,10 +150,10 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Whether two values of the same type, which holds no function, are
-    /// equal. Data is equal if its parts are, and a part that `==` compares
-    /// is compared as `==` does, so NaN is not equal to itself. Panics on
-    /// Html or a closure.
+    /// Whether two values of the same type, which holds no Float and no
+    /// function, are equal. Data is equal if its parts are, so equality is an
+    /// equivalence relation and values that share an allocation are equal
+    /// without looking inside. Panics on Html, a closure or a Float.
     pub fn equals(&self, other: &Value<'_>) -> bool {
         fn all(a: &[Value<'_>], b: &[Value<'_>]) -> bool {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.equals(b))
@@ -162,19 +162,21 @@ impl<'a> Value<'a> {
             a.len() == b.len() && a.iter().zip(b).all(|((_, a), (_, b))| a.equals(b))
         }
         match (self, other) {
-            (Value::Html(_) | Value::Closure(_), _) | (_, Value::Html(_) | Value::Closure(_)) => {
-                panic!("equals compares data, not {self:?} and {other:?}")
+            (Value::Html(_) | Value::Closure(_) | Value::Float(_), _)
+            | (_, Value::Html(_) | Value::Closure(_) | Value::Float(_)) => {
+                panic!("equals compares equatable data, not {self:?} and {other:?}")
             }
             (Value::String(a), Value::String(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Int(a), Value::Int(b)) => a == b,
-            (Value::Float(a), Value::Float(b)) => a == b,
-            (Value::Array(a), Value::Array(b)) => all(a, b),
-            (Value::Tuple(a), Value::Tuple(b)) => all(a, b),
-            (Value::Record(a), Value::Record(b)) => fields(a, b),
-            (Value::Option(Some(a)), Value::Option(Some(b))) => a.equals(b),
+            (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b) || all(a, b),
+            (Value::Tuple(a), Value::Tuple(b)) => Rc::ptr_eq(a, b) || all(a, b),
+            (Value::Record(a), Value::Record(b)) => Rc::ptr_eq(a, b) || fields(a, b),
+            (Value::Option(Some(a)), Value::Option(Some(b))) => Rc::ptr_eq(a, b) || a.equals(b),
             (Value::Option(None), Value::Option(None)) => true,
-            (Value::Enum(a_name, a), Value::Enum(b_name, b)) => a_name == b_name && fields(a, b),
+            (Value::Enum(a_name, a), Value::Enum(b_name, b)) => {
+                a_name == b_name && (Rc::ptr_eq(a, b) || fields(a, b))
+            }
             _ => false,
         }
     }

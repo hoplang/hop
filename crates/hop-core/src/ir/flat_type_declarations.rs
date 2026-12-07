@@ -47,21 +47,28 @@ impl FlatTypeDeclarations {
 
 impl FlatTypeDeclarations {
     pub fn holds_closure(&self, typ: &FlatDataType) -> bool {
+        self.holds(typ, false)
+    }
+
+    pub fn is_equatable(&self, typ: &FlatDataType) -> bool {
+        !self.holds(typ, true)
+    }
+
+    fn holds(&self, typ: &FlatDataType, float: bool) -> bool {
         fn holds<'a>(
             declarations: &'a FlatTypeDeclarations,
             typ: &'a FlatDataType,
+            float: bool,
             visiting: &mut Vec<&'a TypeName>,
         ) -> bool {
             match typ {
-                FlatDataType::String
-                | FlatDataType::Bool
-                | FlatDataType::Int
-                | FlatDataType::Float => false,
+                FlatDataType::String | FlatDataType::Bool | FlatDataType::Int => false,
+                FlatDataType::Float => float,
                 FlatDataType::Array(element) | FlatDataType::Option(element) => {
-                    holds(declarations, element, visiting)
+                    holds(declarations, element, float, visiting)
                 }
                 FlatDataType::Tuple(elements) => {
-                    (elements.iter()).any(|element| holds(declarations, element, visiting))
+                    (elements.iter()).any(|element| holds(declarations, element, float, visiting))
                 }
                 FlatDataType::Record(name) | FlatDataType::Enum(name) => {
                     if visiting.contains(&name) {
@@ -76,14 +83,14 @@ impl FlatTypeDeclarations {
                                 .flat_map(|enumeration| &enumeration.variants)
                                 .flat_map(|variant| &variant.fields),
                         )
-                        .any(|field| holds(declarations, &field.typ, visiting));
+                        .any(|field| holds(declarations, &field.typ, float, visiting));
                     visiting.pop();
                     held
                 }
                 FlatDataType::Function(_) => true,
             }
         }
-        holds(self, typ, &mut Vec::new())
+        holds(self, typ, float, &mut Vec::new())
     }
 }
 
