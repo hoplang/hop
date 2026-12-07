@@ -3067,7 +3067,7 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     470       33344      283        +288     +20816      +103       +24
+                mount                     472       33448      283        +290     +20936      +104       +24
                 create 10 rows           2940      192595     1374       +1883    +124992      +630      +200
                 replace 10 rows          2864      186493     1318        +326     +20088      +113       +50
                 select 2nd row             44        2829       21          +5       +432        +1        +0
@@ -3267,7 +3267,7 @@ mod tests {
             ],
             expect![[r#"
                 step               alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                359       24610      197        +230     +16184       +80       +22
+                mount                361       24714      197        +232     +16304       +81       +22
                 create 1000 items  63989     3963312    29119      +48022   +3067152    +17008     +6000
                 bump count            37        2591       16          +0         +0        +0        +0
                 bump count            37        2591       16          +0         +0        +0        +0
@@ -3343,7 +3343,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   7510      519555     4363       +3300    +243416     +1136      +207
+                mount   7512      519659     4363       +3302    +243536     +1137      +207
                 bump     138        6773       31          +5      +2504        +2        +0
 
                 computation  created  marked  queued  run
@@ -3404,7 +3404,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    659       41692      343        +465     +30632      +160       +53
+                mount    661       41796      343        +467     +30752      +161       +53
                 first     54        3807       17          +5       +280        +2        +0
                 count     43        3263       16          +0         +0        +0        +0
 
@@ -3478,7 +3478,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12046      719594     3195       +7797    +511768     +2690      +621
+                mount        12048      719698     3195       +7799    +511888     +2691      +621
                 forward 1      750       43061      148         +15       +880        +7        +0
                 forward 10    1203       71837      406          +0         +0        +0        +0
                 forward 100   5859      365965     2964          +0      +1024        +0        +0
@@ -3601,7 +3601,7 @@ mod tests {
             ],
             expect![[r#"
                 step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount            29647     1785636    12850      +21821   +1374744     +7577     +2618
+                mount            29649     1785740    12850      +21823   +1374864     +7578     +2618
                 raise first        794       45999      156         +42      +2624       +15        +3
                 raise all         9121      530725     3010       +2573    +152992      +792      +297
                 raise all again   2290      169573      517          +0         +0        +0        +0

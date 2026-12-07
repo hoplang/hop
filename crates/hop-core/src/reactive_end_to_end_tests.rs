@@ -877,6 +877,45 @@ fn a_filter_that_reads_a_cell_keeps_what_passes_after_each_click() {
 }
 
 #[test]
+fn a_negative_zero_reaches_what_divides_by_it_after_a_click() {
+    check(
+        indoc! {r#"
+            render fn Reciprocal(x: Float) -> Html {
+              <p>{(1.0 / x).to_int().to_string()}</p>
+            }
+
+            page Test {
+              fn body() -> Html {
+                let (sign, set_sign) = state!(1);
+                let flip = mut fn() { set_sign(fn(curr) { 0 - curr }) };
+                let zero = 0.0 * sign.to_float();
+                <>
+                  <button on:click={flip}>flip</button>
+                  <Reciprocal x={zero}/>
+                  <p>{(1.0 / zero).to_int().to_string()}</p>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>flip</button>
+            <p@e2>2147483647</p>
+            <p@e3>2147483647</p>
+            -- click button@e1 --
+            <button@e1>flip</button>
+            <p@e2>-2147483648</p>
+            <p@e3>-2147483648</p>
+            -- click button@e1 --
+            <button@e1>flip</button>
+            <p@e2>2147483647</p>
+            <p@e3>2147483647</p>
+        "#]],
+    );
+}
+
+#[test]
 fn a_record_cell_compared_to_a_saved_record_follows_clicks() {
     check(
         indoc! {r#"

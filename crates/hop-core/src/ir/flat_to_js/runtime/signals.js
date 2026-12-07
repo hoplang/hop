@@ -83,7 +83,7 @@ class Computation/*:: <T> */ {
 
   run() /*: boolean */ {
     const value = this.fn(this.value);
-    if (value === this.value) return false;
+    if (Object.is(value, this.value)) return false;
     this.value = value;
     return true;
   }
@@ -127,7 +127,7 @@ class Join/*:: <T> */ {
       inner.observers.push(this);
     }
     const value = read(inner);
-    if (value === this.value) return false;
+    if (Object.is(value, this.value)) return false;
     this.value = value;
     return true;
   }
@@ -182,7 +182,7 @@ export function read/*:: <T> */(source /*: Tracked<T> */) /*: T */ {
 
 export function write/*:: <T> */(source /*: Writable<T> */, value /*: T */) /*: void */ {
   ASSERT(phase !== PHASE_IDLE, "a signal is written outside a transaction");
-  if (source.value === value) return;
+  if (Object.is(source.value, value)) return;
   source.value = value;
   const observers = source.observers;
   for (let i = 0; i < observers.length; i++) mark(observers[i], STATE_DIRTY);
