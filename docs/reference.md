@@ -287,11 +287,13 @@ let nickname = None;              // error: Cannot infer type of None
 ### Record expressions
 
 A record expression `R {f: e, …}` evaluates to a record of type `R`. Each
-field value `f: e` gives the field `f` the value of `e`.
+field value `f: e` gives the field `f` the value of `e`. A field value `f`
+without `: e` is shorthand for `f: f`, which gives the field the value of the
+variable of the same name.
 
 ```ebnf
 RecordExpr ::= UppercaseIdentifier "{" ( ( FieldValue | Spread ) ( "," ( FieldValue | Spread ) )* ","? )? "}"
-FieldValue ::= LowercaseIdentifier ":" Expr
+FieldValue ::= LowercaseIdentifier ( ":" Expr )?
 Spread     ::= "..." Expr
 ```
 
@@ -312,6 +314,9 @@ let u = User {name: "Alice", age: 36};
 
 User {...u, name: "Bob"}     // User {name: "Bob", age: 36}
 User {...u, age: u.age + 1}  // User {name: "Alice", age: 37}
+
+let age = 40;
+User {...u, age}             // User {name: "Alice", age: 40}
 ```
 
 <a id="enum-expressions"></a>

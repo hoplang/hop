@@ -637,11 +637,18 @@ fn parse_record(
                 return Ok(Entry::Spread(subject, spread_range));
             }
             let (field_name, field_name_range) = expect_identifier(iter, comments, errors)?;
-            expect_token(iter, comments, errors, &LangToken::Colon)?;
+            let value = if next_if_eq(iter, comments, errors, LangToken::Colon).is_some() {
+                parse_expr(iter, comments, errors)?
+            } else {
+                ParsedExpr::VariableReference {
+                    value: VarName::new(field_name.clone()).or_emit(errors, &field_name_range)?,
+                    range: field_name_range.clone(),
+                }
+            };
             Ok(Entry::Field(ParsedFieldInitializer {
                 name: FieldName::new(field_name).or_emit(errors, &field_name_range)?,
                 name_range: field_name_range,
-                value: parse_expr(iter, comments, errors)?,
+                value,
             }))
         },
     )?;
@@ -696,12 +703,19 @@ fn parse_enum(
                     return Err(errors.emit(ParseErrorKind::SpreadNotAllowedInEnum, spread_range));
                 }
                 let (field_name, field_name_range) = expect_identifier(iter, comments, errors)?;
-                let field_name = FieldName::new(field_name).or_emit(errors, &field_name_range)?;
-                expect_token(iter, comments, errors, &LangToken::Colon)?;
+                let value = if next_if_eq(iter, comments, errors, LangToken::Colon).is_some() {
+                    parse_expr(iter, comments, errors)?
+                } else {
+                    ParsedExpr::VariableReference {
+                        value: VarName::new(field_name.clone())
+                            .or_emit(errors, &field_name_range)?,
+                        range: field_name_range.clone(),
+                    }
+                };
                 Ok(ParsedFieldInitializer {
-                    name: field_name,
+                    name: FieldName::new(field_name).or_emit(errors, &field_name_range)?,
                     name_range: field_name_range,
-                    value: parse_expr(iter, comments, errors)?,
+                    value,
                 })
             },
         )?;
@@ -1168,11 +1182,58 @@ mod tests {
             r#"User {name "John"}"#,
             expect![[r#"
                 -- errors --
-                error: Expected token ':' but got '"John"'
+                error: Expected token ',' but got '"John"'
                 User {name "John"}
                            ^^^^^^
                 -- ast --
-                User {}
+                User {name: name}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_record_expression_with_shorthand_field() {
+        accept(
+            r#"Item {id, label: "A"}"#,
+            expect![[r#"
+                Item {id: id, label: "A"}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_record_expression_with_only_shorthand_fields() {
+        accept(
+            r#"Item {id, label,}"#,
+            expect![[r#"
+                Item {id: id, label: label}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_record_expression_with_spread_and_shorthand_field() {
+        accept(
+            r#"Item {label, ...base}"#,
+            expect![[r#"
+                Item {...base, label: label}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_record_expression_with_shorthand_fields_as_match_subject() {
+        reject(
+            r#"match Item {id, label} { _ => 1 }"#,
+            expect![[r#"
+                -- errors --
+                error: A record or enum expression is not allowed here: surround it with parentheses
+                match Item {id, label} { _ => 1 }
+                      ^^^^^^^^^^^^^^^^
+                -- ast --
+                match Item {id: id, label: label} {
+                  _ => 1,
+                }
             "#]],
         );
     }
@@ -2973,6 +3034,16 @@ mod tests {
             r#"Event::Click {x: 10, y: 20}"#,
             expect![[r#"
                 Event::Click {x: 10, y: 20}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_enum_expression_with_shorthand_fields() {
+        accept(
+            r#"Event::Click {x, y: 20}"#,
+            expect![[r#"
+                Event::Click {x: x, y: 20}
             "#]],
         );
     }

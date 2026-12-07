@@ -266,8 +266,7 @@ module.exports = grammar({
     field_initializer: ($) =>
       seq(
         field("field", $._field_identifier),
-        ":",
-        field("value", $._expression),
+        optional(seq(":", field("value", $._expression))),
       ),
 
     spread_element: ($) => seq("...", $._expression),

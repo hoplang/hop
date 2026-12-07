@@ -173,6 +173,51 @@ fn f() -> Int {
                 (integer_literal)))))))))
 
 ================================================================================
+record and enum literals with field shorthand
+================================================================================
+
+fn f(x: Int, y: Int) -> Point {
+  let p = Point { x, y: 1, ...base };
+  Shape::Dot { x, y }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (let_statement
+        (identifier)
+        (record_literal
+          (type_identifier)
+          (field_initializer_list
+            (field_initializer
+              (field_identifier))
+            (field_initializer
+              (field_identifier)
+              (integer_literal))
+            (spread_element
+              (identifier)))))
+      (record_literal
+        (scoped_identifier
+          (type_identifier)
+          (type_identifier))
+        (field_initializer_list
+          (field_initializer
+            (field_identifier))
+          (field_initializer
+            (field_identifier)))))))
+
+================================================================================
 named call arguments and array literal
 ================================================================================
 

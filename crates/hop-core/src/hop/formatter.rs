@@ -1223,10 +1223,15 @@ fn format_expr<'a>(
                     if i > 0 || spread.is_some() {
                         fields_doc = fields_doc.append(arena.text(",")).append(arena.line());
                     }
-                    fields_doc = fields_doc
-                        .append(arena.text(field.name.as_str()))
-                        .append(arena.text(": "))
-                        .append(format_expr(arena, &field.value, comments));
+                    fields_doc = fields_doc.append(arena.text(field.name.as_str()));
+                    if !matches!(&field.value, ParsedExpr::VariableReference { value, .. } if value.as_str() == field.name.as_str())
+                    {
+                        fields_doc = fields_doc.append(arena.text(": ")).append(format_expr(
+                            arena,
+                            &field.value,
+                            comments,
+                        ));
+                    }
                 }
                 arena
                     .text(type_name.as_str())
@@ -1278,10 +1283,15 @@ fn format_expr<'a>(
                     if i > 0 {
                         fields_doc = fields_doc.append(arena.text(",")).append(arena.line());
                     }
-                    fields_doc = fields_doc
-                        .append(arena.text(field.name.to_string()))
-                        .append(arena.text(": "))
-                        .append(format_expr(arena, &field.value, comments));
+                    fields_doc = fields_doc.append(arena.text(field.name.to_string()));
+                    if !matches!(&field.value, ParsedExpr::VariableReference { value, .. } if value.as_str() == field.name.as_str())
+                    {
+                        fields_doc = fields_doc.append(arena.text(": ")).append(format_expr(
+                            arena,
+                            &field.value,
+                            comments,
+                        ));
+                    }
                 }
                 base.append(arena.text(" {"))
                     .append(soft_block(arena, fields_doc))
@@ -3689,6 +3699,75 @@ mod tests {
                   let user: User = User {...base, name: "Alice"};
                   <>
                     {user.name}
+                  </>
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn record_literal_field_named_after_its_variable_is_shortened() {
+        check(
+            indoc! {r#"
+                record Item { id: Int, label: String }
+                render fn Main(id: Int, label: String, base: Item) -> Html {
+                  let a = Item {id: id, label: label};
+                  let b = Item {...base, label};
+                  let c = Item {id: label.len(), label: id.to_string()};
+                  <>{a.label}{b.label}{c.label}</>
+                }
+            "#},
+            expect![[r#"
+                record Item {
+                  id: Int,
+                  label: String,
+                }
+
+                render fn Main(
+                  id: Int,
+                  label: String,
+                  base: Item,
+                ) -> Html {
+                  let a = Item {id, label};
+                  let b = Item {...base, label};
+                  let c = Item {id: label.len(), label: id.to_string()};
+                  <>
+                    {a.label}
+                    {b.label}
+                    {c.label}
+                  </>
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn enum_literal_field_named_after_its_variable_is_shortened() {
+        check(
+            indoc! {r#"
+                enum Event { Click {x: Int, y: Int} }
+                render fn Main(x: Int, b: Int) -> Html {
+                  let e = Event::Click {x: x, y: b};
+                  let f = Event::Click {x, y: b};
+                  <>{match e { Event::Click {x, y} => x + y }}</>
+                }
+            "#},
+            expect![[r#"
+                enum Event {
+                  Click {
+                    x: Int,
+                    y: Int,
+                  },
+                }
+
+                render fn Main(
+                  x: Int,
+                  b: Int,
+                ) -> Html {
+                  let e = Event::Click {x, y: b};
+                  let f = Event::Click {x, y: b};
+                  <>
+                    {match e {Event::Click {x, y} => x + y}}
                   </>
                 }
             "#]],

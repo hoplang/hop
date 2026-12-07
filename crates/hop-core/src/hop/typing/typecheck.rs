@@ -9904,6 +9904,113 @@ mod tests {
     }
 
     #[test]
+    fn accepts_record_with_shorthand_fields() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Item { id: Int, label: String }
+                render fn Main(id: Int, label: String) -> Html {
+                  let item = Item {id, label};
+                  <div>{item.label}</div>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Main(id: Int, label: String) -> Html {
+                  let item = Item {id: id, label: label} in element(
+                    tag: "div",
+                    attrs: [],
+                    children: concat(
+                      escape(item.label),
+                    ),
+                  )
+                }
+
+                -- type registry --
+                record Item {
+                  id: Int,
+                  label: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_record_shorthand_field_without_variable() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item { id: Int, label: String }
+                render fn Main(id: Int) -> Html {
+                  let item = Item {id, label};
+                  <div>{item.label}</div>
+                }
+            "#},
+            expect![[r#"
+                error: Undefined variable: label
+                  --> main.hop (line 3, col 24)
+                2 | render fn Main(id: Int) -> Html {
+                3 |   let item = Item {id, label};
+                  |                        ^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_record_shorthand_field_with_variable_of_wrong_type() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item { id: Int, label: String }
+                render fn Main(id: String, label: String) -> Html {
+                  let item = Item {id, label};
+                  <div>{item.label}</div>
+                }
+            "#},
+            expect![[r#"
+                error: Expected Int got String
+                  --> main.hop (line 3, col 20)
+                2 | render fn Main(id: String, label: String) -> Html {
+                3 |   let item = Item {id, label};
+                  |                    ^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_enum_variant_with_shorthand_fields() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                enum Event { Click {x: Int, y: Int} }
+                render fn Main(x: Int, y: Int) -> Html {
+                  let e = Event::Click {x, y};
+                  <div>{match e { Event::Click {x: a, y: b} => (a + b).to_string() }}</div>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Main(x: Int, y: Int) -> Html {
+                  let e = Event::Click {x: x, y: y} in element(
+                    tag: "div",
+                    attrs: [],
+                    children: concat(
+                      escape(match e {
+                        Event::Click {x: a, y: b} => add(a, b).to_string(),
+                      }),
+                    ),
+                  )
+                }
+
+                -- type registry --
+                enum Event {
+                  Click {x: Int, y: Int},
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_mixed_annotated_and_inferred_bindings() {
         accept(
             indoc! {r#"
