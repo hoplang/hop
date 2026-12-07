@@ -875,10 +875,14 @@ impl<'a> FlatBlockBuilder<'a> {
             panic!();
         };
         let element = *element_type;
+        let typ = match kind {
+            ArrayLoopKind::Find => FlatType::Data(FlatDataType::Option(Box::new(element.clone()))),
+            _ => FlatType::BOOL,
+        };
         let var = self.program.binder(FlatType::Data(element.clone()));
         let body = self.block(|t| body_fn(t, var)).into_block();
         self.push(
-            FlatType::BOOL,
+            typ,
             FlatOp::ArrayLoop(FlatArrayLoop {
                 kind,
                 var: IrBinder { var, typ: element },

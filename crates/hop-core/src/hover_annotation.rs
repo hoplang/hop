@@ -46,6 +46,9 @@ pub enum HoverAnnotation {
     ArrayAny {
         range: DocumentRange,
     },
+    ArrayFind {
+        range: DocumentRange,
+    },
     StringIsEmpty {
         range: DocumentRange,
     },
@@ -96,6 +99,7 @@ impl HoverAnnotation {
             HoverAnnotation::ArrayMap { range } => range,
             HoverAnnotation::ArrayAll { range } => range,
             HoverAnnotation::ArrayAny { range } => range,
+            HoverAnnotation::ArrayFind { range } => range,
             HoverAnnotation::StringIsEmpty { range } => range,
             HoverAnnotation::IntToString { range } => range,
             HoverAnnotation::IntToFloat { range } => range,
@@ -177,6 +181,11 @@ impl Display for HoverAnnotation {
                 f,
                 "Array::any(test: fn(T) -> Bool) -> Bool",
                 "Returns `true` if `test` returns `true` for at least one element. Returns `false` for an empty array.",
+            ),
+            HoverAnnotation::ArrayFind { .. } => format_builtin(
+                f,
+                "Array::find(test: fn(T) -> Bool) -> Option[T]",
+                "Returns `Some` of the first element for which `test` returns `true`, or `None` if there is no such element.",
             ),
             HoverAnnotation::StringIsEmpty { .. } => format_builtin(
                 f,

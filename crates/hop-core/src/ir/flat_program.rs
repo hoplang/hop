@@ -106,6 +106,7 @@ pub enum ArrayLoopKind {
     Map,
     All,
     Any,
+    Find,
 }
 
 #[derive(Debug, Clone)]
@@ -476,6 +477,7 @@ mod test_support {
                         ArrayLoopKind::Map => "array_map",
                         ArrayLoopKind::All => "array_all",
                         ArrayLoopKind::Any => "array_any",
+                        ArrayLoopKind::Find => "array_find",
                     };
                     write!(f, "{name} {var} in {array} {{")?;
                     write!(Indent::new(f), "\n{body}")?;

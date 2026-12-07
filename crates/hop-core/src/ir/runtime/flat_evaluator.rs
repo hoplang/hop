@@ -497,12 +497,16 @@ fn evaluate_op<'a>(
                     ArrayLoopKind::Map => out.push(value),
                     ArrayLoopKind::All if !value.as_bool() => return Ok(Value::Bool(false)),
                     ArrayLoopKind::Any if value.as_bool() => return Ok(Value::Bool(true)),
-                    ArrayLoopKind::All | ArrayLoopKind::Any => {}
+                    ArrayLoopKind::Find if value.as_bool() => {
+                        return Ok(Value::Option(Some(Rc::new(item.clone()))));
+                    }
+                    ArrayLoopKind::All | ArrayLoopKind::Any | ArrayLoopKind::Find => {}
                 }
             }
             match kind {
                 ArrayLoopKind::All => Value::Bool(true),
                 ArrayLoopKind::Any => Value::Bool(false),
+                ArrayLoopKind::Find => Value::Option(None),
                 ArrayLoopKind::Filter | ArrayLoopKind::Map => Value::Array(Rc::new(
                     BoundedVec::new(out).ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
                 )),
@@ -932,8 +936,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 3076526 allocations
-            program evaluation: 32699 allocations
+            program generation: 2745886 allocations
+            program evaluation: 15192 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

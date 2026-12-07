@@ -58,6 +58,7 @@ pub struct TsTranspiler {
     /// Tracks whether the floatToInt helper is used during transpilation
     needs_float_to_int: bool,
     needs_equals: bool,
+    needs_array_find: bool,
     /// The type of every name bound so far. A match binds its subject to
     /// a fresh constant of the subject's declared type, so a nested match
     /// on the same name is not narrowed by the arm it sits in.
@@ -73,6 +74,7 @@ impl TsTranspiler {
             needs_escape_html: false,
             needs_float_to_int: false,
             needs_equals: false,
+            needs_array_find: false,
             name_types: HashMap::new(),
             subjects: 0,
         }
@@ -412,6 +414,7 @@ impl Transpiler for TsTranspiler {
         self.needs_escape_html = false;
         self.needs_float_to_int = false;
         self.needs_equals = false;
+        self.needs_array_find = false;
         self.name_types.clear();
         self.subjects = 0;
 
@@ -687,6 +690,26 @@ impl Transpiler for TsTranspiler {
                 arena.hardline(),
             );
             result = equals_fn
+                .append(arena.hardline())
+                .append(arena.hardline())
+                .append(result);
+        }
+
+        if self.needs_array_find {
+            let array_find_fn = arena.intersperse(
+                [
+                    arena.text(
+                        "function arrayFind<T>(array: readonly T[], test: (item: T) => boolean): Option.Option<T> {",
+                    ),
+                    arena.text("    for (const item of array) {"),
+                    arena.text("        if (test(item)) return Option.some<T>(item);"),
+                    arena.text("    }"),
+                    arena.text("    return Option.none<T>();"),
+                    arena.text("}"),
+                ],
+                arena.hardline(),
+            );
+            result = array_find_fn
                 .append(arena.hardline())
                 .append(arena.hardline())
                 .append(result);
@@ -1548,21 +1571,23 @@ impl Transpiler for TsTranspiler {
         typ: &'a WriterType,
     ) -> Doc<'a> {
         self.name_types.insert(loop_.var.var, loop_.var.typ.clone());
-        let (method, result) = match (loop_.kind, typ) {
-            (ArrayLoopKind::Filter, _) => ("filter", arena.text("boolean")),
+        let array = name_ident(loop_.array);
+        let (call, result) = match (loop_.kind, typ) {
+            (ArrayLoopKind::Filter, _) => (format!("{array}.filter("), arena.text("boolean")),
             (ArrayLoopKind::Map, WriterType::Array(result)) => {
-                ("map", self.transpile_type(arena, result))
+                (format!("{array}.map("), self.transpile_type(arena, result))
             }
             (ArrayLoopKind::Map, _) => unreachable!("a map gives an Array"),
-            (ArrayLoopKind::All, _) => ("every", arena.text("boolean")),
-            (ArrayLoopKind::Any, _) => ("some", arena.text("boolean")),
+            (ArrayLoopKind::All, _) => (format!("{array}.every("), arena.text("boolean")),
+            (ArrayLoopKind::Any, _) => (format!("{array}.some("), arena.text("boolean")),
+            (ArrayLoopKind::Find, _) => {
+                self.needs_option = true;
+                self.needs_array_find = true;
+                (format!("arrayFind({array}, "), arena.text("boolean"))
+            }
         };
         arena
-            .text(format!(
-                "{}.{method}(({}: ",
-                name_ident(loop_.array),
-                name_ident(loop_.var.var)
-            ))
+            .text(format!("{call}({}: ", name_ident(loop_.var.var)))
             .append(self.transpile_type(arena, &loop_.var.typ))
             .append(arena.text("): "))
             .append(result)

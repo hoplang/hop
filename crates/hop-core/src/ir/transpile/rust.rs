@@ -1836,6 +1836,7 @@ impl Transpiler for RustTranspiler {
             ArrayLoopKind::Map => ("arena.alloc_iter(", "map", "", "}))"),
             ArrayLoopKind::All => ("", "all", "", "})"),
             ArrayLoopKind::Any => ("", "any", "", "})"),
+            ArrayLoopKind::Find => ("", "find", "&", "})"),
         };
         arena
             .text(format!(

@@ -3686,6 +3686,68 @@ fn array_all_and_any() {
 
 #[test]
 #[ignore]
+fn array_find() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn spin() -> Bool {
+              spin()
+            }
+
+            record Item {
+              id: Int,
+              label: String,
+            }
+
+            record Shelf {
+              items: Array[Item],
+            }
+
+            impl Shelf {
+              fn label_of(self, id: Int) -> String {
+                match self.items.find(fn(item) { item.id == id }) {
+                  Some(item) => item.label,
+                  None => "-",
+                }
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let shelf = Shelf {
+                  items: [
+                    Item {id: 1, label: "A"},
+                    Item {id: 2, label: "B"},
+                    Item {id: 2, label: "C"},
+                  ],
+                };
+                let empty: Array[Int] = [];
+                let negative = fn(n: Int) { n < 0 };
+                let show = fn(found: Option[Int]) {
+                  match found {
+                    Some(n) => n.to_string(),
+                    None => "none",
+                  }
+                };
+                <>
+                  {shelf.label_of(2)}
+                  {shelf.label_of(1)}
+                  {shelf.label_of(3)}
+                  |
+                  {show([3, -1, -4].find(negative))},
+                  {show([3, 1].find(negative))},
+                  {show(empty.find(fn(_) { true }))},
+                  {show([5, 6].find(fn(n) { n == 5 || spin() }))}
+                </>
+              }
+            }
+        "#},
+        "BA-|-1,none,none,5",
+    );
+}
+
+#[test]
+#[ignore]
 fn structural_equality() {
     check(
         indoc! {r#"

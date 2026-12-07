@@ -1439,7 +1439,7 @@ pub fn typecheck_expr(
                 (Type::Data(DataType::Array(_)), "get") => (1, Some(Type::INT)),
                 (Type::Data(DataType::Array(_)), "concat") => (1, Some(receiver_type.clone())),
                 (Type::Data(DataType::Array(_)), "slice") => (2, Some(Type::INT)),
-                (Type::Data(DataType::Array(element)), "filter" | "all" | "any") => (
+                (Type::Data(DataType::Array(element)), "filter" | "all" | "any" | "find") => (
                     1,
                     Some(Type::Data(DataType::Function(FunctionType {
                         modifier: Modifier::Pure,
@@ -1606,10 +1606,10 @@ pub fn typecheck_expr(
                         typed,
                     )
                 }
-                (Type::Data(DataType::Array(_)), "filter" | "all" | "any") => {
+                (Type::Data(DataType::Array(element)), "filter" | "all" | "any" | "find") => {
                     let expected = arg_type
                         .clone()
-                        .expect("filter, all and any take a function");
+                        .expect("filter, all, any and find take a function");
                     let typed = match (args.as_slice(), typed_args.pop().flatten()) {
                         ([f], Some(typed_f)) => {
                             if typed_f.typ() != expected {
@@ -1628,6 +1628,11 @@ pub fn typecheck_expr(
                                 Some(match method.as_str() {
                                     "all" => TypedExpr::ArrayAll { array, f },
                                     "any" => TypedExpr::ArrayAny { array, f },
+                                    "find" => TypedExpr::ArrayFind {
+                                        array,
+                                        f,
+                                        typ: Type::Data(DataType::Option(element.clone())),
+                                    },
                                     _ => TypedExpr::ArrayFilter { array, f },
                                 })
                             }
@@ -1638,6 +1643,7 @@ pub fn typecheck_expr(
                     let annotation = match method.as_str() {
                         "all" => HoverAnnotation::ArrayAll { range },
                         "any" => HoverAnnotation::ArrayAny { range },
+                        "find" => HoverAnnotation::ArrayFind { range },
                         _ => HoverAnnotation::ArrayFilter { range },
                     };
                     (annotation, typed)
@@ -6065,6 +6071,30 @@ mod tests {
             ],
             "items.any(check)",
             expect!["Bool"],
+        );
+    }
+
+    #[test]
+    fn accepts_find_with_lambda() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int)), ("min", Ty::Int)],
+            "items.find(fn(n) { n > min })",
+            expect!["Option[Int]"],
+        );
+    }
+
+    #[test]
+    fn rejects_find_with_lambda_that_gives_no_bool() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::String))],
+            "items.find(fn(s) { s })",
+            expect![[r#"
+                error: Expected fn(String) -> Bool got fn(String) -> String
+                items.find(fn(s) { s })
+                           ^^^^^^^^^^^
+            "#]],
         );
     }
 

@@ -395,6 +395,11 @@ impl<'a> Checker<'a> {
                         ArrayLoopKind::All | ArrayLoopKind::Any,
                         BoundType::Data(FlatDataType::Bool),
                     ) => &FlatDataType::Bool,
+                    (ArrayLoopKind::Find, BoundType::Data(FlatDataType::Option(found)))
+                        if found == element =>
+                    {
+                        &FlatDataType::Bool
+                    }
                     _ => return Err(FlatTypeError::IllTypedBinding),
                 };
                 let outer = std::mem::take(&mut self.live);

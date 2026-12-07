@@ -328,18 +328,21 @@ fn write_binding(
             out.line(format!("const {binder} = {};", lift(code)));
         }
         FlatOp::ArrayLoop(loop_) => {
-            let (method, result) = match (loop_.kind, &binding.binder.typ) {
-                (ArrayLoopKind::Filter, _) => ("filter", "boolean".to_string()),
+            let array = read(analysis, loop_.array);
+            let (call, result) = match (loop_.kind, &binding.binder.typ) {
+                (ArrayLoopKind::Filter, _) => (format!("{array}.filter("), "boolean".to_string()),
                 (ArrayLoopKind::Map, FlatType::Data(FlatDataType::Array(result))) => {
-                    ("map", types::data(result))
+                    (format!("{array}.map("), types::data(result))
                 }
                 (ArrayLoopKind::Map, typ) => unreachable!("a map gives an Array, not {typ:?}"),
-                (ArrayLoopKind::All, _) => ("every", "boolean".to_string()),
-                (ArrayLoopKind::Any, _) => ("some", "boolean".to_string()),
+                (ArrayLoopKind::All, _) => (format!("{array}.every("), "boolean".to_string()),
+                (ArrayLoopKind::Any, _) => (format!("{array}.some("), "boolean".to_string()),
+                (ArrayLoopKind::Find, _) => {
+                    (format!("$.arrayFind({array}, "), "boolean".to_string())
+                }
             };
             let head = format!(
-                "{}.{method}(({} /*: {} */) /*: {result} */ => {{",
-                read(analysis, loop_.array),
+                "{call}({} /*: {} */) /*: {result} */ => {{",
                 loop_.var.var,
                 types::data(&loop_.var.typ)
             );

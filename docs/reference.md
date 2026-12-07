@@ -598,6 +598,7 @@ Array[T]    filter(f)          Array[T]              the elements x for which f(
 Array[T]    map(f)             Array[U]              f(x) for each element x, in order
 Array[T]    all(f)             Bool                  true if f(x) is true for every element x
 Array[T]    any(f)             Bool                  true if f(x) is true for some element x
+Array[T]    find(f)            Option[T]             Some(x) for the first element x for which f(x) is true, None if there is none
 String      is_empty()         Bool                  true if the string is ""
 Int         to_string()        String                decimal representation, such as -42
 Int         to_float()         Float                 the same value as a float (exact, since Int is 32-bit)

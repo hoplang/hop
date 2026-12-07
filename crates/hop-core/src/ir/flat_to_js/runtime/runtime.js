@@ -360,6 +360,13 @@ export function arrayGet/*:: <T extends Value> */(array /*: ReadonlyArray<T> */,
   return item === undefined ? { _tag: "None" } : { _tag: "Some", value: item };
 }
 
+export function arrayFind/*:: <T extends Value> */(array /*: ReadonlyArray<T> */, test /*: (item: T) => boolean */) /*: Option<T> */ {
+  for (const item of array) {
+    if (test(item)) return { _tag: "Some", value: item };
+  }
+  return { _tag: "None" };
+}
+
 export function equals(a /*: StorableValue */, b /*: StorableValue */) /*: boolean */ {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object") return false;

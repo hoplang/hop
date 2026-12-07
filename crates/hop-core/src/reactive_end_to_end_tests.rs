@@ -995,6 +995,42 @@ fn an_any_that_reads_a_cell_flips_after_a_click() {
 }
 
 #[test]
+fn a_find_that_reads_a_cell_finds_another_element_after_each_click() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (min, set_min) = state!(2);
+                let raise = mut fn() { set_min(fn(curr) { curr + 2 }) };
+                let found = [1, 3, 5].find(fn(n) { n >= min });
+                <>
+                  <button on:click={raise}>raise</button>
+                  <p>
+                    {match found {
+                      Some(n) => <>{n.to_string()}</>,
+                      None => <>none</>,
+                    }}
+                  </p>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>raise</button>
+            <p@e2>3</p>
+            -- click button@e1 --
+            <button@e1>raise</button>
+            <p@e2>5</p>
+            -- click button@e1 --
+            <button@e1>raise</button>
+            <p@e2>none</p>
+        "#]],
+    );
+}
+
+#[test]
 fn a_setter_that_filters_a_keyed_loop_removes_the_item_it_drops() {
     check(
         indoc! {r#"

@@ -295,6 +295,12 @@ pub enum TypedExpr {
         f: Box<Self>,
     },
 
+    ArrayFind {
+        array: Box<Self>,
+        f: Box<Self>,
+        typ: Type,
+    },
+
     /// Array concatenation, e.g. items.concat(more).
     ArrayConcat {
         left: Box<Self>,
@@ -489,6 +495,7 @@ impl TypedExpr {
             | TypedExpr::ArrayGet { typ, .. }
             | TypedExpr::ArrayEnumerate { typ, .. }
             | TypedExpr::ArrayMap { typ, .. }
+            | TypedExpr::ArrayFind { typ, .. }
             | TypedExpr::State { typ, .. }
             | TypedExpr::Lambda { typ, .. }
             | TypedExpr::Apply { typ, .. }
@@ -692,6 +699,7 @@ impl Display for TypedExpr {
             TypedExpr::ArrayMap { array, f: map, .. } => write!(f, "{array}.map({map})"),
             TypedExpr::ArrayAll { array, f: test } => write!(f, "{array}.all({test})"),
             TypedExpr::ArrayAny { array, f: test } => write!(f, "{array}.any({test})"),
+            TypedExpr::ArrayFind { array, f: test, .. } => write!(f, "{array}.find({test})"),
             TypedExpr::Range { start, end } => write!(f, "range({start}, {end})"),
             TypedExpr::RangeInclusive { start, end } => {
                 write!(f, "range_inclusive({start}, {end})")
