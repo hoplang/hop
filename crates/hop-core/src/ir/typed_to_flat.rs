@@ -84,12 +84,19 @@ pub fn typed_to_flat(
 
     // Each declaration with its position, since the program keeps the
     // functions in declaration order.
-    let source: HashMap<(RootContainedFilePath, FunctionName), (usize, &TypedFunctionDeclaration)> =
-        source_functions
-            .iter()
-            .enumerate()
-            .map(|(index, (module, decl))| (((*module).clone(), decl.name.clone()), (index, *decl)))
-            .collect();
+    let source: HashMap<
+        (RootContainedFilePath, Option<TypeName>, FunctionName),
+        (usize, &TypedFunctionDeclaration),
+    > = source_functions
+        .iter()
+        .enumerate()
+        .map(|(index, (module, decl))| {
+            (
+                ((*module).clone(), decl.owner.clone(), decl.name.clone()),
+                (index, *decl),
+            )
+        })
+        .collect();
 
     let mut compiler = Compiler::new(
         &mut value_ids,
@@ -109,6 +116,7 @@ pub fn typed_to_flat(
             let function = compiler.function_id_counter.next();
             compiler.specializations.push(Specialization {
                 module: module.clone(),
+                owner: None,
                 name: name.clone(),
                 shape: Vec::new(),
                 id: function,
@@ -126,7 +134,7 @@ pub fn typed_to_flat(
     let mut functions: Vec<(usize, FlatFunction)> = Vec::new();
     let mut next = 0;
     while let Some(request) = compiler.specializations.get(next).cloned() {
-        let (index, decl) = source[&(request.module, request.name.clone())];
+        let (index, decl) = source[&(request.module, request.owner, request.name.clone())];
         let function = IrFunction::new(request.id, request.name);
         let function = compiler.compile_function_decl(decl, request.shape, function);
         functions.push((index, function));
@@ -162,6 +170,7 @@ pub fn typed_to_flat(
 #[derive(Clone)]
 struct Specialization {
     module: RootContainedFilePath,
+    owner: Option<TypeName>,
     name: FunctionName,
     /// The attributes supplied to the rest, with their types, in the order
     /// they render: those written at the call, then those the call forwards
@@ -890,6 +899,7 @@ impl<'a> Compiler<'a> {
                 }));
             }
             TypedExpr::Call {
+                owner,
                 function_name,
                 module,
                 args,
@@ -932,6 +942,7 @@ impl<'a> Compiler<'a> {
                 // compare by spelling, not as attribute names compare.
                 let existing = self.specializations.iter().find(|s| {
                     s.module == *module
+                        && s.owner == *owner
                         && s.name == *function_name
                         && s.shape.len() == shape.len()
                         && s.shape.iter().zip(&shape).all(|((a, a_typ), (b, b_typ))| {
@@ -944,6 +955,7 @@ impl<'a> Compiler<'a> {
                         let id = self.function_id_counter.next();
                         self.specializations.push(Specialization {
                             module: module.clone(),
+                            owner: owner.clone(),
                             name: function_name.clone(),
                             shape,
                             id,

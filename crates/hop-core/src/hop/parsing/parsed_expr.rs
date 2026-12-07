@@ -157,6 +157,15 @@ pub enum ParsedExpr {
         args: ParsedArguments,
         range: DocumentRange,
     },
+
+    AssociatedCall {
+        type_name: TypeName,
+        type_name_range: DocumentRange,
+        name: FunctionName,
+        name_range: DocumentRange,
+        args: ParsedArguments,
+        range: DocumentRange,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -549,7 +558,7 @@ impl ParsedExpr {
                     f(element);
                 }
             }
-            ParsedExpr::Call { args, .. } => match args {
+            ParsedExpr::Call { args, .. } | ParsedExpr::AssociatedCall { args, .. } => match args {
                 ParsedArguments::Positional(values) => {
                     for value in values {
                         f(value);
@@ -655,6 +664,7 @@ impl ParsedExpr {
             | ParsedExpr::For { .. }
             | ParsedExpr::Macro { .. }
             | ParsedExpr::Call { .. }
+            | ParsedExpr::AssociatedCall { .. }
             | ParsedExpr::Lambda { .. } => false,
         }
     }
@@ -679,6 +689,7 @@ impl ParsedExpr {
             | ParsedExpr::Option { range, .. }
             | ParsedExpr::Macro { range, .. }
             | ParsedExpr::Call { range, .. }
+            | ParsedExpr::AssociatedCall { range, .. }
             | ParsedExpr::Lambda { range, .. } => range,
             ParsedExpr::Block { block } => &block.range,
             ParsedExpr::Markup { markup } => markup.range(),
@@ -718,7 +729,8 @@ impl ParsedExpr {
             | ParsedExpr::Block { .. }
             | ParsedExpr::Lambda { .. }
             | ParsedExpr::Markup { .. }
-            | ParsedExpr::Call { .. } => Precedence::Atom,
+            | ParsedExpr::Call { .. }
+            | ParsedExpr::AssociatedCall { .. } => Precedence::Atom,
         }
     }
 }
@@ -920,7 +932,10 @@ impl Display for ParsedExpr {
                 write!(f, "{}!({})", name.as_str(), join(args, ", "))
             }
             ParsedExpr::Markup { markup } => write!(f, "{markup}"),
-            ParsedExpr::Call { name, args, .. } => {
+            ParsedExpr::Call { name, args, .. } | ParsedExpr::AssociatedCall { name, args, .. } => {
+                if let ParsedExpr::AssociatedCall { type_name, .. } = self {
+                    write!(f, "{}::", type_name.as_str())?;
+                }
                 write!(f, "{}(", name.as_str())?;
                 match args {
                     ParsedArguments::Positional(values) => write!(f, "{}", join(values, ", "))?,

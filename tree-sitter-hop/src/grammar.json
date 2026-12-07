@@ -47,6 +47,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "impl_declaration"
+        },
+        {
+          "type": "SYMBOL",
           "name": "function_declaration"
         }
       ]
@@ -345,6 +349,31 @@
         }
       ]
     },
+    "impl_declaration": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "impl"
+        },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "type_identifier"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "body",
+          "content": {
+            "type": "SYMBOL",
+            "name": "declaration_list"
+          }
+        }
+      ]
+    },
     "function_declaration": {
       "type": "SEQ",
       "members": [
@@ -554,6 +583,10 @@
                   "members": [
                     {
                       "type": "SYMBOL",
+                      "name": "self_parameter"
+                    },
+                    {
+                      "type": "SYMBOL",
                       "name": "parameter"
                     },
                     {
@@ -574,6 +607,10 @@
                       {
                         "type": "CHOICE",
                         "members": [
+                          {
+                            "type": "SYMBOL",
+                            "name": "self_parameter"
+                          },
                           {
                             "type": "SYMBOL",
                             "name": "parameter"
@@ -611,6 +648,14 @@
           "value": ")"
         }
       ]
+    },
+    "self_parameter": {
+      "type": "STRING",
+      "value": "self"
+    },
+    "self": {
+      "type": "STRING",
+      "value": "self"
     },
     "parameter": {
       "type": "SEQ",
@@ -1028,6 +1073,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "self"
+        },
+        {
+          "type": "SYMBOL",
           "name": "type_identifier"
         },
         {
@@ -1131,8 +1180,17 @@
           "type": "FIELD",
           "name": "name",
           "content": {
-            "type": "SYMBOL",
-            "name": "type_identifier"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "type_identifier"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "identifier"
+              }
+            ]
           }
         }
       ]

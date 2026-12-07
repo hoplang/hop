@@ -2,9 +2,9 @@ use crate::document::DocumentRange;
 use crate::hop::parsing::{
     ParsedArguments, ParsedAttribute, ParsedBlock, ParsedDeclaration, ParsedEnumDeclaration,
     ParsedEnumDeclarationVariant, ParsedExpr, ParsedFieldDeclaration, ParsedFunctionDeclaration,
-    ParsedImportDeclaration, ParsedLetBinding, ParsedMarkup, ParsedMatchArm, ParsedModifier,
-    ParsedModule, ParsedNamedArgument, ParsedPageDeclaration, ParsedParameter, ParsedPattern,
-    ParsedRecordDeclaration, ParsedStatement, ParsedType, Precedence,
+    ParsedImplDeclaration, ParsedImportDeclaration, ParsedLetBinding, ParsedMarkup, ParsedMatchArm,
+    ParsedModifier, ParsedModule, ParsedNamedArgument, ParsedPageDeclaration, ParsedParameter,
+    ParsedPattern, ParsedRecordDeclaration, ParsedStatement, ParsedType, Precedence,
 };
 use crate::html::HtmlElementKind;
 use crate::symbols::var_name::VarName;
@@ -146,6 +146,9 @@ fn format_declaration<'a>(
         ParsedDeclaration::Page(page) => format_page_declaration(arena, page, comments),
         ParsedDeclaration::Function(function) => {
             format_function_declaration(arena, function, comments)
+        }
+        ParsedDeclaration::Impl(implementation) => {
+            format_impl_declaration(arena, implementation, comments)
         }
     }
 }
@@ -352,6 +355,56 @@ fn format_page_declaration<'a>(
         .append(arena.text("}"))
 }
 
+fn format_impl_declaration<'a>(
+    arena: &'a Arena<'a>,
+    implementation: &'a ParsedImplDeclaration,
+    comments: &mut Comments<'a>,
+) -> DocBuilder<'a, Arena<'a>> {
+    let leading_comments = drain_comments_before(arena, comments, implementation.range.start());
+
+    let mut functions_doc = arena.nil();
+    for (i, function) in implementation.functions.iter().enumerate() {
+        if i > 0 {
+            functions_doc = functions_doc.append(arena.hardline());
+        }
+        functions_doc =
+            functions_doc.append(format_function_declaration(arena, function, comments));
+    }
+
+    let has_trailing_comments = comments
+        .line
+        .front()
+        .is_some_and(|c| c.start() < implementation.range.end());
+    let body_doc = if has_trailing_comments {
+        let trailing_comments = drain_comments_before(arena, comments, implementation.range.end());
+        let functions_doc = if implementation.functions.is_empty() {
+            functions_doc
+        } else {
+            functions_doc.append(arena.hardline())
+        };
+        arena
+            .hardline()
+            .append(functions_doc)
+            .append(trailing_comments)
+            .nest(2)
+    } else if implementation.functions.is_empty() {
+        arena.nil()
+    } else {
+        arena
+            .hardline()
+            .append(functions_doc)
+            .nest(2)
+            .append(arena.hardline())
+    };
+
+    leading_comments
+        .append(arena.text("impl "))
+        .append(arena.text(implementation.type_name.as_str()))
+        .append(arena.text(" {"))
+        .append(body_doc)
+        .append(arena.text("}"))
+}
+
 fn format_function_declaration<'a>(
     arena: &'a Arena<'a>,
     function: &'a ParsedFunctionDeclaration,
@@ -363,48 +416,52 @@ fn format_function_declaration<'a>(
         .rest_param
         .as_ref()
         .map(|(name, _)| arena.text("...").append(arena.text(name.as_str())));
-    let params_doc = if function.params.is_empty() && rest_param_doc.is_none() {
-        arena.text("()")
-    } else {
-        let mut params_inner = arena.nil();
-        let force_multiline = function.params.len() + rest_param_doc.is_some() as usize >= 2;
-        let line_break = if force_multiline {
-            arena.hardline()
+    let params_doc =
+        if function.params.is_empty() && rest_param_doc.is_none() && function.receiver.is_none() {
+            arena.text("()")
         } else {
-            arena.line()
-        };
-        for (i, param) in function.params.iter().enumerate() {
-            if i > 0 {
-                params_inner = params_inner
+            let mut params_inner = match function.receiver {
+                Some(_) => arena.text("self"),
+                None => arena.nil(),
+            };
+            let force_multiline = function.params.len() + rest_param_doc.is_some() as usize >= 2;
+            let line_break = if force_multiline {
+                arena.hardline()
+            } else {
+                arena.line()
+            };
+            for (i, param) in function.params.iter().enumerate() {
+                if i > 0 || function.receiver.is_some() {
+                    params_inner = params_inner
+                        .append(arena.text(","))
+                        .append(line_break.clone());
+                }
+                params_inner = params_inner.append(format_parameter(arena, param, comments));
+            }
+            if let Some(rest_doc) = rest_param_doc {
+                if !function.params.is_empty() || function.receiver.is_some() {
+                    params_inner = params_inner.append(arena.text(",")).append(line_break);
+                }
+                params_inner = params_inner.append(rest_doc);
+            }
+            if force_multiline {
+                let body = arena
+                    .hardline()
+                    .append(params_inner)
                     .append(arena.text(","))
-                    .append(line_break.clone());
+                    .nest(2)
+                    .append(arena.hardline());
+                arena.text("(").append(body).append(arena.text(")"))
+            } else {
+                let body = arena
+                    .line_()
+                    .append(params_inner)
+                    .append(arena.text(",").flat_alt(arena.nil()))
+                    .nest(2)
+                    .append(arena.line_());
+                arena.text("(").append(body).append(arena.text(")")).group()
             }
-            params_inner = params_inner.append(format_parameter(arena, param, comments));
-        }
-        if let Some(rest_doc) = rest_param_doc {
-            if !function.params.is_empty() {
-                params_inner = params_inner.append(arena.text(",")).append(line_break);
-            }
-            params_inner = params_inner.append(rest_doc);
-        }
-        if force_multiline {
-            let body = arena
-                .hardline()
-                .append(params_inner)
-                .append(arena.text(","))
-                .nest(2)
-                .append(arena.hardline());
-            arena.text("(").append(body).append(arena.text(")"))
-        } else {
-            let body = arena
-                .line_()
-                .append(params_inner)
-                .append(arena.text(",").flat_alt(arena.nil()))
-                .nest(2)
-                .append(arena.line_());
-            arena.text("(").append(body).append(arena.text(")")).group()
-        }
-    };
+        };
 
     let body_content = format_block_body(arena, &function.body, comments);
     let has_trailing_comments = comments
@@ -1382,18 +1439,24 @@ fn format_expr<'a>(
                     .append(arena.text(")"))
             }
         }
-        ParsedExpr::Call { name, args, .. } => {
+        ParsedExpr::Call { name, args, .. } | ParsedExpr::AssociatedCall { name, args, .. } => {
+            let callee = match expr {
+                ParsedExpr::AssociatedCall { type_name, .. } => arena
+                    .text(type_name.as_str())
+                    .append(arena.text("::"))
+                    .append(arena.text(name.as_str())),
+                _ => arena.text(name.as_str()),
+            };
             let is_empty = match args {
                 ParsedArguments::Positional(values) => values.is_empty(),
                 ParsedArguments::Named(named) => named.is_empty(),
             };
             if is_empty {
-                arena.text(name.as_str()).append(arena.text("()"))
+                callee.append(arena.text("()"))
             } else if let ParsedArguments::Positional(values) = args
                 && let [lambda @ ParsedExpr::Lambda { .. }] = values.as_slice()
             {
-                arena
-                    .text(name.as_str())
+                callee
                     .append(arena.text("("))
                     .append(format_expr(arena, lambda, comments))
                     .append(arena.text(")"))
@@ -1432,8 +1495,7 @@ fn format_expr<'a>(
                         }
                     }
                 }
-                arena
-                    .text(name.as_str())
+                callee
                     .append(arena.text("("))
                     .append(soft_block(arena, args_doc))
                     .append(arena.text(")"))
@@ -6253,6 +6315,111 @@ mod tests {
 
                 pub test fn is_positive(x: Int) -> Tuple[] {
                   assert!(x > 0)
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn impl_with_comments() {
+        check(
+            indoc! {r#"
+                // Counters start at zero.
+                impl Counter {
+                    // The usual way to make one.
+                    pub fn new() -> Counter { Counter {count: 0} }
+                    fn starting_at(n: Int) -> Counter { Counter {count: n} }
+                    // More to come.
+                }
+            "#},
+            expect![[r#"
+                // Counters start at zero.
+                impl Counter {
+                  // The usual way to make one.
+                  pub fn new() -> Counter {
+                    Counter {count: 0}
+                  }
+                  fn starting_at(n: Int) -> Counter {
+                    Counter {count: n}
+                  }
+                  // More to come.
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn empty_impl() {
+        check(
+            indoc! {r#"
+                impl Counter {
+                }
+            "#},
+            expect![[r#"
+                impl Counter {}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn associated_call_breaks_long_arguments() {
+        check(
+            indoc! {r#"
+                fn f() -> Counter {
+                    Counter::starting_at(first_value: "aaaaaaaaaaaaa", second_value: "bbbbbbbbbbbbb", third: "c")
+                }
+            "#},
+            expect![[r#"
+                fn f() -> Counter {
+                  Counter::starting_at(
+                    first_value: "aaaaaaaaaaaaa",
+                    second_value: "bbbbbbbbbbbbb",
+                    third: "c",
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn method_with_self_and_one_parameter_stays_on_one_line() {
+        check(
+            indoc! {r#"
+                impl Counter {
+                    fn add(self, n: Int) -> Counter { Counter {count: self.count + n} }
+                    fn reset(self) -> Counter { Counter {...self, count: 0} }
+                }
+            "#},
+            expect![[r#"
+                impl Counter {
+                  fn add(self, n: Int) -> Counter {
+                    Counter {count: self.count + n}
+                  }
+                  fn reset(self) -> Counter {
+                    Counter {...self, count: 0}
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn method_with_self_and_two_parameters_breaks() {
+        check(
+            indoc! {r#"
+                impl Counter {
+                    fn add(self, n: Int, step: Int) -> Counter { Counter {count: self.count + n * step} }
+                }
+            "#},
+            expect![[r#"
+                impl Counter {
+                  fn add(
+                    self,
+                    n: Int,
+                    step: Int,
+                  ) -> Counter {
+                    Counter {count: self.count + n * step}
+                  }
                 }
             "#]],
         );

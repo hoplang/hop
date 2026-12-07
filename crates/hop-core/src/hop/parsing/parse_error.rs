@@ -250,6 +250,27 @@ pub enum ParseErrorKind {
     #[error("Rest parameters are not allowed on pages")]
     RestParamNotAllowedOnPage,
 
+    #[error("Expected a function declaration")]
+    ExpectedImplMember,
+
+    #[error("Associated function '{name}' must be snake_case")]
+    AssociatedFunctionNotSnakeCase { name: CheapString },
+
+    #[error("Test functions are not allowed in an impl block")]
+    TestFunctionInImpl,
+
+    #[error("Rest parameters are not allowed on associated functions")]
+    RestParamNotAllowedInImpl,
+
+    #[error("'self' is only allowed on functions in an impl block")]
+    SelfOutsideImpl,
+
+    #[error("'self' must be the first parameter")]
+    SelfMustBeFirst,
+
+    #[error("Spread is not allowed in a call of an associated function")]
+    SpreadNotAllowedInAssociatedCall,
+
     #[error("Arguments must either all be named or all be positional")]
     MixedNamedAndPositionalArguments,
 

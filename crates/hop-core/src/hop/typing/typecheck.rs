@@ -4,8 +4,8 @@ use crate::definition_link::DefinitionLink;
 use crate::document::{CheapString, DocumentRange};
 use crate::hop::parsing::{
     ParsedBlock, ParsedDeclaration, ParsedEnumDeclaration, ParsedExpr, ParsedFunctionDeclaration,
-    ParsedImportDeclaration, ParsedMarkup, ParsedModule, ParsedPageDeclaration, ParsedParameter,
-    ParsedPattern, ParsedRecordDeclaration, ParsedType,
+    ParsedImplDeclaration, ParsedImportDeclaration, ParsedMarkup, ParsedModule,
+    ParsedPageDeclaration, ParsedParameter, ParsedPattern, ParsedRecordDeclaration, ParsedType,
 };
 use crate::hop::typing::export::Export;
 use crate::hop::typing::resolve_type::{resolve_data_type, resolve_type};
@@ -16,7 +16,9 @@ use crate::hop::typing::type_env::{
     FunctionSignature, Name, NameKind, ParamEntry, Row, Tail, TypeEnv,
 };
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
-use crate::hop::typing::type_registry::{EnumVariant, RecordField, TypeDef, TypeRegistry};
+use crate::hop::typing::type_registry::{
+    AssociatedFunction, EnumVariant, RecordField, TypeDef, TypeRegistry,
+};
 use crate::hop::typing::typecheck_expr::{typecheck_block, typecheck_expr};
 use crate::hop::typing::typed_module::{
     TypedFunctionDeclaration, TypedModule, TypedPageDeclaration, TypedParameter,
@@ -200,6 +202,7 @@ fn typecheck_module(
                     is_pub: pub_range.is_some(),
                 }),
             ),
+            ParsedDeclaration::Impl(_) => continue,
             ParsedDeclaration::Page(page) => (
                 page.name.to_cheap_string(),
                 &page.name_range,
@@ -265,6 +268,7 @@ fn typecheck_module(
     for function in parsed_module.function_declarations() {
         pending_functions.extend(create_function_signature(
             function,
+            None,
             &names,
             registry,
             errors,
@@ -272,6 +276,77 @@ fn typecheck_module(
             definition_links,
             asset_references,
         ));
+    }
+    let mut pending_associated = Vec::new();
+    for implementation in parsed_module.impl_declarations() {
+        let ParsedImplDeclaration {
+            type_name,
+            type_name_range,
+            functions,
+            ..
+        } = implementation;
+        let owner = resolve_data_type(
+            &ParsedType::Named {
+                name: type_name.clone(),
+                range: type_name_range.clone(),
+            },
+            &names,
+            definition_links,
+            errors,
+        );
+        match owner {
+            Some(DataType::Named { module, .. }) if module == *document_id => {}
+            Some(_) => {
+                errors.push(TypeError::new(
+                    TypeErrorKind::ImplOfForeignType {
+                        type_name: type_name.clone(),
+                    },
+                    type_name_range.clone(),
+                ));
+                continue;
+            }
+            None => continue,
+        }
+        for function in functions {
+            if registry
+                .associated_function(document_id, type_name, &function.name)
+                .is_some()
+            {
+                errors.push(TypeError::new(
+                    TypeErrorKind::NameIsAlreadyDefined {
+                        name: CheapString::new(format!(
+                            "{}::{}",
+                            type_name.as_str(),
+                            function.name.as_str()
+                        )),
+                    },
+                    function.name_range.clone(),
+                ));
+                continue;
+            }
+            let pending = create_function_signature(
+                function,
+                Some(type_name.clone()),
+                &names,
+                registry,
+                errors,
+                annotations,
+                definition_links,
+                asset_references,
+            );
+            registry.insert_associated_function(
+                document_id.clone(),
+                type_name.clone(),
+                function.name.clone(),
+                AssociatedFunction {
+                    signature: pending.as_ref().map(|pending| pending.signature.clone()),
+                    definition_range: function.name_range.clone(),
+                    is_pub: function.pub_range.is_some(),
+                    is_method: function.receiver.is_some(),
+                },
+            );
+            pending_associated.extend(pending);
+        }
     }
 
     let mut declared = imported_functions;
@@ -309,6 +384,13 @@ fn typecheck_module(
         }
         (page.body.body).for_each_child(&mut |child| collect_spreads(child, &mut spreads));
         pair_rest_spread(None, spreads, errors);
+    }
+    for implementation in parsed_module.impl_declarations() {
+        for function in &implementation.functions {
+            let mut spreads = Vec::new();
+            (function.body).for_each_child(&mut |child| collect_spreads(child, &mut spreads));
+            pair_rest_spread(None, spreads, errors);
+        }
     }
     let settled = resolve_rest_targets(&rest_targets, &declared, errors);
     let type_env = TypeEnv { names };
@@ -349,7 +431,7 @@ fn typecheck_module(
         }
     }
     let mut typed_function_declarations = Vec::new();
-    for pending in pending_functions {
+    for pending in pending_functions.into_iter().chain(pending_associated) {
         typed_function_declarations.extend(typecheck_function_body(
             pending,
             &mut var_env,
@@ -361,7 +443,11 @@ fn typecheck_module(
             asset_references,
         ));
     }
-    typed_function_declarations.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
+    typed_function_declarations.sort_by(|a, b| {
+        (a.owner.as_ref().map(|owner| owner.as_str()))
+            .cmp(&b.owner.as_ref().map(|owner| owner.as_str()))
+            .then_with(|| a.name.as_str().cmp(b.name.as_str()))
+    });
     for page in parsed_module.page_declarations() {
         typed_pages.push(typecheck_page_declaration(
             page,
@@ -692,13 +778,15 @@ fn typecheck_page_declaration(
 
 struct PendingFunction<'a> {
     function: &'a ParsedFunctionDeclaration,
-    resolved_params: Vec<(&'a ParsedParameter, Type)>,
+    owner: Option<TypeName>,
+    resolved_params: Vec<(VarName, DocumentRange, Type)>,
     typed_params: Vec<TypedParameter>,
     signature: FunctionSignature,
 }
 
 fn create_function_signature<'a>(
     function: &'a ParsedFunctionDeclaration,
+    owner: Option<TypeName>,
     names: &HashMap<CheapString, Name>,
     registry: &TypeRegistry,
     errors: &mut Vec<TypeError>,
@@ -714,6 +802,35 @@ fn create_function_signature<'a>(
     let type_env = TypeEnv {
         names: names.clone(),
     };
+
+    if let Some(receiver_range) = &function.receiver {
+        let self_type = match owner.as_ref().and_then(|owner| names.get(owner.as_str())) {
+            Some(Name {
+                kind: NameKind::Type(self_type),
+                ..
+            }) => Type::Data(self_type.clone()),
+            _ => unreachable!("a receiver belongs to a function of an impl of a declared type"),
+        };
+        annotations.push(HoverAnnotation::VarName {
+            range: receiver_range.clone(),
+            typ: self_type.clone(),
+            var_name: VarName::self_value(),
+        });
+        resolved_params.push((
+            VarName::self_value(),
+            receiver_range.clone(),
+            self_type.clone(),
+        ));
+        declared_params.push(ParamEntry {
+            name: VarName::self_value(),
+            typ: self_type.clone(),
+            fallback: None,
+        });
+        typed_params.push(TypedParameter {
+            var_name: VarName::self_value(),
+            var_type: self_type,
+        });
+    }
 
     for param in &function.params {
         if !seen_param_names.insert(param.var_name.clone()) {
@@ -748,7 +865,11 @@ fn create_function_signature<'a>(
             var_name: param.var_name.clone(),
         });
 
-        resolved_params.push((param, param_type.clone()));
+        resolved_params.push((
+            param.var_name.clone(),
+            param.var_name_range.clone(),
+            param_type.clone(),
+        ));
         declared_params.push(ParamEntry {
             name: param.var_name.clone(),
             typ: param_type.clone(),
@@ -783,6 +904,7 @@ fn create_function_signature<'a>(
 
     Some(PendingFunction {
         function,
+        owner,
         resolved_params,
         typed_params,
         signature: FunctionSignature {
@@ -810,6 +932,7 @@ fn typecheck_function_body(
 ) -> Option<TypedFunctionDeclaration> {
     let PendingFunction {
         function,
+        owner,
         resolved_params,
         typed_params,
         signature,
@@ -836,18 +959,14 @@ fn typecheck_function_body(
     };
 
     let mut pushed_params = 0;
-    for (param, param_type) in &resolved_params {
-        match var_env.push(
-            param.var_name.clone(),
-            param_type.clone(),
-            param.var_name_range.clone(),
-        ) {
+    for (var_name, var_name_range, param_type) in &resolved_params {
+        match var_env.push(var_name.clone(), param_type.clone(), var_name_range.clone()) {
             Ok(()) => pushed_params += 1,
             Err(()) => errors.push(TypeError::new(
                 TypeErrorKind::VariableAlreadyDefined {
-                    name: param.var_name.clone(),
+                    name: var_name.clone(),
                 },
-                param.var_name_range.clone(),
+                var_name_range.clone(),
             )),
         }
     }
@@ -910,6 +1029,7 @@ fn typecheck_function_body(
 
     Some(TypedFunctionDeclaration {
         modifier,
+        owner,
         name: name.clone(),
         params: typed_params,
         rest_param: rest_param.as_ref().map(|(rest, _)| rest.clone()),
@@ -946,17 +1066,27 @@ fn referenced_names(parsed_module: &ParsedModule) -> HashSet<CheapString> {
                 }
                 collect_names_in_block(&page.body.body, &mut names);
             }
-            ParsedDeclaration::Function(function) => {
-                for param in &function.params {
-                    collect_names_in_type(&param.var_type, &mut names);
-                    if let Some(fallback) = &param.fallback_value {
-                        collect_names_in_expr(fallback, &mut names);
-                    }
-                }
-                collect_names_in_type(&function.return_type, &mut names);
-                collect_names_in_block(&function.body, &mut names);
+            ParsedDeclaration::Function(_) => {}
+            ParsedDeclaration::Impl(implementation) => {
+                names.insert(implementation.type_name.to_cheap_string());
             }
         }
+    }
+    let associated_functions = parsed_module
+        .impl_declarations()
+        .flat_map(|implementation| &implementation.functions);
+    for function in parsed_module
+        .function_declarations()
+        .chain(associated_functions)
+    {
+        for param in &function.params {
+            collect_names_in_type(&param.var_type, &mut names);
+            if let Some(fallback) = &param.fallback_value {
+                collect_names_in_expr(fallback, &mut names);
+            }
+        }
+        collect_names_in_type(&function.return_type, &mut names);
+        collect_names_in_block(&function.body, &mut names);
     }
     names
 }
@@ -999,7 +1129,9 @@ fn collect_names_in_block(block: &ParsedBlock, out: &mut HashSet<CheapString>) {
 
 fn collect_names_in_expr(expr: &ParsedExpr, out: &mut HashSet<CheapString>) {
     match expr {
-        ParsedExpr::Record { type_name, .. } | ParsedExpr::Enum { type_name, .. } => {
+        ParsedExpr::Record { type_name, .. }
+        | ParsedExpr::Enum { type_name, .. }
+        | ParsedExpr::AssociatedCall { type_name, .. } => {
             out.insert(type_name.to_cheap_string());
         }
         ParsedExpr::Match { arms, .. } => {
@@ -17418,6 +17550,878 @@ mod tests {
                 17 |   press();
                 18 |   assert_eq!(<Badge label="A"/>, <span>A</span>)
                    |                                  ^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_associated_functions_on_a_record_and_an_enum() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                enum Shade {
+                  Light,
+                  Dark,
+                }
+
+                impl Counter {
+                  pub fn new() -> Counter {
+                    Counter::starting_at(0)
+                  }
+                  fn starting_at(n: Int) -> Counter {
+                    Counter {count: n}
+                  }
+                }
+
+                impl Shade {
+                  fn flipped(shade: Shade) -> Shade {
+                    match shade {
+                      Shade::Light => Shade::Dark,
+                      Shade::Dark => Shade::Light,
+                    }
+                  }
+                }
+
+                render fn Main() -> Html {
+                  let shade = match Shade::flipped(Shade::Light) {
+                    Shade::Light => "light",
+                    Shade::Dark => "dark",
+                  };
+                  <p>{format!("{} {}", Counter::new().count, shade)}</p>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Main() -> Html {
+                  let shade = match Shade::flipped(shade: Shade::Light) {
+                    Shade::Light => "light",
+                    Shade::Dark => "dark",
+                  } in element(
+                    tag: "p",
+                    attrs: [],
+                    children: concat(
+                      escape(string_concat(Counter::new().count.to_string(), " ", shade)),
+                    ),
+                  )
+                }
+
+                fn Counter::new() -> Counter {
+                  Counter::starting_at(n: 0)
+                }
+
+                fn Counter::starting_at(n: Int) -> Counter {
+                  Counter {count: n}
+                }
+
+                fn Shade::flipped(shade: Shade) -> Shade {
+                  match shade {
+                    Shade::Light => Shade::Dark,
+                    Shade::Dark => Shade::Light,
+                  }
+                }
+
+                -- type registry --
+                record Counter {
+                  count: Int,
+                }
+
+                enum Shade {
+                  Light,
+                  Dark,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_an_associated_function_named_like_a_module_function() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn new() -> Counter {
+                    Counter {count: new()}
+                  }
+                }
+
+                fn new() -> Int {
+                  1
+                }
+
+                render fn Main() -> Html {
+                  <p>{Counter::new().count.to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Main() -> Html {
+                  element(
+                    tag: "p",
+                    attrs: [],
+                    children: concat(
+                      escape(Counter::new().count.to_string()),
+                    ),
+                  )
+                }
+
+                fn new() -> Int {
+                  1
+                }
+
+                fn Counter::new() -> Counter {
+                  Counter {count: new()}
+                }
+
+                -- type registry --
+                record Counter {
+                  count: Int,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_associated_functions_with_named_arguments_and_modifiers() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn starting_at(n: Int, step?: Int = 1) -> Counter {
+                    Counter {count: n + step}
+                  }
+                  render fn show(counter: Counter) -> Html {
+                    <p>{counter.count.to_string()}</p>
+                  }
+                }
+
+                render fn Main() -> Html {
+                  Counter::show(counter: Counter::starting_at(n: 2))
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Main() -> Html {
+                  Counter::show(counter: Counter::starting_at(n: 2, step: 1))
+                }
+
+                render fn Counter::show(counter: Counter) -> Html {
+                  element(
+                    tag: "p",
+                    attrs: [],
+                    children: concat(
+                      escape(counter.count.to_string()),
+                    ),
+                  )
+                }
+
+                fn Counter::starting_at(n: Int, step: Int) -> Counter {
+                  Counter {count: add(n, step)}
+                }
+
+                -- type registry --
+                record Counter {
+                  count: Int,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_a_call_of_a_public_associated_function_of_an_imported_type() {
+        accept(
+            indoc! {r#"
+                -- other.hop --
+                pub record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  pub fn new() -> Counter {
+                    Counter {count: 0}
+                  }
+                }
+
+                -- main.hop --
+                import other::Counter
+
+                render fn Main() -> Html {
+                  <p>{Counter::new().count.to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                -- other.hop --
+                fn Counter::new() -> Counter {
+                  Counter {count: 0}
+                }
+
+                -- main.hop --
+                render fn Main() -> Html {
+                  element(
+                    tag: "p",
+                    attrs: [],
+                    children: concat(
+                      escape(Counter::new().count.to_string()),
+                    ),
+                  )
+                }
+
+                -- type registry --
+                record Counter {
+                  count: Int,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_call_of_a_private_associated_function_of_an_imported_type() {
+        reject(
+            indoc! {r#"
+                -- other.hop --
+                pub record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn new() -> Counter {
+                    Counter {count: 0}
+                  }
+                }
+
+                -- main.hop --
+                import other::Counter
+
+                render fn Main() -> Html {
+                  <p>{Counter::new().count.to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                error: Counter::new is not public
+                  --> main.hop (line 4, col 16)
+                3 | render fn Main() -> Html {
+                4 |   <p>{Counter::new().count.to_string()}</p>
+                  |                ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_impl_of_an_imported_type() {
+        reject(
+            indoc! {r#"
+                -- other.hop --
+                pub record Counter {
+                  count: Int,
+                }
+
+                -- main.hop --
+                import other::Counter
+
+                impl Counter {
+                  fn new() -> Counter {
+                    Counter {count: 0}
+                  }
+                }
+            "#},
+            expect![[r#"
+                error: Counter is declared in another module and cannot have an impl here
+                  --> main.hop (line 3, col 6)
+                2 | 
+                3 | impl Counter {
+                  |      ^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_impl_of_an_undefined_type_and_of_a_function() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                impl Counter {
+                  fn new() -> Int {
+                    0
+                  }
+                }
+
+                impl Main {
+                  fn new() -> Int {
+                    0
+                  }
+                }
+
+                render fn Main() -> Html {
+                  <></>
+                }
+            "#},
+            expect![[r#"
+                error: Type 'Counter' is not defined
+                  --> main.hop (line 1, col 6)
+                 1 | impl Counter {
+                   |      ^^^^^^^
+
+                error: 'Main' is a function and cannot be used as a type
+                  --> main.hop (line 7, col 6)
+                 6 | 
+                 7 | impl Main {
+                   |      ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_call_of_an_undefined_associated_function() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                render fn Main() -> Html {
+                  <p>{Counter::new().count.to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                error: Counter has no associated function new
+                  --> main.hop (line 6, col 16)
+                5 | render fn Main() -> Html {
+                6 |   <p>{Counter::new().count.to_string()}</p>
+                  |                ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_call_through_an_undefined_type() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                render fn Main() -> Html {
+                  <p>{Counter::new().count.to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                error: Type 'Counter' is not defined
+                  --> main.hop (line 2, col 7)
+                1 | render fn Main() -> Html {
+                2 |   <p>{Counter::new().count.to_string()}</p>
+                  |       ^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_associated_function_declared_twice() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn new() -> Counter {
+                    Counter {count: 0}
+                  }
+                }
+
+                impl Counter {
+                  fn new() -> Counter {
+                    Counter {count: 1}
+                  }
+                }
+
+                render fn Main() -> Html {
+                  <p>{Counter::new().count.to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                error: Counter::new is already defined
+                  --> main.hop (line 12, col 6)
+                11 | impl Counter {
+                12 |   fn new() -> Counter {
+                   |      ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_mut_associated_function_called_outside_mut() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  mut fn reset() -> Counter {
+                    Counter {count: 0}
+                  }
+                }
+
+                fn f() -> Counter {
+                  Counter::reset()
+                }
+            "#},
+            expect![[r#"
+                error: Call to a mut fn from a non-mut fn
+                  --> main.hop (line 12, col 3)
+                11 | fn f() -> Counter {
+                12 |   Counter::reset()
+                   |   ^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_spread_in_an_associated_function() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  render fn show(counter: Counter) -> Html {
+                    <p ...rest>{counter.count.to_string()}</p>
+                  }
+                }
+            "#},
+            expect![[r#"
+                error: Spread '...rest' does not refer to a declared rest parameter
+                  --> main.hop (line 7, col 8)
+                6 |   render fn show(counter: Counter) -> Html {
+                7 |     <p ...rest>{counter.count.to_string()}</p>
+                  |        ^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_methods_on_a_record_and_an_enum() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                enum Shade {
+                  Light,
+                  Dark,
+                }
+
+                impl Counter {
+                  fn new() -> Counter {
+                    Counter {count: 0}
+                  }
+                  fn inc(self) -> Counter {
+                    Counter {count: self.count + 1}
+                  }
+                  fn add(self, n: Int, step?: Int = 1) -> Counter {
+                    Counter {count: self.count + n * step}
+                  }
+                  fn twice(self) -> Counter {
+                    self.inc().inc()
+                  }
+                }
+
+                impl Shade {
+                  fn flipped(self) -> Shade {
+                    match self {
+                      Shade::Light => Shade::Dark,
+                      Shade::Dark => Shade::Light,
+                    }
+                  }
+                }
+
+                render fn Main() -> Html {
+                  let counter = Counter::new().twice().add(3);
+                  let shade = match Shade::Light.flipped() {
+                    Shade::Light => "light",
+                    Shade::Dark => "dark",
+                  };
+                  <p>{format!("{} {}", counter.count, shade)}</p>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Main() -> Html {
+                  let counter = Counter::add(self: Counter::twice(self: Counter::new()), n: 3, step: 1) in let shade = match Shade::flipped(self: Shade::Light) {
+                    Shade::Light => "light",
+                    Shade::Dark => "dark",
+                  } in element(
+                    tag: "p",
+                    attrs: [],
+                    children: concat(
+                      escape(string_concat(counter.count.to_string(), " ", shade)),
+                    ),
+                  )
+                }
+
+                fn Counter::add(self: Counter, n: Int, step: Int) -> Counter {
+                  Counter {count: add(self.count, mul(n, step))}
+                }
+
+                fn Counter::inc(self: Counter) -> Counter {
+                  Counter {count: add(self.count, 1)}
+                }
+
+                fn Counter::new() -> Counter {
+                  Counter {count: 0}
+                }
+
+                fn Counter::twice(self: Counter) -> Counter {
+                  Counter::inc(self: Counter::inc(self: self))
+                }
+
+                fn Shade::flipped(self: Shade) -> Shade {
+                  match self {
+                    Shade::Light => Shade::Dark,
+                    Shade::Dark => Shade::Light,
+                  }
+                }
+
+                -- type registry --
+                record Counter {
+                  count: Int,
+                }
+
+                enum Shade {
+                  Light,
+                  Dark,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_a_method_of_a_type_the_module_does_not_import() {
+        accept(
+            indoc! {r#"
+                -- counter.hop --
+                pub record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  pub fn inc(self) -> Counter {
+                    Counter {count: self.count + 1}
+                  }
+                }
+
+                pub fn start() -> Counter {
+                  Counter {count: 0}
+                }
+
+                -- main.hop --
+                import counter::start
+
+                render fn Main() -> Html {
+                  <p>{start().inc().count.to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                -- counter.hop --
+                fn start() -> Counter {
+                  Counter {count: 0}
+                }
+
+                fn Counter::inc(self: Counter) -> Counter {
+                  Counter {count: add(self.count, 1)}
+                }
+
+                -- main.hop --
+                render fn Main() -> Html {
+                  element(
+                    tag: "p",
+                    attrs: [],
+                    children: concat(
+                      escape(Counter::inc(self: start()).count.to_string()),
+                    ),
+                  )
+                }
+
+                -- type registry --
+                record Counter {
+                  count: Int,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_call_of_a_private_method_of_another_module() {
+        reject(
+            indoc! {r#"
+                -- counter.hop --
+                pub record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn inc(self) -> Counter {
+                    Counter {count: self.count + 1}
+                  }
+                }
+
+                pub fn start() -> Counter {
+                  Counter {count: 0}
+                }
+
+                -- main.hop --
+                import counter::start
+
+                render fn Main() -> Html {
+                  <p>{start().inc().count.to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                error: Counter::inc is not public
+                  --> main.hop (line 4, col 15)
+                3 | render fn Main() -> Html {
+                4 |   <p>{start().inc().count.to_string()}</p>
+                  |               ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_method_called_as_an_associated_function() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn inc(self) -> Counter {
+                    Counter {count: self.count + 1}
+                  }
+                }
+
+                fn f(counter: Counter) -> Counter {
+                  Counter::inc(counter)
+                }
+            "#},
+            expect![[r#"
+                warning: Unused variable counter
+                  --> main.hop (line 11, col 6)
+                10 | 
+                11 | fn f(counter: Counter) -> Counter {
+                   |      ^^^^^^^
+
+                error: Counter::inc is a method: call it on a Counter as value.inc(...)
+                  --> main.hop (line 12, col 12)
+                11 | fn f(counter: Counter) -> Counter {
+                12 |   Counter::inc(counter)
+                   |            ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_associated_function_called_as_a_method() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn new() -> Counter {
+                    Counter {count: 0}
+                  }
+                }
+
+                fn f(counter: Counter) -> Counter {
+                  counter.new()
+                }
+            "#},
+            expect![[r#"
+                error: Counter::new is not a method: call it as Counter::new(...)
+                  --> main.hop (line 12, col 11)
+                11 | fn f(counter: Counter) -> Counter {
+                12 |   counter.new()
+                   |           ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_call_of_an_undefined_method() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                fn f(counter: Counter) -> Counter {
+                  counter.dec()
+                }
+            "#},
+            expect![[r#"
+                error: Method 'dec' is not available on type Counter
+                  --> main.hop (line 6, col 11)
+                5 | fn f(counter: Counter) -> Counter {
+                6 |   counter.dec()
+                  |           ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_method_call_with_wrong_arguments() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn add(self, n: Int) -> Counter {
+                    Counter {count: self.count + n}
+                  }
+                }
+
+                fn f(counter: Counter) -> Counter {
+                  counter.add("one")
+                }
+
+                fn g(counter: Counter) -> Counter {
+                  counter.add(1, 2)
+                }
+
+                fn h(counter: Counter) -> Counter {
+                  counter.add()
+                }
+            "#},
+            expect![[r#"
+                error: Expected Int got String
+                  --> main.hop (line 12, col 15)
+                11 | fn f(counter: Counter) -> Counter {
+                12 |   counter.add("one")
+                   |               ^^^^^
+
+                error: Function add expects 1 argument(s), got 2
+                  --> main.hop (line 16, col 3)
+                15 | fn g(counter: Counter) -> Counter {
+                16 |   counter.add(1, 2)
+                   |   ^^^^^^^^^^^^^^^^^
+
+                error: Function add requires arguments: n
+                  --> main.hop (line 20, col 3)
+                19 | fn h(counter: Counter) -> Counter {
+                20 |   counter.add()
+                   |   ^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_unused_self() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn zero(self) -> Int {
+                    0
+                  }
+                }
+            "#},
+            expect![[r#"
+                warning: Unused variable self
+                  --> main.hop (line 6, col 11)
+                5 | impl Counter {
+                6 |   fn zero(self) -> Int {
+                  |           ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_self_outside_a_method() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  fn new() -> Counter {
+                    self
+                  }
+                }
+
+                fn f() -> Int {
+                  self.count
+                }
+            "#},
+            expect![[r#"
+                error: Undefined variable: self
+                  --> main.hop (line 7, col 5)
+                 6 |   fn new() -> Counter {
+                 7 |     self
+                   |     ^^^^
+
+                error: Undefined variable: self
+                  --> main.hop (line 12, col 3)
+                11 | fn f() -> Int {
+                12 |   self.count
+                   |   ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_mut_method_called_outside_mut() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  mut fn saved(self) -> Counter {
+                    self
+                  }
+                }
+
+                fn f(counter: Counter) -> Counter {
+                  counter.saved()
+                }
+            "#},
+            expect![[r#"
+                error: Call to a mut fn from a non-mut fn
+                  --> main.hop (line 12, col 3)
+                11 | fn f(counter: Counter) -> Counter {
+                12 |   counter.saved()
+                   |   ^^^^^^^^^^^^^^^
             "#]],
         );
     }

@@ -56,6 +56,7 @@ module.exports = grammar({
         $.record_declaration,
         $.enum_declaration,
         $.page_declaration,
+        $.impl_declaration,
         $.function_declaration,
       ),
 
@@ -99,6 +100,13 @@ module.exports = grammar({
 
     declaration_list: ($) => seq("{", repeat($._declaration), "}"),
 
+    impl_declaration: ($) =>
+      seq(
+        "impl",
+        field("name", $.type_identifier),
+        field("body", $.declaration_list),
+      ),
+
     function_declaration: ($) =>
       seq(
         optional($.visibility_modifier),
@@ -121,7 +129,15 @@ module.exports = grammar({
       seq(field("name", $._field_identifier), ":", field("type", $._type)),
 
     parameters: ($) =>
-      seq("(", commaSep(choice($.parameter, $.rest_parameter)), ")"),
+      seq(
+        "(",
+        commaSep(choice($.self_parameter, $.parameter, $.rest_parameter)),
+        ")",
+      ),
+
+    self_parameter: (_) => "self",
+
+    self: (_) => "self",
 
     parameter: ($) =>
       seq(
@@ -194,6 +210,7 @@ module.exports = grammar({
     _expression: ($) =>
       choice(
         $.identifier,
+        $.self,
         $.type_identifier,
         $.scoped_identifier,
         $.string_literal,
@@ -221,7 +238,7 @@ module.exports = grammar({
       seq(
         field("path", $.type_identifier),
         "::",
-        field("name", $.type_identifier),
+        field("name", choice($.type_identifier, $.identifier)),
       ),
 
     parenthesized_expression: ($) => seq("(", $._expression, ")"),

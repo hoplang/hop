@@ -43,6 +43,12 @@ impl VarName {
         Ok(VarName { value: name })
     }
 
+    pub fn self_value() -> Self {
+        VarName {
+            value: CheapString::new("self".to_string()),
+        }
+    }
+
     #[cfg(test)]
     pub fn parse(name: &str) -> Result<Self, InvalidVarNameError> {
         Self::validate(name)?;

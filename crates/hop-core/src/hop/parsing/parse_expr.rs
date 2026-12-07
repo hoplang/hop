@@ -224,7 +224,12 @@ pub fn parse_primary(
     errors: &mut Vec<ParseError>,
     restrictions: Restrictions,
 ) -> Result<ParsedExpr, ErrorEmitted> {
-    let mut expr = if let Some((name, name_range)) =
+    let mut expr = if let Some(range) = next_if_eq(iter, comments, errors, LangToken::SelfValue) {
+        ParsedExpr::VariableReference {
+            value: VarName::self_value(),
+            range,
+        }
+    } else if let Some((name, name_range)) =
         next_if_map(iter, comments, errors, LangToken::not_uppercase_identifier)
     {
         if let Some(bang_range) = next_if_eq(iter, comments, errors, LangToken::Not) {
@@ -245,7 +250,42 @@ pub fn parse_primary(
         } else {
             let type_name = TypeName::new(name).or_emit(errors, &name_range)?;
             if next_if_eq(iter, comments, errors, LangToken::ColonColon).is_some() {
-                parse_enum(iter, comments, errors, type_name, name_range, restrictions)?
+                if matches!(peek2(iter), Some((LangToken::LeftParen, _)))
+                    && let Some((function_name, function_name_range)) =
+                        next_if_map(iter, comments, errors, LangToken::not_uppercase_identifier)
+                {
+                    let left_paren = expect_token(iter, comments, errors, &LangToken::LeftParen)?;
+                    let (args, parens) = parse_arguments(iter, comments, errors, left_paren)?;
+                    let args = match args {
+                        ParsedArguments::Named(named) => ParsedArguments::Named(
+                            named
+                                .into_iter()
+                                .filter(|arg| match arg {
+                                    ParsedNamedArgument::Value { .. } => true,
+                                    ParsedNamedArgument::Spread { range, .. } => {
+                                        let _ = errors.emit(
+                                            ParseErrorKind::SpreadNotAllowedInAssociatedCall {},
+                                            range.clone(),
+                                        );
+                                        false
+                                    }
+                                })
+                                .collect(),
+                        ),
+                        positional @ ParsedArguments::Positional(_) => positional,
+                    };
+                    ParsedExpr::AssociatedCall {
+                        type_name,
+                        type_name_range: name_range.clone(),
+                        name: FunctionName::new(function_name)
+                            .or_emit(errors, &function_name_range)?,
+                        name_range: function_name_range,
+                        args,
+                        range: name_range.to(parens),
+                    }
+                } else {
+                    parse_enum(iter, comments, errors, type_name, name_range, restrictions)?
+                }
             } else {
                 parse_record(iter, comments, errors, type_name, name_range, restrictions)?
             }
@@ -435,6 +475,21 @@ fn parse_call(
     name_range: DocumentRange,
     left_paren: DocumentRange,
 ) -> Result<ParsedExpr, ErrorEmitted> {
+    let (args, parens) = parse_arguments(iter, comments, errors, left_paren)?;
+    Ok(ParsedExpr::Call {
+        name: FunctionName::new(name).or_emit(errors, &name_range)?,
+        name_range: name_range.clone(),
+        args,
+        range: name_range.to(parens),
+    })
+}
+
+fn parse_arguments(
+    iter: &mut DocumentCursor,
+    comments: &mut Vec<DocumentRange>,
+    errors: &mut Vec<ParseError>,
+    left_paren: DocumentRange,
+) -> Result<(ParsedArguments, DocumentRange), ErrorEmitted> {
     /// An argument as written, before the first one decides whether the
     /// call passes its arguments by position or by name.
     enum WrittenArgument {
@@ -512,16 +567,12 @@ fn parse_call(
             }
         }
     }
-    Ok(ParsedExpr::Call {
-        name: FunctionName::new(name).or_emit(errors, &name_range)?,
-        name_range: name_range.clone(),
-        args: if is_named {
-            ParsedArguments::Named(named)
-        } else {
-            ParsedArguments::Positional(positional)
-        },
-        range: name_range.to(parens),
-    })
+    let args = if is_named {
+        ParsedArguments::Named(named)
+    } else {
+        ParsedArguments::Positional(positional)
+    };
+    Ok((args, parens))
 }
 
 fn parse_macro(

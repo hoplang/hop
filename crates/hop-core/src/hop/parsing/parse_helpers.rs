@@ -13,6 +13,7 @@ const DECLARATION_KEYWORDS: &[LangToken] = &[
     LangToken::Record,
     LangToken::Enum,
     LangToken::Page,
+    LangToken::Impl,
     LangToken::Fn,
 ];
 

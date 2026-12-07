@@ -408,6 +408,7 @@ pub enum TypedExpr {
 
     /// A call expression, e.g. foo(1, 2)
     Call {
+        owner: Option<TypeName>,
         function_name: FunctionName,
         /// The module that declares the callee.
         module: RootContainedFilePath,
@@ -758,11 +759,15 @@ impl Display for TypedExpr {
                 write!(f, "{}({})", callee.as_str(), join(args, ", "))
             }
             TypedExpr::Call {
+                owner,
                 function_name,
                 args,
                 rest,
                 ..
             } => {
+                if let Some(owner) = owner {
+                    write!(f, "{}::", owner.as_str())?;
+                }
                 write!(f, "{}(", function_name.as_str())?;
                 let mut sep = "";
                 for (name, value) in args {

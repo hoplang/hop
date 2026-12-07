@@ -24,6 +24,7 @@ pub enum ParsedDeclaration {
     Enum(ParsedEnumDeclaration),
     Page(Box<ParsedPageDeclaration>),
     Function(Box<ParsedFunctionDeclaration>),
+    Impl(ParsedImplDeclaration),
 }
 
 /// A function declaration.
@@ -38,6 +39,7 @@ pub struct ParsedFunctionDeclaration {
     pub modifier: Option<(ParsedModifier, DocumentRange)>,
     pub name: FunctionName,
     pub name_range: DocumentRange,
+    pub receiver: Option<DocumentRange>,
     pub params: Vec<ParsedParameter>,
     pub rest_param: Option<(VarName, DocumentRange)>,
     pub return_type: ParsedType,
@@ -81,6 +83,14 @@ impl ParsedPageDeclaration {
         };
         std::iter::once(first).chain(second)
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedImplDeclaration {
+    pub type_name: TypeName,
+    pub type_name_range: DocumentRange,
+    pub functions: Vec<ParsedFunctionDeclaration>,
+    pub range: DocumentRange,
 }
 
 /// An import declaration.
@@ -240,6 +250,13 @@ impl ParsedModule {
             _ => None,
         })
     }
+
+    pub fn impl_declarations(&self) -> impl Iterator<Item = &ParsedImplDeclaration> {
+        self.declarations.iter().filter_map(|d| match d {
+            ParsedDeclaration::Impl(i) => Some(i),
+            _ => None,
+        })
+    }
 }
 
 fn pub_prefix(pub_range: &Option<DocumentRange>) -> &'static str {
@@ -264,6 +281,7 @@ impl Display for ParsedDeclaration {
             ParsedDeclaration::Enum(enumeration) => write!(f, "{enumeration}"),
             ParsedDeclaration::Page(page) => write!(f, "{page}"),
             ParsedDeclaration::Function(function) => write!(f, "{function}"),
+            ParsedDeclaration::Impl(implementation) => write!(f, "{implementation}"),
         }
     }
 }
@@ -334,14 +352,36 @@ impl Display for ParsedFunctionDeclaration {
                 None => "",
             },
             self.name.as_str(),
-            join(&self.params, ", ")
+            match (&self.receiver, self.params.is_empty()) {
+                (Some(_), true) => "self",
+                (Some(_), false) => "self, ",
+                (None, _) => "",
+            }
         )?;
+        write!(f, "{}", join(&self.params, ", "))?;
         if let Some((name, _)) = &self.rest_param {
-            let sep = if self.params.is_empty() { "" } else { ", " };
+            let sep = if self.params.is_empty() && self.receiver.is_none() {
+                ""
+            } else {
+                ", "
+            };
             write!(f, "{sep}...{}", name.as_str())?;
         }
         write!(f, ") -> {} {{", self.return_type)?;
         write!(Indent::new(f), "\n{}", self.body)?;
+        f.write_str("\n}")
+    }
+}
+
+impl Display for ParsedImplDeclaration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "impl {} {{", self.type_name.as_str())?;
+        {
+            let mut functions = Indent::new(f);
+            for function in &self.functions {
+                write!(functions, "\n{function}")?;
+            }
+        }
         f.write_str("\n}")
     }
 }

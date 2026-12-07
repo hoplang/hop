@@ -435,6 +435,117 @@ fn bool_binding_from_record_pattern_used_in_logical_operator() {
 
 #[test]
 #[ignore]
+fn associated_functions_named_alike_are_kept_apart() {
+    check(
+        indoc! {r#"
+            -- shade.hop --
+            pub enum Shade {
+              Light,
+              Dark,
+            }
+
+            impl Shade {
+              pub fn new() -> Shade {
+                Shade::Dark
+              }
+            }
+
+            -- main.hop --
+            import shade::Shade
+
+            record Counter {
+              count: Int,
+            }
+
+            impl Counter {
+              fn new() -> Counter {
+                Counter {count: new() + 1}
+              }
+            }
+
+            fn new() -> Int {
+              40
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let shade = match Shade::new() {
+                  Shade::Light => "light",
+                  Shade::Dark => "dark",
+                };
+                <p>{format!("{} {} {}", Counter::new().count, new(), shade)}</p>
+              }
+            }
+        "#},
+        "<p>41 40 dark</p>",
+    );
+}
+
+#[test]
+#[ignore]
+fn methods_are_called_on_records_and_enums() {
+    check(
+        indoc! {r#"
+            -- counter.hop --
+            pub record Counter {
+              count: Int,
+            }
+
+            impl Counter {
+              pub fn inc(self) -> Counter {
+                Counter {count: self.count + 1}
+              }
+
+              pub fn add(self, n: Int, step?: Int = 1) -> Counter {
+                Counter {count: self.count + n * step}
+              }
+
+              pub fn twice(self) -> Counter {
+                self.inc().inc()
+              }
+            }
+
+            pub fn start() -> Counter {
+              Counter {count: 0}
+            }
+
+            -- main.hop --
+            import counter::start
+
+            enum Shade {
+              Light,
+              Dark,
+            }
+
+            impl Shade {
+              fn flipped(self) -> Shade {
+                match self {
+                  Shade::Light => Shade::Dark,
+                  Shade::Dark => Shade::Light,
+                }
+              }
+
+              fn label(self) -> String {
+                match self {
+                  Shade::Light => "light",
+                  Shade::Dark => "dark",
+                }
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let counter = start().twice().add(3, 2);
+                <p>{format!("{} {}", counter.count, Shade::Light.flipped().label())}</p>
+              }
+            }
+        "#},
+        "<p>8 dark</p>",
+    );
+}
+
+#[test]
+#[ignore]
 fn logical_operators_short_circuit() {
     check(
         indoc! {r#"

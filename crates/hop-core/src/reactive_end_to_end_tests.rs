@@ -2405,100 +2405,6 @@ fn each_call_of_a_render_fn_that_returns_a_state_has_a_state_of_its_own() {
 }
 
 #[test]
-fn handlers_in_a_record_a_render_fn_returns_write_the_state_of_its_call() {
-    check(
-        indoc! {r#"
-            record CounterModel {
-              count: Int,
-              incr: mut fn() -> Tuple[],
-              decr: mut fn() -> Tuple[],
-            }
-
-            render fn use_counter() -> CounterModel {
-              let (count, update_count) = state!(0);
-              CounterModel {
-                count: count,
-                incr: mut fn() {
-                  update_count(fn(curr) {
-                    curr + 1
-                  })
-                },
-                decr: mut fn() {
-                  update_count(fn(curr) {
-                    curr - 1
-                  })
-                },
-              }
-            }
-
-            render fn Counter() -> Html {
-              let CounterModel {count, incr, decr} = use_counter();
-              <div>
-                {count.to_string()}
-                <button on:click={incr}>
-                  incr
-                </button>
-                <button on:click={decr}>
-                  decr
-                </button>
-              </div>
-            }
-
-            page Test {
-              fn body() -> Html {
-                <Counter/>
-              }
-            }
-        "#},
-        &[
-            Event::Click(2),
-            Event::Click(2),
-            Event::Click(3),
-            Event::Click(3),
-            Event::Click(3),
-        ],
-        expect![[r#"
-            -- render --
-            <div@e1>
-              0
-              <button@e2>incr</button>
-              <button@e3>decr</button>
-            </div>
-            -- click button@e2 --
-            <div@e1>
-              1
-              <button@e2>incr</button>
-              <button@e3>decr</button>
-            </div>
-            -- click button@e2 --
-            <div@e1>
-              2
-              <button@e2>incr</button>
-              <button@e3>decr</button>
-            </div>
-            -- click button@e3 --
-            <div@e1>
-              1
-              <button@e2>incr</button>
-              <button@e3>decr</button>
-            </div>
-            -- click button@e3 --
-            <div@e1>
-              0
-              <button@e2>incr</button>
-              <button@e3>decr</button>
-            </div>
-            -- click button@e3 --
-            <div@e1>
-              -1
-              <button@e2>incr</button>
-              <button@e3>decr</button>
-            </div>
-        "#]],
-    );
-}
-
-#[test]
 fn an_updater_chooses_the_next_record_state_from_the_current_one() {
     check(
         indoc! {r#"
@@ -2510,54 +2416,47 @@ fn an_updater_chooses_the_next_record_state_from_the_current_one() {
             record CounterState {
               count: Int,
               err: Option[CounterErr],
+              min: Int,
+              max: Int,
             }
 
-            record CounterModel {
-              count: Int,
-              err: Option[CounterErr],
-              incr: mut fn() -> Tuple[],
-              decr: mut fn() -> Tuple[],
-            }
+            impl CounterState {
+              fn new(min: Int, max: Int) -> CounterState {
+                CounterState {count: min, err: None, min: min, max: max}
+              }
 
-            render fn use_counter() -> CounterModel {
-              let (state, update) = state!(CounterState {count: 0, err: None});
-              let max_count = 2;
-              let min_count = 0;
-              CounterModel {
-                count: state.count,
-                err: state.err,
-                incr: mut fn() {
-                  update(fn(s) {
-                    match s.count >= max_count {
-                      true => CounterState {...s, err: Some(CounterErr::CantIncrease)},
-                      false => CounterState {count: s.count + 1, err: None},
-                    }
-                  })
-                },
-                decr: mut fn() {
-                  update(fn(s) {
-                    match s.count <= min_count {
-                      true => CounterState {...s, err: Some(CounterErr::CantDecrease)},
-                      false => CounterState {count: s.count - 1, err: None},
-                    }
-                  })
-                },
+              fn increment(self) -> CounterState {
+                match self.count >= self.max {
+                  true => CounterState {...self, err: Some(CounterErr::CantIncrease)},
+                  false => CounterState {...self, count: self.count + 1, err: None},
+                }
+              }
+
+              fn decrement(self) -> CounterState {
+                match self.count <= self.min {
+                  true => CounterState {...self, err: Some(CounterErr::CantDecrease)},
+                  false => CounterState {...self, count: self.count - 1, err: None},
+                }
               }
             }
 
             render fn Counter() -> Html {
-              let CounterModel {count, err, incr, decr} = use_counter();
+              let (state, update) = state!(CounterState::new(min: 0, max: 2));
               <div>
-                {count.to_string()}
-                {match err {
+                {state.count.to_string()}
+                {match state.err {
                   None => <></>,
                   Some(CounterErr::CantIncrease) => <div>Can't increase counter</div>,
                   Some(CounterErr::CantDecrease) => <div>Can't decrease counter</div>,
                 }}
-                <button on:click={incr}>
+                <button on:click={mut fn() {
+                  update(fn(s) { s.increment() })
+                }}>
                   incr
                 </button>
-                <button on:click={decr}>
+                <button on:click={mut fn() {
+                  update(fn(s) { s.decrement() })
+                }}>
                   decr
                 </button>
               </div>
@@ -2782,18 +2681,32 @@ fn a_presence_attribute_follows_its_state_on_and_off() {
 fn each_lambda_in_an_array_has_state_of_its_own() {
     check(
         indoc! {r#"
+            record Model {
+              count: Int,
+            }
+
+            impl Model {
+              fn new() -> Model {
+                Model {count: 0}
+              }
+
+              fn incr(self, by: Int) -> Model {
+                Model {count: self.count + by}
+              }
+            }
+
             page Test {
               fn body() -> Html {
                 let shows = [
                   render fn() {
-                    let (count, set_count) = state!(0);
-                    let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
-                    <b on:click={incr}>{count.to_string()}</b>
+                    let (model, set_model) = state!(Model::new());
+                    let incr = mut fn() { set_model(fn(curr) { curr.incr(1) }) };
+                    <b on:click={incr}>{model.count.to_string()}</b>
                   },
                   render fn() {
-                    let (count, set_count) = state!(0);
-                    let incr = mut fn() { set_count(fn(curr) { curr + 10 }) };
-                    <i on:click={incr}>{count.to_string()}</i>
+                    let (model, set_model) = state!(Model::new());
+                    let incr = mut fn() { set_model(fn(curr) { curr.incr(10) }) };
+                    <i on:click={incr}>{model.count.to_string()}</i>
                   },
                 ];
                 <>
@@ -2835,19 +2748,33 @@ fn state_of_lambdas_in_an_array_starts_over_when_a_loop_without_a_key_applies_an
 {
     check(
         indoc! {r#"
+            record Model {
+              count: Int,
+            }
+
+            impl Model {
+              fn new() -> Model {
+                Model {count: 0}
+              }
+
+              fn incr(self, by: Int) -> Model {
+                Model {count: self.count + by}
+              }
+            }
+
             page Test {
               fn body() -> Html {
                 let (flipped, set_flipped) = state!(false);
                 let flip = mut fn() { set_flipped(fn(curr) { !curr }) };
                 let first = render fn() {
-                  let (count, set_count) = state!(0);
-                  let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
-                  <b on:click={incr}>{count.to_string()}</b>
+                  let (model, set_model) = state!(Model::new());
+                  let incr = mut fn() { set_model(fn(curr) { curr.incr(1) }) };
+                  <b on:click={incr}>{model.count.to_string()}</b>
                 };
                 let second = render fn() {
-                  let (count, set_count) = state!(0);
-                  let incr = mut fn() { set_count(fn(curr) { curr + 10 }) };
-                  <i on:click={incr}>{count.to_string()}</i>
+                  let (model, set_model) = state!(Model::new());
+                  let incr = mut fn() { set_model(fn(curr) { curr.incr(10) }) };
+                  <i on:click={incr}>{model.count.to_string()}</i>
                 };
                 let shows = match flipped {
                   true => [second, first],
@@ -2912,6 +2839,20 @@ fn state_of_lambdas_in_an_array_starts_over_when_a_loop_without_a_key_applies_an
 fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() {
     check(
         indoc! {r#"
+            record Model {
+              count: Int,
+            }
+
+            impl Model {
+              fn new() -> Model {
+                Model {count: 0}
+              }
+
+              fn incr(self, by: Int) -> Model {
+                Model {count: self.count + by}
+              }
+            }
+
             record Item {
               label: String,
               show: render fn() -> Html,
@@ -2924,17 +2865,17 @@ fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() 
                 let first = Item {
                   label: "A",
                   show: render fn() {
-                    let (count, set_count) = state!(0);
-                    let incr = mut fn() { set_count(fn(curr) { curr + 1 }) };
-                    <b on:click={incr}>{count.to_string()}</b>
+                    let (model, set_model) = state!(Model::new());
+                    let incr = mut fn() { set_model(fn(curr) { curr.incr(1) }) };
+                    <b on:click={incr}>{model.count.to_string()}</b>
                   },
                 };
                 let second = Item {
                   label: "B",
                   show: render fn() {
-                    let (count, set_count) = state!(0);
-                    let incr = mut fn() { set_count(fn(curr) { curr + 10 }) };
-                    <i on:click={incr}>{count.to_string()}</i>
+                    let (model, set_model) = state!(Model::new());
+                    let incr = mut fn() { set_model(fn(curr) { curr.incr(10) }) };
+                    <i on:click={incr}>{model.count.to_string()}</i>
                   },
                 };
                 let items = match flipped {

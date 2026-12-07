@@ -197,9 +197,11 @@ pub fn typecheck_markup(
 
             let call = typecheck_call(
                 Callee::Function {
+                    owner: None,
                     name: function_name,
                     name_range: function_name_opening_range,
                     report_range: function_name_opening_range,
+                    self_argument: None,
                 },
                 CallArguments::Named { arguments, spread },
                 forwarded_params,

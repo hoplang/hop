@@ -29,6 +29,7 @@ pub struct TypedParameter {
 #[derive(Debug, Clone)]
 pub struct TypedFunctionDeclaration {
     pub modifier: Modifier,
+    pub owner: Option<TypeName>,
     pub name: FunctionName,
     pub params: Vec<TypedParameter>,
     pub rest_param: Option<VarName>,
@@ -89,8 +90,11 @@ impl Display for TypedFunctionDeclaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{}fn {}({}",
+            "{}fn {}{}({}",
             self.modifier.prefix(),
+            self.owner
+                .as_ref()
+                .map_or(String::new(), |owner| format!("{}::", owner.as_str())),
             self.name.as_str(),
             join(&self.params, ", ")
         )?;

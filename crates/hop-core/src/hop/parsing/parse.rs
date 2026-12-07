@@ -2,8 +2,8 @@ use super::parse_expr;
 use super::parse_helpers;
 use super::parsed_module::{
     ParsedDeclaration, ParsedEnumDeclaration, ParsedEnumDeclarationVariant, ParsedFieldDeclaration,
-    ParsedFunctionDeclaration, ParsedImportDeclaration, ParsedModule, ParsedPageDeclaration,
-    ParsedRecordDeclaration,
+    ParsedFunctionDeclaration, ParsedImplDeclaration, ParsedImportDeclaration, ParsedModule,
+    ParsedPageDeclaration, ParsedRecordDeclaration,
 };
 use super::parsed_type::ParsedModifier;
 use super::tokenize_expr;
@@ -46,6 +46,10 @@ pub fn parse(document: Document, errors: &mut Vec<ParseError>) -> ParsedModule {
                 parse_page_declaration(&mut iter, &mut comments, errors, keyword, pub_range)
                     .map(|page| ParsedDeclaration::Page(Box::new(page)))
             }
+            Some((LangToken::Impl, keyword)) => {
+                parse_impl_declaration(&mut iter, &mut comments, errors, keyword, pub_range)
+                    .map(ParsedDeclaration::Impl)
+            }
             Some((LangToken::Fn, keyword)) => parse_function_declaration(
                 &mut iter,
                 &mut comments,
@@ -53,6 +57,7 @@ pub fn parse(document: Document, errors: &mut Vec<ParseError>) -> ParsedModule {
                 None,
                 keyword,
                 pub_range,
+                false,
             )
             .map(|function| ParsedDeclaration::Function(Box::new(function))),
             Some((
@@ -74,6 +79,7 @@ pub fn parse(document: Document, errors: &mut Vec<ParseError>) -> ParsedModule {
                             Some((modifier, modifier_range)),
                             keyword,
                             pub_range,
+                            false,
                         )
                     })
                     .map(|function| ParsedDeclaration::Function(Box::new(function)))
@@ -299,6 +305,9 @@ fn parse_page_declaration(
                 ParameterItem::Rest { range, .. } => {
                     let _ = errors.emit(ParseErrorKind::RestParamNotAllowedOnPage {}, range);
                 }
+                ParameterItem::SelfParam { range } => {
+                    let _ = errors.emit(ParseErrorKind::SelfOutsideImpl {}, range);
+                }
             }
         }
         Ok((name, params))
@@ -353,7 +362,8 @@ fn parse_page_declaration(
         // A member that fails to parse has already skipped past its body,
         // so the next member can still be parsed and reported.
         let member =
-            match parse_function_declaration(iter, comments, errors, None, fn_keyword, None) {
+            match parse_function_declaration(iter, comments, errors, None, fn_keyword, None, false)
+            {
                 Ok(member) => member,
                 Err(reported) => {
                     failed_member = Some(reported);
@@ -423,6 +433,110 @@ fn parse_page_declaration(
     })
 }
 
+fn parse_impl_declaration(
+    iter: &mut DocumentCursor,
+    comments: &mut Vec<DocumentRange>,
+    errors: &mut Vec<ParseError>,
+    keyword_range: DocumentRange,
+    pub_range: Option<DocumentRange>,
+) -> Result<ParsedImplDeclaration, ErrorEmitted> {
+    if let Some(pub_range) = pub_range {
+        let _ = errors.emit(ParseErrorKind::UnexpectedPubKeyword {}, pub_range);
+    }
+    let type_name = parse_helpers::expect_identifier(iter, comments, errors);
+    let left_brace = match &type_name {
+        Ok(_) => parse_helpers::expect_token(iter, comments, errors, &LangToken::LeftBrace),
+        Err(reported) => Err(*reported),
+    };
+    let left_brace = match left_brace {
+        Ok(left_brace) => left_brace,
+        Err(reported) => {
+            parse_helpers::skip_to(iter, reported, |token, iter| {
+                matches!(token, LangToken::LeftBrace | LangToken::RightBrace)
+                    || parse_helpers::at_declaration(iter)
+            });
+            match parse_helpers::next_if_eq(iter, comments, errors, LangToken::LeftBrace) {
+                Some(left_brace) => left_brace,
+                None => return Err(reported),
+            }
+        }
+    };
+
+    let mut functions = Vec::new();
+    let right_brace = loop {
+        if let Some(right_brace) =
+            parse_helpers::next_if_eq(iter, comments, errors, LangToken::RightBrace)
+        {
+            break right_brace;
+        }
+        let member_pub_range = parse_helpers::next_if_eq(iter, comments, errors, LangToken::Pub);
+        let modifier = parse_helpers::next_if_map(iter, comments, errors, |token| match token {
+            LangToken::Mut => Some(ParsedModifier::Mut),
+            LangToken::Render => Some(ParsedModifier::Render),
+            LangToken::Test => Some(ParsedModifier::Test),
+            _ => None,
+        });
+        let Some(fn_keyword) = parse_helpers::next_if_eq(iter, comments, errors, LangToken::Fn)
+        else {
+            let Some((_, range)) = tokenize_expr::peek(iter) else {
+                return Err(errors.emit(
+                    ParseErrorKind::UnmatchedToken {
+                        token: LangToken::LeftBrace,
+                    },
+                    left_brace,
+                ));
+            };
+            return Err(errors.emit(ParseErrorKind::ExpectedImplMember {}, range));
+        };
+        let Ok(function) = parse_function_declaration(
+            iter,
+            comments,
+            errors,
+            modifier,
+            fn_keyword,
+            member_pub_range,
+            true,
+        ) else {
+            continue;
+        };
+        if let Some((ParsedModifier::Test, modifier_range)) = &function.modifier {
+            let _ = errors.emit(
+                ParseErrorKind::TestFunctionInImpl {},
+                modifier_range.clone(),
+            );
+            continue;
+        }
+        if function
+            .name
+            .as_str()
+            .starts_with(|c: char| c.is_ascii_uppercase())
+        {
+            let _ = errors.emit(
+                ParseErrorKind::AssociatedFunctionNotSnakeCase {
+                    name: function.name.to_cheap_string(),
+                },
+                function.name_range,
+            );
+            continue;
+        }
+        if let Some((_, rest_range)) = &function.rest_param {
+            let _ = errors.emit(
+                ParseErrorKind::RestParamNotAllowedInImpl {},
+                rest_range.clone(),
+            );
+            continue;
+        }
+        functions.push(function);
+    };
+    let (type_name, type_name_range) = type_name?;
+    Ok(ParsedImplDeclaration {
+        type_name: TypeName::new(type_name).or_emit(errors, &type_name_range)?,
+        type_name_range,
+        functions,
+        range: keyword_range.to(right_brace),
+    })
+}
+
 fn parse_function_declaration(
     iter: &mut DocumentCursor,
     comments: &mut Vec<DocumentRange>,
@@ -430,6 +544,7 @@ fn parse_function_declaration(
     modifier: Option<(ParsedModifier, DocumentRange)>,
     keyword_range: DocumentRange,
     pub_range: Option<DocumentRange>,
+    receiver_allowed: bool,
 ) -> Result<ParsedFunctionDeclaration, ErrorEmitted> {
     let name = parse_helpers::expect_identifier(iter, comments, errors);
     let signature: Result<_, ErrorEmitted> = (|| {
@@ -437,7 +552,8 @@ fn parse_function_declaration(
         let left_paren =
             parse_helpers::expect_token(iter, comments, errors, &LangToken::LeftParen)?;
         let items = parse_parameters(iter, comments, errors, &left_paren)?;
-        let (params, rest_param) = build_function_parameters(items, errors);
+        let (params, rest_param, receiver) =
+            build_function_parameters(items, receiver_allowed, errors);
         if let Some((LangToken::LeftBrace, _)) = tokenize_expr::peek(iter) {
             return Err(errors.emit(
                 ParseErrorKind::FunctionMissingReturnTypeAnnotation { name: name.clone() },
@@ -446,7 +562,7 @@ fn parse_function_declaration(
         }
         parse_helpers::expect_token(iter, comments, errors, &LangToken::Arrow)?;
         let return_type = parse_type(iter, comments, errors)?;
-        Ok((params, rest_param, return_type))
+        Ok((params, rest_param, receiver, return_type))
     })();
     let left_brace = match &signature {
         Ok(_) => parse_helpers::expect_token(iter, comments, errors, &LangToken::LeftBrace),
@@ -480,10 +596,11 @@ fn parse_function_declaration(
     }
     let body = parse_expr::parse_block(iter, comments, errors, &left_brace)?;
     let (name, name_range) = name?;
-    let (params, rest_param, return_type) = signature?;
+    let (params, rest_param, receiver, return_type) = signature?;
     Ok(ParsedFunctionDeclaration {
         name: FunctionName::new(name).or_emit(errors, &name_range)?,
         name_range,
+        receiver,
         params,
         rest_param,
         return_type,
@@ -499,13 +616,28 @@ fn parse_function_declaration(
 
 fn build_function_parameters(
     items: Vec<ParameterItem>,
+    receiver_allowed: bool,
     errors: &mut Vec<ParseError>,
-) -> (Vec<ParsedParameter>, Option<(VarName, DocumentRange)>) {
+) -> (
+    Vec<ParsedParameter>,
+    Option<(VarName, DocumentRange)>,
+    Option<DocumentRange>,
+) {
     let mut params = Vec::new();
     let mut rest_param: Option<(VarName, DocumentRange)> = None;
+    let mut receiver = None;
     let count = items.len();
     for (index, item) in items.into_iter().enumerate() {
         match item {
+            ParameterItem::SelfParam { range } => {
+                if !receiver_allowed {
+                    let _ = errors.emit(ParseErrorKind::SelfOutsideImpl {}, range);
+                } else if index != 0 {
+                    let _ = errors.emit(ParseErrorKind::SelfMustBeFirst {}, range);
+                } else {
+                    receiver = Some(range);
+                }
+            }
             ParameterItem::Parameter {
                 parameter,
                 optional,
@@ -544,7 +676,7 @@ fn build_function_parameters(
             }
         }
     }
-    (params, rest_param)
+    (params, rest_param, receiver)
 }
 
 /// An item in a parameter list as written. Every declaration's parameter
@@ -555,6 +687,9 @@ enum ParameterItem {
         parameter: Box<ParsedParameter>,
         /// The range of `name?`, when the parameter is written optional.
         optional: Option<DocumentRange>,
+    },
+    SelfParam {
+        range: DocumentRange,
     },
     /// A `...name` rest parameter.
     Rest {
@@ -579,6 +714,11 @@ fn parse_parameters(
         left_paren,
         &[LangToken::LeftBrace, LangToken::Arrow],
         |iter, comments, errors| {
+            if let Some(range) =
+                parse_helpers::next_if_eq(iter, comments, errors, LangToken::SelfValue)
+            {
+                return Ok(ParameterItem::SelfParam { range });
+            }
             if let Some(dots_range) =
                 parse_helpers::next_if_eq(iter, comments, errors, LangToken::DotDotDot)
             {
@@ -7370,6 +7510,329 @@ mod tests {
                 1 | fn double(test: Int) -> Int {
                 2 |   test * 2
                   |   ^^^^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_impl_with_associated_functions() {
+        accept(
+            indoc! {r#"
+              record Counter {
+                count: Int,
+              }
+
+              impl Counter {
+                pub fn new() -> Counter {
+                  Counter::starting_at(n: 0)
+                }
+
+                fn starting_at(n: Int) -> Counter {
+                  Counter {count: n}
+                }
+
+                render fn show(counter: Counter) -> Html {
+                  <p>{counter.count.to_string()}</p>
+                }
+              }
+            "#},
+            expect![[r#"
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  pub fn new() -> Counter {
+                    Counter::starting_at(n: 0)
+                  }
+                  fn starting_at(n: Int) -> Counter {
+                    Counter {count: n}
+                  }
+                  render fn show(counter: Counter) -> Html {
+                    element(
+                      tag: "p",
+                      attrs: [],
+                      children: [
+                        interpolate(counter.count.to_string()),
+                      ],
+                    )
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_pub_on_impl() {
+        reject(
+            indoc! {r#"
+              pub impl Counter {
+                fn new() -> Int {
+                  0
+                }
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: 'pub' is not allowed here
+                1 | pub impl Counter {
+                  | ^^^
+                -- ast --
+                impl Counter {
+                  fn new() -> Int {
+                    0
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_test_fn_in_impl() {
+        reject(
+            indoc! {r#"
+              impl Counter {
+                test fn starts_at_zero() -> Tuple[] {
+                  assert!(true)
+                }
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Test functions are not allowed in an impl block
+                1 | impl Counter {
+                2 |   test fn starts_at_zero() -> Tuple[] {
+                  |   ^^^^
+                -- ast --
+                impl Counter {
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_pascal_case_associated_function() {
+        reject(
+            indoc! {r#"
+              impl Counter {
+                fn New() -> Int {
+                  0
+                }
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Associated function 'New' must be snake_case
+                1 | impl Counter {
+                2 |   fn New() -> Int {
+                  |      ^^^
+                -- ast --
+                impl Counter {
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_rest_parameter_on_associated_function() {
+        reject(
+            indoc! {r#"
+              impl Counter {
+                render fn show(...rest) -> Html {
+                  <p ...rest></p>
+                }
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Rest parameters are not allowed on associated functions
+                1 | impl Counter {
+                2 |   render fn show(...rest) -> Html {
+                  |                  ^^^^^^^
+                -- ast --
+                impl Counter {
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_record_in_impl() {
+        reject(
+            indoc! {r#"
+              impl Counter {
+                record Item {
+                  label: String,
+                }
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Expected a function declaration
+                1 | impl Counter {
+                2 |   record Item {
+                  |   ^^^^^^
+
+                error: Unexpected token '}'
+                4 |   }
+                5 | }
+                  | ^
+                -- ast --
+                record Item {
+                  label: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_spread_in_associated_call() {
+        reject(
+            indoc! {r#"
+              render fn show(...rest) -> Html {
+                Counter::show(...rest)
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Spread is not allowed in a call of an associated function
+                1 | render fn show(...rest) -> Html {
+                2 |   Counter::show(...rest)
+                  |                 ^^^^^^^
+                -- ast --
+                render fn show(...rest) -> Html {
+                  Counter::show()
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_methods_with_self() {
+        accept(
+            indoc! {r#"
+              impl Counter {
+                fn inc(self) -> Counter {
+                  Counter {count: self.count + 1}
+                }
+                fn add(self, n: Int, step?: Int = 1) -> Counter {
+                  Counter {count: self.count + n * step}
+                }
+              }
+
+              fn twice(counter: Counter) -> Counter {
+                counter.inc().add(1)
+              }
+            "#},
+            expect![[r#"
+                impl Counter {
+                  fn inc(self) -> Counter {
+                    Counter {count: add(self.count, 1)}
+                  }
+                  fn add(self, n: Int, step?: Int = 1) -> Counter {
+                    Counter {count: add(self.count, mul(n, step))}
+                  }
+                }
+
+                fn twice(counter: Counter) -> Counter {
+                  counter.inc().add(1)
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_self_on_a_top_level_function() {
+        reject(
+            indoc! {r#"
+              fn count(self) -> Int {
+                0
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: 'self' is only allowed on functions in an impl block
+                1 | fn count(self) -> Int {
+                  |          ^^^^
+                -- ast --
+                fn count() -> Int {
+                  0
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_self_that_is_not_the_first_parameter() {
+        reject(
+            indoc! {r#"
+              impl Counter {
+                fn add(n: Int, self) -> Int {
+                  n
+                }
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: 'self' must be the first parameter
+                1 | impl Counter {
+                2 |   fn add(n: Int, self) -> Int {
+                  |                  ^^^^
+                -- ast --
+                impl Counter {
+                  fn add(n: Int) -> Int {
+                    n
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_self_on_a_page() {
+        reject(
+            indoc! {r#"
+              page Main(self) {
+                fn body() -> Html {
+                  <p></p>
+                }
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: 'self' is only allowed on functions in an impl block
+                1 | page Main(self) {
+                  |           ^^^^
+                -- ast --
+                page Main() {
+                  fn body() -> Html {
+                    element(
+                      tag: "p",
+                      attrs: [],
+                      children: [],
+                    )
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_self_as_a_let_binding() {
+        reject(
+            indoc! {r#"
+              fn count() -> Int {
+                let self = 1;
+                self
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Expected identifier but got 'self'
+                1 | fn count() -> Int {
+                2 |   let self = 1;
+                  |       ^^^^
                 -- ast --
             "#]],
         );

@@ -13,8 +13,11 @@ use crate::hop::typing::{DataType, Modifier, Type, TypedAttribute, TypedAttrs};
 use crate::hop::uncooked_string::UncookedString;
 use crate::hover_annotation::HoverAnnotation;
 use crate::html::HtmlElementKind;
+use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::attribute_name::AttributeName;
+use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
+use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 use indexmap::IndexMap;
 
@@ -23,12 +26,14 @@ pub enum Callee<'a> {
     /// A function, which takes the parameters it declares and those its rest
     /// adds.
     Function {
+        owner: Option<(RootContainedFilePath, TypeName)>,
         name: &'a FunctionName,
         /// Where the name is written, for an undefined function and the
         /// link to its declaration.
         name_range: &'a DocumentRange,
         /// Where surplus and missing arguments are reported.
         report_range: &'a DocumentRange,
+        self_argument: Option<Box<TypedExpr>>,
     },
     /// An element, whose row has no fields and an optional parameter for each
     /// attribute as its tail, which are the parameters a rest adds when it is
@@ -96,7 +101,7 @@ enum Receiver<'a> {
 /// Arguments are checked in the order they were supplied. Returns None once
 /// anything about the call failed, after reporting it.
 pub fn typecheck_call(
-    callee: Callee<'_>,
+    mut callee: Callee<'_>,
     arguments: CallArguments<'_>,
     forwarded_params: &[VarName],
     var_env: &mut VariableScope,
@@ -107,71 +112,134 @@ pub fn typecheck_call(
     asset_references: &mut Vec<AssetReference>,
     errors: &mut Vec<TypeError>,
 ) -> Option<TypedExpr> {
+    let self_argument = match &mut callee {
+        Callee::Function { self_argument, .. } => self_argument.take(),
+        Callee::Element { .. } => None,
+    };
     let function: Option<(FunctionSignature, DocumentRange)>;
     let element_row;
     let (row, declared, target) = match &callee {
         Callee::Function {
+            owner,
             name,
             name_range,
             report_range,
+            ..
         } => {
-            function = match var_env.lookup(name.as_str()) {
-                Some(ScopeEntry::Function(FunctionScopeEntry {
-                    signature: Some(signature),
-                    range,
-                })) => Some((signature.clone(), range.clone())),
-                Some(ScopeEntry::Variable(variable)) => {
-                    let typ = variable.typ.clone();
-                    let var_name = VarName::new(name.to_cheap_string())
-                        .expect("a variable has a variable name");
-                    definition_links.push(DefinitionLink {
-                        use_range: DocumentRange::clone(name_range),
-                        definition_range: variable.range.clone(),
-                    });
-                    annotations.push(HoverAnnotation::VarName {
-                        range: DocumentRange::clone(name_range),
-                        typ: typ.clone(),
-                        var_name: var_name.clone(),
-                    });
-                    let Type::Data(DataType::Function(function)) = typ else {
+            function = match owner {
+                Some((module, owner)) => {
+                    let method_call = self_argument.is_some();
+                    let Some(associated) = registry.associated_function(module, owner, name) else {
                         errors.push(TypeError::new(
-                            TypeErrorKind::NotAFunction {
-                                name: FunctionName::clone(name),
+                            match method_call {
+                                true => TypeErrorKind::MethodNotAvailable {
+                                    method: FieldName::new(name.to_cheap_string())
+                                        .expect("a method name is a field name"),
+                                    typ: Type::Data(DataType::Named {
+                                        module: RootContainedFilePath::clone(module),
+                                        name: TypeName::clone(owner),
+                                    }),
+                                },
+                                false => TypeErrorKind::UndefinedAssociatedFunction {
+                                    type_name: TypeName::clone(owner),
+                                    name: FunctionName::clone(name),
+                                },
                             },
                             DocumentRange::clone(name_range),
                         ));
                         return None;
                     };
-                    let Callee::Function { report_range, .. } = callee else {
-                        unreachable!("the callee is a function");
-                    };
-                    return typecheck_apply(
-                        var_name,
-                        function,
-                        arguments,
-                        report_range,
-                        forwarded_params,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    );
+                    if associated.is_method != method_call {
+                        errors.push(TypeError::new(
+                            match method_call {
+                                true => TypeErrorKind::NotAMethod {
+                                    type_name: TypeName::clone(owner),
+                                    name: FunctionName::clone(name),
+                                },
+                                false => TypeErrorKind::MethodCalledAsAssociatedFunction {
+                                    type_name: TypeName::clone(owner),
+                                    name: FunctionName::clone(name),
+                                },
+                            },
+                            DocumentRange::clone(name_range),
+                        ));
+                        return None;
+                    }
+                    if !associated.is_pub
+                        && associated.definition_range.document_id() != name_range.document_id()
+                    {
+                        errors.push(TypeError::new(
+                            TypeErrorKind::AssociatedFunctionNotPublic {
+                                type_name: TypeName::clone(owner),
+                                name: FunctionName::clone(name),
+                            },
+                            DocumentRange::clone(name_range),
+                        ));
+                        return None;
+                    }
+                    Some((
+                        associated.signature.clone()?,
+                        associated.definition_range.clone(),
+                    ))
                 }
-                Some(ScopeEntry::Function(FunctionScopeEntry {
-                    signature: None, ..
-                }))
-                | None => {
-                    errors.push(TypeError::new(
-                        TypeErrorKind::UndefinedFunction {
-                            name: FunctionName::clone(name),
-                        },
-                        DocumentRange::clone(name_range),
-                    ));
-                    return None;
-                }
+                None => match var_env.lookup(name.as_str()) {
+                    Some(ScopeEntry::Function(FunctionScopeEntry {
+                        signature: Some(signature),
+                        range,
+                    })) => Some((signature.clone(), range.clone())),
+                    Some(ScopeEntry::Variable(variable)) => {
+                        let typ = variable.typ.clone();
+                        let var_name = VarName::new(name.to_cheap_string())
+                            .expect("a variable has a variable name");
+                        definition_links.push(DefinitionLink {
+                            use_range: DocumentRange::clone(name_range),
+                            definition_range: variable.range.clone(),
+                        });
+                        annotations.push(HoverAnnotation::VarName {
+                            range: DocumentRange::clone(name_range),
+                            typ: typ.clone(),
+                            var_name: var_name.clone(),
+                        });
+                        let Type::Data(DataType::Function(function)) = typ else {
+                            errors.push(TypeError::new(
+                                TypeErrorKind::NotAFunction {
+                                    name: FunctionName::clone(name),
+                                },
+                                DocumentRange::clone(name_range),
+                            ));
+                            return None;
+                        };
+                        let Callee::Function { report_range, .. } = callee else {
+                            unreachable!("the callee is a function");
+                        };
+                        return typecheck_apply(
+                            var_name,
+                            function,
+                            arguments,
+                            report_range,
+                            forwarded_params,
+                            var_env,
+                            type_env,
+                            registry,
+                            annotations,
+                            definition_links,
+                            asset_references,
+                            errors,
+                        );
+                    }
+                    Some(ScopeEntry::Function(FunctionScopeEntry {
+                        signature: None, ..
+                    }))
+                    | None => {
+                        errors.push(TypeError::new(
+                            TypeErrorKind::UndefinedFunction {
+                                name: FunctionName::clone(name),
+                            },
+                            DocumentRange::clone(name_range),
+                        ));
+                        return None;
+                    }
+                },
             };
             let (signature, definition_range) = function.as_ref().expect("the function was found");
             definition_links.push(DefinitionLink {
@@ -228,7 +296,7 @@ pub fn typecheck_call(
         CallArguments::Positional(values) => {
             // A position reaches only the declared parameters, while a name
             // reaches every field, including those the rest adds.
-            let declared = &row.fields[..declared];
+            let declared = &row.fields[usize::from(self_argument.is_some())..declared];
             let required = declared
                 .iter()
                 .rposition(|param| param.fallback.is_none())
@@ -330,11 +398,15 @@ pub fn typecheck_call(
     // function for exactly this purpose. Otherwise it takes its fallback
     // value, and without one it is missing.
     let mut typed: Vec<(VarName, TypedExpr)> = Vec::with_capacity(row.fields.len());
+    if let Some(self_argument) = self_argument {
+        typed.push((VarName::self_value(), *self_argument));
+    }
     let mut missing: Vec<&str> = Vec::new();
     for param in &row.fields {
-        if supplied
-            .iter()
-            .any(|(receiver, _)| matches!(receiver, Receiver::Parameter(p) if p.name == param.name))
+        if typed.iter().any(|(name, _)| *name == param.name)
+            || supplied.iter().any(
+                |(receiver, _)| matches!(receiver, Receiver::Parameter(p) if p.name == param.name),
+            )
         {
             continue;
         }
@@ -511,7 +583,7 @@ pub fn typecheck_call(
         spread: rest_spread,
     };
     match callee {
-        Callee::Function { name, .. } => {
+        Callee::Function { owner, name, .. } => {
             let (signature, definition_range) = function
                 .as_ref()
                 .expect("a function callee has its signature");
@@ -544,6 +616,7 @@ pub fn typecheck_call(
             };
 
             Some(TypedExpr::Call {
+                owner: owner.map(|(_, owner)| owner),
                 function_name: name.clone(),
                 module: definition_range.document_id().clone(),
                 args,

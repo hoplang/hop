@@ -23,8 +23,8 @@ pub use parsed_expr::{
 pub use parsed_markup::{ParsedAttribute, ParsedMarkup};
 pub use parsed_module::{
     ParsedDeclaration, ParsedEnumDeclaration, ParsedEnumDeclarationVariant, ParsedFieldDeclaration,
-    ParsedFunctionDeclaration, ParsedImportDeclaration, ParsedModule, ParsedPageDeclaration,
-    ParsedParameter, ParsedRecordDeclaration,
+    ParsedFunctionDeclaration, ParsedImplDeclaration, ParsedImportDeclaration, ParsedModule,
+    ParsedPageDeclaration, ParsedParameter, ParsedRecordDeclaration,
 };
 pub use parsed_type::{ParsedModifier, ParsedType};
 

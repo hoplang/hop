@@ -3,9 +3,12 @@ use std::fmt::{self, Display};
 
 use super::match_types::{MatchTypes, TypeShape};
 use super::r#type::DataType;
+use super::type_env::FunctionSignature;
 use crate::display::{write_lines, write_variant};
+use crate::document::DocumentRange;
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::field_name::FieldName;
+use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
 
 #[derive(Debug, Clone)]
@@ -49,18 +52,55 @@ pub enum ResolvedType<'a> {
     },
 }
 
+#[derive(Debug, Clone)]
+pub struct AssociatedFunction {
+    pub signature: Option<FunctionSignature>,
+    pub definition_range: DocumentRange,
+    pub is_pub: bool,
+    pub is_method: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct TypeRegistry {
     defs: HashMap<RootContainedFilePath, HashMap<TypeName, TypeDef>>,
+    associated: HashMap<
+        RootContainedFilePath,
+        HashMap<TypeName, HashMap<FunctionName, AssociatedFunction>>,
+    >,
 }
 
 impl TypeRegistry {
     pub fn remove_module(&mut self, module: &RootContainedFilePath) {
         self.defs.remove(module);
+        self.associated.remove(module);
     }
 
     pub fn insert(&mut self, module: RootContainedFilePath, name: TypeName, def: TypeDef) {
         self.defs.entry(module).or_default().insert(name, def);
+    }
+
+    pub fn insert_associated_function(
+        &mut self,
+        module: RootContainedFilePath,
+        type_name: TypeName,
+        name: FunctionName,
+        function: AssociatedFunction,
+    ) {
+        self.associated
+            .entry(module)
+            .or_default()
+            .entry(type_name)
+            .or_default()
+            .insert(name, function);
+    }
+
+    pub fn associated_function(
+        &self,
+        module: &RootContainedFilePath,
+        type_name: &TypeName,
+        name: &FunctionName,
+    ) -> Option<&AssociatedFunction> {
+        self.associated.get(module)?.get(type_name)?.get(name)
     }
 
     /// Every definition, sorted by module and then by name so that callers

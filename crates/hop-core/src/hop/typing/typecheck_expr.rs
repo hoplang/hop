@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::resolve_type::resolve_type;
+use super::resolve_type::{resolve_data_type, resolve_type};
 use super::r#type::{DataType, FunctionType, Modifier, Type};
 use super::type_env::{Name, NameKind};
 use super::type_registry::{ResolvedType, TypeRegistry};
@@ -20,7 +20,7 @@ use crate::definition_link::DefinitionLink;
 use crate::document::CheapString;
 use crate::hop::parsing::{
     ParsedArguments, ParsedBinaryOp, ParsedBlock, ParsedExpr, ParsedNamedArgument, ParsedPattern,
-    ParsedStatement, ParsedUnaryOp,
+    ParsedStatement, ParsedType, ParsedUnaryOp,
 };
 use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
@@ -29,6 +29,7 @@ use crate::hop::typing::{
 };
 use crate::hover_annotation::HoverAnnotation;
 use crate::symbols::field_name::FieldName;
+use crate::symbols::function_name::FunctionName;
 use crate::symbols::var_name::VarName;
 
 /// Resolve a parsed Expr to a typed Expr.
@@ -1388,6 +1389,33 @@ pub fn typecheck_expr(
                 errors,
             )?;
             let receiver_type = typed_receiver.typ();
+            if let Type::Data(DataType::Named {
+                module,
+                name: type_name,
+            }) = &receiver_type
+            {
+                let function_name =
+                    FunctionName::new(CheapString::new(method.as_str().to_string()))
+                        .expect("a method name is a function name");
+                return typecheck_call(
+                    Callee::Function {
+                        owner: Some((module.clone(), type_name.clone())),
+                        name: &function_name,
+                        name_range: method_range,
+                        report_range: range,
+                        self_argument: Some(Box::new(typed_receiver)),
+                    },
+                    CallArguments::Positional(args),
+                    forwarded_params,
+                    var_env,
+                    type_env,
+                    registry,
+                    annotations,
+                    definition_links,
+                    asset_references,
+                    errors,
+                );
+            }
             let (arity, arg_type) = match (&receiver_type, method.as_str()) {
                 (Type::Data(DataType::Option(inner)), "unwrap_or") => {
                     (1, Some(Type::Data(inner.as_ref().clone())))
@@ -1801,11 +1829,41 @@ pub fn typecheck_expr(
             name_range,
             args,
             range,
+        }
+        | ParsedExpr::AssociatedCall {
+            name,
+            name_range,
+            args,
+            range,
+            ..
         } => typecheck_call(
             Callee::Function {
+                owner: match parsed_expr {
+                    ParsedExpr::AssociatedCall {
+                        type_name,
+                        type_name_range,
+                        ..
+                    } => {
+                        let DataType::Named { module, name } = resolve_data_type(
+                            &ParsedType::Named {
+                                name: type_name.clone(),
+                                range: type_name_range.clone(),
+                            },
+                            &type_env.names,
+                            definition_links,
+                            errors,
+                        )?
+                        else {
+                            unreachable!("a type name resolves to a named type");
+                        };
+                        Some((module, name))
+                    }
+                    _ => None,
+                },
                 name,
                 name_range,
                 report_range: range,
+                self_argument: None,
             },
             match args {
                 ParsedArguments::Positional(values) => CallArguments::Positional(values),

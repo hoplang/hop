@@ -54,7 +54,6 @@ pub(super) fn is_reserved_name(name: &str) -> bool {
             | "mod"
             | "mut"
             | "namespace"
-            | "new"
             | "newtype"
             | "nil"
             | "not"

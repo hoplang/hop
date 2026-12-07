@@ -138,6 +138,7 @@ pub fn step(iter: &mut DocumentCursor) -> Option<LexStep> {
                 "enum" => LangToken::Enum,
                 "false" => LangToken::False,
                 "fn" => LangToken::Fn,
+                "impl" => LangToken::Impl,
                 "for" => LangToken::For,
                 "import" => LangToken::Import,
                 "in" => LangToken::In,
@@ -148,6 +149,7 @@ pub fn step(iter: &mut DocumentCursor) -> Option<LexStep> {
                 "pub" => LangToken::Pub,
                 "render" => LangToken::Render,
                 "record" => LangToken::Record,
+                "self" => LangToken::SelfValue,
                 "test" => LangToken::Test,
                 "true" => LangToken::True,
                 // Constructors

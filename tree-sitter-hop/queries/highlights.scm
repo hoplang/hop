@@ -1,6 +1,8 @@
 ; Highlighting queries for hop, in Helix's capture vocabulary.
 
 (identifier) @variable
+(self) @variable.builtin
+(self_parameter) @variable.builtin
 (type_identifier) @type
 
 ((type_identifier) @type.builtin
@@ -25,6 +27,8 @@
 (function_declaration name: (type_identifier) @constructor)
 
 (call_expression function: (identifier) @function)
+(call_expression
+  function: (scoped_identifier name: (identifier) @function))
 (call_expression
   function: (field_expression field: (field_identifier) @function.method))
 
@@ -102,6 +106,7 @@
   "record"
   "enum"
   "page"
+  "impl"
   "fn"
   "let"
 ] @keyword

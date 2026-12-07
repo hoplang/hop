@@ -61,9 +61,9 @@ UppercaseIdentifier ::= [A-Z] [A-Za-z0-9]*
 Using any of the words below as an identifier is a compile error.
 
 ```
-enum    false   fn      for     import  in
-let     match   mut     page    pub     record
-render  test    true
+enum    false   fn      for     impl    import
+in      let     match   mut     page    pub
+record  render  self    test    true
 
 None    Some
 
@@ -1811,14 +1811,13 @@ alias        and          as           assert       async        auto
 await        break        case         catch        comp         component
 const        constructor  continue     default      defer        elif
 else         entrypoint   export       extends      final        finally
-from         func         if           impl         implements   include
-interface    internal     is           loop         mod          namespace
-new          newtype      nil          not          null         of
-or           out          package      priv         private      public
-return       self         static       struct       super        this
-throw        trait        try          undefined    use          val
-var          view         void         when         where        while
-yield
+from         func         if           implements   include      interface
+internal     is           loop         mod          namespace    newtype
+nil          not          null         of           or           out
+package      priv         private      public       return       static
+struct       super        this         throw        trait        try
+undefined    use          val          var          view         void
+when         where        while        yield
 ```
 
 An `UppercaseIdentifier` that is one of these words is a compile error:

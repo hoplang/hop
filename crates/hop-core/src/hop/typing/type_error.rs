@@ -337,6 +337,33 @@ pub enum TypeErrorKind {
     #[error("Function {name} is not defined")]
     UndefinedFunction { name: FunctionName },
 
+    #[error("{type_name} is declared in another module and cannot have an impl here")]
+    ImplOfForeignType { type_name: TypeName },
+
+    #[error("{type_name} has no associated function {name}")]
+    UndefinedAssociatedFunction {
+        type_name: TypeName,
+        name: FunctionName,
+    },
+
+    #[error("{type_name}::{name} is not public")]
+    AssociatedFunctionNotPublic {
+        type_name: TypeName,
+        name: FunctionName,
+    },
+
+    #[error("{type_name}::{name} is not a method: call it as {type_name}::{name}(...)")]
+    NotAMethod {
+        type_name: TypeName,
+        name: FunctionName,
+    },
+
+    #[error("{type_name}::{name} is a method: call it on a {type_name} as value.{name}(...)")]
+    MethodCalledAsAssociatedFunction {
+        type_name: TypeName,
+        name: FunctionName,
+    },
+
     #[error("Variable {name} is not a function")]
     NotAFunction { name: FunctionName },
 

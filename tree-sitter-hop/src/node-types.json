@@ -26,6 +26,10 @@
         "named": true
       },
       {
+        "type": "impl_declaration",
+        "named": true
+      },
+      {
         "type": "import_declaration",
         "named": true
       },
@@ -113,6 +117,10 @@
       },
       {
         "type": "scoped_identifier",
+        "named": true
+      },
+      {
+        "type": "self",
         "named": true
       },
       {
@@ -968,6 +976,32 @@
     }
   },
   {
+    "type": "impl_declaration",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "declaration_list",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "import_declaration",
     "named": true,
     "fields": {
@@ -1391,6 +1425,10 @@
         {
           "type": "rest_parameter",
           "named": true
+        },
+        {
+          "type": "self_parameter",
+          "named": true
         }
       ]
     }
@@ -1546,6 +1584,10 @@
         "required": true,
         "types": [
           {
+            "type": "identifier",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           }
@@ -1562,6 +1604,11 @@
         ]
       }
     }
+  },
+  {
+    "type": "self",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "self_closing_tag",
@@ -1588,6 +1635,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "self_parameter",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "source_file",
@@ -1961,6 +2013,10 @@
     "named": true
   },
   {
+    "type": "impl",
+    "named": false
+  },
+  {
     "type": "import",
     "named": false
   },
@@ -2003,6 +2059,10 @@
   {
     "type": "render_modifier",
     "named": true
+  },
+  {
+    "type": "self",
+    "named": false
   },
   {
     "type": "string_content",

@@ -21,6 +21,8 @@ const TYPE_NAMES: &[&str] = &["Foo", "Bar", "Baz1", "Point", "Color"];
 
 const FUNCTION_NAMES: &[&str] = &["f", "foo", "foo_bar", "Card", "Button"];
 
+const ASSOCIATED_FUNCTION_NAMES: &[&str] = &["f", "new", "foo_bar"];
+
 const STRING_LITERALS: &[&str] = &[
     r#""""#,
     r#""foo""#,
@@ -133,63 +135,29 @@ fn declaration(u: &mut Unstructured<'_>, out: &mut String) -> Result<()> {
         Enum,
         Page,
         Import,
+        Impl,
     }
-    let kinds = [P::Function, P::Record, P::Enum, P::Page, P::Import];
+    let kinds = [P::Function, P::Record, P::Enum, P::Page, P::Import, P::Impl];
     let p = u.choose(&kinds)?;
-    if !matches!(p, P::Import) && u.arbitrary()? {
+    if !matches!(p, P::Import | P::Impl) && u.arbitrary()? {
         out.push_str("pub");
         ws(u, out)?;
     }
     match p {
-        P::Function => {
-            match u.int_in_range(0..=5)? {
-                4 => {
-                    out.push_str("mut");
-                    ws(u, out)?;
-                }
-                5 => {
-                    out.push_str("render");
-                    ws(u, out)?;
-                }
-                _ => {}
-            }
-            out.push_str("fn");
+        P::Function => function_declaration(u, FUNCTION_NAMES, false, out)?,
+        P::Impl => {
+            out.push_str("impl");
             ws(u, out)?;
-            out.push_str(u.choose(FUNCTION_NAMES)?);
-            out.push('(');
-            let params = u.int_in_range(0..=3)?;
-            let rest = u.arbitrary()?;
-            for i in 0..params {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(u.choose(VAR_NAMES)?);
-                let optional = u.arbitrary()?;
-                if optional {
-                    out.push('?');
-                }
-                out.push_str(": ");
-                type_(u, 2, out)?;
-                if optional {
-                    out.push_str(" = ");
-                    expr(u, DEPTH, ANYWHERE, out)?;
-                }
-            }
-            if rest {
-                if params > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str("...");
-                out.push_str(u.choose(VAR_NAMES)?);
-            }
-            if (params > 0 || rest) && u.arbitrary()? {
-                out.push(',');
-            }
-            out.push_str(") -> ");
-            type_(u, 2, out)?;
+            out.push_str(u.choose(TYPE_NAMES)?);
             out.push_str(" {");
-            ws(u, out)?;
-            block_body(u, DEPTH, out)?;
+            for _ in 0..u.int_in_range(0..=2)? {
+                ws(u, out)?;
+                if u.arbitrary()? {
+                    out.push_str("pub");
+                    ws(u, out)?;
+                }
+                function_declaration(u, ASSOCIATED_FUNCTION_NAMES, true, out)?;
+            }
             ws(u, out)?;
             out.push('}');
         }
@@ -267,6 +235,69 @@ fn declaration(u: &mut Unstructured<'_>, out: &mut String) -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+fn function_declaration(
+    u: &mut Unstructured<'_>,
+    names: &[&str],
+    in_impl: bool,
+    out: &mut String,
+) -> Result<()> {
+    match u.int_in_range(0..=5)? {
+        4 => {
+            out.push_str("mut");
+            ws(u, out)?;
+        }
+        5 => {
+            out.push_str("render");
+            ws(u, out)?;
+        }
+        _ => {}
+    }
+    out.push_str("fn");
+    ws(u, out)?;
+    out.push_str(u.choose(names)?);
+    out.push('(');
+    let receiver = in_impl && u.arbitrary()?;
+    if receiver {
+        out.push_str("self");
+    }
+    let params = u.int_in_range(0..=3)?;
+    let rest = !in_impl && u.arbitrary()?;
+    for i in 0..params {
+        if i > 0 || receiver {
+            out.push_str(", ");
+        }
+        out.push_str(u.choose(VAR_NAMES)?);
+        let optional = u.arbitrary()?;
+        if optional {
+            out.push('?');
+        }
+        out.push_str(": ");
+        type_(u, 2, out)?;
+        if optional {
+            out.push_str(" = ");
+            expr(u, DEPTH, ANYWHERE, out)?;
+        }
+    }
+    if rest {
+        if params > 0 || receiver {
+            out.push_str(", ");
+        }
+        out.push_str("...");
+        out.push_str(u.choose(VAR_NAMES)?);
+    }
+    if (params > 0 || rest || receiver) && u.arbitrary()? {
+        out.push(',');
+    }
+    out.push_str(") -> ");
+    type_(u, 2, out)?;
+    out.push_str(" {");
+    ws(u, out)?;
+    block_body(u, DEPTH, out)?;
+    ws(u, out)?;
+    out.push('}');
     Ok(())
 }
 
@@ -515,7 +546,11 @@ fn primary(
     }
     let inner = ANYWHERE;
     match u.choose(&kinds)? {
-        P::Var => out.push_str(u.choose(VAR_NAMES)?),
+        P::Var => out.push_str(if u.int_in_range(0..=7)? == 7 {
+            "self"
+        } else {
+            u.choose(VAR_NAMES)?
+        }),
         P::Str => out.push_str(u.choose(STRING_LITERALS)?),
         P::Bool => out.push_str(u.choose(&["true", "false"])?),
         P::Int => {
@@ -543,14 +578,21 @@ fn primary(
             out.push_str(u.choose(TYPE_NAMES)?);
         }
         P::Call => {
-            out.push_str(u.choose(FUNCTION_NAMES)?);
+            let associated: bool = u.arbitrary()?;
+            if associated {
+                out.push_str(u.choose(TYPE_NAMES)?);
+                out.push_str("::");
+                out.push_str(u.choose(ASSOCIATED_FUNCTION_NAMES)?);
+            } else {
+                out.push_str(u.choose(FUNCTION_NAMES)?);
+            }
             out.push('(');
             let named: bool = u.arbitrary()?;
             list(u, 0..=3, out, |u, _, out| {
                 if !named {
                     return expr(u, depth - 1, inner, out);
                 }
-                match u.int_in_range(0..=2)? {
+                match u.int_in_range(if associated { 1..=2 } else { 0..=2 })? {
                     0 => {
                         out.push_str("...");
                         out.push_str(u.choose(VAR_NAMES)?);

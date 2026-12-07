@@ -267,3 +267,110 @@ test fn doubles() -> Tuple[] {
         (arguments
           (identifier)
           (integer_literal))))))
+
+================================================================================
+impl with associated functions
+================================================================================
+
+impl Counter {
+  pub fn new() -> Counter {
+    Counter::starting_at(n: 0)
+  }
+  render fn show(counter: Counter) -> Html {
+    <p></p>
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (type_identifier)
+    (declaration_list
+      (function_declaration
+        (visibility_modifier)
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (block
+          (call_expression
+            (scoped_identifier
+              (type_identifier)
+              (identifier))
+            (arguments
+              (named_argument
+                (identifier)
+                (integer_literal))))))
+      (function_declaration
+        (render_modifier)
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier)
+        (block
+          (element
+            (start_tag
+              (tag_name))
+            (end_tag
+              (tag_name))))))))
+
+================================================================================
+methods with self
+================================================================================
+
+impl Counter {
+  fn add(self, n: Int) -> Counter {
+    Counter {count: self.count + n}
+  }
+}
+
+fn twice(counter: Counter) -> Counter {
+  counter.add(1).add(1)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (type_identifier)
+    (declaration_list
+      (function_declaration
+        (identifier)
+        (parameters
+          (self_parameter)
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier)
+        (block
+          (record_literal
+            (type_identifier)
+            (field_initializer_list
+              (field_initializer
+                (field_identifier)
+                (binary_expression
+                  (field_expression
+                    (self)
+                    (field_identifier))
+                  (identifier)))))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (call_expression
+        (field_expression
+          (call_expression
+            (field_expression
+              (identifier)
+              (field_identifier))
+            (arguments
+              (integer_literal)))
+          (field_identifier))
+        (arguments
+          (integer_literal))))))

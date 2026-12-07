@@ -34,7 +34,10 @@ pub fn find_markup_at_position<'a>(
         }
     }
 
-    for n in module.function_declarations() {
+    let associated_functions = module
+        .impl_declarations()
+        .flat_map(|implementation| &implementation.functions);
+    for n in module.function_declarations().chain(associated_functions) {
         if n.range.contains_position(position) {
             return find_markup_at_position_in_block(&n.body, position);
         }
