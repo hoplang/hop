@@ -101,12 +101,13 @@ impl fmt::Display for UncookedString {
 mod tests {
     use super::*;
     use crate::document::{DocumentCursor, DocumentRange};
+    use crate::document_id::DocumentId;
     use crate::root_contained_file_path::RootContainedFilePath;
 
     /// Cooks `content`, the text a literal has between its quotes.
     fn cook(content: &str) -> (Option<String>, Vec<char>) {
         let cursor = DocumentCursor::new(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             content.to_string(),
         );
         let range: Option<DocumentRange> = cursor.collect();

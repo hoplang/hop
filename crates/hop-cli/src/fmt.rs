@@ -1,6 +1,6 @@
 use crate::project::Project;
 use anyhow::Result;
-use hop_core::{DocumentAnnotator, FormatError, Session};
+use hop_core::{DocumentAnnotator, DocumentId, FormatError, Session};
 
 #[derive(Debug)]
 pub struct FmtResult {
@@ -35,7 +35,7 @@ pub fn execute(project: &Project, file: Option<&str>) -> Result<FmtResult> {
     let mut formatted = Vec::new();
     let mut unparsable = Vec::new();
     for document_id in &document_ids {
-        match session.format_hop_document(document_id) {
+        match session.format_hop_document(&DocumentId::Project(document_id.clone())) {
             Ok(source) => formatted.push((document_id, source)),
             Err(FormatError::HasParseErrors(_)) => unparsable.push(document_id),
             Err(err) => return Err(err.into()),
@@ -47,11 +47,9 @@ pub fn execute(project: &Project, file: Option<&str>) -> Result<FmtResult> {
             .with_severity_label()
             .with_lines_before(1)
             .with_location();
-        annotator.annotate(
-            unparsable
-                .iter()
-                .flat_map(|document_id| session.document_diagnostics(document_id)),
-        );
+        annotator.annotate(unparsable.iter().flat_map(|document_id| {
+            session.document_diagnostics(&DocumentId::Project((*document_id).clone()))
+        }));
         anyhow::bail!("Formatting failed:\n{}", annotator.render());
     }
 
@@ -60,7 +58,7 @@ pub fn execute(project: &Project, file: Option<&str>) -> Result<FmtResult> {
 
     for (document_id, formatted) in formatted {
         let original = project.load_document(document_id)?;
-        if formatted != original.as_str() {
+        if formatted != original {
             let path = project.root().resolve(document_id);
             std::fs::write(&path, &formatted)?;
             files_formatted += 1;

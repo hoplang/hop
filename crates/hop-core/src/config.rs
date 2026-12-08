@@ -171,12 +171,13 @@ where
 mod tests {
     use super::*;
     use crate::document_annotator::DocumentAnnotator;
+    use crate::document_id::DocumentId;
     use expect_test::expect;
     use indoc::indoc;
 
     fn parse(toml_str: &str) -> Result<Config, Diagnostic> {
         Config::parse(&Document::new(
-            RootContainedFilePath::new("hop.toml").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("hop.toml").unwrap()),
             toml_str.to_string(),
         ))
     }

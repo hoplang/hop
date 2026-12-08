@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::resolve_type::{resolve_data_type, resolve_type};
-use super::r#type::{DataType, FunctionType, Modifier, Type};
+use super::r#type::{DataType, Type, TypeHead};
 use super::type_env::{Name, NameKind};
 use super::type_registry::{ResolvedType, TypeRegistry};
 use super::typecheck_call::{Argument, CallArguments, Callee, NamedArgument, typecheck_call};
@@ -1405,461 +1405,49 @@ pub fn typecheck_expr(
                 errors,
             )?;
             let receiver_type = typed_receiver.typ();
-            if let Type::Data(DataType::Named {
-                module,
-                name: type_name,
-            }) = &receiver_type
-            {
-                let function_name =
-                    FunctionName::new(CheapString::new(method.as_str().to_string()))
-                        .expect("a method name is a function name");
-                return typecheck_call(
-                    Callee::Function {
-                        owner: Some((module.clone(), type_name.clone())),
-                        name: &function_name,
-                        name_range: method_range,
-                        report_range: range,
-                        self_argument: Some(Box::new(typed_receiver)),
-                    },
-                    CallArguments::Positional(args),
-                    forwarded_params,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
-                );
-            }
-            let (arity, arg_type) = match (&receiver_type, method.as_str()) {
-                (Type::Data(DataType::Option(inner)), "unwrap_or") => {
-                    (1, Some(Type::Data(inner.as_ref().clone())))
-                }
-                (Type::Data(DataType::Array(_)), "get") => (1, Some(Type::INT)),
-                (Type::Data(DataType::Array(_)), "concat") => (1, Some(receiver_type.clone())),
-                (Type::Data(DataType::Array(_)), "slice") => (2, Some(Type::INT)),
-                (Type::Data(DataType::Array(element)), "filter" | "all" | "any" | "find") => (
-                    1,
-                    Some(Type::Data(DataType::Function(FunctionType {
-                        modifier: Modifier::Pure,
-                        parameters: vec![Type::Data(element.as_ref().clone())],
-                        result: Box::new(Type::BOOL),
-                    }))),
-                ),
-                (Type::Data(DataType::Int), "is_multiple_of") => (1, Some(Type::INT)),
-                (Type::Data(DataType::Array(_) | DataType::Option(_)), "map") => (1, None),
-                _ => (0, None),
-            };
-            let mut typed_args = Vec::with_capacity(args.len());
-            for arg in args {
-                let typed = match (&receiver_type, method.as_str(), arg) {
-                    (
-                        Type::Data(DataType::Array(element) | DataType::Option(element)),
-                        "map",
-                        ParsedExpr::Lambda {
-                            modifier,
-                            params,
-                            return_type,
-                            body,
-                            range,
-                        },
-                    ) => typecheck_lambda(
-                        modifier.as_ref().map(|(m, _)| *m),
-                        params,
-                        return_type.as_deref(),
-                        body,
-                        range,
-                        Some(&[Type::Data(element.as_ref().clone())]),
-                        None,
-                        forwarded_params,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    ),
-                    _ => typecheck_expr(
-                        arg,
-                        arg_type.as_ref(),
-                        forwarded_params,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    ),
-                };
-                typed_args.push(typed);
-            }
-            let (annotation, typed) = match (&receiver_type, method.as_str()) {
-                (Type::Data(DataType::Array(_)), "len") => (
-                    HoverAnnotation::ArrayLength {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::ArrayLength {
-                        array: Box::new(typed_receiver),
-                    }),
-                ),
-                (Type::Data(DataType::Array(_)), "is_empty") => (
-                    HoverAnnotation::ArrayIsEmpty {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::ArrayIsEmpty {
-                        array: Box::new(typed_receiver),
-                    }),
-                ),
-                (Type::Data(DataType::Array(element)), "get") => {
-                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
-                        ([index], Some(typed_index)) => {
-                            if typed_index.typ() != Type::INT {
-                                errors.push(TypeError::new(
-                                    TypeErrorKind::TypeMismatch {
-                                        context: TypeMismatchContext::MethodArgument,
-                                        expected: Type::INT,
-                                        found: typed_index.typ(),
-                                    },
-                                    index.range().clone(),
-                                ));
-                                None
-                            } else {
-                                Some(TypedExpr::ArrayGet {
-                                    array: Box::new(typed_receiver),
-                                    index: Box::new(typed_index),
-                                    typ: Type::Data(DataType::Option(element.clone())),
-                                })
-                            }
-                        }
-                        _ => None,
-                    };
-                    (
-                        HoverAnnotation::ArrayGet {
-                            range: method_range.clone(),
-                        },
-                        typed,
-                    )
-                }
-                (Type::Data(DataType::Array(_)), "concat") => {
-                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
-                        ([other], Some(typed_other)) => {
-                            if typed_other.typ() != receiver_type {
-                                errors.push(TypeError::new(
-                                    TypeErrorKind::TypeMismatch {
-                                        context: TypeMismatchContext::MethodArgument,
-                                        expected: receiver_type.clone(),
-                                        found: typed_other.typ(),
-                                    },
-                                    other.range().clone(),
-                                ));
-                                None
-                            } else {
-                                Some(TypedExpr::ArrayConcat {
-                                    left: Box::new(typed_receiver),
-                                    right: Box::new(typed_other),
-                                })
-                            }
-                        }
-                        _ => None,
-                    };
-                    (
-                        HoverAnnotation::ArrayConcat {
-                            range: method_range.clone(),
-                        },
-                        typed,
-                    )
-                }
-                (Type::Data(DataType::Array(_)), "slice") => {
-                    let typed_end = typed_args.pop().flatten();
-                    let typed_start = typed_args.pop().flatten();
-                    let typed = match (args.as_slice(), typed_start, typed_end) {
-                        ([start, end], Some(typed_start), Some(typed_end)) => {
-                            let mut well_typed = true;
-                            for (arg, typed) in [(start, &typed_start), (end, &typed_end)] {
-                                if typed.typ() != Type::INT {
-                                    errors.push(TypeError::new(
-                                        TypeErrorKind::TypeMismatch {
-                                            context: TypeMismatchContext::MethodArgument,
-                                            expected: Type::INT,
-                                            found: typed.typ(),
-                                        },
-                                        arg.range().clone(),
-                                    ));
-                                    well_typed = false;
-                                }
-                            }
-                            well_typed.then(|| TypedExpr::ArraySlice {
-                                array: Box::new(typed_receiver),
-                                start: Box::new(typed_start),
-                                end: Box::new(typed_end),
-                            })
-                        }
-                        _ => None,
-                    };
-                    (
-                        HoverAnnotation::ArraySlice {
-                            range: method_range.clone(),
-                        },
-                        typed,
-                    )
-                }
-                (Type::Data(DataType::Array(element)), "filter" | "all" | "any" | "find") => {
-                    let expected = arg_type
-                        .clone()
-                        .expect("filter, all, any and find take a function");
-                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
-                        ([f], Some(typed_f)) => {
-                            if typed_f.typ() != expected {
-                                errors.push(TypeError::new(
-                                    TypeErrorKind::TypeMismatch {
-                                        context: TypeMismatchContext::MethodArgument,
-                                        expected,
-                                        found: typed_f.typ(),
-                                    },
-                                    f.range().clone(),
-                                ));
-                                None
-                            } else {
-                                let array = Box::new(typed_receiver);
-                                let f = Box::new(typed_f);
-                                Some(match method.as_str() {
-                                    "all" => TypedExpr::ArrayAll { array, f },
-                                    "any" => TypedExpr::ArrayAny { array, f },
-                                    "find" => TypedExpr::ArrayFind {
-                                        array,
-                                        f,
-                                        typ: Type::Data(DataType::Option(element.clone())),
-                                    },
-                                    _ => TypedExpr::ArrayFilter { array, f },
-                                })
-                            }
-                        }
-                        _ => None,
-                    };
-                    let range = method_range.clone();
-                    let annotation = match method.as_str() {
-                        "all" => HoverAnnotation::ArrayAll { range },
-                        "any" => HoverAnnotation::ArrayAny { range },
-                        "find" => HoverAnnotation::ArrayFind { range },
-                        _ => HoverAnnotation::ArrayFilter { range },
-                    };
-                    (annotation, typed)
-                }
-                (
-                    Type::Data(container @ (DataType::Array(element) | DataType::Option(element))),
-                    "map",
-                ) => {
-                    let parameter = Type::Data(element.as_ref().clone());
-                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
-                        ([f], Some(typed_f)) => {
-                            let found = typed_f.typ();
-                            match &found {
-                                Type::Data(DataType::Function(function))
-                                    if function.parameters == [parameter.clone()] =>
-                                {
-                                    match (function.modifier, function.result.as_ref()) {
-                                        (_, Type::Html(_)) => {
-                                            errors.push(TypeError::new(
-                                                TypeErrorKind::HtmlInsideType,
-                                                f.range().clone(),
-                                            ));
-                                            None
-                                        }
-                                        (Modifier::Pure, Type::Data(result)) => {
-                                            let result = Box::new(result.clone());
-                                            Some(match container {
-                                                DataType::Array(_) => TypedExpr::ArrayMap {
-                                                    array: Box::new(typed_receiver),
-                                                    f: Box::new(typed_f),
-                                                    typ: Type::Data(DataType::Array(result)),
-                                                },
-                                                _ => TypedExpr::OptionMap {
-                                                    option: Box::new(typed_receiver),
-                                                    f: Box::new(typed_f),
-                                                    typ: Type::Data(DataType::Option(result)),
-                                                },
-                                            })
-                                        }
-                                        _ => {
-                                            errors.push(TypeError::new(
-                                                TypeErrorKind::ExpectedFunctionOf {
-                                                    parameter,
-                                                    found,
-                                                },
-                                                f.range().clone(),
-                                            ));
-                                            None
-                                        }
-                                    }
-                                }
-                                _ => {
-                                    errors.push(TypeError::new(
-                                        TypeErrorKind::ExpectedFunctionOf { parameter, found },
-                                        f.range().clone(),
-                                    ));
-                                    None
-                                }
-                            }
-                        }
-                        _ => None,
-                    };
-                    let range = method_range.clone();
-                    let annotation = match container {
-                        DataType::Array(_) => HoverAnnotation::ArrayMap { range },
-                        _ => HoverAnnotation::OptionMap { range },
-                    };
-                    (annotation, typed)
-                }
-                (Type::Data(DataType::Array(element)), "enumerate") => (
-                    HoverAnnotation::ArrayEnumerate {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::ArrayEnumerate {
-                        array: Box::new(typed_receiver),
-                        typ: Type::Data(DataType::Array(Box::new(DataType::Tuple(vec![
-                            DataType::Int,
-                            element.as_ref().clone(),
-                        ])))),
-                    }),
-                ),
-                (Type::Data(DataType::Int), "to_string") => (
-                    HoverAnnotation::IntToString {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::IntToString {
-                        value: Box::new(typed_receiver),
-                    }),
-                ),
-                (Type::Data(DataType::Int), "to_float") => (
-                    HoverAnnotation::IntToFloat {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::IntToFloat {
-                        value: Box::new(typed_receiver),
-                    }),
-                ),
-                (Type::Data(DataType::Int), "is_multiple_of") => {
-                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
-                        ([divisor], Some(typed_divisor)) => {
-                            if typed_divisor.typ() != Type::INT {
-                                errors.push(TypeError::new(
-                                    TypeErrorKind::TypeMismatch {
-                                        context: TypeMismatchContext::MethodArgument,
-                                        expected: Type::INT,
-                                        found: typed_divisor.typ(),
-                                    },
-                                    divisor.range().clone(),
-                                ));
-                                None
-                            } else {
-                                Some(TypedExpr::IntIsMultipleOf {
-                                    value: Box::new(typed_receiver),
-                                    divisor: Box::new(typed_divisor),
-                                })
-                            }
-                        }
-                        _ => None,
-                    };
-                    (
-                        HoverAnnotation::IntIsMultipleOf {
-                            range: method_range.clone(),
-                        },
-                        typed,
-                    )
-                }
-                (Type::Data(DataType::Float), "to_int") => (
-                    HoverAnnotation::FloatToInt {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::FloatToInt {
-                        value: Box::new(typed_receiver),
-                    }),
-                ),
-                (Type::Data(DataType::String), "is_empty") => (
-                    HoverAnnotation::StringIsEmpty {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::StringIsEmpty {
-                        string: Box::new(typed_receiver),
-                    }),
-                ),
-                (Type::Data(DataType::Option(_)), "is_some") => (
-                    HoverAnnotation::OptionIsSome {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::OptionIsSome {
-                        option: Box::new(typed_receiver),
-                    }),
-                ),
-                (Type::Data(DataType::Option(_)), "is_none") => (
-                    HoverAnnotation::OptionIsNone {
-                        range: method_range.clone(),
-                    },
-                    Some(TypedExpr::OptionIsNone {
-                        option: Box::new(typed_receiver),
-                    }),
-                ),
-                (Type::Data(DataType::Option(inner)), "unwrap_or") => {
-                    let typed = match (args.as_slice(), typed_args.pop().flatten()) {
-                        ([default], Some(typed_default)) => {
-                            if typed_default.typ() != Type::Data(inner.as_ref().clone()) {
-                                errors.push(TypeError::new(
-                                    TypeErrorKind::TypeMismatch {
-                                        context: TypeMismatchContext::MethodArgument,
-                                        expected: Type::Data(inner.as_ref().clone()),
-                                        found: typed_default.typ(),
-                                    },
-                                    default.range().clone(),
-                                ));
-                                None
-                            } else {
-                                Some(TypedExpr::OptionUnwrapOr {
-                                    option: Box::new(typed_receiver),
-                                    default: Box::new(typed_default),
-                                    typ: Type::Data(inner.as_ref().clone()),
-                                })
-                            }
-                        }
-                        _ => None,
-                    };
-                    (
-                        HoverAnnotation::OptionUnwrapOr {
-                            range: method_range.clone(),
-                        },
-                        typed,
-                    )
-                }
-                _ => {
+            let function_name = FunctionName::new(CheapString::new(method.as_str().to_string()))
+                .expect("a method name is a function name");
+            let owner = match &receiver_type {
+                Type::Data(DataType::Named { module, name }) => TypeHead::Named {
+                    module: module.clone(),
+                    name: name.clone(),
+                },
+                Type::Data(DataType::Int) => TypeHead::Int,
+                Type::Data(DataType::Float) => TypeHead::Float,
+                Type::Data(DataType::String) => TypeHead::String,
+                Type::Data(DataType::Bool) => TypeHead::Bool,
+                Type::Data(DataType::Array(_)) => TypeHead::Array,
+                Type::Data(DataType::Option(_)) => TypeHead::Option,
+                Type::Data(DataType::Tuple(_) | DataType::Function(_) | DataType::Param(_))
+                | Type::Html(_) => {
                     errors.push(TypeError::new(
                         TypeErrorKind::MethodNotAvailable {
                             method: method.clone(),
                             typ: receiver_type,
                         },
-                        range.clone(),
+                        method_range.clone(),
                     ));
                     return None;
                 }
             };
-            annotations.push(annotation);
-            if args.len() != arity {
-                let error_range = match (args.first(), args.last()) {
-                    (Some(first), Some(last)) => first.range().clone().to(last.range().clone()),
-                    _ => range.clone(),
-                };
-                errors.push(TypeError::new(
-                    TypeErrorKind::MethodArgumentCountMismatch {
-                        method: method.clone(),
-                        expected: arity,
-                        found: args.len(),
-                    },
-                    error_range,
-                ));
-                return None;
-            }
-            typed
+            typecheck_call(
+                Callee::Function {
+                    owner: Some(owner),
+                    name: &function_name,
+                    name_range: method_range,
+                    report_range: range,
+                    self_argument: Some(Box::new(typed_receiver)),
+                },
+                CallArguments::Positional(args),
+                forwarded_params,
+                var_env,
+                type_env,
+                registry,
+                annotations,
+                definition_links,
+                asset_references,
+                errors,
+            )
         }
         ParsedExpr::Call {
             name,
@@ -1893,7 +1481,7 @@ pub fn typecheck_expr(
                         else {
                             unreachable!("a type name resolves to a named type");
                         };
-                        Some((module, name))
+                        Some(TypeHead::Named { module, name })
                     }
                     _ => None,
                 },
@@ -5823,7 +5411,7 @@ mod tests {
             expect![[r#"
                 error: Method 'len' is not available on type String
                 name.len()
-                ^^^^^^^^^^
+                     ^^^
             "#]],
         );
     }
@@ -5835,9 +5423,9 @@ mod tests {
             &[("items", Ty::array(Ty::String))],
             "items.len(1)",
             expect![[r#"
-                error: Method 'len' expects 0 argument(s), got 1
+                error: Function len expects 0 argument(s), got 1
                 items.len(1)
-                          ^
+                ^^^^^^^^^^^^
             "#]],
         );
     }
@@ -5847,14 +5435,10 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::String))],
-            "items.len(missing)",
+            "items.get(missing)",
             expect![[r#"
                 error: Undefined variable: missing
-                items.len(missing)
-                          ^^^^^^^
-
-                error: Method 'len' expects 0 argument(s), got 1
-                items.len(missing)
+                items.get(missing)
                           ^^^^^^^
             "#]],
         );
@@ -5869,7 +5453,7 @@ mod tests {
             expect![[r#"
                 error: Method 'foo' is not available on type Array[String]
                 items.foo()
-                ^^^^^^^^^^^
+                      ^^^
             "#]],
         );
     }
@@ -5891,9 +5475,9 @@ mod tests {
             &[("items", Ty::array(Ty::String))],
             "items.enumerate(0)",
             expect![[r#"
-                error: Method 'enumerate' expects 0 argument(s), got 1
+                error: Function enumerate expects 0 argument(s), got 1
                 items.enumerate(0)
-                                ^
+                ^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -5967,9 +5551,9 @@ mod tests {
             &[("items", Ty::array(Ty::String))],
             "items.slice(1)",
             expect![[r#"
-                error: Method 'slice' expects 2 argument(s), got 1
+                error: Function slice requires arguments: end
                 items.slice(1)
-                            ^
+                ^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -5981,7 +5565,7 @@ mod tests {
             &[("items", Ty::array(Ty::String))],
             "items.concat()",
             expect![[r#"
-                error: Method 'concat' expects 1 argument(s), got 0
+                error: Function concat requires arguments: other
                 items.concat()
                 ^^^^^^^^^^^^^^
             "#]],
@@ -5997,7 +5581,7 @@ mod tests {
             expect![[r#"
                 error: Method 'concat' is not available on type String
                 name.concat(name)
-                ^^^^^^^^^^^^^^^^^
+                     ^^^^^^
             "#]],
         );
     }
@@ -6225,7 +5809,7 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.map(render |n| <b>{n.to_string()}</b>)",
             expect![[r#"
-                error: Html is not allowed inside another type
+                error: Expected Fn[T, U] got RenderFn[Int, Html]
                 items.map(render |n| <b>{n.to_string()}</b>)
                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
@@ -6239,7 +5823,7 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.map(mut |n: Int| -> Int { n })",
             expect![[r#"
-                error: Expected Fn[Int, T] got MutFn[Int, Int]
+                error: Expected Fn[T, U] got MutFn[Int, Int]
                 items.map(mut |n: Int| -> Int { n })
                           ^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
@@ -6253,7 +5837,7 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.map(1)",
             expect![[r#"
-                error: Expected Fn[Int, T] got Int
+                error: Expected Fn[T, U] got Int
                 items.map(1)
                           ^
             "#]],
@@ -6270,7 +5854,7 @@ mod tests {
             ],
             "items.map(shout)",
             expect![[r#"
-                error: Expected Fn[Int, T] got Fn[String, String]
+                error: Expected Fn[T, U] got Fn[String, String]
                 items.map(shout)
                           ^^^^^
             "#]],
@@ -6331,7 +5915,7 @@ mod tests {
             &[("found", Ty::option(Ty::Int))],
             "found.map(render |n| <b>{n.to_string()}</b>)",
             expect![[r#"
-                error: Html is not allowed inside another type
+                error: Expected Fn[T, U] got RenderFn[Int, Html]
                 found.map(render |n| <b>{n.to_string()}</b>)
                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
@@ -6348,7 +5932,7 @@ mod tests {
             ],
             "found.map(shout)",
             expect![[r#"
-                error: Expected Fn[Int, T] got Fn[String, String]
+                error: Expected Fn[T, U] got Fn[String, String]
                 found.map(shout)
                           ^^^^^
             "#]],
@@ -6364,7 +5948,7 @@ mod tests {
             expect![[r#"
                 error: Method 'enumerate' is not available on type String
                 name.enumerate()
-                ^^^^^^^^^^^^^^^^
+                     ^^^^^^^^^
             "#]],
         );
     }
@@ -6410,7 +5994,7 @@ mod tests {
             &[("items", Ty::array(Ty::String))],
             "items.get()",
             expect![[r#"
-                error: Method 'get' expects 1 argument(s), got 0
+                error: Function get requires arguments: index
                 items.get()
                 ^^^^^^^^^^^
             "#]],
@@ -6426,7 +6010,7 @@ mod tests {
             expect![[r#"
                 error: Method 'get' is not available on type String
                 name.get(0)
-                ^^^^^^^^^^^
+                     ^^^
             "#]],
         );
     }
@@ -6482,7 +6066,7 @@ mod tests {
             &[("count", Ty::option(Ty::Int))],
             "count.unwrap_or()",
             expect![[r#"
-                error: Method 'unwrap_or' expects 1 argument(s), got 0
+                error: Function unwrap_or requires arguments: fallback
                 count.unwrap_or()
                 ^^^^^^^^^^^^^^^^^
             "#]],
@@ -6496,9 +6080,9 @@ mod tests {
             &[("count", Ty::option(Ty::Int))],
             "count.unwrap_or(1, 2)",
             expect![[r#"
-                error: Method 'unwrap_or' expects 1 argument(s), got 2
+                error: Function unwrap_or expects 1 argument(s), got 2
                 count.unwrap_or(1, 2)
-                                ^^^^
+                ^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -6526,7 +6110,7 @@ mod tests {
             expect![[r#"
                 error: Method 'unwrap_or' is not available on type Int
                 count.unwrap_or(0)
-                ^^^^^^^^^^^^^^^^^^
+                      ^^^^^^^^^
             "#]],
         );
     }
@@ -6562,7 +6146,7 @@ mod tests {
             expect![[r#"
                 error: Method 'to_string' is not available on type String
                 name.to_string()
-                ^^^^^^^^^^^^^^^^
+                     ^^^^^^^^^
             "#]],
         );
     }
@@ -6576,7 +6160,7 @@ mod tests {
             expect![[r#"
                 error: Method 'to_string' is not available on type Array[Int]
                 items.to_string()
-                ^^^^^^^^^^^^^^^^^
+                      ^^^^^^^^^
             "#]],
         );
     }
@@ -6612,7 +6196,7 @@ mod tests {
             expect![[r#"
                 error: Method 'to_int' is not available on type Int
                 count.to_int()
-                ^^^^^^^^^^^^^^
+                      ^^^^^^
             "#]],
         );
     }
@@ -6626,7 +6210,7 @@ mod tests {
             expect![[r#"
                 error: Method 'to_int' is not available on type String
                 name.to_int()
-                ^^^^^^^^^^^^^
+                     ^^^^^^
             "#]],
         );
     }
@@ -6662,7 +6246,7 @@ mod tests {
             expect![[r#"
                 error: Method 'to_float' is not available on type Float
                 price.to_float()
-                ^^^^^^^^^^^^^^^^
+                      ^^^^^^^^
             "#]],
         );
     }
@@ -6676,7 +6260,7 @@ mod tests {
             expect![[r#"
                 error: Method 'to_float' is not available on type String
                 name.to_float()
-                ^^^^^^^^^^^^^^^
+                     ^^^^^^^^
             "#]],
         );
     }
@@ -6800,7 +6384,7 @@ mod tests {
             &[("count", Ty::Int)],
             "count.is_multiple_of()",
             expect![[r#"
-                error: Method 'is_multiple_of' expects 1 argument(s), got 0
+                error: Function is_multiple_of requires arguments: divisor
                 count.is_multiple_of()
                 ^^^^^^^^^^^^^^^^^^^^^^
             "#]],
@@ -6816,7 +6400,7 @@ mod tests {
             expect![[r#"
                 error: Method 'is_multiple_of' is not available on type Float
                 price.is_multiple_of(2)
-                ^^^^^^^^^^^^^^^^^^^^^^^
+                      ^^^^^^^^^^^^^^
             "#]],
         );
     }

@@ -1,9 +1,9 @@
 use super::Session;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_severity::DiagnosticSeverity;
+use crate::document_id::DocumentId;
 use crate::ir::runtime::flat_evaluator::evaluate_test;
 use crate::ir::runtime::test_run::TestRun;
-use crate::root_contained_file_path::RootContainedFilePath;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RunTestsError {
@@ -35,7 +35,7 @@ impl Session {
     /// reported at its name.
     pub fn run_tests(
         &self,
-        module: Option<&RootContainedFilePath>,
+        module: Option<&DocumentId>,
         name: Option<&str>,
     ) -> Result<Vec<TestResult>, RunTestsError> {
         if self.parse_errors.values().any(|errors| !errors.is_empty()) {
@@ -99,6 +99,7 @@ mod tests {
     use super::super::test_support::session_from_archive;
     use super::*;
     use crate::document_annotator::DocumentAnnotator;
+    use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use indoc::indoc;
     use txtar::Archive;
@@ -107,7 +108,8 @@ mod tests {
         let session = session_from_archive(&Archive::from(input));
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        let module = module.map(|module| RootContainedFilePath::new(module).unwrap());
+        let module =
+            module.map(|module| DocumentId::Project(RootContainedFilePath::new(module).unwrap()));
         let results = session.run_tests(module.as_ref(), name).unwrap();
         let mut out = String::new();
         for result in results {

@@ -1,13 +1,19 @@
+use crate::document::Document;
+use crate::document_id::DocumentId;
+use crate::hop::parsing::parse;
+use crate::hop::typing::prelude::PRELUDE_SOURCE;
 use crate::hop::typing::resolve_type::check_function_type;
 use crate::hop::typing::r#type::{DataType, FunctionType, Modifier, Type};
 use crate::hop::typing::type_registry::{EnumVariant, RecordField, TypeDef, TypeRegistry};
+use crate::hop::typing::typecheck;
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
+use std::collections::HashMap;
 
 /// The module all test-declared types live in.
-pub fn test_module() -> RootContainedFilePath {
-    RootContainedFilePath::new("test.hop").unwrap()
+pub fn test_module() -> DocumentId {
+    DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap())
 }
 
 fn type_name(name: &str) -> TypeName {
@@ -204,6 +210,25 @@ impl TypeRegistryBuilder {
 
     pub fn build(self) -> TypeRegistry {
         let mut registry = TypeRegistry::default();
+        let prelude = DocumentId::Prelude;
+        let mut parse_errors = Vec::new();
+        let parsed_prelude = parse(
+            Document::new(prelude.clone(), PRELUDE_SOURCE.to_string()),
+            &mut parse_errors,
+        );
+        assert!(parse_errors.is_empty(), "{parse_errors:?}");
+        let mut errors = HashMap::new();
+        typecheck(
+            &[(&prelude, &parsed_prelude)],
+            &mut HashMap::new(),
+            &mut registry,
+            &mut HashMap::new(),
+            &mut errors,
+            &mut HashMap::new(),
+            &mut HashMap::new(),
+            &mut HashMap::new(),
+        );
+        assert!(errors[&prelude].is_empty(), "{:?}", errors[&prelude]);
         for decl in self.decls {
             let (name, def) = match decl {
                 Decl::Record { name, fields } => {
@@ -288,5 +313,6 @@ fn assert_declared(registry: &TypeRegistry, typ: &DataType) {
                 }
             }
         }
+        DataType::Param(name) => panic!("type parameter `{}` is not declared", name.as_str()),
     }
 }

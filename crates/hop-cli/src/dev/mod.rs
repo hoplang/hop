@@ -8,7 +8,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use hop_core::{
-    AssetReference, Config, Diagnostic, DiagnosticSeverity, DocumentAnnotator,
+    AssetReference, Config, Diagnostic, DiagnosticSeverity, DocumentAnnotator, DocumentId,
     RootContainedFilePath, RootRelativeFilePath, Session,
 };
 use notify_debouncer_full::notify::RecursiveMode;
@@ -100,7 +100,7 @@ impl Builder {
     fn new(project: Project) -> Builder {
         Builder {
             project,
-            session: Session::default(),
+            session: Session::new(),
             documents: HashMap::new(),
             css: String::new(),
             tailwind_input: None,
@@ -142,10 +142,10 @@ impl Builder {
         }
         for document_id in document_ids {
             let document = self.project.load_document(&document_id)?;
-            if documents.get(&document_id).map(String::as_str) == Some(document.as_str()) {
+            if documents.get(&document_id) == Some(&document) {
                 continue;
             }
-            documents.insert(document_id.clone(), document.as_str().to_string());
+            documents.insert(document_id.clone(), document.clone());
             match document_id.extension() {
                 Some("css") => session.update_css_document(&document_id, document),
                 _ => {
@@ -188,7 +188,10 @@ impl Builder {
         match config.css_input_path() {
             Some(css_input) => {
                 let css = (self.session)
-                    .compile_css_document(css_input, asset_path_rewriter(&self.asset_urls))
+                    .compile_css_document(
+                        &DocumentId::Project(css_input.clone()),
+                        asset_path_rewriter(&self.asset_urls),
+                    )
                     .ok_or_else(|| {
                         let path = self.project.root().resolve(css_input);
                         anyhow::anyhow!("CSS document {path:?} not found")

@@ -12,6 +12,7 @@ mod diagnostic_severity;
 mod display;
 mod document;
 mod document_annotator;
+mod document_id;
 #[cfg(test)]
 mod end_to_end_tests;
 #[cfg(test)]
@@ -38,6 +39,7 @@ pub use diagnostic::Diagnostic;
 pub use diagnostic_severity::DiagnosticSeverity;
 pub use document::{Document, DocumentPosition, DocumentRange, PositionEncoding};
 pub use document_annotator::DocumentAnnotator;
+pub use document_id::DocumentId;
 pub use project_root::{ProjectRoot, ProjectRootError};
 pub use root_contained_file_path::RootContainedFilePath;
 pub use root_relative_file_path::RootRelativeFilePath;

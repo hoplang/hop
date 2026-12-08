@@ -1,13 +1,15 @@
-use super::{DataType, Modifier, Type, TypedExpr};
+use super::{DataType, Modifier, Type, TypeHead, TypedExpr};
 use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
 use crate::document::{CheapString, DocumentRange};
+use crate::document_id::DocumentId;
 use crate::hop::parsing::{
     ParsedBlock, ParsedDeclaration, ParsedEnumDeclaration, ParsedExpr, ParsedFunctionDeclaration,
     ParsedImplDeclaration, ParsedImportDeclaration, ParsedMarkup, ParsedModule,
     ParsedPageDeclaration, ParsedParameter, ParsedPattern, ParsedRecordDeclaration, ParsedType,
 };
 use crate::hop::typing::export::Export;
+use crate::hop::typing::prelude::Primitive;
 use crate::hop::typing::resolve_type::{resolve_data_type, resolve_type};
 use crate::hop::typing::rest_spread::{
     RestSpreadTarget, collect_spreads, pair_rest_spread, resolve_rest_targets,
@@ -27,20 +29,19 @@ use crate::hop::typing::variable_scope::{
     Context, FunctionScopeEntry, Position, ScopeEntry, VariableScope,
 };
 use crate::hover_annotation::HoverAnnotation;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 use std::collections::{HashMap, HashSet};
 
 pub fn typecheck(
-    modules: &[(&RootContainedFilePath, &ParsedModule)],
-    exports: &mut HashMap<RootContainedFilePath, HashMap<CheapString, Export>>,
+    modules: &[(&DocumentId, &ParsedModule)],
+    exports: &mut HashMap<DocumentId, HashMap<CheapString, Export>>,
     registry: &mut TypeRegistry,
-    typed_modules: &mut HashMap<RootContainedFilePath, TypedModule>,
-    errors: &mut HashMap<RootContainedFilePath, Vec<TypeError>>,
-    annotations: &mut HashMap<RootContainedFilePath, Vec<HoverAnnotation>>,
-    definition_links: &mut HashMap<RootContainedFilePath, Vec<DefinitionLink>>,
-    asset_references: &mut HashMap<RootContainedFilePath, Vec<AssetReference>>,
+    typed_modules: &mut HashMap<DocumentId, TypedModule>,
+    errors: &mut HashMap<DocumentId, Vec<TypeError>>,
+    annotations: &mut HashMap<DocumentId, Vec<HoverAnnotation>>,
+    definition_links: &mut HashMap<DocumentId, Vec<DefinitionLink>>,
+    asset_references: &mut HashMap<DocumentId, Vec<AssetReference>>,
 ) {
     for &(document_id, module) in modules {
         let module_errors = errors.entry(document_id.clone()).or_default();
@@ -84,9 +85,9 @@ pub fn typecheck(
 }
 
 fn typecheck_module(
-    document_id: &RootContainedFilePath,
+    document_id: &DocumentId,
     parsed_module: &ParsedModule,
-    exports: &mut HashMap<RootContainedFilePath, HashMap<CheapString, Export>>,
+    exports: &mut HashMap<DocumentId, HashMap<CheapString, Export>>,
     registry: &mut TypeRegistry,
     errors: &mut Vec<TypeError>,
     annotations: &mut Vec<HoverAnnotation>,
@@ -115,7 +116,7 @@ fn typecheck_module(
                     import_range,
                 } = import;
                 let imported_name = &imported_name.to_cheap_string();
-                let Some(imported_module_exports) = exports.get(&imported_module.to_file_path())
+                let Some(imported_module_exports) = exports.get(&imported_module.document_id())
                 else {
                     errors.push(TypeError::new(
                         TypeErrorKind::ModuleNotFound {
@@ -160,7 +161,7 @@ fn typecheck_module(
                 }
                 let kind = match export {
                     Export::Type { .. } => NameKind::Type(DataType::Named {
-                        module: imported_module.to_file_path(),
+                        module: imported_module.document_id(),
                         name: TypeName::new(imported_name.clone())
                             .expect("an exported type has a valid type name"),
                     }),
@@ -264,11 +265,26 @@ fn typecheck_module(
     // Phase 3
     //
     // Register signatures and resolve rest spreads.
+    let page_members = parsed_module
+        .page_declarations()
+        .flat_map(|page| page.members());
+    for function in parsed_module.function_declarations().chain(page_members) {
+        if function.body.is_none() {
+            errors.push(TypeError::new(
+                TypeErrorKind::FunctionWithoutBody {
+                    name: function.name.clone(),
+                },
+                function.name_range.clone(),
+            ));
+        }
+    }
+    let in_prelude = *document_id == DocumentId::Prelude;
     let mut pending_functions = Vec::new();
     for function in parsed_module.function_declarations() {
         pending_functions.extend(create_function_signature(
             function,
             None,
+            in_prelude,
             &names,
             registry,
             errors,
@@ -280,53 +296,97 @@ fn typecheck_module(
     let mut pending_associated = Vec::new();
     for implementation in parsed_module.impl_declarations() {
         let ParsedImplDeclaration {
-            type_name,
-            type_name_range,
+            type_params,
+            target,
             functions,
             ..
         } = implementation;
-        let owner = resolve_data_type(
-            &ParsedType::Named {
-                name: type_name.clone(),
-                range: type_name_range.clone(),
+        if let ([(_, first), ..], [.., (_, last)], false) =
+            (type_params.as_slice(), type_params.as_slice(), in_prelude)
+        {
+            errors.push(TypeError::new(
+                TypeErrorKind::ImplWithTypeParameters,
+                first.clone().to(last.clone()),
+            ));
+            continue;
+        }
+        let mut names = names.clone();
+        for (name, range) in type_params {
+            names.insert(
+                name.to_cheap_string(),
+                Name {
+                    kind: NameKind::Type(DataType::Param(name.clone())),
+                    definition_range: range.clone(),
+                    import_range: None,
+                },
+            );
+        }
+        let Some(self_type) = resolve_data_type(target, &names, definition_links, errors) else {
+            continue;
+        };
+        let owner = match &self_type {
+            DataType::Named { module, name } if module == document_id => TypeHead::Named {
+                module: module.clone(),
+                name: name.clone(),
             },
-            &names,
-            definition_links,
-            errors,
-        );
-        match owner {
-            Some(DataType::Named { module, .. }) if module == *document_id => {}
-            Some(_) => {
+            DataType::Int if in_prelude => TypeHead::Int,
+            DataType::Float if in_prelude => TypeHead::Float,
+            DataType::String if in_prelude => TypeHead::String,
+            DataType::Bool if in_prelude => TypeHead::Bool,
+            DataType::Array(_) if in_prelude => TypeHead::Array,
+            DataType::Option(_) if in_prelude => TypeHead::Option,
+            DataType::Named { .. }
+            | DataType::Int
+            | DataType::Float
+            | DataType::String
+            | DataType::Bool => {
                 errors.push(TypeError::new(
-                    TypeErrorKind::ImplOfForeignType {
-                        type_name: type_name.clone(),
-                    },
-                    type_name_range.clone(),
+                    TypeErrorKind::ImplOfForeignType { typ: self_type },
+                    target.range().clone(),
                 ));
                 continue;
             }
-            None => continue,
-        }
+            DataType::Array(_)
+            | DataType::Option(_)
+            | DataType::Tuple(_)
+            | DataType::Function(_)
+            | DataType::Param(_) => {
+                errors.push(TypeError::new(
+                    TypeErrorKind::ImplOfUnnamedType { typ: self_type },
+                    target.range().clone(),
+                ));
+                continue;
+            }
+        };
         for function in functions {
             if registry
-                .associated_function(document_id, type_name, &function.name)
+                .associated_function(&owner, &function.name)
                 .is_some()
             {
                 errors.push(TypeError::new(
                     TypeErrorKind::NameIsAlreadyDefined {
-                        name: CheapString::new(format!(
-                            "{}::{}",
-                            type_name.as_str(),
-                            function.name.as_str()
-                        )),
+                        name: CheapString::new(format!("{owner}::{}", function.name.as_str())),
                     },
                     function.name_range.clone(),
                 ));
                 continue;
             }
+            let primitive = match (&function.body, in_prelude) {
+                (None, true) => Primitive::of(&owner, function.name.as_str()),
+                _ => None,
+            };
+            if function.body.is_none() && primitive.is_none() {
+                errors.push(TypeError::new(
+                    TypeErrorKind::FunctionWithoutBody {
+                        name: function.name.clone(),
+                    },
+                    function.name_range.clone(),
+                ));
+            }
             let pending = create_function_signature(
                 function,
-                Some(type_name.clone()),
+                Some((owner.clone(), self_type.clone())),
+                in_prelude,
                 &names,
                 registry,
                 errors,
@@ -335,14 +395,14 @@ fn typecheck_module(
                 asset_references,
             );
             registry.insert_associated_function(
-                document_id.clone(),
-                type_name.clone(),
+                owner.clone(),
                 function.name.clone(),
                 AssociatedFunction {
                     signature: pending.as_ref().map(|pending| pending.signature.clone()),
                     definition_range: function.name_range.clone(),
                     is_pub: function.pub_range.is_some(),
                     is_method: function.receiver.is_some(),
+                    primitive,
                 },
             );
             pending_associated.extend(pending);
@@ -362,7 +422,9 @@ fn typecheck_module(
     let mut rest_targets: HashMap<CheapString, Option<RestSpreadTarget>> = HashMap::new();
     for function in parsed_module.function_declarations() {
         let mut spreads = Vec::new();
-        (function.body).for_each_child(&mut |child| collect_spreads(child, &mut spreads));
+        if let Some(body) = &function.body {
+            body.for_each_child(&mut |child| collect_spreads(child, &mut spreads));
+        }
         let rest_target = pair_rest_spread(
             function
                 .rest_param
@@ -379,16 +441,19 @@ fn typecheck_module(
     // name one.
     for page in parsed_module.page_declarations() {
         let mut spreads = Vec::new();
-        if let Some(head) = &page.head {
-            (head.body).for_each_child(&mut |child| collect_spreads(child, &mut spreads));
+        for member in page.members() {
+            if let Some(body) = &member.body {
+                body.for_each_child(&mut |child| collect_spreads(child, &mut spreads));
+            }
         }
-        (page.body.body).for_each_child(&mut |child| collect_spreads(child, &mut spreads));
         pair_rest_spread(None, spreads, errors);
     }
     for implementation in parsed_module.impl_declarations() {
         for function in &implementation.functions {
             let mut spreads = Vec::new();
-            (function.body).for_each_child(&mut |child| collect_spreads(child, &mut spreads));
+            if let Some(body) = &function.body {
+                body.for_each_child(&mut |child| collect_spreads(child, &mut spreads));
+            }
             pair_rest_spread(None, spreads, errors);
         }
     }
@@ -443,11 +508,8 @@ fn typecheck_module(
             asset_references,
         ));
     }
-    typed_function_declarations.sort_by(|a, b| {
-        (a.owner.as_ref().map(|owner| owner.as_str()))
-            .cmp(&b.owner.as_ref().map(|owner| owner.as_str()))
-            .then_with(|| a.name.as_str().cmp(b.name.as_str()))
-    });
+    typed_function_declarations
+        .sort_by(|a, b| (a.owner.cmp(&b.owner)).then_with(|| a.name.as_str().cmp(b.name.as_str())));
     for page in parsed_module.page_declarations() {
         typed_pages.push(typecheck_page_declaration(
             page,
@@ -488,7 +550,7 @@ fn typecheck_module(
 
 fn typecheck_record_declaration(
     record: &ParsedRecordDeclaration,
-    document_id: &RootContainedFilePath,
+    document_id: &DocumentId,
     names: &HashMap<CheapString, Name>,
     registry: &mut TypeRegistry,
     errors: &mut Vec<TypeError>,
@@ -531,7 +593,7 @@ fn typecheck_record_declaration(
 
 fn typecheck_enum_declaration(
     enum_decl: &ParsedEnumDeclaration,
-    document_id: &RootContainedFilePath,
+    document_id: &DocumentId,
     names: &HashMap<CheapString, Name>,
     registry: &mut TypeRegistry,
     errors: &mut Vec<TypeError>,
@@ -730,7 +792,7 @@ fn typecheck_page_declaration(
     let outer = var_env.set_context(Context::Render);
     let typed_head = head.as_ref().and_then(|head| {
         typecheck_block(
-            &head.body,
+            head.body.as_ref()?,
             None,
             &[],
             var_env,
@@ -742,18 +804,20 @@ fn typecheck_page_declaration(
             errors,
         )
     });
-    let typed_body = typecheck_block(
-        &body.body,
-        None,
-        &[],
-        var_env,
-        type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
-    );
+    let typed_body = body.body.as_ref().and_then(|block| {
+        typecheck_block(
+            block,
+            None,
+            &[],
+            var_env,
+            type_env,
+            registry,
+            annotations,
+            definition_links,
+            asset_references,
+            errors,
+        )
+    });
     var_env.set_context(outer);
 
     for _ in 0..pushed_params {
@@ -769,16 +833,21 @@ fn typecheck_page_declaration(
     TypedPageDeclaration {
         name: name.clone(),
         params: typed_params,
-        head: head
-            .as_ref()
-            .map(|head| check_declaration_body(typed_head, head.body.tail.range(), errors)),
-        body: check_declaration_body(typed_body, body.body.tail.range(), errors),
+        head: head.as_ref().map(|head| {
+            let range = (head.body.as_ref()).map_or(&head.name_range, |body| body.tail.range());
+            check_declaration_body(typed_head, range, errors)
+        }),
+        body: check_declaration_body(
+            typed_body,
+            (body.body.as_ref()).map_or(&body.name_range, |block| block.tail.range()),
+            errors,
+        ),
     }
 }
 
 struct PendingFunction<'a> {
     function: &'a ParsedFunctionDeclaration,
-    owner: Option<TypeName>,
+    owner: Option<TypeHead>,
     resolved_params: Vec<(VarName, DocumentRange, Type)>,
     typed_params: Vec<TypedParameter>,
     signature: FunctionSignature,
@@ -786,7 +855,8 @@ struct PendingFunction<'a> {
 
 fn create_function_signature<'a>(
     function: &'a ParsedFunctionDeclaration,
-    owner: Option<TypeName>,
+    owner: Option<(TypeHead, DataType)>,
+    in_prelude: bool,
     names: &HashMap<CheapString, Name>,
     registry: &TypeRegistry,
     errors: &mut Vec<TypeError>,
@@ -794,23 +864,42 @@ fn create_function_signature<'a>(
     definition_links: &mut Vec<DefinitionLink>,
     asset_references: &mut Vec<AssetReference>,
 ) -> Option<PendingFunction<'a>> {
+    if let ([(_, first), ..], [.., (_, last)], false) = (
+        function.type_params.as_slice(),
+        function.type_params.as_slice(),
+        in_prelude,
+    ) {
+        errors.push(TypeError::new(
+            TypeErrorKind::FunctionWithTypeParameters,
+            first.clone().to(last.clone()),
+        ));
+        return None;
+    }
     let mut resolved_params = Vec::new();
     let mut declared_params = Vec::new();
     let mut typed_params = Vec::new();
     let mut seen_param_names: HashSet<VarName> = HashSet::new();
 
-    let type_env = TypeEnv {
+    let mut type_env = TypeEnv {
         names: names.clone(),
     };
+    for (name, range) in &function.type_params {
+        type_env.names.insert(
+            name.to_cheap_string(),
+            Name {
+                kind: NameKind::Type(DataType::Param(name.clone())),
+                definition_range: range.clone(),
+                import_range: None,
+            },
+        );
+    }
+    let names = &type_env.names;
 
     if let Some(receiver_range) = &function.receiver {
-        let self_type = match owner.as_ref().and_then(|owner| names.get(owner.as_str())) {
-            Some(Name {
-                kind: NameKind::Type(self_type),
-                ..
-            }) => Type::Data(self_type.clone()),
-            _ => unreachable!("a receiver belongs to a function of an impl of a declared type"),
+        let Some((_, self_type)) = &owner else {
+            unreachable!("a receiver belongs to a function of an impl");
         };
+        let self_type = Type::Data(self_type.clone());
         annotations.push(HoverAnnotation::VarName {
             range: receiver_range.clone(),
             typ: self_type.clone(),
@@ -904,7 +993,7 @@ fn create_function_signature<'a>(
 
     Some(PendingFunction {
         function,
-        owner,
+        owner: owner.map(|(owner, _)| owner),
         resolved_params,
         typed_params,
         signature: FunctionSignature {
@@ -946,6 +1035,13 @@ fn typecheck_function_body(
     } = function;
     let return_type = signature.return_type;
     let modifier = signature.modifier;
+    let Some(body) = body else {
+        definition_links.push(DefinitionLink {
+            use_range: name_range.clone(),
+            definition_range: name_range.clone(),
+        });
+        return None;
+    };
 
     // The row of the settled signature holds the parameters the rest adds,
     // after the declared ones. A function that lost its name to an earlier
@@ -1061,14 +1157,13 @@ fn referenced_names(parsed_module: &ParsedModule) -> HashSet<CheapString> {
                 for param in &page.params {
                     collect_names_in_type(&param.var_type, &mut names);
                 }
-                if let Some(head) = &page.head {
-                    collect_names_in_block(&head.body, &mut names);
+                for body in page.members().filter_map(|member| member.body.as_ref()) {
+                    collect_names_in_block(body, &mut names);
                 }
-                collect_names_in_block(&page.body.body, &mut names);
             }
             ParsedDeclaration::Function(_) => {}
             ParsedDeclaration::Impl(implementation) => {
-                names.insert(implementation.type_name.to_cheap_string());
+                collect_names_in_type(&implementation.target, &mut names);
             }
         }
     }
@@ -1086,7 +1181,9 @@ fn referenced_names(parsed_module: &ParsedModule) -> HashSet<CheapString> {
             }
         }
         collect_names_in_type(&function.return_type, &mut names);
-        collect_names_in_block(&function.body, &mut names);
+        if let Some(body) = &function.body {
+            collect_names_in_block(body, &mut names);
+        }
     }
     names
 }
@@ -1212,9 +1309,11 @@ mod tests {
     use super::*;
     use crate::Document;
     use crate::DocumentAnnotator;
+    use crate::DocumentId;
     use crate::RootContainedFilePath;
     use crate::hop::parsing::parse;
     use crate::hop::parsing::random_source;
+    use crate::hop::typing::prelude::PRELUDE_SOURCE;
     use expect_test::{Expect, expect};
     use indoc::indoc;
     use txtar::Archive;
@@ -1236,13 +1335,36 @@ mod tests {
         let mut typed_modules = HashMap::new();
         let mut document_ids = Vec::new();
 
+        let prelude = DocumentId::Prelude;
+        let mut prelude_parse_errors = Vec::new();
+        let prelude_module = parse(
+            Document::new(prelude.clone(), PRELUDE_SOURCE.to_string()),
+            &mut prelude_parse_errors,
+        );
+        assert!(prelude_parse_errors.is_empty(), "{prelude_parse_errors:?}");
+        typecheck(
+            &[(&prelude, &prelude_module)],
+            &mut state,
+            &mut registry,
+            &mut typed_modules,
+            &mut type_errors,
+            &mut type_annotations,
+            &mut definition_links,
+            &mut asset_references,
+        );
+        assert!(
+            type_errors[&prelude].is_empty(),
+            "{:?}",
+            type_errors[&prelude]
+        );
+
         for file in archive.iter() {
             if !file.name.ends_with(".hop") {
                 panic!("Got invalid file name")
             }
             let source_code = file.content.trim();
             let mut parse_errors = Vec::new();
-            let document_id = RootContainedFilePath::new(&file.name).unwrap();
+            let document_id = DocumentId::Project(RootContainedFilePath::new(&file.name).unwrap());
             document_ids.push(document_id.clone());
             let document = Document::new(document_id.clone(), source_code.to_string());
             let module = parse(document, &mut parse_errors);
@@ -15098,7 +15220,7 @@ mod tests {
     fn fuzz_typechecking_generated_sources_does_not_panic() {
         arbtest::arbtest(|u| {
             let source = random_source(u)?;
-            let document_id = RootContainedFilePath::new("test.hop").unwrap();
+            let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
             let mut parse_errors = Vec::new();
             let module = parse(
                 Document::new(document_id.clone(), source.clone()),
@@ -18161,6 +18283,318 @@ mod tests {
                 11 | fn f() -> Counter {
                 12 |   Counter::reset()
                    |   ^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_functions_without_a_body_outside_the_prelude() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Counter {
+                  count: Int,
+                }
+
+                impl Counter {
+                  pub fn count(self) -> Int
+                }
+
+                fn total() -> Int
+
+                page Test() {
+                  fn body() -> Html
+                }
+            "#},
+            expect![[r#"
+                error: Function count is missing its { ... } block
+                  --> main.hop (line 6, col 10)
+                 5 | impl Counter {
+                 6 |   pub fn count(self) -> Int
+                   |          ^^^^^
+
+                error: Function total is missing its { ... } block
+                  --> main.hop (line 9, col 4)
+                 8 | 
+                 9 | fn total() -> Int
+                   |    ^^^^^
+
+                error: Function body is missing its { ... } block
+                  --> main.hop (line 12, col 6)
+                11 | page Test() {
+                12 |   fn body() -> Html
+                   |      ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_impl_of_a_builtin_type_outside_the_prelude() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                impl Int {
+                  fn twice(self) -> Int {
+                    self * 2
+                  }
+                }
+            "#},
+            expect![[r#"
+                error: Int is declared in another module and cannot have an impl here
+                  --> main.hop (line 1, col 6)
+                1 | impl Int {
+                  |      ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_impl_of_a_type_without_a_name() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                impl Array[Int] {
+                  fn first(self) -> Int {
+                    0
+                  }
+                }
+            "#},
+            expect![[r#"
+                error: Array[Int] cannot have an impl
+                  --> main.hop (line 1, col 6)
+                1 | impl Array[Int] {
+                  |      ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_type_parameters_of_an_impl_outside_the_prelude() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                }
+
+                impl[T, U] Item {
+                  fn label(self) -> String {
+                    self.label
+                  }
+                }
+
+                impl[T] Array[T] {
+                  fn first(self) -> Option[T] {
+                    self.get(0)
+                  }
+                }
+            "#},
+            expect![[r#"
+                error: An impl cannot declare type parameters
+                  --> main.hop (line 5, col 6)
+                 4 | 
+                 5 | impl[T, U] Item {
+                   |      ^^^^
+
+                error: An impl cannot declare type parameters
+                  --> main.hop (line 11, col 6)
+                10 | 
+                11 | impl[T] Array[T] {
+                   |      ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_type_parameters_of_a_function_outside_the_prelude() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                }
+
+                impl Item {
+                  fn pair[U](self, other: U) -> Tuple[Item, U] {
+                    (self, other)
+                  }
+                }
+
+                fn first[A, B](a: A, b: B) -> A {
+                  a
+                }
+            "#},
+            expect![[r#"
+                error: A function cannot declare type parameters
+                  --> main.hop (line 6, col 11)
+                 5 | impl Item {
+                 6 |   fn pair[U](self, other: U) -> Tuple[Item, U] {
+                   |           ^
+
+                error: A function cannot declare type parameters
+                  --> main.hop (line 11, col 10)
+                10 | 
+                11 | fn first[A, B](a: A, b: B) -> A {
+                   |          ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_calls_of_prelude_methods_with_a_type_parameter_of_their_own() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                }
+
+                fn f(items: Array[Item], first: Option[Item], shout: Fn[String, String]) -> Tuple[Array[String], Array[Bool], Option[Int], Array[Array[Item]]] {
+                  (
+                    items.map(|item| item.label).map(shout),
+                    items.map(|item| item.label.is_empty()),
+                    first.map(|item| [item].len()),
+                    items.map(|item| [item, item]),
+                  )
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn f(items: Array[Item], first: Option[Item], shout: Fn[String, String]) -> Tuple[Array[String], Array[Bool], Option[Int], Array[Array[Item]]] {
+                  (items.map(|item: Item| -> String {
+                    item.label
+                  }).map(shout), items.map(|item: Item| -> Bool {
+                    String::is_empty(self: item.label)
+                  }), first.map(|item: Item| -> Int {
+                    [item].len()
+                  }), items.map(|item: Item| -> Array[Item] {
+                    [item, item]
+                  }))
+                }
+
+                -- type registry --
+                record Item {
+                  label: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_arguments_of_prelude_methods_that_do_not_fit_their_own_type_parameter() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn f(labels: Array[String], count: Option[Int]) -> Tuple[Option[String], Array[String]] {
+                  (
+                    count.map(|n: String| n),
+                    labels.map(|label| label, 1),
+                  )
+                }
+            "#},
+            expect![[r#"
+                error: Expected Fn[T, U] got Fn[String, String]
+                  --> main.hop (line 3, col 15)
+                2 |   (
+                3 |     count.map(|n: String| n),
+                  |               ^^^^^^^^^^^^^
+
+                error: Function map expects 1 argument(s), got 2
+                  --> main.hop (line 4, col 5)
+                3 |     count.map(|n: String| n),
+                4 |     labels.map(|label| label, 1),
+                  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_calls_of_prelude_methods_with_a_type_parameter() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                }
+
+                fn f(items: Array[Item], count: Option[Int]) -> Tuple[Int, Option[Item], Array[Tuple[Int, Item]], Array[Item], Bool, Int] {
+                  (
+                    items.len(),
+                    items.get(0),
+                    items.enumerate(),
+                    items.filter(|item| item.label == "A").concat([]),
+                    items.slice(0, 1).find(|item| item.label.is_empty()).is_some(),
+                    count.unwrap_or(0),
+                  )
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn f(items: Array[Item], count: Option[Int]) -> Tuple[Int, Option[Item], Array[Tuple[Int, Item]], Array[Item], Bool, Int] {
+                  (items.len(), items.get(0), items.enumerate(), items.filter(|item: Item| -> Bool {
+                    eq(item.label, "A")
+                  }).concat([]), items.slice(0, 1).find(|item: Item| -> Bool {
+                    String::is_empty(self: item.label)
+                  }).is_some(), count.unwrap_or(0))
+                }
+
+                -- type registry --
+                record Item {
+                  label: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_arguments_of_prelude_methods_that_do_not_fit_the_type_parameter() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn f(labels: Array[String], count: Option[Int]) -> Tuple[Array[String], Int, Bool] {
+                  (
+                    labels.concat([1]),
+                    count.unwrap_or("A"),
+                    labels.any(|label| label + 1),
+                  )
+                }
+            "#},
+            expect![[r#"
+                error: Expected Array[String] got Array[Int]
+                  --> main.hop (line 3, col 19)
+                2 |   (
+                3 |     labels.concat([1]),
+                  |                   ^^^
+
+                error: Expected Int got String
+                  --> main.hop (line 4, col 21)
+                3 |     labels.concat([1]),
+                4 |     count.unwrap_or("A"),
+                  |                     ^^^
+
+                error: Cannot add values of incompatible types: String + Int
+                  --> main.hop (line 5, col 24)
+                4 |     count.unwrap_or("A"),
+                5 |     labels.any(|label| label + 1),
+                  |                        ^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_calls_of_prelude_methods() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                fn f(n: Int, s: String, x: Float) -> Tuple[Bool, Bool, String, Float, Int] {
+                  (n.is_multiple_of(3), s.is_empty(), n.to_string(), n.to_float(), x.to_int())
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn f(n: Int, s: String, x: Float) -> Tuple[Bool, Bool, String, Float, Int] {
+                  (Int::is_multiple_of(self: n, divisor: 3), String::is_empty(self: s), n.to_string(), n.to_float(), x.to_int())
+                }
             "#]],
         );
     }

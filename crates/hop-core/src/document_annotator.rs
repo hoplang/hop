@@ -7,7 +7,7 @@ use crate::{
     diagnostic::Diagnostic,
     diagnostic_severity::DiagnosticSeverity,
     document::{DocumentCursor, DocumentRange},
-    root_contained_file_path::RootContainedFilePath,
+    document_id::DocumentId,
 };
 
 /// A printer that displays the source code of a [Document](crate::Document)
@@ -24,7 +24,7 @@ pub struct DocumentAnnotator {
     underline_char: char,
     tab_width: usize,
 
-    diagnostics: BTreeMap<RootContainedFilePath, Vec<Diagnostic>>,
+    diagnostics: BTreeMap<DocumentId, Vec<Diagnostic>>,
 }
 
 impl DocumentAnnotator {
@@ -251,11 +251,12 @@ impl Default for DocumentAnnotator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document_id::DocumentId;
     use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::expect;
 
     fn create_annotations_from_chunks(
-        doc_id: RootContainedFilePath,
+        doc_id: DocumentId,
         source: &str,
         predicate: impl Fn(char) -> bool,
     ) -> Vec<Diagnostic> {
@@ -282,7 +283,7 @@ mod tests {
         let source = "line one\nline two\nline three\nline four";
 
         let annotations = create_annotations_from_chunks(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             source,
             |ch| ch == '\n',
         );
@@ -314,7 +315,7 @@ mod tests {
 
     #[test]
     fn end_of_input_range_is_a_single_caret() {
-        let doc_id = RootContainedFilePath::new("test.hop").unwrap();
+        let doc_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
         let annotation = Diagnostic {
             message: "unexpected end of file".to_string(),
             range: DocumentCursor::new(doc_id, "fn main(".to_string()).eof_range(),
@@ -333,7 +334,7 @@ mod tests {
 
     #[test]
     fn end_of_input_range_after_trailing_newline_clamps_to_the_last_line() {
-        let doc_id = RootContainedFilePath::new("test.hop").unwrap();
+        let doc_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
         let annotation = Diagnostic {
             message: "unexpected end of file".to_string(),
             range: DocumentCursor::new(doc_id, "fn main() {\n".to_string()).eof_range(),
@@ -353,7 +354,7 @@ mod tests {
     #[test]
     fn with_location_info() {
         let source = "line one\nline two\nline three\nline four";
-        let doc_id = RootContainedFilePath::new("main.rs").unwrap();
+        let doc_id = DocumentId::Project(RootContainedFilePath::new("main.rs").unwrap());
 
         let annotations = create_annotations_from_chunks(doc_id, source, |ch| ch == '\n');
 
@@ -391,7 +392,7 @@ mod tests {
         let source = "line one\nline two\nline three\nline four";
 
         let annotations = create_annotations_from_chunks(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             source,
             |ch| ch == '\n',
         );
@@ -431,7 +432,7 @@ mod tests {
         let source = "line one\nline two\nline three\nline four";
 
         let annotations = create_annotations_from_chunks(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             source,
             |ch| ch == '\n',
         );
@@ -471,7 +472,7 @@ mod tests {
         let source = "code\n\t\tcode\n\tcode";
 
         let annotations = create_annotations_from_chunks(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             source,
             |ch| ch.is_whitespace(),
         );
@@ -505,7 +506,7 @@ mod tests {
         let source = "😀 code";
 
         let annotations = create_annotations_from_chunks(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             source,
             |ch| ch.is_whitespace(),
         );
@@ -534,7 +535,7 @@ mod tests {
         let source = "some code";
 
         let annotations = create_annotations_from_chunks(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             source,
             |ch| ch.is_whitespace(),
         );
@@ -563,7 +564,7 @@ mod tests {
         let source = "line one\nline two\nline three\nline four\nline five\nline six";
 
         let annotations = create_annotations_from_chunks(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             source,
             |ch| ch == '\n',
         );
@@ -621,7 +622,7 @@ mod tests {
         let source = "line one\nline two\nline three\nline four\nline five";
 
         let annotations = create_annotations_from_chunks(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             source,
             |ch| ch == 'n',
         );

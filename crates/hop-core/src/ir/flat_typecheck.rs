@@ -607,9 +607,6 @@ impl<'a> Checker<'a> {
                 }
                 _ => false,
             },
-            IrDataOp::StringIsEmpty(operand) => {
-                all(&[*operand], FlatType::STRING)? && *declared == FlatDataType::Bool
-            }
             IrDataOp::OptionIsSome(operand) | IrDataOp::OptionIsNone(operand) => {
                 matches!(self.data(*operand)?, Some(FlatDataType::Option(_)))
                     && *declared == FlatDataType::Bool
@@ -622,9 +619,6 @@ impl<'a> Checker<'a> {
             }
             IrDataOp::IntToFloat(operand) => {
                 all(&[*operand], FlatType::INT)? && *declared == FlatDataType::Float
-            }
-            IrDataOp::IntIsMultipleOf(value, divisor) => {
-                all(&[*value, *divisor], FlatType::INT)? && *declared == FlatDataType::Bool
             }
             IrDataOp::IntRemainder(left, right) => {
                 all(&[*left, *right], FlatType::INT)? && *declared == FlatDataType::Int

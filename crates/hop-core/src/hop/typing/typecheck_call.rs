@@ -1,7 +1,7 @@
 use super::type_env::{FunctionSignature, ParamEntry, Row, Tail, TypeEnv};
 use super::type_registry::TypeRegistry;
 use super::typecheck_expr::typecheck_expr;
-use super::typecheck_lambda::typecheck_apply;
+use super::typecheck_lambda::{typecheck_apply, typecheck_lambda};
 use super::typed_expr::TypedExpr;
 use super::variable_scope::{FunctionScopeEntry, ScopeEntry, VariableScope};
 use crate::asset_reference::AssetReference;
@@ -9,24 +9,23 @@ use crate::definition_link::DefinitionLink;
 use crate::document::{CheapString, DocumentRange};
 use crate::hop::parsing::ParsedExpr;
 use crate::hop::typing::type_error::{Target, TypeError, TypeErrorKind, TypeMismatchContext};
-use crate::hop::typing::{DataType, Modifier, Type, TypedAttribute, TypedAttrs};
+use crate::hop::typing::{DataType, Modifier, Type, TypeHead, TypedAttribute, TypedAttrs};
 use crate::hop::uncooked_string::UncookedString;
 use crate::hover_annotation::HoverAnnotation;
 use crate::html::HtmlElementKind;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
-use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 use indexmap::IndexMap;
+use std::collections::HashMap;
 
 /// What a call supplies its arguments to.
 pub enum Callee<'a> {
     /// A function, which takes the parameters it declares and those its rest
     /// adds.
     Function {
-        owner: Option<(RootContainedFilePath, TypeName)>,
+        owner: Option<TypeHead>,
         name: &'a FunctionName,
         /// Where the name is written, for an undefined function and the
         /// link to its declaration.
@@ -117,6 +116,8 @@ pub fn typecheck_call(
         Callee::Element { .. } => None,
     };
     let function: Option<(FunctionSignature, DocumentRange)>;
+    let mut primitive = None;
+    let mut bindings = HashMap::new();
     let element_row;
     let (row, declared, target) = match &callee {
         Callee::Function {
@@ -127,21 +128,18 @@ pub fn typecheck_call(
             ..
         } => {
             function = match owner {
-                Some((module, owner)) => {
+                Some(owner) => {
                     let method_call = self_argument.is_some();
-                    let Some(associated) = registry.associated_function(module, owner, name) else {
+                    let Some(associated) = registry.associated_function(owner, name) else {
                         errors.push(TypeError::new(
-                            match method_call {
-                                true => TypeErrorKind::MethodNotAvailable {
+                            match &self_argument {
+                                Some(receiver) => TypeErrorKind::MethodNotAvailable {
                                     method: FieldName::new(name.to_cheap_string())
                                         .expect("a method name is a field name"),
-                                    typ: Type::Data(DataType::Named {
-                                        module: RootContainedFilePath::clone(module),
-                                        name: TypeName::clone(owner),
-                                    }),
+                                    typ: receiver.typ(),
                                 },
-                                false => TypeErrorKind::UndefinedAssociatedFunction {
-                                    type_name: TypeName::clone(owner),
+                                None => TypeErrorKind::UndefinedAssociatedFunction {
+                                    owner: owner.clone(),
                                     name: FunctionName::clone(name),
                                 },
                             },
@@ -153,11 +151,11 @@ pub fn typecheck_call(
                         errors.push(TypeError::new(
                             match method_call {
                                 true => TypeErrorKind::NotAMethod {
-                                    type_name: TypeName::clone(owner),
+                                    owner: owner.clone(),
                                     name: FunctionName::clone(name),
                                 },
                                 false => TypeErrorKind::MethodCalledAsAssociatedFunction {
-                                    type_name: TypeName::clone(owner),
+                                    owner: owner.clone(),
                                     name: FunctionName::clone(name),
                                 },
                             },
@@ -170,17 +168,31 @@ pub fn typecheck_call(
                     {
                         errors.push(TypeError::new(
                             TypeErrorKind::AssociatedFunctionNotPublic {
-                                type_name: TypeName::clone(owner),
+                                owner: owner.clone(),
                                 name: FunctionName::clone(name),
                             },
                             DocumentRange::clone(name_range),
                         ));
                         return None;
                     }
-                    Some((
-                        associated.signature.clone()?,
-                        associated.definition_range.clone(),
-                    ))
+                    primitive = associated.primitive;
+                    let signature = associated.signature.clone()?;
+                    if let Some(receiver) = &self_argument
+                        && !signature.row.fields[0]
+                            .typ
+                            .bind(&receiver.typ(), &mut bindings)
+                    {
+                        errors.push(TypeError::new(
+                            TypeErrorKind::MethodNotAvailable {
+                                method: FieldName::new(name.to_cheap_string())
+                                    .expect("a method name is a field name"),
+                                typ: receiver.typ(),
+                            },
+                            DocumentRange::clone(name_range),
+                        ));
+                        return None;
+                    }
+                    Some((signature, associated.definition_range.clone()))
                 }
                 None => match var_env.lookup(name.as_str()) {
                     Some(ScopeEntry::Function(FunctionScopeEntry {
@@ -460,7 +472,7 @@ pub fn typecheck_call(
     for (receiver, argument) in supplied {
         // An attribute is a `Bool` when it is a boolean attribute of its
         // element and a `String` otherwise.
-        let expected = match &receiver {
+        let declared = match &receiver {
             Receiver::Parameter(param) => param.typ.clone(),
             Receiver::Attribute { name, element } => {
                 if element.is_boolean_attribute(name.as_str()) {
@@ -490,7 +502,7 @@ pub fn typecheck_call(
                 errors.push(TypeError::new(
                     TypeErrorKind::AttributeWithoutValue {
                         attr: range.as_str().to_string(),
-                        expected,
+                        expected: declared,
                     },
                     range,
                 ));
@@ -525,18 +537,50 @@ pub fn typecheck_call(
                         failed = true;
                     }
                 }
-                let Some(value) = typecheck_expr(
-                    expr,
-                    Some(&expected),
-                    forwarded_params,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
-                ) else {
+                let value = match (expr, &declared) {
+                    (
+                        ParsedExpr::Lambda {
+                            modifier,
+                            params,
+                            return_type,
+                            body,
+                            range,
+                        },
+                        Type::Data(DataType::Function(function)),
+                    ) => typecheck_lambda(
+                        modifier.as_ref().map(|(m, _)| *m),
+                        params,
+                        return_type.as_deref(),
+                        body,
+                        range,
+                        (function.parameters.iter())
+                            .map(|parameter| parameter.substitute(&bindings))
+                            .collect::<Option<Vec<_>>>()
+                            .as_deref(),
+                        function.result.substitute(&bindings).as_ref(),
+                        forwarded_params,
+                        var_env,
+                        type_env,
+                        registry,
+                        annotations,
+                        definition_links,
+                        asset_references,
+                        errors,
+                    ),
+                    _ => typecheck_expr(
+                        expr,
+                        declared.substitute(&bindings).as_ref(),
+                        forwarded_params,
+                        var_env,
+                        type_env,
+                        registry,
+                        annotations,
+                        definition_links,
+                        asset_references,
+                        errors,
+                    ),
+                };
+                let Some(value) = value else {
                     failed = true;
                     continue;
                 };
@@ -544,14 +588,14 @@ pub fn typecheck_call(
             }
         };
         let found = value.typ();
-        if found != expected {
+        if !declared.bind(&found, &mut bindings) {
             errors.push(TypeError::new(
                 TypeErrorKind::TypeMismatch {
                     context: match receiver {
                         Receiver::Parameter(_) => TypeMismatchContext::FunctionArgument,
                         Receiver::Attribute { .. } => TypeMismatchContext::Attribute,
                     },
-                    expected,
+                    expected: declared.substitute(&bindings).unwrap_or(declared),
                     found,
                 },
                 range,
@@ -565,7 +609,7 @@ pub fn typecheck_call(
             // boolean, and the value has that type. A name written twice was
             // reported above, so every name is new.
             Receiver::Attribute { name, .. } => {
-                let attribute = match expected {
+                let attribute = match declared {
                     Type::BOOL => TypedAttribute::Presence(value),
                     _ => TypedAttribute::Value(value),
                 };
@@ -587,7 +631,7 @@ pub fn typecheck_call(
             let (signature, definition_range) = function
                 .as_ref()
                 .expect("a function callee has its signature");
-            let args = row
+            let args: Vec<(VarName, TypedExpr)> = row
                 .fields
                 .iter()
                 .filter_map(|param| {
@@ -615,13 +659,18 @@ pub fn typecheck_call(
                 }
             };
 
+            let typ = (signature.return_type.substitute(&bindings))
+                .expect("the receiver and the arguments bind every type parameter");
+            if let Some(primitive) = primitive {
+                return Some(primitive.call(args.into_iter().map(|(_, arg)| arg).collect(), typ));
+            }
             Some(TypedExpr::Call {
-                owner: owner.map(|(_, owner)| owner),
+                owner,
                 function_name: name.clone(),
                 module: definition_range.document_id().clone(),
                 args,
                 rest,
-                typ: signature.return_type.clone(),
+                typ,
             })
         }
         Callee::Element {

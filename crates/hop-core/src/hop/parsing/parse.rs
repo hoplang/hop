@@ -382,10 +382,15 @@ fn parse_page_declaration(
                 continue;
             }
         };
-        let parameters_range = match (member.params.first(), &member.rest_param) {
-            (Some(param), _) => Some(param.var_name_range.clone()),
-            (None, Some((_, range))) => Some(range.clone()),
-            (None, None) => None,
+        let parameters_range = match (
+            member.type_params.first(),
+            member.params.first(),
+            &member.rest_param,
+        ) {
+            (Some((_, range)), _, _) => Some(range.clone()),
+            (None, Some(param), _) => Some(param.var_name_range.clone()),
+            (None, None, Some((_, range))) => Some(range.clone()),
+            (None, None, None) => None,
         };
         if let Some(parameters_range) = parameters_range {
             let _ = errors.emit(
@@ -433,6 +438,31 @@ fn parse_page_declaration(
     })
 }
 
+fn parse_type_parameters(
+    iter: &mut DocumentCursor,
+    comments: &mut Vec<DocumentRange>,
+    errors: &mut Vec<ParseError>,
+) -> Result<Vec<(TypeName, DocumentRange)>, ErrorEmitted> {
+    let Some(left_bracket) =
+        parse_helpers::next_if_eq(iter, comments, errors, LangToken::LeftBracket)
+    else {
+        return Ok(Vec::new());
+    };
+    parse_helpers::parse_delimited_list(
+        iter,
+        comments,
+        errors,
+        LangTokenPair::Brackets,
+        &left_bracket,
+        &[],
+        |iter, comments, errors| {
+            let (name, range) = parse_helpers::expect_identifier(iter, comments, errors)?;
+            Ok((TypeName::new(name).or_emit(errors, &range)?, range))
+        },
+    )
+    .map(|(type_params, _)| type_params)
+}
+
 fn parse_impl_declaration(
     iter: &mut DocumentCursor,
     comments: &mut Vec<DocumentRange>,
@@ -443,8 +473,12 @@ fn parse_impl_declaration(
     if let Some(pub_range) = pub_range {
         let _ = errors.emit(ParseErrorKind::UnexpectedPubKeyword {}, pub_range);
     }
-    let type_name = parse_helpers::expect_identifier(iter, comments, errors);
-    let left_brace = match &type_name {
+    let type_params = parse_type_parameters(iter, comments, errors);
+    let target = match &type_params {
+        Ok(_) => parse_type(iter, comments, errors),
+        Err(reported) => Err(*reported),
+    };
+    let left_brace = match &target {
         Ok(_) => parse_helpers::expect_token(iter, comments, errors, &LangToken::LeftBrace),
         Err(reported) => Err(*reported),
     };
@@ -528,10 +562,9 @@ fn parse_impl_declaration(
         }
         functions.push(function);
     };
-    let (type_name, type_name_range) = type_name?;
     Ok(ParsedImplDeclaration {
-        type_name: TypeName::new(type_name).or_emit(errors, &type_name_range)?,
-        type_name_range,
+        type_params: type_params?,
+        target: target?,
         functions,
         range: keyword_range.to(right_brace),
     })
@@ -549,6 +582,7 @@ fn parse_function_declaration(
     let name = parse_helpers::expect_identifier(iter, comments, errors);
     let signature: Result<_, ErrorEmitted> = (|| {
         let (name, name_range) = name.as_ref().map_err(|reported| *reported)?;
+        let type_params = parse_type_parameters(iter, comments, errors)?;
         let left_paren =
             parse_helpers::expect_token(iter, comments, errors, &LangToken::LeftParen)?;
         let items = parse_parameters(iter, comments, errors, &left_paren)?;
@@ -562,44 +596,63 @@ fn parse_function_declaration(
         }
         parse_helpers::expect_token(iter, comments, errors, &LangToken::Arrow)?;
         let return_type = parse_type(iter, comments, errors)?;
-        Ok((params, rest_param, receiver, return_type))
+        Ok((type_params, params, rest_param, receiver, return_type))
     })();
-    let left_brace = match &signature {
-        Ok(_) => parse_helpers::expect_token(iter, comments, errors, &LangToken::LeftBrace),
-        Err(reported) => Err(*reported),
-    };
-    // Synchronize at left brace
-    let left_brace = match left_brace {
-        Ok(left_brace) => left_brace,
-        Err(reported) => {
-            parse_helpers::skip_to(iter, reported, |token, iter| {
-                matches!(token, LangToken::LeftBrace | LangToken::RightBrace)
-                    || parse_helpers::at_declaration(iter)
-            });
-            match parse_helpers::next_if_eq(iter, comments, errors, LangToken::LeftBrace) {
-                // Recovery succeeded
-                Some(left_brace) => left_brace,
-                // No body to consume, leave the rest to the caller
-                None => return Err(reported),
+    let has_body = signature.is_err()
+        || !(parse_helpers::at_declaration(iter)
+            || matches!(
+                tokenize_expr::peek(iter),
+                None | Some((LangToken::RightBrace, _))
+            ));
+    let body = match has_body {
+        false => None,
+        true => {
+            let left_brace = match &signature {
+                Ok(_) => parse_helpers::expect_token(iter, comments, errors, &LangToken::LeftBrace),
+                Err(reported) => Err(*reported),
+            };
+            // Synchronize at left brace
+            let left_brace = match left_brace {
+                Ok(left_brace) => left_brace,
+                Err(reported) => {
+                    parse_helpers::skip_to(iter, reported, |token, iter| {
+                        matches!(token, LangToken::LeftBrace | LangToken::RightBrace)
+                            || parse_helpers::at_declaration(iter)
+                    });
+                    match parse_helpers::next_if_eq(iter, comments, errors, LangToken::LeftBrace) {
+                        // Recovery succeeded
+                        Some(left_brace) => left_brace,
+                        // No body to consume, leave the rest to the caller
+                        None => return Err(reported),
+                    }
+                }
+            };
+            // Provide a dedicated error message for empty bodies.
+            if parse_helpers::next_if_eq(iter, comments, errors, LangToken::RightBrace).is_some() {
+                return Err(match &name {
+                    Ok((name, name_range)) => errors.emit(
+                        ParseErrorKind::EmptyFunctionBody { name: name.clone() },
+                        name_range.clone(),
+                    ),
+                    Err(reported) => *reported,
+                });
             }
+            Some(parse_expr::parse_block(
+                iter,
+                comments,
+                errors,
+                &left_brace,
+            )?)
         }
     };
-    // Provide a dedicated error message for empty bodies.
-    if parse_helpers::next_if_eq(iter, comments, errors, LangToken::RightBrace).is_some() {
-        return Err(match &name {
-            Ok((name, name_range)) => errors.emit(
-                ParseErrorKind::EmptyFunctionBody { name: name.clone() },
-                name_range.clone(),
-            ),
-            Err(reported) => *reported,
-        });
-    }
-    let body = parse_expr::parse_block(iter, comments, errors, &left_brace)?;
     let (name, name_range) = name?;
-    let (params, rest_param, receiver, return_type) = signature?;
+    let (type_params, params, rest_param, receiver, return_type) = signature?;
+    let end =
+        (body.as_ref()).map_or_else(|| return_type.range().clone(), |body| body.range.clone());
     Ok(ParsedFunctionDeclaration {
         name: FunctionName::new(name).or_emit(errors, &name_range)?,
         name_range,
+        type_params,
         receiver,
         params,
         rest_param,
@@ -607,7 +660,7 @@ fn parse_function_declaration(
         range: (pub_range.clone())
             .or(modifier.as_ref().map(|(_, range)| range.clone()))
             .unwrap_or_else(|| keyword_range.clone())
-            .to(body.range.clone()),
+            .to(end),
         modifier,
         body,
         pub_range,
@@ -759,6 +812,7 @@ fn parse_parameters(
 mod tests {
     use super::*;
     use crate::document_annotator::DocumentAnnotator;
+    use crate::document_id::DocumentId;
     use crate::hop::parsing::source_generator;
     use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
@@ -766,7 +820,7 @@ mod tests {
 
     fn accept(input: &str, expected: Expect) {
         let mut errors = Vec::new();
-        let document_id = RootContainedFilePath::new("test.hop").unwrap();
+        let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
         let document = Document::new(document_id, input.to_string());
         let module = parse(document, &mut errors);
         if !errors.is_empty() {
@@ -782,7 +836,7 @@ mod tests {
 
     fn reject(input: &str, expected: Expect) {
         let mut errors = Vec::new();
-        let document_id = RootContainedFilePath::new("test.hop").unwrap();
+        let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
         let document = Document::new(document_id, input.to_string());
         let module = parse(document, &mut errors);
         if errors.is_empty() {
@@ -5494,6 +5548,36 @@ mod tests {
     }
 
     #[test]
+    fn rejects_page_member_with_type_parameters() {
+        reject(
+            indoc! {"
+                page Index() {
+                    fn body[T]() -> Html {
+                        <div></div>
+                    }
+                }
+            "},
+            expect![[r#"
+                -- errors --
+                error: Page member 'body' cannot have parameters
+                1 | page Index() {
+                2 |     fn body[T]() -> Html {
+                  |             ^
+                -- ast --
+                page Index() {
+                  fn body[T]() -> Html {
+                    element(
+                      tag: "div",
+                      attrs: [],
+                      children: [],
+                    )
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_page_member_with_a_rest_parameter() {
         reject(
             indoc! {"
@@ -7454,7 +7538,7 @@ mod tests {
         arbtest::arbtest(|u| {
             let source = source_generator::random_source(u)?;
             let mut errors = Vec::new();
-            let document_id = RootContainedFilePath::new("test.hop").unwrap();
+            let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
             let document = Document::new(document_id, source.clone());
             parse(document, &mut errors);
             if !errors.is_empty() {
@@ -7660,6 +7744,119 @@ mod tests {
     }
 
     #[test]
+    fn accepts_impl_with_type_parameters() {
+        accept(
+            indoc! {r#"
+              impl[T] Array[T] {
+                pub fn len(self) -> Int
+              }
+
+              impl[A, B] Tuple[A, B] {
+                pub fn first(self) -> A
+              }
+            "#},
+            expect![[r#"
+                impl[T] Array[T] {
+                  pub fn len(self) -> Int
+                }
+
+                impl[A, B] Tuple[A, B] {
+                  pub fn first(self) -> A
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_functions_with_type_parameters() {
+        accept(
+            indoc! {r#"
+              impl[T] Array[T] {
+                pub fn map[U](self, f: Fn[T, U]) -> Array[U]
+              }
+
+              fn pair[A, B](first: A, second: B) -> Tuple[A, B] {
+                (first, second)
+              }
+            "#},
+            expect![[r#"
+                impl[T] Array[T] {
+                  pub fn map[U](self, f: Fn[T, U]) -> Array[U]
+                }
+
+                fn pair[A, B](first: A, second: B) -> Tuple[A, B] {
+                  (first, second)
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_function_type_parameter_that_is_not_a_type_name() {
+        reject(
+            indoc! {r#"
+              fn first[a](value: Int) -> Int {
+                value
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Type name must start with an uppercase letter
+                1 | fn first[a](value: Int) -> Int {
+                  |          ^
+                -- ast --
+                fn first(value: Int) -> Int {
+                  value
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_impl_type_parameter_that_is_not_a_type_name() {
+        reject(
+            indoc! {r#"
+              impl[t] Array[t] {
+                pub fn len(self) -> Int
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Type name must start with an uppercase letter
+                1 | impl[t] Array[t] {
+                  |      ^
+
+                error: Type name must start with an uppercase letter
+                1 | impl[t] Array[t] {
+                  |               ^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_unclosed_impl_type_parameters() {
+        reject(
+            indoc! {r#"
+              impl[T Array[T] {
+                pub fn len(self) -> Int
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Expected token ',' but got 'Array'
+                1 | impl[T Array[T] {
+                  |        ^^^^^
+
+                error: Expected type name but got '{'
+                1 | impl[T Array[T] {
+                  |                 ^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_pub_on_impl() {
         reject(
             indoc! {r#"
@@ -7834,6 +8031,57 @@ mod tests {
                 fn twice(counter: Counter) -> Counter {
                   counter.inc().add(1)
                 }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_functions_without_a_body() {
+        accept(
+            indoc! {r#"
+              impl Int {
+                pub fn to_string(self) -> String
+                fn twice(self) -> Int {
+                  self * 2
+                }
+                fn half(self) -> Int
+              }
+
+              fn total() -> Int
+
+              render fn show() -> Html
+            "#},
+            expect![[r#"
+                impl Int {
+                  pub fn to_string(self) -> String
+                  fn twice(self) -> Int {
+                    mul(self, 2)
+                  }
+                  fn half(self) -> Int
+                }
+
+                fn total() -> Int
+
+                render fn show() -> Html
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_token_after_a_return_type_that_does_not_open_a_body() {
+        reject(
+            indoc! {r#"
+              fn total() -> Int
+                1 + 2
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Expected token '{' but got '1'
+                1 | fn total() -> Int
+                2 |   1 + 2
+                  |   ^
+                -- ast --
             "#]],
         );
     }

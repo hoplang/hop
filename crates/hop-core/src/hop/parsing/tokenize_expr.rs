@@ -259,13 +259,14 @@ mod tests {
     use crate::diagnostic::Diagnostic;
     use crate::diagnostic_severity::DiagnosticSeverity;
     use crate::{
-        document_annotator::DocumentAnnotator, root_contained_file_path::RootContainedFilePath,
+        document_annotator::DocumentAnnotator, document_id::DocumentId,
+        root_contained_file_path::RootContainedFilePath,
     };
     use expect_test::{Expect, expect};
 
     fn run_tokenizer(input: &str) -> (String, bool) {
         let mut cursor = DocumentCursor::new(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             input.to_string(),
         );
         let mut errors = Vec::new();

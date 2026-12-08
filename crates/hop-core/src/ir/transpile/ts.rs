@@ -1615,12 +1615,6 @@ impl Transpiler for TsTranspiler {
             .append(arena.text("] => [index, element])"))
     }
 
-    fn transpile_string_is_empty<'a>(&mut self, arena: &'a Arena<'a>, string: ValueId) -> Doc<'a> {
-        arena
-            .text(name_ident(string))
-            .append(arena.text(".length === 0"))
-    }
-
     fn transpile_option_is_some<'a>(&mut self, arena: &'a Arena<'a>, option: ValueId) -> Doc<'a> {
         arena
             .text(name_ident(option))
@@ -1650,19 +1644,6 @@ impl Transpiler for TsTranspiler {
     fn transpile_int_to_float<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a> {
         // In JavaScript, all numbers are floats, so no conversion needed
         arena.text(name_ident(value))
-    }
-
-    fn transpile_int_is_multiple_of<'a>(
-        &mut self,
-        arena: &'a Arena<'a>,
-        value: ValueId,
-        divisor: ValueId,
-    ) -> Doc<'a> {
-        let value = name_ident(value);
-        let divisor = name_ident(divisor);
-        arena.text(format!(
-            "{divisor} === 0 ? {value} === 0 : {value} % {divisor} === 0"
-        ))
     }
 
     fn transpile_bool_type<'a>(&mut self, arena: &'a Arena<'a>) -> Doc<'a> {
@@ -1827,7 +1808,7 @@ impl Transpiler for TsTranspiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::Document;
+
     use crate::hop::typing::{ComparableType, NumericType, Ty};
     use crate::ir::flat_program::FlatProgram;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
@@ -1841,12 +1822,9 @@ mod tests {
     use indoc::indoc;
 
     fn check(source: &str, expected: Expect) {
-        let document_id = RootContainedFilePath::new("main.hop").unwrap();
+        let path = RootContainedFilePath::new("main.hop").unwrap();
         let mut session = Session::new();
-        session.update_hop_document(
-            &document_id,
-            Document::new(document_id.clone(), source.to_string()),
-        );
+        session.update_hop_document(&path, source.to_string());
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let (flat, pages) = session.compile_flat(None, None);

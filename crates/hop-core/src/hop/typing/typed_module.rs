@@ -1,7 +1,7 @@
 use std::fmt::{self, Display, Write};
 
 use crate::display::{Indent, join};
-use crate::hop::typing::{Modifier, Type, TypedExpr};
+use crate::hop::typing::{Modifier, Type, TypeHead, TypedExpr};
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
@@ -29,7 +29,7 @@ pub struct TypedParameter {
 #[derive(Debug, Clone)]
 pub struct TypedFunctionDeclaration {
     pub modifier: Modifier,
-    pub owner: Option<TypeName>,
+    pub owner: Option<TypeHead>,
     pub name: FunctionName,
     pub params: Vec<TypedParameter>,
     pub rest_param: Option<VarName>,
@@ -94,7 +94,7 @@ impl Display for TypedFunctionDeclaration {
             self.modifier.prefix(),
             self.owner
                 .as_ref()
-                .map_or(String::new(), |owner| format!("{}::", owner.as_str())),
+                .map_or(String::new(), |owner| format!("{owner}::")),
             self.name.as_str(),
             join(&self.params, ", ")
         )?;

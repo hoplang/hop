@@ -1,0 +1,71 @@
+impl Int {
+  /// Returns `true` if the integer is a multiple of `divisor`.
+  /// Only 0 is a multiple of 0.
+  pub fn is_multiple_of(self, divisor: Int) -> Bool {
+    self % divisor == 0
+  }
+  /// Returns the same value as a float.
+  pub fn to_float(self) -> Float
+  /// Returns the decimal representation of the integer.
+  pub fn to_string(self) -> String
+}
+
+impl Float {
+  /// Truncates toward zero and saturates at the `Int` bounds.
+  /// `NaN` becomes `0`.
+  pub fn to_int(self) -> Int
+}
+
+impl String {
+  /// Returns `true` if the string is empty.
+  pub fn is_empty(self) -> Bool {
+    self == ""
+  }
+}
+
+impl[T] Array[T] {
+  /// Returns the number of elements in the array.
+  pub fn len(self) -> Int
+  /// Returns `true` if the array is empty.
+  pub fn is_empty(self) -> Bool
+  /// Returns the element at `index`, or `None` if `index` is negative or out
+  /// of bounds.
+  pub fn get(self, index: Int) -> Option[T]
+  /// Returns the elements paired with their indices, starting at 0.
+  pub fn enumerate(self) -> Array[Tuple[Int, T]]
+  /// Returns the elements of the array followed by the elements of `other`.
+  pub fn concat(self, other: Array[T]) -> Array[T]
+  /// Returns the elements from index `start` up to but not including index
+  /// `end`. Both indices are clamped to the bounds of the array, and the
+  /// result is empty if `start` is not less than `end`.
+  pub fn slice(
+    self,
+    start: Int,
+    end: Int,
+  ) -> Array[T]
+  /// Returns the elements for which `keep` returns `true`, in order.
+  pub fn filter(self, keep: Fn[T, Bool]) -> Array[T]
+  /// Returns what `f` returns for each element, in order.
+  pub fn map[U](self, f: Fn[T, U]) -> Array[U]
+  /// Returns `true` if `predicate` returns `true` for every element. Returns
+  /// `true` for an empty array.
+  pub fn all(self, predicate: Fn[T, Bool]) -> Bool
+  /// Returns `true` if `predicate` returns `true` for at least one element.
+  /// Returns `false` for an empty array.
+  pub fn any(self, predicate: Fn[T, Bool]) -> Bool
+  /// Returns `Some` of the first element for which `predicate` returns
+  /// `true`, or `None` if there is no such element.
+  pub fn find(self, predicate: Fn[T, Bool]) -> Option[T]
+}
+
+impl[T] Option[T] {
+  /// Returns `true` if the option contains a value.
+  pub fn is_some(self) -> Bool
+  /// Returns `true` if the option is `None`.
+  pub fn is_none(self) -> Bool
+  /// Returns the contained value, or `fallback` if the option is `None`.
+  pub fn unwrap_or(self, fallback: T) -> T
+  /// Returns `Some` of what `f` returns for the contained value, or `None` if
+  /// the option is `None`.
+  pub fn map[U](self, f: Fn[T, U]) -> Option[U]
+}

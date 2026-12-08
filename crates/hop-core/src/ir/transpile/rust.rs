@@ -1868,12 +1868,6 @@ impl Transpiler for RustTranspiler {
             ))
     }
 
-    fn transpile_string_is_empty<'a>(&mut self, arena: &'a Arena<'a>, string: ValueId) -> Doc<'a> {
-        arena
-            .text(name_ident(string))
-            .append(arena.text(".is_empty()"))
-    }
-
     fn transpile_option_is_some<'a>(&mut self, arena: &'a Arena<'a>, option: ValueId) -> Doc<'a> {
         arena
             .text(name_ident(option))
@@ -1900,25 +1894,12 @@ impl Transpiler for RustTranspiler {
     fn transpile_int_to_float<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a> {
         arena.text(name_ident(value)).append(arena.text(" as f64"))
     }
-
-    fn transpile_int_is_multiple_of<'a>(
-        &mut self,
-        arena: &'a Arena<'a>,
-        value: ValueId,
-        divisor: ValueId,
-    ) -> Doc<'a> {
-        arena.text(format!(
-            "{}.unsigned_abs().is_multiple_of({}.unsigned_abs())",
-            name_ident(value),
-            name_ident(divisor)
-        ))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::Document;
+
     use crate::hop::typing::{ComparableType, NumericType, Ty};
     use crate::ir::flat_program::FlatProgram;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
@@ -2468,12 +2449,9 @@ mod tests {
     }
 
     fn check(source: &str, expected: Expect) {
-        let document_id = RootContainedFilePath::new("main.hop").unwrap();
+        let path = RootContainedFilePath::new("main.hop").unwrap();
         let mut session = Session::new();
-        session.update_hop_document(
-            &document_id,
-            Document::new(document_id.clone(), source.to_string()),
-        );
+        session.update_hop_document(&path, source.to_string());
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let (flat, pages) = session.compile_flat(None, None);

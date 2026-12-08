@@ -119,13 +119,14 @@ fn reference(chars: &[DocumentRange], ampersand: usize) -> Reference {
 mod tests {
     use super::*;
     use crate::document::DocumentCursor;
+    use crate::document_id::DocumentId;
     use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use html5ever::tendril::TendrilSink;
 
     fn decode(text: &str) -> (String, Vec<String>) {
         let cursor = DocumentCursor::new(
-            RootContainedFilePath::new("test.hop").unwrap(),
+            DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap()),
             text.to_string(),
         );
         let Some(range) = cursor.collect::<Option<DocumentRange>>() else {

@@ -1,5 +1,6 @@
 use super::Session;
-use crate::document::{Document, DocumentPosition};
+use crate::document::DocumentPosition;
+use crate::document_id::DocumentId;
 use crate::extract_position::extract_position;
 use crate::root_contained_file_path::RootContainedFilePath;
 use txtar::{Archive, Builder, File};
@@ -12,7 +13,7 @@ pub(super) fn extract_markers_from_archive(archive: &Archive) -> (Archive, Vec<D
     let mut builder = Builder::new();
 
     for file in archive.iter() {
-        let document_id = RootContainedFilePath::new(&file.name).unwrap();
+        let document_id = DocumentId::Project(RootContainedFilePath::new(&file.name).unwrap());
         if let Some((document, position)) = extract_position(document_id, &file.content) {
             markers.push(position);
             builder.file(File::new(file.name.clone(), document.as_str().to_string()));
@@ -27,9 +28,8 @@ pub(super) fn extract_markers_from_archive(archive: &Archive) -> (Archive, Vec<D
 pub(super) fn session_from_archive(archive: &Archive) -> Session {
     let mut session = Session::new();
     for file in archive.iter() {
-        let document_id = RootContainedFilePath::new(&file.name).unwrap();
-        let document = Document::new(document_id.clone(), file.content.clone());
-        session.update_hop_document(&document_id, document);
+        let path = RootContainedFilePath::new(&file.name).unwrap();
+        session.update_hop_document(&path, file.content.clone());
     }
     session
 }

@@ -694,23 +694,6 @@ impl<'a> Evaluator<'a> {
                         }
                         _ => None,
                     },
-                    IrDataOp::IntIsMultipleOf(value, divisor) => {
-                        match (self.values.get(value), self.values.get(divisor)) {
-                            (
-                                Some(IrDataOp::IntLiteral(value)),
-                                Some(IrDataOp::IntLiteral(divisor)),
-                            ) => Some(IrDataOp::BoolLiteral(
-                                value.unsigned_abs().is_multiple_of(divisor.unsigned_abs()),
-                            )),
-                            _ => None,
-                        }
-                    }
-                    IrDataOp::StringIsEmpty(operand) => match self.values.get(operand) {
-                        Some(IrDataOp::StringLiteral(value)) => {
-                            Some(IrDataOp::BoolLiteral(value.as_str().is_empty()))
-                        }
-                        _ => None,
-                    },
                     IrDataOp::ArrayIsEmpty(operand) => match self.values.get(operand) {
                         Some(IrDataOp::Array(elements)) => {
                             Some(IrDataOp::BoolLiteral(elements.is_empty()))
@@ -786,7 +769,7 @@ impl<'a> Evaluator<'a> {
 mod tests {
 
     use super::*;
-    use crate::document::Document;
+
     use crate::hop::typing::{NumericType, Ty};
     use crate::ir::flat_program::FlatProgram;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
@@ -861,12 +844,9 @@ mod tests {
 
     /// Like `check`, on the Flat IR the source compiles to.
     fn check_source(source: &str, expected: Expect) {
-        let document_id = RootContainedFilePath::new("main.hop").unwrap();
+        let path = RootContainedFilePath::new("main.hop").unwrap();
         let mut session = Session::new();
-        session.update_hop_document(
-            &document_id,
-            Document::new(document_id.clone(), source.to_string()),
-        );
+        session.update_hop_document(&path, source.to_string());
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let (flat, _) = session.compile_flat(None, None);

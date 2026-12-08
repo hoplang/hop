@@ -7,7 +7,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use hop_core::{Document, ProjectRoot, ProjectRootError, RootContainedFilePath};
+use hop_core::{Document, DocumentId, ProjectRoot, ProjectRootError, RootContainedFilePath};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
@@ -117,11 +117,9 @@ impl Project {
     pub fn load_document(
         &self,
         document_id: &RootContainedFilePath,
-    ) -> Result<Document, ProjectError> {
+    ) -> Result<String, ProjectError> {
         let path = self.root.resolve(document_id);
-        let content =
-            fs::read_to_string(&path).map_err(|source| ProjectError::Io { path, source })?;
-        Ok(Document::new(document_id.clone(), content))
+        fs::read_to_string(&path).map_err(|source| ProjectError::Io { path, source })
     }
 
     pub fn documents(&self) -> Result<Vec<RootContainedFilePath>, ProjectError> {
@@ -165,7 +163,9 @@ impl Project {
 
     /// Read the hop.toml configuration file of this project root.
     pub fn load_config(&self) -> Result<Document, ProjectError> {
-        self.load_document(&self.root.config())
+        let config = self.root.config();
+        let text = self.load_document(&config)?;
+        Ok(Document::new(DocumentId::Project(config), text))
     }
 }
 
@@ -329,11 +329,7 @@ mod tests {
         let document_id = document_id(&project, "src/components/button.hop");
         let document = project.load_document(&document_id).unwrap();
 
-        assert!(
-            document
-                .as_str()
-                .contains("<button-comp>Click me!</button-comp>")
-        );
+        assert!(document.contains("<button-comp>Click me!</button-comp>"));
     }
 
     #[test]

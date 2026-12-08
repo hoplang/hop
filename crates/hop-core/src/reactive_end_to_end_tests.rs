@@ -1,4 +1,3 @@
-use crate::document::Document;
 use crate::ir::browser::worker::Worker;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_to_js::emit;
@@ -18,12 +17,9 @@ enum Event {
 }
 
 fn check(source: &str, events: &[Event], expected: Expect) {
-    let document_id = RootContainedFilePath::new("main.hop").unwrap();
+    let path = RootContainedFilePath::new("main.hop").unwrap();
     let mut session = Session::new();
-    session.update_hop_document(
-        &document_id,
-        Document::new(document_id.clone(), source.to_string()),
-    );
+    session.update_hop_document(&path, source.to_string());
     let diagnostics = session.diagnostics();
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     let (program, pages) = session.compile_flat(None, None);

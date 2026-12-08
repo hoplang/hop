@@ -2,7 +2,7 @@ use crate::diagnostic::Diagnostic;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::{CheapString, DocumentRange};
 use crate::hop::typing::variable_scope::{Position, RepeatedBody};
-use crate::hop::typing::{DataType, Type, TypedPattern};
+use crate::hop::typing::{DataType, Type, TypeHead, TypedPattern};
 use crate::html::HtmlElementKind;
 use crate::root_relative_path::RootRelativePathError;
 use crate::symbols::attribute_name::AttributeName;
@@ -300,13 +300,6 @@ pub enum TypeErrorKind {
     #[error("Method '{method}' is not available on type {typ}")]
     MethodNotAvailable { method: FieldName, typ: Type },
 
-    #[error("Method '{method}' expects {expected} argument(s), got {found}")]
-    MethodArgumentCountMismatch {
-        method: FieldName,
-        expected: usize,
-        found: usize,
-    },
-
     #[error("Invalid escape sequence '\\{ch}'")]
     InvalidEscapeSequence { ch: char },
 
@@ -340,32 +333,32 @@ pub enum TypeErrorKind {
     #[error("Function {name} is not defined")]
     UndefinedFunction { name: FunctionName },
 
-    #[error("{type_name} is declared in another module and cannot have an impl here")]
-    ImplOfForeignType { type_name: TypeName },
+    #[error("Function {name} is missing its {{ ... }} block")]
+    FunctionWithoutBody { name: FunctionName },
 
-    #[error("{type_name} has no associated function {name}")]
-    UndefinedAssociatedFunction {
-        type_name: TypeName,
-        name: FunctionName,
-    },
+    #[error("{typ} is declared in another module and cannot have an impl here")]
+    ImplOfForeignType { typ: DataType },
 
-    #[error("{type_name}::{name} is not public")]
-    AssociatedFunctionNotPublic {
-        type_name: TypeName,
-        name: FunctionName,
-    },
+    #[error("{typ} cannot have an impl")]
+    ImplOfUnnamedType { typ: DataType },
 
-    #[error("{type_name}::{name} is not a method: call it as {type_name}::{name}(...)")]
-    NotAMethod {
-        type_name: TypeName,
-        name: FunctionName,
-    },
+    #[error("An impl cannot declare type parameters")]
+    ImplWithTypeParameters,
 
-    #[error("{type_name}::{name} is a method: call it on a {type_name} as value.{name}(...)")]
-    MethodCalledAsAssociatedFunction {
-        type_name: TypeName,
-        name: FunctionName,
-    },
+    #[error("A function cannot declare type parameters")]
+    FunctionWithTypeParameters,
+
+    #[error("{owner} has no associated function {name}")]
+    UndefinedAssociatedFunction { owner: TypeHead, name: FunctionName },
+
+    #[error("{owner}::{name} is not public")]
+    AssociatedFunctionNotPublic { owner: TypeHead, name: FunctionName },
+
+    #[error("{owner}::{name} is not a method: call it as {owner}::{name}(...)")]
+    NotAMethod { owner: TypeHead, name: FunctionName },
+
+    #[error("{owner}::{name} is a method: call it on a {owner} as value.{name}(...)")]
+    MethodCalledAsAssociatedFunction { owner: TypeHead, name: FunctionName },
 
     #[error("Variable {name} is not a function")]
     NotAFunction { name: FunctionName },
@@ -378,9 +371,6 @@ pub enum TypeErrorKind {
 
     #[error("Expected a lambda with {expected} parameter(s), found {found}")]
     LambdaParameterCountMismatch { expected: usize, found: usize },
-
-    #[error("Expected Fn[{parameter}, T] got {found}")]
-    ExpectedFunctionOf { parameter: Type, found: Type },
 
     #[error("Function {name} cannot be used as a value")]
     FunctionUsedAsValue { name: VarName },
@@ -531,8 +521,6 @@ pub enum TypeMismatchContext {
     FunctionBody,
     /// An argument of a macro.
     MacroArgument,
-    /// An argument of a method call.
-    MethodArgument,
     /// An argument of a function call.
     FunctionArgument,
     /// The handler of a click.

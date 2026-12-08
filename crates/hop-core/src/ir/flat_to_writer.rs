@@ -1435,7 +1435,7 @@ impl<'a> Lowerer<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::Document;
+
     use crate::hop::typing::{ComparableType, NumericType, Ty};
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_program_generator::random_program;
@@ -1450,12 +1450,9 @@ mod tests {
     /// Prints the optimized program as Flat and as the Writer IR that Flat
     /// lowers to.
     fn check(source: &str, shell: Option<&DocumentShell>, expected: Expect) {
-        let document_id = RootContainedFilePath::new("main.hop").unwrap();
+        let path = RootContainedFilePath::new("main.hop").unwrap();
         let mut session = Session::new();
-        session.update_hop_document(
-            &document_id,
-            Document::new(document_id.clone(), source.to_string()),
-        );
+        session.update_hop_document(&path, source.to_string());
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let (flat, pages) = session.compile_flat(None, None);

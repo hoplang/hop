@@ -2,9 +2,9 @@ use std::fmt::{self, Display, Write};
 
 use crate::display::{Indent, join, write_lines, write_tuple};
 use crate::document::{CheapString, DocumentRange};
+use crate::document_id::DocumentId;
 use crate::hop::typing::typed_pattern::TypedPattern;
 use crate::html::HtmlElementKind;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::root_relative_file_path::RootRelativeFilePath;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
@@ -13,7 +13,7 @@ use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 use indexmap::IndexMap;
 
-use super::r#type::{ComparableType, DataType, NumericType, Type};
+use super::r#type::{ComparableType, DataType, NumericType, Type, TypeHead};
 
 #[derive(Debug, Clone)]
 pub enum TypedExpr {
@@ -307,11 +307,6 @@ pub enum TypedExpr {
         right: Box<Self>,
     },
 
-    /// String is empty expression, e.g. name.is_empty()
-    StringIsEmpty {
-        string: Box<Self>,
-    },
-
     /// Option is_some expression, e.g. maybe_value.is_some()
     OptionIsSome {
         option: Box<Self>,
@@ -348,12 +343,6 @@ pub enum TypedExpr {
     /// Int to float conversion, e.g. count.to_float()
     IntToFloat {
         value: Box<Self>,
-    },
-
-    /// Int divisibility test, e.g. count.is_multiple_of(3)
-    IntIsMultipleOf {
-        value: Box<Self>,
-        divisor: Box<Self>,
     },
 
     /// Concatenation of Html
@@ -430,10 +419,10 @@ pub enum TypedExpr {
 
     /// A call expression, e.g. foo(1, 2)
     Call {
-        owner: Option<TypeName>,
+        owner: Option<TypeHead>,
         function_name: FunctionName,
         /// The module that declares the callee.
-        module: RootContainedFilePath,
+        module: DocumentId,
         args: Vec<(VarName, Self)>,
         /// The callee's rest parameter and the attributes it receives.
         rest: Option<(VarName, Box<TypedAttrs>)>,
@@ -555,10 +544,8 @@ impl TypedExpr {
             | TypedExpr::ArrayIsEmpty { .. }
             | TypedExpr::ArrayAll { .. }
             | TypedExpr::ArrayAny { .. }
-            | TypedExpr::StringIsEmpty { .. }
             | TypedExpr::OptionIsSome { .. }
-            | TypedExpr::OptionIsNone { .. }
-            | TypedExpr::IntIsMultipleOf { .. } => Type::BOOL,
+            | TypedExpr::OptionIsNone { .. } => Type::BOOL,
 
             TypedExpr::ArrayLength { .. } | TypedExpr::FloatToInt { .. } => Type::INT,
 
@@ -711,7 +698,6 @@ impl Display for TypedExpr {
             TypedExpr::RangeInclusive { start, end } => {
                 write!(f, "range_inclusive({start}, {end})")
             }
-            TypedExpr::StringIsEmpty { string } => write!(f, "{string}.is_empty()"),
             TypedExpr::OptionIsSome { option } => write!(f, "{option}.is_some()"),
             TypedExpr::OptionIsNone { option } => write!(f, "{option}.is_none()"),
             TypedExpr::OptionUnwrapOr {
@@ -721,9 +707,6 @@ impl Display for TypedExpr {
             TypedExpr::IntToString { value } => write!(f, "{value}.to_string()"),
             TypedExpr::FloatToInt { value } => write!(f, "{value}.to_int()"),
             TypedExpr::IntToFloat { value } => write!(f, "{value}.to_float()"),
-            TypedExpr::IntIsMultipleOf { value, divisor } => {
-                write!(f, "{value}.is_multiple_of({divisor})")
-            }
             TypedExpr::HtmlConcat { parts } => write_lines(f, "concat(", parts, ")"),
             TypedExpr::HtmlText { value } => write!(f, "text({:?})", value.as_str()),
             TypedExpr::HtmlEscape { expr } => write!(f, "escape({expr})"),
@@ -796,7 +779,7 @@ impl Display for TypedExpr {
                 ..
             } => {
                 if let Some(owner) = owner {
-                    write!(f, "{}::", owner.as_str())?;
+                    write!(f, "{owner}::")?;
                 }
                 write!(f, "{}(", function_name.as_str())?;
                 let mut sep = "";

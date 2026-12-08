@@ -2,11 +2,12 @@ use std::collections::HashMap;
 use std::fmt::{self, Display};
 
 use super::match_types::{MatchTypes, TypeShape};
-use super::r#type::DataType;
+use super::prelude::Primitive;
+use super::r#type::{DataType, TypeHead};
 use super::type_env::FunctionSignature;
 use crate::display::{write_lines, write_variant};
 use crate::document::DocumentRange;
-use crate::root_contained_file_path::RootContainedFilePath;
+use crate::document_id::DocumentId;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
@@ -40,6 +41,7 @@ pub enum ResolvedType<'a> {
     Float,
     Array,
     Function,
+    Param,
     Option(&'a DataType),
     Tuple(&'a [DataType]),
     Record {
@@ -58,54 +60,50 @@ pub struct AssociatedFunction {
     pub definition_range: DocumentRange,
     pub is_pub: bool,
     pub is_method: bool,
+    pub primitive: Option<Primitive>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct TypeRegistry {
-    defs: HashMap<RootContainedFilePath, HashMap<TypeName, TypeDef>>,
-    associated: HashMap<
-        RootContainedFilePath,
-        HashMap<TypeName, HashMap<FunctionName, AssociatedFunction>>,
-    >,
+    defs: HashMap<DocumentId, HashMap<TypeName, TypeDef>>,
+    associated: HashMap<TypeHead, HashMap<FunctionName, AssociatedFunction>>,
 }
 
 impl TypeRegistry {
-    pub fn remove_module(&mut self, module: &RootContainedFilePath) {
+    pub fn remove_module(&mut self, module: &DocumentId) {
         self.defs.remove(module);
-        self.associated.remove(module);
+        for functions in self.associated.values_mut() {
+            functions.retain(|_, function| function.definition_range.document_id() != module);
+        }
     }
 
-    pub fn insert(&mut self, module: RootContainedFilePath, name: TypeName, def: TypeDef) {
+    pub fn insert(&mut self, module: DocumentId, name: TypeName, def: TypeDef) {
         self.defs.entry(module).or_default().insert(name, def);
     }
 
     pub fn insert_associated_function(
         &mut self,
-        module: RootContainedFilePath,
-        type_name: TypeName,
+        owner: TypeHead,
         name: FunctionName,
         function: AssociatedFunction,
     ) {
         self.associated
-            .entry(module)
-            .or_default()
-            .entry(type_name)
+            .entry(owner)
             .or_default()
             .insert(name, function);
     }
 
     pub fn associated_function(
         &self,
-        module: &RootContainedFilePath,
-        type_name: &TypeName,
+        owner: &TypeHead,
         name: &FunctionName,
     ) -> Option<&AssociatedFunction> {
-        self.associated.get(module)?.get(type_name)?.get(name)
+        self.associated.get(owner)?.get(name)
     }
 
     /// Every definition, sorted by module and then by name so that callers
     /// iterating the unordered maps get a deterministic order.
-    pub fn iter(&self) -> impl Iterator<Item = (&RootContainedFilePath, &TypeName, &TypeDef)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&DocumentId, &TypeName, &TypeDef)> {
         let mut defs: Vec<_> = self
             .defs
             .iter()
@@ -155,6 +153,7 @@ impl TypeRegistry {
                 TypeDef::Enum { variants } => Some(ResolvedType::Enum { name, variants }),
             },
             DataType::Function(_) => Some(ResolvedType::Function),
+            DataType::Param(_) => Some(ResolvedType::Param),
         }
     }
 
@@ -162,7 +161,7 @@ impl TypeRegistry {
         fn is_data<'a>(
             registry: &'a TypeRegistry,
             typ: &'a DataType,
-            visiting: &mut Vec<(&'a RootContainedFilePath, &'a TypeName)>,
+            visiting: &mut Vec<(&'a DocumentId, &'a TypeName)>,
         ) -> bool {
             match typ {
                 DataType::String | DataType::Bool | DataType::Int | DataType::Float => true,
@@ -189,7 +188,7 @@ impl TypeRegistry {
                     visiting.pop();
                     data
                 }
-                DataType::Function(_) => false,
+                DataType::Function(_) | DataType::Param(_) => false,
             }
         }
         is_data(self, typ, &mut Vec::new())
@@ -203,11 +202,11 @@ impl TypeRegistry {
             registry: &'a TypeRegistry,
             typ: &'a DataType,
             field: Option<(&'a TypeName, &'a FieldName)>,
-            visiting: &mut Vec<(&'a RootContainedFilePath, &'a TypeName)>,
+            visiting: &mut Vec<(&'a DocumentId, &'a TypeName)>,
         ) -> Option<(Option<(&'a TypeName, &'a FieldName)>, &'a DataType)> {
             match typ {
                 DataType::String | DataType::Bool | DataType::Int => None,
-                DataType::Float | DataType::Function(_) => Some((field, typ)),
+                DataType::Float | DataType::Function(_) | DataType::Param(_) => Some((field, typ)),
                 DataType::Array(element) | DataType::Option(element) => {
                     find(registry, element, field, visiting)
                 }
@@ -278,7 +277,8 @@ impl MatchTypes for TypeRegistry {
             | ResolvedType::Int
             | ResolvedType::Float
             | ResolvedType::Array
-            | ResolvedType::Function => TypeShape::Unmatchable,
+            | ResolvedType::Function
+            | ResolvedType::Param => TypeShape::Unmatchable,
         }
     }
 }

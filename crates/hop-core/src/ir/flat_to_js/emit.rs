@@ -960,13 +960,11 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
             r(c)
         ),
         IrDataOp::ArrayEnumerate(a) => format!("{}.map((x, i) => [i, x])", r(a)),
-        IrDataOp::StringIsEmpty(a) => format!("({} === \"\")", r(a)),
         IrDataOp::OptionIsSome(a) => format!("({}._tag === \"Some\")", r(a)),
         IrDataOp::OptionIsNone(a) => format!("({}._tag === \"None\")", r(a)),
         IrDataOp::IntToString(a) => format!("String({})", r(a)),
         IrDataOp::FloatToInt(a) => format!("$.floatToInt({})", r(a)),
         IrDataOp::IntToFloat(a) => r(a),
-        IrDataOp::IntIsMultipleOf(a, b) => format!("$.isMultipleOf({}, {})", r(a), r(b)),
         IrDataOp::FieldAccess(a, field) => format!("{}[{}]", r(a), js_string(field.as_str())),
         IrDataOp::TupleIndex(a, index) => format!("{}[{index}]", r(a)),
     }
@@ -993,7 +991,7 @@ pub(super) fn js_string(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::document::CheapString;
-    use crate::document::Document;
+
     use crate::hop::typing::{ComparableType, NumericType, Ty};
     use crate::ir::browser::worker::Worker;
     use crate::ir::flat_html_element::FlatAttribute;
@@ -2889,12 +2887,9 @@ mod tests {
     }
 
     fn check_costs(source: &str, clicks: &[(&str, &str, usize)], expected: Expect) {
-        let document_id = RootContainedFilePath::new("main.hop").unwrap();
+        let path = RootContainedFilePath::new("main.hop").unwrap();
         let mut session = Session::new();
-        session.update_hop_document(
-            &document_id,
-            Document::new(document_id.clone(), source.to_string()),
-        );
+        session.update_hop_document(&path, source.to_string());
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();

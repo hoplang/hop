@@ -52,8 +52,6 @@ pub enum IrDataOp {
     ArraySlice(ValueId, ValueId, ValueId),
     /// `Array[T] -> Array[Tuple[Int, T]]`.
     ArrayEnumerate(ValueId),
-    /// `String -> Bool`.
-    StringIsEmpty(ValueId),
     /// `Option[T] -> Bool`.
     OptionIsSome(ValueId),
     /// `Option[T] -> Bool`.
@@ -65,10 +63,6 @@ pub enum IrDataOp {
     FloatToInt(ValueId),
     /// `Int -> Float`.
     IntToFloat(ValueId),
-    /// Whether the first is a multiple of the second. Only 0 is a multiple
-    /// of 0, and every Int is a multiple of -1, including `i32::MIN`.
-    /// `(Int, Int) -> Bool`.
-    IntIsMultipleOf(ValueId, ValueId),
     FieldAccess(ValueId, FieldName),
     TupleIndex(ValueId, usize),
 }
@@ -90,7 +84,6 @@ impl IrDataOp {
             | IrDataOp::ArrayLength(name)
             | IrDataOp::ArrayIsEmpty(name)
             | IrDataOp::ArrayEnumerate(name)
-            | IrDataOp::StringIsEmpty(name)
             | IrDataOp::OptionIsSome(name)
             | IrDataOp::OptionIsNone(name)
             | IrDataOp::IntToString(name)
@@ -120,8 +113,7 @@ impl IrDataOp {
             | IrDataOp::ArrayFromRange(left, right)
             | IrDataOp::ArrayFromRangeInclusive(left, right)
             | IrDataOp::ArrayGet(left, right)
-            | IrDataOp::ArrayConcat(left, right)
-            | IrDataOp::IntIsMultipleOf(left, right) => {
+            | IrDataOp::ArrayConcat(left, right) => {
                 f(*left);
                 f(*right);
             }
@@ -150,7 +142,6 @@ impl IrDataOp {
             | IrDataOp::ArrayLength(name)
             | IrDataOp::ArrayIsEmpty(name)
             | IrDataOp::ArrayEnumerate(name)
-            | IrDataOp::StringIsEmpty(name)
             | IrDataOp::OptionIsSome(name)
             | IrDataOp::OptionIsNone(name)
             | IrDataOp::IntToString(name)
@@ -180,8 +171,7 @@ impl IrDataOp {
             | IrDataOp::ArrayFromRange(left, right)
             | IrDataOp::ArrayFromRangeInclusive(left, right)
             | IrDataOp::ArrayGet(left, right)
-            | IrDataOp::ArrayConcat(left, right)
-            | IrDataOp::IntIsMultipleOf(left, right) => {
+            | IrDataOp::ArrayConcat(left, right) => {
                 f(left);
                 f(right);
             }
@@ -277,15 +267,11 @@ mod test_support {
                     write!(f, "array_slice({array}, {start}, {end})")
                 }
                 IrDataOp::ArrayEnumerate(operand) => write!(f, "array_enumerate({operand})"),
-                IrDataOp::StringIsEmpty(operand) => write!(f, "string_is_empty({operand})"),
                 IrDataOp::OptionIsSome(operand) => write!(f, "option_is_some({operand})"),
                 IrDataOp::OptionIsNone(operand) => write!(f, "option_is_none({operand})"),
                 IrDataOp::IntToString(operand) => write!(f, "int_to_string({operand})"),
                 IrDataOp::FloatToInt(operand) => write!(f, "float_to_int({operand})"),
                 IrDataOp::IntToFloat(operand) => write!(f, "int_to_float({operand})"),
-                IrDataOp::IntIsMultipleOf(value, divisor) => {
-                    write!(f, "int_is_multiple_of({value}, {divisor})")
-                }
             }
         }
     }

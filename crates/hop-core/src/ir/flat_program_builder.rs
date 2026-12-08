@@ -481,13 +481,6 @@ impl<'a> FlatBlockBuilder<'a> {
         self.push(FlatType::FLOAT, FlatOp::Data(IrDataOp::IntToFloat(value)))
     }
 
-    pub fn int_is_multiple_of(&self, value: ValueId, divisor: ValueId) -> ValueId {
-        self.push(
-            FlatType::BOOL,
-            FlatOp::Data(IrDataOp::IntIsMultipleOf(value, divisor)),
-        )
-    }
-
     pub fn record<'f>(
         &self,
         typ: FlatType,
@@ -734,13 +727,6 @@ impl<'a> FlatBlockBuilder<'a> {
                 *element,
             ])))),
             FlatOp::Data(IrDataOp::ArrayEnumerate(array)),
-        )
-    }
-
-    pub fn string_is_empty(&self, operand: ValueId) -> ValueId {
-        self.push(
-            FlatType::BOOL,
-            FlatOp::Data(IrDataOp::StringIsEmpty(operand)),
         )
     }
 

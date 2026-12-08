@@ -763,18 +763,11 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
                 .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
             ))
         }
-        IrDataOp::StringIsEmpty(operand) => Value::Bool(env[operand].as_string().is_empty()),
         IrDataOp::OptionIsSome(operand) => Value::Bool(env[operand].as_option().is_some()),
         IrDataOp::OptionIsNone(operand) => Value::Bool(env[operand].as_option().is_none()),
         IrDataOp::IntToString(operand) => Value::String(env[operand].as_int().to_string().into()),
         IrDataOp::FloatToInt(operand) => Value::Int(env[operand].as_float() as i32),
         IrDataOp::IntToFloat(operand) => Value::Float(env[operand].as_int() as f64),
-        IrDataOp::IntIsMultipleOf(value, divisor) => Value::Bool(
-            env[value]
-                .as_int()
-                .unsigned_abs()
-                .is_multiple_of(env[divisor].as_int().unsigned_abs()),
-        ),
     })
 }
 
@@ -949,8 +942,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2081870 allocations
-            program evaluation: 16726 allocations
+            program generation: 2625992 allocations
+            program evaluation: 20420 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

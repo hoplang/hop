@@ -3,6 +3,7 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use crate::document::CheapString;
+use crate::document_id::DocumentId;
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::reserved::is_reserved_name;
 
@@ -41,14 +42,14 @@ impl ModuleName {
         Ok(ModuleName(Arc::from(segments)))
     }
 
-    pub fn to_file_path(&self) -> RootContainedFilePath {
+    pub fn document_id(&self) -> DocumentId {
         let path = self
             .0
             .iter()
             .map(|segment| segment.as_str())
             .collect::<Vec<_>>()
             .join("/");
-        RootContainedFilePath::new(&format!("{path}.hop")).unwrap()
+        DocumentId::Project(RootContainedFilePath::new(&format!("{path}.hop")).unwrap())
     }
 }
 

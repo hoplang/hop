@@ -2,7 +2,7 @@ use crate::project::Project;
 use anyhow::Result;
 use hop_core::{
     AssetPathRewriter, AssetReference, Config, Diagnostic, DiagnosticSeverity, DocumentAnnotator,
-    RootRelativeFilePath, Session,
+    DocumentId, RootRelativeFilePath, Session,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -118,7 +118,10 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
     // TODO: Make compile_css_document bundle CSS
     if let Some(css_input) = config.css_input_path() {
         let compiled_css = session
-            .compile_css_document(css_input, asset_path_rewriter.clone())
+            .compile_css_document(
+                &DocumentId::Project(css_input.clone()),
+                asset_path_rewriter.clone(),
+            )
             .ok_or_else(|| {
                 anyhow::anyhow!(
                     "CSS document {:?} not found",

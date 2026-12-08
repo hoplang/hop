@@ -1,6 +1,6 @@
 use crate::project::Project;
 use anyhow::Result;
-use hop_core::{DiagnosticSeverity, DocumentAnnotator, Session, TestResult};
+use hop_core::{DiagnosticSeverity, DocumentAnnotator, DocumentId, Session, TestResult};
 
 /// Run the tests of the project: those of `file` if it is given, and of
 /// those the tests called `name` if it is given.
@@ -34,7 +34,7 @@ pub fn execute(
         anyhow::bail!("Compilation failed:\n{}", annotator.render());
     }
 
-    Ok(session.run_tests(module.as_ref(), name)?)
+    Ok(session.run_tests(module.map(DocumentId::Project).as_ref(), name)?)
 }
 
 /// A line for each test, with the assertions of a failed test that do not

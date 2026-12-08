@@ -1,6 +1,6 @@
 use crate::document::DocumentRange;
+use crate::document_id::DocumentId;
 use crate::ir::function_id::FunctionId;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::function_name::FunctionName;
 
 /// The tests of a program, and the assertions of the source by the id an
@@ -14,7 +14,7 @@ pub struct IrTests {
 /// A test: a function without parameters that tests.
 #[derive(Debug, Clone)]
 pub struct IrTest {
-    pub module: RootContainedFilePath,
+    pub module: DocumentId,
     pub name: FunctionName,
     pub function: FunctionId,
 }

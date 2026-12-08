@@ -1,8 +1,9 @@
 use core::fmt;
+use std::collections::HashMap;
 
 use crate::display::join;
+use crate::document_id::DocumentId;
 use crate::hop::parsing::ParsedModifier;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::type_name::TypeName;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,11 +60,34 @@ pub enum DataType {
     Array(Box<DataType>),
     Option(Box<DataType>),
     Tuple(Vec<DataType>),
-    Named {
-        module: RootContainedFilePath,
-        name: TypeName,
-    },
+    Named { module: DocumentId, name: TypeName },
     Function(FunctionType),
+    Param(TypeName),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum TypeHead {
+    Int,
+    Float,
+    String,
+    Bool,
+    Array,
+    Option,
+    Named { module: DocumentId, name: TypeName },
+}
+
+impl fmt::Display for TypeHead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TypeHead::Int => f.write_str("Int"),
+            TypeHead::Float => f.write_str("Float"),
+            TypeHead::String => f.write_str("String"),
+            TypeHead::Bool => f.write_str("Bool"),
+            TypeHead::Array => f.write_str("Array"),
+            TypeHead::Option => f.write_str("Option"),
+            TypeHead::Named { name, .. } => f.write_str(name.as_str()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,9 +151,25 @@ impl Type {
                 | DataType::Int
                 | DataType::Float
                 | DataType::Array(_)
-                | DataType::Function(_),
+                | DataType::Function(_)
+                | DataType::Param(_),
             )
             | Type::Html(_) => false,
+        }
+    }
+
+    pub fn bind(&self, actual: &Type, bindings: &mut HashMap<TypeName, DataType>) -> bool {
+        match (self, actual) {
+            (Type::Data(declared), Type::Data(actual)) => declared.bind(actual, bindings),
+            (Type::Html(_), Type::Html(_)) => true,
+            (Type::Data(_), Type::Html(_)) | (Type::Html(_), Type::Data(_)) => false,
+        }
+    }
+
+    pub fn substitute(&self, bindings: &HashMap<TypeName, DataType>) -> Option<Type> {
+        match self {
+            Type::Data(data) => Some(Type::Data(data.substitute(bindings)?)),
+            Type::Html(html) => Some(Type::Html(html.clone())),
         }
     }
 }
@@ -145,7 +185,8 @@ impl DataType {
             | DataType::Option(_)
             | DataType::Tuple(_)
             | DataType::Named { .. }
-            | DataType::Function(_) => None,
+            | DataType::Function(_)
+            | DataType::Param(_) => None,
         }
     }
 
@@ -159,8 +200,63 @@ impl DataType {
             | DataType::Option(_)
             | DataType::Tuple(_)
             | DataType::Named { .. }
-            | DataType::Function(_) => None,
+            | DataType::Function(_)
+            | DataType::Param(_) => None,
         }
+    }
+
+    pub fn bind(&self, actual: &DataType, bindings: &mut HashMap<TypeName, DataType>) -> bool {
+        match (self, actual) {
+            (DataType::Param(name), _) => match bindings.get(name) {
+                Some(bound) => bound == actual,
+                None => {
+                    bindings.insert(name.clone(), actual.clone());
+                    true
+                }
+            },
+            (DataType::Array(declared), DataType::Array(actual))
+            | (DataType::Option(declared), DataType::Option(actual)) => {
+                declared.bind(actual, bindings)
+            }
+            (DataType::Tuple(declared), DataType::Tuple(actual)) => {
+                declared.len() == actual.len()
+                    && (declared.iter().zip(actual))
+                        .all(|(declared, actual)| declared.bind(actual, bindings))
+            }
+            (DataType::Function(declared), DataType::Function(actual)) => {
+                declared.modifier == actual.modifier
+                    && declared.parameters.len() == actual.parameters.len()
+                    && (declared.parameters.iter().zip(&actual.parameters))
+                        .all(|(declared, actual)| declared.bind(actual, bindings))
+                    && declared.result.bind(&actual.result, bindings)
+            }
+            _ => self == actual,
+        }
+    }
+
+    pub fn substitute(&self, bindings: &HashMap<TypeName, DataType>) -> Option<DataType> {
+        Some(match self {
+            DataType::Param(name) => bindings.get(name)?.clone(),
+            DataType::Array(element) => DataType::Array(Box::new(element.substitute(bindings)?)),
+            DataType::Option(element) => DataType::Option(Box::new(element.substitute(bindings)?)),
+            DataType::Tuple(elements) => DataType::Tuple(
+                (elements.iter())
+                    .map(|element| element.substitute(bindings))
+                    .collect::<Option<_>>()?,
+            ),
+            DataType::Function(function) => DataType::Function(FunctionType {
+                modifier: function.modifier,
+                parameters: (function.parameters.iter())
+                    .map(|parameter| parameter.substitute(bindings))
+                    .collect::<Option<_>>()?,
+                result: Box::new(function.result.substitute(bindings)?),
+            }),
+            DataType::String
+            | DataType::Bool
+            | DataType::Int
+            | DataType::Float
+            | DataType::Named { .. } => self.clone(),
+        })
     }
 }
 
@@ -190,6 +286,7 @@ impl fmt::Display for DataType {
             DataType::Option(element) => write!(f, "Option[{element}]"),
             DataType::Tuple(elements) => write!(f, "Tuple[{}]", join(elements, ", ")),
             DataType::Named { name, .. } => f.write_str(name.as_str()),
+            DataType::Param(name) => f.write_str(name.as_str()),
             DataType::Function(function) => {
                 f.write_str(match function.modifier {
                     Modifier::Pure => "Fn[",

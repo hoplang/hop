@@ -390,10 +390,6 @@ export function floatToInt(value /*: number */) /*: number */ {
   return Math.max(-2147483648, Math.min(2147483647, Math.trunc(value)));
 }
 
-export function isMultipleOf(value /*: number */, divisor /*: number */) /*: boolean */ {
-  return divisor === 0 ? value === 0 : value % divisor === 0;
-}
-
 export function intDivide(left /*: number */, right /*: number */) /*: number */ {
   return right === 0 ? 0 : Math.floor(left / right) | 0;
 }

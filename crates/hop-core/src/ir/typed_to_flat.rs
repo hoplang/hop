@@ -3,10 +3,11 @@ use std::sync::Arc;
 
 use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::document::CheapString;
+use crate::document_id::DocumentId;
 use crate::hop::typing::{
-    Constructor, DataType, Pattern, PatternField, RecordField, ResolvedType, Type, TypeRegistry,
-    TypedAttribute, TypedExpr, TypedFunctionDeclaration, TypedPageDeclaration, TypedParameter,
-    TypedPattern, TypedRecordUpdateField, TypedStatement,
+    Constructor, DataType, Pattern, PatternField, RecordField, ResolvedType, Type, TypeHead,
+    TypeRegistry, TypedAttribute, TypedExpr, TypedFunctionDeclaration, TypedPageDeclaration,
+    TypedParameter, TypedPattern, TypedRecordUpdateField, TypedStatement,
 };
 use crate::ir::assertion_id::AssertionId;
 use crate::ir::entrypoint_id::EntrypointId;
@@ -28,7 +29,6 @@ use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::ir_function::IrFunction;
 use crate::ir::lambda_id::LambdaIdCounter;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
@@ -74,8 +74,8 @@ use super::ir_test::{IrAssertion, IrTest, IrTests};
 /// only passes it on.
 pub fn typed_to_flat(
     pages: Vec<TypedPageDeclaration>,
-    tests: &[(&RootContainedFilePath, &FunctionName)],
-    source_functions: &[(&RootContainedFilePath, &TypedFunctionDeclaration)],
+    tests: &[(&DocumentId, &FunctionName)],
+    source_functions: &[(&DocumentId, &TypedFunctionDeclaration)],
     registry: &TypeRegistry,
     asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
 ) -> (FlatProgram, Vec<IrPage>, IrTests) {
@@ -85,7 +85,7 @@ pub fn typed_to_flat(
     // Each declaration with its position, since the program keeps the
     // functions in declaration order.
     let source: HashMap<
-        (RootContainedFilePath, Option<TypeName>, FunctionName),
+        (DocumentId, Option<TypeHead>, FunctionName),
         (usize, &TypedFunctionDeclaration),
     > = source_functions
         .iter()
@@ -169,8 +169,8 @@ pub fn typed_to_flat(
 /// A function compiled for one list of attributes supplied to its rest.
 #[derive(Clone)]
 struct Specialization {
-    module: RootContainedFilePath,
-    owner: Option<TypeName>,
+    module: DocumentId,
+    owner: Option<TypeHead>,
     name: FunctionName,
     /// The attributes supplied to the rest, with their types, in the order
     /// they render: those written at the call, then those the call forwards
@@ -1255,9 +1255,6 @@ impl<'a> Compiler<'a> {
             TypedExpr::ArrayEnumerate { array, .. } => {
                 FlatOp::Data(IrDataOp::ArrayEnumerate(self.compile_expr(array)))
             }
-            TypedExpr::StringIsEmpty { string } => {
-                FlatOp::Data(IrDataOp::StringIsEmpty(self.compile_expr(string)))
-            }
             TypedExpr::OptionIsSome { option } => {
                 FlatOp::Data(IrDataOp::OptionIsSome(self.compile_expr(option)))
             }
@@ -1309,10 +1306,6 @@ impl<'a> Compiler<'a> {
             }
             TypedExpr::IntToFloat { value } => {
                 FlatOp::Data(IrDataOp::IntToFloat(self.compile_expr(value)))
-            }
-            TypedExpr::IntIsMultipleOf { value, divisor } => {
-                let value = self.compile_expr(value);
-                FlatOp::Data(IrDataOp::IntIsMultipleOf(value, self.compile_expr(divisor)))
             }
         };
         self.push(typ, op)
@@ -1383,6 +1376,7 @@ fn lower_data_type(registry: &TypeRegistry, typ: &DataType) -> FlatDataType {
             Some(ResolvedType::Enum { .. }) => FlatDataType::Enum(name.clone()),
             _ => panic!("type `{name}` must be declared"),
         },
+        DataType::Param(name) => panic!("type parameter `{name}` must be substituted"),
         DataType::Function(function) => FlatDataType::Function(FlatSignature {
             modifier: IrModifier::from(function.modifier),
             parameters: (function.parameters.iter())
@@ -1395,20 +1389,17 @@ fn lower_data_type(registry: &TypeRegistry, typ: &DataType) -> FlatDataType {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::document::Document;
+
+    use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use expect_test::{Expect, expect};
     use indoc::indoc;
 
     /// Compile a program written in source, without optimization.
     fn check(source: &str, expected: Expect) {
-        let document_id = RootContainedFilePath::new("main.hop").unwrap();
+        let path = RootContainedFilePath::new("main.hop").unwrap();
         let mut session = Session::new();
-        session.update_hop_document(
-            &document_id,
-            Document::new(document_id.clone(), source.to_string()),
-        );
+        session.update_hop_document(&path, source.to_string());
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let (flat, pages) = session.compile_flat(None, None);

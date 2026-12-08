@@ -1,6 +1,5 @@
 use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::config::TargetLanguage;
-use crate::document::Document;
 use crate::document_annotator::DocumentAnnotator;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_program_generator::random_program_with_test_view;
@@ -187,9 +186,8 @@ fn check_with_asset_path_rewriter(
             "expected a .hop module, got '{}'",
             file.name
         );
-        let document_id = RootContainedFilePath::new(&file.name).unwrap();
-        let document = Document::new(document_id.clone(), file.content.clone());
-        session.update_hop_document(&document_id, document);
+        let path = RootContainedFilePath::new(&file.name).unwrap();
+        session.update_hop_document(&path, file.content.clone());
         modules += 1;
     }
     assert!(modules > 0, "archive declares no modules");

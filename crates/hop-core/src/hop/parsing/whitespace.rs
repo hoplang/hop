@@ -114,6 +114,7 @@ fn drop_newlines(content: &mut Vec<ParsedMarkup>) {
 #[cfg(test)]
 mod tests {
     use crate::document::Document;
+    use crate::document_id::DocumentId;
     use crate::hop::format;
     use crate::hop::parsing::parse;
     use crate::ir::runtime::flat_evaluator;
@@ -136,7 +137,8 @@ mod tests {
     }
 
     fn reformat(source: &str) -> String {
-        let document_id = RootContainedFilePath::new("test.hop").unwrap();
+        let path = RootContainedFilePath::new("test.hop").unwrap();
+        let document_id = DocumentId::Project(path);
         let mut errors = Vec::new();
         let document = Document::new(document_id, source.to_string());
         let module = parse::parse(document, &mut errors);
@@ -145,12 +147,9 @@ mod tests {
     }
 
     fn render(source: &str) -> String {
-        let document_id = RootContainedFilePath::new("test.hop").unwrap();
+        let path = RootContainedFilePath::new("test.hop").unwrap();
         let mut session = Session::new();
-        session.update_hop_document(
-            &document_id,
-            Document::new(document_id.clone(), source.to_string()),
-        );
+        session.update_hop_document(&path, source.to_string());
 
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "diagnostics: {diagnostics:?}");

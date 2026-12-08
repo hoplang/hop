@@ -397,9 +397,23 @@ fn format_impl_declaration<'a>(
             .append(arena.hardline())
     };
 
+    let type_params_doc = if implementation.type_params.is_empty() {
+        arena.nil()
+    } else {
+        arena
+            .text("[")
+            .append(arena.intersperse(
+                (implementation.type_params.iter()).map(|(name, _)| arena.text(name.as_str())),
+                arena.text(", "),
+            ))
+            .append(arena.text("]"))
+    };
+
     leading_comments
-        .append(arena.text("impl "))
-        .append(arena.text(implementation.type_name.as_str()))
+        .append(arena.text("impl"))
+        .append(type_params_doc)
+        .append(arena.text(" "))
+        .append(format_type(arena, &implementation.target))
         .append(arena.text(" {"))
         .append(body_doc)
         .append(arena.text("}"))
@@ -463,27 +477,45 @@ fn format_function_declaration<'a>(
             }
         };
 
-    let body_content = format_block_body(arena, &function.body, comments);
-    let has_trailing_comments = comments
-        .line
-        .front()
-        .is_some_and(|c| c.start() < function.range.end());
-    let body_doc = if has_trailing_comments {
-        let trailing_comments = drain_comments_before(arena, comments, function.range.end());
-        arena
-            .hardline()
-            .append(body_content)
-            .append(arena.hardline())
-            .append(trailing_comments)
-            .nest(2)
-    } else {
-        arena
-            .hardline()
-            .append(body_content)
-            .nest(2)
-            .append(arena.hardline())
+    let body_doc = match &function.body {
+        Some(body) => {
+            let body_content = format_block_body(arena, body, comments);
+            let has_trailing_comments = comments
+                .line
+                .front()
+                .is_some_and(|c| c.start() < function.range.end());
+            let inner = if has_trailing_comments {
+                let trailing_comments =
+                    drain_comments_before(arena, comments, function.range.end());
+                arena
+                    .hardline()
+                    .append(body_content)
+                    .append(arena.hardline())
+                    .append(trailing_comments)
+                    .nest(2)
+            } else {
+                arena
+                    .hardline()
+                    .append(body_content)
+                    .nest(2)
+                    .append(arena.hardline())
+            };
+            arena.text(" {").append(inner).append(arena.text("}"))
+        }
+        None => arena.nil(),
     };
 
+    let type_params_doc = if function.type_params.is_empty() {
+        arena.nil()
+    } else {
+        arena
+            .text("[")
+            .append(arena.intersperse(
+                (function.type_params.iter()).map(|(name, _)| arena.text(name.as_str())),
+                arena.text(", "),
+            ))
+            .append(arena.text("]"))
+    };
     let pub_prefix = if function.pub_range.is_some() {
         arena.text("pub ")
     } else {
@@ -499,12 +531,11 @@ fn format_function_declaration<'a>(
         .append(arena.text("fn"))
         .append(arena.text(" "))
         .append(arena.text(function.name.as_str()))
+        .append(type_params_doc)
         .append(params_doc)
         .append(arena.text(" -> "))
         .append(format_type(arena, &function.return_type))
-        .append(arena.text(" {"))
         .append(body_doc)
-        .append(arena.text("}"))
 }
 
 fn format_parameter<'a>(
@@ -1662,12 +1693,13 @@ mod tests {
     use indoc::indoc;
 
     use crate::document::Document;
+    use crate::document_id::DocumentId;
     use crate::hop::parsing::{parse, random_source};
     use crate::root_contained_file_path::RootContainedFilePath;
 
     fn check(source: &str, expected: Expect) {
         let mut errors = Vec::new();
-        let document_id = RootContainedFilePath::new("test.hop").unwrap();
+        let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
         let document = Document::new(document_id, source.to_string());
         let module = parse(document, &mut errors);
         if !errors.is_empty() {
@@ -1676,7 +1708,7 @@ mod tests {
         let formatted = format(&module);
         expected.assert_eq(&formatted);
 
-        let document_id = RootContainedFilePath::new("test.hop").unwrap();
+        let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
         let formatted_twice = format(&parse(
             Document::new(document_id, formatted.clone()),
             &mut errors,
@@ -1691,7 +1723,7 @@ mod tests {
     fn fuzz_generated_sources_parse_after_formatting_and_format_is_idempotent() {
         arbtest::arbtest(|u| {
             let source = random_source(u)?;
-            let document_id = RootContainedFilePath::new("test.hop").unwrap();
+            let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
             let mut errors = Vec::new();
             let module = parse(
                 Document::new(document_id.clone(), source.clone()),
@@ -6488,6 +6520,62 @@ mod tests {
                     Counter {count: n}
                   }
                   // More to come.
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn impl_with_type_parameters() {
+        check(
+            indoc! {r#"
+                impl [ T,U ]   Array[T] {
+                  pub fn len(self) -> Int
+                }
+
+                impl[] Item {
+                }
+            "#},
+            expect![[r#"
+                impl[T, U] Array[T] {
+                  pub fn len(self) -> Int
+                }
+
+                impl Item {}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn function_with_type_parameters() {
+        check(
+            indoc! {r#"
+                impl[T] Array[T] {
+                  pub fn map [ U ] (self, f: Fn[T, U]) -> Array[U]
+                }
+
+                fn pair[A,B](first: A, second: B) -> Tuple[A, B] {
+                  (first, second)
+                }
+
+                fn zero[]() -> Int {
+                  0
+                }
+            "#},
+            expect![[r#"
+                impl[T] Array[T] {
+                  pub fn map[U](self, f: Fn[T, U]) -> Array[U]
+                }
+
+                fn pair[A, B](
+                  first: A,
+                  second: B,
+                ) -> Tuple[A, B] {
+                  (first, second)
+                }
+
+                fn zero() -> Int {
+                  0
                 }
             "#]],
         );

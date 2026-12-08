@@ -26,11 +26,12 @@ pub fn find_markup_at_position<'a>(
     for n in module.page_declarations() {
         if n.range.contains_position(position) {
             if let Some(head) = &n.head
-                && let Some(markup) = find_markup_at_position_in_block(&head.body, position)
+                && let Some(body) = &head.body
+                && let Some(markup) = find_markup_at_position_in_block(body, position)
             {
                 return Some(markup);
             }
-            return find_markup_at_position_in_block(&n.body.body, position);
+            return find_markup_at_position_in_block(n.body.body.as_ref()?, position);
         }
     }
 
@@ -39,7 +40,7 @@ pub fn find_markup_at_position<'a>(
         .flat_map(|implementation| &implementation.functions);
     for n in module.function_declarations().chain(associated_functions) {
         if n.range.contains_position(position) {
-            return find_markup_at_position_in_block(&n.body, position);
+            return find_markup_at_position_in_block(n.body.as_ref()?, position);
         }
     }
 
@@ -87,6 +88,7 @@ mod tests {
     use crate::diagnostic::Diagnostic;
     use crate::diagnostic_severity::DiagnosticSeverity;
     use crate::document_annotator::DocumentAnnotator;
+    use crate::document_id::DocumentId;
     use crate::extract_position::extract_position;
     use crate::hop::parsing::parse;
     use crate::root_contained_file_path::RootContainedFilePath;
@@ -94,7 +96,7 @@ mod tests {
     use indoc::indoc;
 
     fn check_find_markup_at_position(input: &str, expected: Expect) {
-        let document_id = RootContainedFilePath::new("test.hop").unwrap();
+        let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
         let (document, position) =
             extract_position(document_id, input).expect("Position marker not found");
         let mut errors = Vec::new();

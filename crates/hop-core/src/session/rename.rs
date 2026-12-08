@@ -1,8 +1,8 @@
 use super::Session;
 use super::find_markup::find_markup_at_position;
 use crate::document::{DocumentPosition, DocumentRange};
+use crate::document_id::DocumentId;
 use crate::hop::parsing::ParsedMarkup;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::type_name::TypeName;
 
 impl Session {
@@ -137,7 +137,7 @@ impl Session {
     fn collect_record_rename_locations(
         &self,
         record_name: &TypeName,
-        definition_module: &RootContainedFilePath,
+        definition_module: &DocumentId,
     ) -> Vec<DocumentRange> {
         // Find the definition range (the name_range of the record declaration)
         let definition_range = self
@@ -167,7 +167,7 @@ impl Session {
     fn collect_enum_rename_locations(
         &self,
         enum_name: &TypeName,
-        definition_module: &RootContainedFilePath,
+        definition_module: &DocumentId,
     ) -> Vec<DocumentRange> {
         // Find the definition range (the name_range of the enum declaration)
         let definition_range = self

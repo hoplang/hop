@@ -39,11 +39,12 @@ pub struct ParsedFunctionDeclaration {
     pub modifier: Option<(ParsedModifier, DocumentRange)>,
     pub name: FunctionName,
     pub name_range: DocumentRange,
+    pub type_params: Vec<(TypeName, DocumentRange)>,
     pub receiver: Option<DocumentRange>,
     pub params: Vec<ParsedParameter>,
     pub rest_param: Option<(VarName, DocumentRange)>,
     pub return_type: ParsedType,
-    pub body: ParsedBlock,
+    pub body: Option<ParsedBlock>,
     pub range: DocumentRange,
     pub pub_range: Option<DocumentRange>,
 }
@@ -87,8 +88,8 @@ impl ParsedPageDeclaration {
 
 #[derive(Debug, Clone)]
 pub struct ParsedImplDeclaration {
-    pub type_name: TypeName,
-    pub type_name_range: DocumentRange,
+    pub type_params: Vec<(TypeName, DocumentRange)>,
+    pub target: ParsedType,
     pub functions: Vec<ParsedFunctionDeclaration>,
     pub range: DocumentRange,
 }
@@ -343,7 +344,7 @@ impl Display for ParsedFunctionDeclaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{}{}fn {}({}",
+            "{}{}fn {}",
             pub_prefix(&self.pub_range),
             match &self.modifier {
                 Some((ParsedModifier::Render, _)) => "render ",
@@ -352,6 +353,14 @@ impl Display for ParsedFunctionDeclaration {
                 None => "",
             },
             self.name.as_str(),
+        )?;
+        if !self.type_params.is_empty() {
+            let names = self.type_params.iter().map(|(name, _)| name.as_str());
+            write!(f, "[{}]", names.collect::<Vec<_>>().join(", "))?;
+        }
+        write!(
+            f,
+            "({}",
             match (&self.receiver, self.params.is_empty()) {
                 (Some(_), true) => "self",
                 (Some(_), false) => "self, ",
@@ -367,15 +376,24 @@ impl Display for ParsedFunctionDeclaration {
             };
             write!(f, "{sep}...{}", name.as_str())?;
         }
-        write!(f, ") -> {} {{", self.return_type)?;
-        write!(Indent::new(f), "\n{}", self.body)?;
+        write!(f, ") -> {}", self.return_type)?;
+        let Some(body) = &self.body else {
+            return Ok(());
+        };
+        f.write_str(" {")?;
+        write!(Indent::new(f), "\n{}", body)?;
         f.write_str("\n}")
     }
 }
 
 impl Display for ParsedImplDeclaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "impl {} {{", self.type_name.as_str())?;
+        f.write_str("impl")?;
+        if !self.type_params.is_empty() {
+            let names = self.type_params.iter().map(|(name, _)| name.as_str());
+            write!(f, "[{}]", names.collect::<Vec<_>>().join(", "))?;
+        }
+        write!(f, " {} {{", self.target)?;
         {
             let mut functions = Indent::new(f);
             for function in &self.functions {

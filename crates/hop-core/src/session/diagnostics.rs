@@ -1,6 +1,6 @@
 use super::Session;
 use crate::diagnostic::Diagnostic;
-use crate::root_contained_file_path::RootContainedFilePath;
+use crate::document_id::DocumentId;
 use std::collections::BTreeSet;
 
 impl Session {
@@ -26,7 +26,7 @@ impl Session {
     ///
     /// Type errors are not reported for a document that has parse errors,
     /// since they may be nonsensical when parsing fails.
-    pub fn document_diagnostics(&self, document_id: &RootContainedFilePath) -> Vec<Diagnostic> {
+    pub fn document_diagnostics(&self, document_id: &DocumentId) -> Vec<Diagnostic> {
         let parse_errors = self
             .parse_errors
             .get(document_id)
@@ -71,6 +71,7 @@ mod tests {
     use super::super::test_support::session_from_archive;
     use crate::diagnostic_severity::DiagnosticSeverity;
     use crate::document_annotator::DocumentAnnotator;
+    use crate::document_id::DocumentId;
     use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use indoc::indoc;
@@ -79,8 +80,9 @@ mod tests {
     fn check(input: &str, module: &str, expected: Expect) {
         let session = session_from_archive(&Archive::from(input));
 
-        let diagnostics =
-            session.document_diagnostics(&RootContainedFilePath::new(module).unwrap());
+        let diagnostics = session.document_diagnostics(&DocumentId::Project(
+            RootContainedFilePath::new(module).unwrap(),
+        ));
 
         if diagnostics.is_empty() {
             panic!("Expected diagnostics to be non-empty");

@@ -1,6 +1,6 @@
 use crate::project::Project;
 use hop_core::{
-    DiagnosticSeverity, Document, DocumentPosition, DocumentRange, PositionEncoding,
+    DiagnosticSeverity, DocumentId, DocumentPosition, DocumentRange, PositionEncoding,
     RootContainedFilePath, Session,
 };
 use std::collections::HashMap;
@@ -61,7 +61,7 @@ fn lsp_pos_to_doc_pos(
     lsp_pos: ls_types::Position,
 ) -> Option<DocumentPosition> {
     session.position(
-        document_id,
+        &DocumentId::Project(document_id.clone()),
         PositionEncoding::Utf16,
         lsp_pos.line as usize,
         lsp_pos.character as usize,
@@ -106,9 +106,12 @@ impl HopLanguageServer {
         project.root().relativize(&path).ok()
     }
 
-    fn document_id_to_uri(document_id: &RootContainedFilePath, project: &Project) -> ls_types::Uri {
-        let p = project.root().resolve(document_id);
-        ls_types::Uri::from_file_path(&p).expect("Failed to create URI from file path")
+    fn document_id_to_uri(document_id: &DocumentId, project: &Project) -> Option<ls_types::Uri> {
+        let DocumentId::Project(path) = document_id else {
+            return None;
+        };
+        let p = project.root().resolve(path);
+        Some(ls_types::Uri::from_file_path(&p).expect("Failed to create URI from file path"))
     }
 
     async fn publish_diagnostics(&self, project: &Project, uri: &ls_types::Uri) {
@@ -117,7 +120,7 @@ impl HopLanguageServer {
         };
         let session = self.session.read().await;
         let lsp_diagnostics: Vec<ls_types::Diagnostic> = session
-            .document_diagnostics(&document_id)
+            .document_diagnostics(&DocumentId::Project(document_id.clone()))
             .into_iter()
             .map(|d| ls_types::Diagnostic {
                 range: doc_range_to_lsp_range(d.range().clone()),
@@ -211,8 +214,10 @@ impl LanguageServer for HopLanguageServer {
                     }
                 }
                 for document_id in document_ids {
-                    let uri = Self::document_id_to_uri(&document_id, project);
-                    self.publish_diagnostics(project, &uri).await;
+                    let document_id = DocumentId::Project(document_id);
+                    if let Some(uri) = Self::document_id_to_uri(&document_id, project) {
+                        self.publish_diagnostics(project, &uri).await;
+                    }
                 }
             }
         }
@@ -234,14 +239,12 @@ impl LanguageServer for HopLanguageServer {
                 let changed_modules: Vec<RootContainedFilePath>;
                 {
                     let mut server = self.session.write().await;
-                    changed_modules = server.update_hop_document(
-                        &document_id,
-                        Document::new(document_id.clone(), change.text),
-                    );
+                    changed_modules = server.update_hop_document(&document_id, change.text);
                 }
                 for c in changed_modules {
-                    let uri = Self::document_id_to_uri(&c, project);
-                    self.publish_diagnostics(project, &uri).await;
+                    if let Some(uri) = Self::document_id_to_uri(&DocumentId::Project(c), project) {
+                        self.publish_diagnostics(project, &uri).await;
+                    }
                 }
             }
         }
@@ -288,11 +291,13 @@ impl LanguageServer for HopLanguageServer {
                 return Ok(None);
             };
 
-            Ok(session.definition_location(&position).map(|range| {
-                ls_types::GotoDefinitionResponse::Scalar(ls_types::Location {
-                    uri: Self::document_id_to_uri(range.document_id(), project),
-                    range: doc_range_to_lsp_range(range),
-                })
+            Ok(session.definition_location(&position).and_then(|range| {
+                Some(ls_types::GotoDefinitionResponse::Scalar(
+                    ls_types::Location {
+                        uri: Self::document_id_to_uri(range.document_id(), project)?,
+                        range: doc_range_to_lsp_range(range),
+                    },
+                ))
             }))
         } else {
             Ok(None)
@@ -350,7 +355,10 @@ impl LanguageServer for HopLanguageServer {
                 let mut changes: HashMap<ls_types::Uri, Vec<ls_types::TextEdit>> = HashMap::new();
 
                 for range in rename_locations {
-                    let file_uri = Self::document_id_to_uri(range.document_id(), project);
+                    let Some(file_uri) = Self::document_id_to_uri(range.document_id(), project)
+                    else {
+                        return Ok(None);
+                    };
                     let edit = ls_types::TextEdit {
                         range: doc_range_to_lsp_range(range),
                         new_text: new_name.clone(),
@@ -383,7 +391,7 @@ impl LanguageServer for HopLanguageServer {
 
             let session = self.session.read().await;
 
-            match session.format_hop_document(&document_id) {
+            match session.format_hop_document(&DocumentId::Project(document_id.clone())) {
                 Ok(formatted) => Ok(Some(vec![ls_types::TextEdit {
                     range: ls_types::Range {
                         start: ls_types::Position {

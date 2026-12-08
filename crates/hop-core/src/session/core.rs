@@ -7,9 +7,12 @@ use crate::css_error::CssError;
 use crate::definition_link::DefinitionLink;
 use crate::dependency_graph::DependencyGraph;
 use crate::document::{CheapString, Document, DocumentPosition, PositionEncoding};
+use crate::document_id::DocumentId;
 use crate::hop::format;
 use crate::hop::parsing::{ParseError, ParsedModule, parse};
-use crate::hop::typing::{Export, Modifier, TypeError, TypeRegistry, TypedModule, typecheck};
+use crate::hop::typing::{
+    Export, Modifier, PRELUDE_SOURCE, TypeError, TypeRegistry, TypedModule, typecheck,
+};
 use crate::hover_annotation::HoverAnnotation;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::ir_page::IrPage;
@@ -22,26 +25,48 @@ use crate::symbols::type_name::TypeName;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct Session {
-    pub(super) dependency_graph: DependencyGraph<RootContainedFilePath>,
-    pub(super) documents: HashMap<RootContainedFilePath, Document>,
-    pub(super) css_documents: HashMap<RootContainedFilePath, Document>,
-    pub(super) css_errors: HashMap<RootContainedFilePath, Vec<CssError>>,
-    pub(super) parse_errors: HashMap<RootContainedFilePath, Vec<ParseError>>,
-    pub(super) parsed_modules: HashMap<RootContainedFilePath, ParsedModule>,
-    pub(super) exports: HashMap<RootContainedFilePath, HashMap<CheapString, Export>>,
+    pub(super) dependency_graph: DependencyGraph<DocumentId>,
+    pub(super) documents: HashMap<DocumentId, Document>,
+    pub(super) css_documents: HashMap<DocumentId, Document>,
+    pub(super) css_errors: HashMap<DocumentId, Vec<CssError>>,
+    pub(super) parse_errors: HashMap<DocumentId, Vec<ParseError>>,
+    pub(super) parsed_modules: HashMap<DocumentId, ParsedModule>,
+    pub(super) exports: HashMap<DocumentId, HashMap<CheapString, Export>>,
     pub(super) type_registry: TypeRegistry,
-    pub(super) type_errors: HashMap<RootContainedFilePath, Vec<TypeError>>,
-    pub(super) hover_annotations: HashMap<RootContainedFilePath, Vec<HoverAnnotation>>,
-    pub(super) definition_links: HashMap<RootContainedFilePath, Vec<DefinitionLink>>,
-    pub(super) asset_references: HashMap<RootContainedFilePath, Vec<AssetReference>>,
-    pub(super) typed_modules: HashMap<RootContainedFilePath, TypedModule>,
+    pub(super) type_errors: HashMap<DocumentId, Vec<TypeError>>,
+    pub(super) hover_annotations: HashMap<DocumentId, Vec<HoverAnnotation>>,
+    pub(super) definition_links: HashMap<DocumentId, Vec<DefinitionLink>>,
+    pub(super) asset_references: HashMap<DocumentId, Vec<AssetReference>>,
+    pub(super) typed_modules: HashMap<DocumentId, TypedModule>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Session {
     pub fn new() -> Self {
-        Self::default()
+        let mut session = Session {
+            dependency_graph: DependencyGraph::default(),
+            documents: HashMap::new(),
+            css_documents: HashMap::new(),
+            css_errors: HashMap::new(),
+            parse_errors: HashMap::new(),
+            parsed_modules: HashMap::new(),
+            exports: HashMap::new(),
+            type_registry: TypeRegistry::default(),
+            type_errors: HashMap::new(),
+            hover_annotations: HashMap::new(),
+            definition_links: HashMap::new(),
+            asset_references: HashMap::new(),
+            typed_modules: HashMap::new(),
+        };
+        session.update_module(&DocumentId::Prelude, PRELUDE_SOURCE.to_string());
+        session
     }
 
     /// Update or add a hop document to the session.
@@ -52,9 +77,21 @@ impl Session {
     /// Returns the ids of all documents that were re-typechecked.
     pub fn update_hop_document(
         &mut self,
-        document_id: &RootContainedFilePath,
-        document: Document,
+        path: &RootContainedFilePath,
+        text: String,
     ) -> Vec<RootContainedFilePath> {
+        (self
+            .update_module(&DocumentId::Project(path.clone()), text)
+            .into_iter())
+        .filter_map(|document_id| match document_id {
+            DocumentId::Project(path) => Some(path),
+            DocumentId::Prelude => None,
+        })
+        .collect()
+    }
+
+    fn update_module(&mut self, document_id: &DocumentId, text: String) -> Vec<DocumentId> {
+        let document = Document::new(document_id.clone(), text);
         // Store the document
         self.documents.insert(document_id.clone(), document.clone());
 
@@ -66,8 +103,8 @@ impl Session {
         // Get all modules that this module depends on
         let module_dependencies = parsed_module
             .import_declarations()
-            .map(|import_node| import_node.module_name.to_file_path())
-            .collect::<BTreeSet<RootContainedFilePath>>();
+            .map(|import_node| import_node.module_name.document_id())
+            .collect::<BTreeSet<DocumentId>>();
 
         // Store the parsed module
         self.parsed_modules
@@ -103,7 +140,8 @@ impl Session {
     ///
     /// This cleans up all state associated with the document and re-typechecks
     /// any modules that depended on it (since their imports are now broken).
-    pub fn remove_hop_document(&mut self, document_id: &RootContainedFilePath) {
+    pub fn remove_hop_document(&mut self, path: &RootContainedFilePath) {
+        let document_id = &DocumentId::Project(path.clone());
         // Remove document and parsed state
         self.documents.remove(document_id);
         self.parse_errors.remove(document_id);
@@ -143,14 +181,17 @@ impl Session {
     }
 
     /// Remove a CSS document from the session.
-    pub fn remove_css_document(&mut self, document_id: &RootContainedFilePath) {
+    pub fn remove_css_document(&mut self, path: &RootContainedFilePath) {
+        let document_id = &DocumentId::Project(path.clone());
         self.css_documents.remove(document_id);
         self.css_errors.remove(document_id);
         self.asset_references.remove(document_id);
     }
 
     /// Update or add a CSS document to the session.
-    pub fn update_css_document(&mut self, document_id: &RootContainedFilePath, document: Document) {
+    pub fn update_css_document(&mut self, path: &RootContainedFilePath, text: String) {
+        let document_id = &DocumentId::Project(path.clone());
+        let document = Document::new(document_id.clone(), text);
         let css_errors = self.css_errors.entry(document_id.clone()).or_default();
         css_errors.clear();
         let asset_references = self
@@ -162,7 +203,7 @@ impl Session {
         self.css_documents.insert(document_id.clone(), document);
     }
 
-    pub fn asset_references(&self) -> &HashMap<RootContainedFilePath, Vec<AssetReference>> {
+    pub fn asset_references(&self) -> &HashMap<DocumentId, Vec<AssetReference>> {
         &self.asset_references
     }
 
@@ -170,7 +211,7 @@ impl Session {
     /// there is no CSS document with the given id.
     pub fn compile_css_document(
         &self,
-        document_id: &RootContainedFilePath,
+        document_id: &DocumentId,
         asset_path_rewriter: Arc<dyn AssetPathRewriter>,
     ) -> Option<String> {
         let css = self.css_documents.get(document_id)?;
@@ -180,10 +221,7 @@ impl Session {
     /// Returns the formatted source code for a hop document.
     ///
     /// Returns an error if the document doesn't exist or has parse errors.
-    pub fn format_hop_document(
-        &self,
-        document_id: &RootContainedFilePath,
-    ) -> Result<String, FormatError> {
+    pub fn format_hop_document(&self, document_id: &DocumentId) -> Result<String, FormatError> {
         let module = self
             .parsed_modules
             .get(document_id)
@@ -202,9 +240,11 @@ impl Session {
 
     /// Returns the text of every hop document concatenated into a single string.
     pub fn sources(&self) -> String {
+        let prelude = DocumentId::Prelude;
         self.documents
-            .values()
-            .map(|doc| doc.as_str())
+            .iter()
+            .filter(|(document_id, _)| **document_id != prelude)
+            .map(|(_, doc)| doc.as_str())
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -213,7 +253,7 @@ impl Session {
     /// None if the document is unknown or the position is outside its text.
     pub fn position(
         &self,
-        document_id: &RootContainedFilePath,
+        document_id: &DocumentId,
         encoding: PositionEncoding,
         line: usize,
         column: usize,
@@ -290,7 +330,7 @@ impl Session {
     /// tests to call.
     pub(super) fn compile_tests(
         &self,
-        module: Option<&RootContainedFilePath>,
+        module: Option<&DocumentId>,
         name: Option<&str>,
     ) -> (FlatProgram, IrTests) {
         // Sorted by module for a deterministic order.
@@ -339,6 +379,7 @@ mod tests {
     use super::super::test_support::session_from_archive;
     use super::*;
     use crate::document_annotator::DocumentAnnotator;
+    use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use indoc::indoc;
     use txtar::Archive;
@@ -350,6 +391,32 @@ mod tests {
             .render();
 
         expected.assert_eq(&output);
+    }
+
+    #[test]
+    fn a_project_file_at_the_path_of_the_prelude_is_an_ordinary_module() {
+        let mut session = session_from_archive(&Archive::from(indoc! {r#"
+            -- hop/prelude.hop --
+            impl Int {
+              pub fn half(self) -> Int
+            }
+
+            -- main.hop --
+            pub fn label(n: Int) -> String {
+              n.to_string()
+            }
+        "#}));
+        check_diagnostics(
+            &session,
+            expect![[r#"
+            Int is declared in another module and cannot have an impl here
+              --> hop/prelude.hop (line 1, col 6)
+            1 | impl Int {
+              |      ^^^
+        "#]],
+        );
+        session.remove_hop_document(&RootContainedFilePath::new("hop/prelude.hop").unwrap());
+        check_diagnostics(&session, expect![[r#""#]]);
     }
 
     #[test]
@@ -390,15 +457,12 @@ mod tests {
         // Resolve cycle
         session.update_hop_document(
             &RootContainedFilePath::new("a.hop").unwrap(),
-            Document::new(
-                RootContainedFilePath::new("a.hop").unwrap(),
-                indoc! {r#"
+            indoc! {r#"
                     pub render fn AComp() -> Html {
                       <></>
                     }
                 "#}
-                .to_string(),
-            ),
+            .to_string(),
         );
         // Type errors should now be empty
         check_diagnostics(&session, expect![""]);
@@ -458,31 +522,25 @@ mod tests {
         // Resolve cycle
         session.update_hop_document(
             &RootContainedFilePath::new("c.hop").unwrap(),
-            Document::new(
-                RootContainedFilePath::new("c.hop").unwrap(),
-                indoc! {r#"
+            indoc! {r#"
                     pub render fn CComp() -> Html {
                       <></>
                     }
                 "#}
-                .to_string(),
-            ),
+            .to_string(),
         );
         // Type errors should now be empty
         check_diagnostics(&session, expect![""]);
         // Introduce new cycle a → b → a
         session.update_hop_document(
             &RootContainedFilePath::new("b.hop").unwrap(),
-            Document::new(
-                RootContainedFilePath::new("b.hop").unwrap(),
-                indoc! {r#"
+            indoc! {r#"
                     import a::AComp
                     pub render fn BComp() -> Html {
                       <AComp />
                     }
                 "#}
-                .to_string(),
-            ),
+            .to_string(),
         );
         check_diagnostics(
             &session,
@@ -501,15 +559,12 @@ mod tests {
         // Resolve cycle
         session.update_hop_document(
             &RootContainedFilePath::new("b.hop").unwrap(),
-            Document::new(
-                RootContainedFilePath::new("b.hop").unwrap(),
-                indoc! {r#"
+            indoc! {r#"
                     pub render fn BComp() -> Html {
                       <></>
                     }
                 "#}
-                .to_string(),
-            ),
+            .to_string(),
         );
         // Type errors should now be empty
         check_diagnostics(&session, expect![""]);
@@ -556,15 +611,12 @@ mod tests {
         // Add the module back
         session.update_hop_document(
             &RootContainedFilePath::new("components.hop").unwrap(),
-            Document::new(
-                RootContainedFilePath::new("components.hop").unwrap(),
-                indoc! {r#"
+            indoc! {r#"
                     render fn HelloWorld() -> Html {
                       <h1>Hello World</h1>
                     }
                 "#}
-                .to_string(),
-            ),
+            .to_string(),
         );
 
         // Type errors should now be resolved
