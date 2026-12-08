@@ -272,13 +272,13 @@ pub enum TypedExpr {
         end: Box<Self>,
     },
 
-    /// The elements that a function keeps, e.g. items.filter(fn(x) { x > 0 })
+    /// The elements that a function keeps, e.g. items.filter(|x| x > 0)
     ArrayFilter {
         array: Box<Self>,
         f: Box<Self>,
     },
 
-    /// What a function gives for each element, e.g. items.map(fn(x) { x * 2 })
+    /// What a function gives for each element, e.g. items.map(|x| x * 2)
     ArrayMap {
         array: Box<Self>,
         f: Box<Self>,
@@ -372,7 +372,7 @@ pub enum TypedExpr {
         element: HtmlElementKind,
         attrs: TypedAttrs,
         children: Box<Self>,
-        /// The handler of a click on the element, of type `mut fn() -> Tuple[]`.
+        /// The handler of a click on the element, of type `MutFn[Tuple[]]`.
         on_click: Option<Box<Self>>,
     },
 
@@ -408,7 +408,7 @@ pub enum TypedExpr {
         range: DocumentRange,
     },
 
-    /// A lambda, e.g. fn(x: Int) { x * 2 }. Its type is a function.
+    /// A lambda, e.g. |x: Int| x * 2. Its type is a function.
     Lambda {
         params: Vec<(Option<VarName>, Type)>,
         body: Box<Self>,
@@ -763,13 +763,13 @@ impl Display for TypedExpr {
                 if let Type::Data(DataType::Function(function)) = typ {
                     f.write_str(function.modifier.prefix())?;
                 }
-                f.write_str("fn(")?;
+                f.write_str("|")?;
                 for (i, (name, typ)) in params.iter().enumerate() {
                     let sep = if i > 0 { ", " } else { "" };
                     let name = name.as_ref().map_or("_", |name| name.as_str());
                     write!(f, "{sep}{name}: {typ}")?;
                 }
-                f.write_str(")")?;
+                f.write_str("|")?;
                 if let Type::Data(DataType::Function(function)) = typ {
                     write!(f, " -> {}", function.result)?;
                 }

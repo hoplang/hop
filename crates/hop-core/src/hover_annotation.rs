@@ -164,27 +164,27 @@ impl Display for HoverAnnotation {
             ),
             HoverAnnotation::ArrayFilter { .. } => format_builtin(
                 f,
-                "Array::filter(keep: fn(T) -> Bool) -> Array[T]",
+                "Array::filter(keep: Fn[T, Bool]) -> Array[T]",
                 "Returns the elements for which `keep` returns `true`, in order.",
             ),
             HoverAnnotation::ArrayMap { .. } => format_builtin(
                 f,
-                "Array::map(f: fn(T) -> U) -> Array[U]",
+                "Array::map(f: Fn[T, U]) -> Array[U]",
                 "Returns what `f` returns for each element, in order.",
             ),
             HoverAnnotation::ArrayAll { .. } => format_builtin(
                 f,
-                "Array::all(test: fn(T) -> Bool) -> Bool",
+                "Array::all(test: Fn[T, Bool]) -> Bool",
                 "Returns `true` if `test` returns `true` for every element. Returns `true` for an empty array.",
             ),
             HoverAnnotation::ArrayAny { .. } => format_builtin(
                 f,
-                "Array::any(test: fn(T) -> Bool) -> Bool",
+                "Array::any(test: Fn[T, Bool]) -> Bool",
                 "Returns `true` if `test` returns `true` for at least one element. Returns `false` for an empty array.",
             ),
             HoverAnnotation::ArrayFind { .. } => format_builtin(
                 f,
-                "Array::find(test: fn(T) -> Bool) -> Option[T]",
+                "Array::find(test: Fn[T, Bool]) -> Option[T]",
                 "Returns `Some` of the first element for which `test` returns `true`, or `None` if there is no such element.",
             ),
             HoverAnnotation::StringIsEmpty { .. } => format_builtin(

@@ -66,7 +66,7 @@ pub enum FlatOp {
     /// cell takes the value it gives. Gives the value the render gives the
     /// cell, and a setter that updates the cell to what a closure gives for
     /// the value the cell has then, which earlier updates of the same click
-    /// have given it. `Tuple[T, mut fn(fn(T) -> T) -> Tuple[]]`.
+    /// have given it. `Tuple[T, MutFn[Fn[T, T], Tuple[]]]`.
     Cell(FlatBlock),
     /// Fail the assertion of the source unless the values are equal.
     /// `(T, T) -> Tuple[]`.

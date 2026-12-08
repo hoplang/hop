@@ -8,6 +8,7 @@
 // than removing work: text tokens are kept out of expression positions.
 
 const PREC = {
+  lambda: 0,
   range: 1,
   or: 2,
   and: 3,
@@ -153,7 +154,6 @@ module.exports = grammar({
     _type: ($) =>
       choice(
         $.generic_type,
-        $.function_type,
         $.type_identifier,
       ),
 
@@ -165,17 +165,6 @@ module.exports = grammar({
 
     // Empty for `Tuple[]`.
     type_arguments: ($) => seq("[", commaSep($._type), "]"),
-
-    parameter_types: ($) => seq("(", commaSep($._type), ")"),
-
-    function_type: ($) =>
-      seq(
-        optional(choice($.mutable_specifier, $.render_modifier)),
-        "fn",
-        field("parameters", $.parameter_types),
-        "->",
-        field("return_type", $._type),
-      ),
 
     // Permissive: the parser requires a trailing expression and allows `let`
     // only before it. Both are optional here so that a block stays parseable
@@ -359,15 +348,20 @@ module.exports = grammar({
       ),
 
     lambda_expression: ($) =>
-      seq(
-        optional(choice($.mutable_specifier, $.render_modifier)),
-        "fn",
-        field("parameters", $.lambda_parameters),
-        optional(seq("->", field("return_type", $._type))),
-        field("body", $.block),
+      prec(
+        PREC.lambda,
+        seq(
+          optional(choice($.mutable_specifier, $.render_modifier)),
+          field("parameters", $.lambda_parameters),
+          choice(
+            seq("->", field("return_type", $._type), field("body", $.block)),
+            field("body", $._expression),
+          ),
+        ),
       ),
 
-    lambda_parameters: ($) => seq("(", commaSep($.lambda_parameter), ")"),
+    lambda_parameters: ($) =>
+      choice("||", seq("|", commaSep($.lambda_parameter), "|")),
 
     lambda_parameter: ($) =>
       seq(

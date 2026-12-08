@@ -2486,12 +2486,12 @@ mod tests {
     fn function_that_returns_a_closure() {
         check(
             indoc! {r#"
-                render fn Decorate(suffix: String) -> render fn(String) -> Html {
-                  render fn(label) { <b>{label}{suffix}</b> }
+                render fn Decorate(suffix: String) -> RenderFn[String, Html] {
+                  render |label| <b>{label}{suffix}</b>
                 }
 
-                fn adder(n: Int) -> fn(Int) -> Int {
-                  fn(m) { n + m }
+                fn adder(n: Int) -> Fn[Int, Int] {
+                  |m| n + m
                 }
 
                 page Test() {

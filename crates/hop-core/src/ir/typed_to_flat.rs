@@ -2178,7 +2178,7 @@ mod tests {
     fn should_compile_lambdas_and_their_applications() {
         check(
             indoc! {r#"
-                render fn Rows(labels: Array[String], row: render fn(String) -> Html) -> Html {
+                render fn Rows(labels: Array[String], row: RenderFn[String, Html]) -> Html {
                   <ul>
                     {for label in labels {
                       row(label)
@@ -2188,10 +2188,8 @@ mod tests {
 
                 page Test(labels: Array[String], scale: Int) {
                   fn body() -> Html {
-                    let times = fn(n: Int) { n * scale };
-                    <Rows labels={labels} row={render fn(label) {
-                      <li>{label}{times(2).to_string()}</li>
-                    }}/>
+                    let times = |n: Int| n * scale;
+                    <Rows labels={labels} row={render |label| <li>{label}{times(2).to_string()}</li>}/>
                   }
                 }
             "#},
@@ -2250,9 +2248,7 @@ mod tests {
             indoc! {r#"
                 page Test {
                   fn body() -> Html {
-                    let add = fn(a: Int) {
-                      fn(b: Int) { a + b }
-                    };
+                    let add = |a: Int| |b: Int| a + b;
                     let add_one = add(1);
                     <div>{add_one(2).to_string()}</div>
                   }
@@ -2300,7 +2296,7 @@ mod tests {
 
                 page Test() {
                   fn body() -> Html {
-                    let wrap = fn(content: Html) { pass(content) };
+                    let wrap = |content: Html| pass(content);
                     wrap(<b></b>)
                   }
                 }
@@ -2333,17 +2329,17 @@ mod tests {
     fn should_keep_the_html_lambdas_of_a_function_that_returns_a_value() {
         check(
             indoc! {r#"
-                fn width(icon: render fn() -> Html, scale: fn(Int) -> Int, n: Int) -> Int {
-                  let wrap = render fn(content: Html) { <b>{content}{icon()}</b> };
+                fn width(icon: RenderFn[Html], scale: Fn[Int, Int], n: Int) -> Int {
+                  let wrap = render |content: Html| <b>{content}{icon()}</b>;
                   match n <= 0 {
                     true => scale(2),
-                    false => width(render fn() { wrap(<i>*</i>) }, scale, n - 1),
+                    false => width(render || wrap(<i>*</i>), scale, n - 1),
                   }
                 }
 
                 page Test(n: Int) {
                   fn body() -> Html {
-                    <p>{width(render fn() { <i>*</i> }, fn(m) { m + n }, 3).to_string()}</p>
+                    <p>{width(render || <i>*</i>, |m| m + n, 3).to_string()}</p>
                   }
                 }
             "#},
@@ -2434,7 +2430,7 @@ mod tests {
                   }
                 }
 
-                fn count(mark: render fn() -> Html, n: Int) -> Int {
+                fn count(mark: RenderFn[Html], n: Int) -> Int {
                   match n <= 0 {
                     true => 0,
                     false => count(mark, n - 1) + 1,
@@ -2445,7 +2441,7 @@ mod tests {
                   let mark = {
                     let badge = <b>{star}</b>;
                     let weight = weigh(badge, 1);
-                    render fn() { <i>{weight.to_string()}</i> }
+                    render || <i>{weight.to_string()}</i>
                   };
                   format!("{} {}", name, count(mark, 3).to_string())
                 }
@@ -2693,7 +2689,7 @@ mod tests {
                 }
                 render fn Counter(label: String) -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut fn() { set_count(fn(old) { old + 1 }) }}>
+                  <button on:click={mut || set_count(|old| old + 1)}>
                     {label} {count.to_string()}
                   </button>
                 }
@@ -2776,13 +2772,13 @@ mod tests {
     fn should_pass_a_handler_to_an_element_through_a_parameter() {
         check(
             indoc! {r#"
-                render fn Button(on_press: mut fn() -> Tuple[], children: Html) -> Html {
+                render fn Button(on_press: MutFn[Tuple[]], children: Html) -> Html {
                   <button on:click={on_press}>{children}</button>
                 }
                 page Test() {
                   fn body() -> Html {
                     let (on, set_on) = state!(false);
-                    <Button on_press={mut fn() { set_on(fn(old) { !old }) }}>
+                    <Button on_press={mut || set_on(|old| !old)}>
                       {match on {true => "on", false => "off"}}
                     </Button>
                   }
@@ -2888,9 +2884,7 @@ mod tests {
                   fn body() -> Html {
                     let row = {
                       let (shown, set_shown) = state!(false);
-                      render fn(label: String) {
-                        <li on:click={mut fn() { set_shown(fn(_) { !shown }) }}>{label}</li>
-                      }
+                      render |label: String| <li on:click={mut || set_shown(|_| !shown)}>{label}</li>
                     };
                     <ul>{row("a")}{row("b")}</ul>
                   }
@@ -2950,7 +2944,7 @@ mod tests {
     fn should_compile_mut_functions_assignments_and_reads_of_cells_in_what_mutates() {
         check(
             indoc! {r#"
-                mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
                   press();
                   press()
                 }
@@ -2958,9 +2952,9 @@ mod tests {
                   fn body() -> Html {
                     let (count, set_count) = state!(0);
                     let rendered = count;
-                    <button on:click={mut fn() {
-                      twice(mut fn() { set_count(fn(old) { old + rendered }) });
-                      match count > 9 {true => set_count(fn(_) { 0 }), false => ()}
+                    <button on:click={mut || {
+                      twice(mut || set_count(|old| old + rendered));
+                      match count > 9 {true => set_count(|_| 0), false => ()}
                     }}>{count.to_string()}</button>
                   }
                 }

@@ -340,24 +340,13 @@ fn type_(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Result<()>
             out.push(']');
         }
         P::Function => {
-            match u.int_in_range(0..=5)? {
-                4 => {
-                    out.push_str("mut");
-                    ws(u, out)?;
-                }
-                5 => {
-                    out.push_str("render");
-                    ws(u, out)?;
-                }
-                _ => {}
-            }
-            out.push_str("fn(");
-            list(u, 0..=3, out, |u, _, out| type_(u, depth - 1, out))?;
-            out.push(')');
-            ws(u, out)?;
-            out.push_str("->");
-            ws(u, out)?;
-            type_(u, depth - 1, out)?;
+            out.push_str(match u.int_in_range(0..=5)? {
+                4 => "MutFn[",
+                5 => "RenderFn[",
+                _ => "Fn[",
+            });
+            list(u, 1..=4, out, |u, _, out| type_(u, depth - 1, out))?;
+            out.push(']');
         }
     }
     Ok(())
@@ -686,6 +675,10 @@ fn primary(
             out.push('}');
         }
         P::Lambda => {
+            let parenthesized = u.arbitrary()?;
+            if parenthesized {
+                out.push('(');
+            }
             match u.int_in_range(0..=5)? {
                 4 => {
                     out.push_str("mut");
@@ -697,7 +690,7 @@ fn primary(
                 }
                 _ => {}
             }
-            out.push_str("fn(");
+            out.push('|');
             list(u, 0..=3, out, |u, _, out| {
                 out.push_str(if u.ratio(1, 5)? {
                     "_"
@@ -710,16 +703,25 @@ fn primary(
                 }
                 Ok(())
             })?;
-            out.push(')');
-            if u.arbitrary()? {
-                out.push_str(" -> ");
-                type_(u, 2, out)?;
+            out.push('|');
+            ws(u, out)?;
+            if parenthesized && u.arbitrary()? {
+                expr(u, depth - 1, inner, out)?;
+            } else {
+                if u.arbitrary()? {
+                    out.push_str("-> ");
+                    type_(u, 2, out)?;
+                    ws(u, out)?;
+                }
+                out.push('{');
+                ws(u, out)?;
+                block_body(u, depth - 1, out)?;
+                ws(u, out)?;
+                out.push('}');
             }
-            out.push_str(" {");
-            ws(u, out)?;
-            block_body(u, depth - 1, out)?;
-            ws(u, out)?;
-            out.push('}');
+            if parenthesized {
+                out.push(')');
+            }
         }
         P::Markup => markup(u, depth - 1, out)?,
         P::EnumFields => {
@@ -903,7 +905,7 @@ fn attributes(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Resul
                 out.push_str("on:click={");
                 ws(u, out)?;
                 if u.arbitrary()? {
-                    out.push_str("fn() {");
+                    out.push_str("|| {");
                     ws(u, out)?;
                     block_body(u, depth - 1, out)?;
                     ws(u, out)?;

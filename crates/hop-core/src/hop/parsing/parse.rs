@@ -3545,12 +3545,12 @@ mod tests {
     fn accepts_function_types() {
         accept(
             indoc! {"
-                render fn Main(row: render fn(String, Int) -> Html, none: fn() -> Int, nested: render fn(fn(Int) -> Int,) -> Html) -> Html {
+                render fn Main(row: RenderFn[String, Int, Html], none: Fn[Int], nested: RenderFn[Fn[Int, Int], Html,]) -> Html {
                     <div></div>
                 }
             "},
             expect![[r#"
-                render fn Main(row: render fn(String, Int) -> Html, none: fn() -> Int, nested: render fn(fn(Int) -> Int) -> Html) -> Html {
+                render fn Main(row: RenderFn[String, Int, Html], none: Fn[Int], nested: RenderFn[Fn[Int, Int], Html]) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3562,35 +3562,67 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_function_type_without_a_result() {
+        reject(
+            indoc! {"
+                fn first(a: Fn[]) -> Int {
+                  1
+                }
+
+                fn second(b: RenderFn[ ]) -> Int {
+                  2
+                }
+            "},
+            expect![[r#"
+                -- errors --
+                error: Fn[] has no result type: the last type in the brackets is the result
+                1 | fn first(a: Fn[]) -> Int {
+                  |             ^^^^
+
+                error: RenderFn[] has no result type: the last type in the brackets is the result
+                4 | 
+                5 | fn second(b: RenderFn[ ]) -> Int {
+                  |              ^^^^^^^^^^^
+                -- ast --
+                fn first() -> Int {
+                  1
+                }
+
+                fn second() -> Int {
+                  2
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_mut_functions_statements_and_setters() {
         accept(
             indoc! {"
-                mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
                   press(); press()
                 }
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  let reset = mut fn() { set_count(0) };
-                  <button on:click={mut fn() { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
+                  let reset = mut || set_count(0);
+                  <button on:click={mut || { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
                     {count.to_string()}
                   </button>
                 }
             "},
             expect![[r#"
-                mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
                   press();
                   press()
                 }
 
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  let reset = mut fn() {
-                    set_count(0)
-                  };
+                  let reset = mut || set_count(0);
                   element(
                     tag: "button",
                     attrs: [
-                      on:click: mut fn() {
+                      on:click: mut || {
                         set_count(add(count, 1));
                         match gt(count, 2) {
                           true => set_count(0),
@@ -3614,7 +3646,7 @@ mod tests {
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let (label,set_label)=state!(\"none\");
-                  <button on:click={mut fn() { set_count(count + 1) }}>{label}</button>
+                  <button on:click={mut || set_count(count + 1)}>{label}</button>
                 }
             "},
             expect![[r#"
@@ -3624,9 +3656,7 @@ mod tests {
                   element(
                     tag: "button",
                     attrs: [
-                      on:click: mut fn() {
-                        set_count(add(count, 1))
-                      },
+                      on:click: mut || set_count(add(count, 1)),
                     ],
                     children: [
                       interpolate(label),
@@ -3641,22 +3671,22 @@ mod tests {
     fn accepts_render_functions() {
         accept(
             indoc! {"
-                render fn first(start: Int, f: render fn(Int) -> Int) -> Int {
+                render fn first(start: Int, f: RenderFn[Int, Int]) -> Int {
                   let (value, set_value) = state!(start); value
                 }
                 pub render fn Card() -> Html {
-                  let count = render fn() -> Int { 0 };
+                  let count = render || -> Int { 0 };
                   <p>{count().to_string()}</p>
                 }
             "},
             expect![[r#"
-                render fn first(start: Int, f: render fn(Int) -> Int) -> Int {
+                render fn first(start: Int, f: RenderFn[Int, Int]) -> Int {
                   let (value, set_value) = state!(start);
                   value
                 }
 
                 pub render fn Card() -> Html {
-                  let count = render fn() -> Int {
+                  let count = render || -> Int {
                     0
                   };
                   element(
@@ -3685,7 +3715,7 @@ mod tests {
                 1 | fn Main(render: Int) -> Int {
                   |         ^^^^^^
 
-                error: Expected token 'fn' but got '}'
+                error: Expected token '|' but got '}'
                 2 |   render
                 3 | }
                   | ^
@@ -3717,9 +3747,9 @@ mod tests {
         accept(
             indoc! {"
                 render fn Main(labels: Array[String]) -> Html {
-                    let double = fn(n: Int) -> Int { n * 2 };
-                    let none = fn() { 1 };
-                    <Rows labels={labels} row={render fn(label, depth: Int,) {
+                    let double = |n: Int| -> Int { n * 2 };
+                    let none = || 1;
+                    <Rows labels={labels} row={render |label, depth: Int| {
                         let n = double(depth);
                         <li>{label}</li>
                     }}/>
@@ -3727,16 +3757,14 @@ mod tests {
             "},
             expect![[r#"
                 render fn Main(labels: Array[String]) -> Html {
-                  let double = fn(n: Int) -> Int {
+                  let double = |n: Int| -> Int {
                     mul(n, 2)
                   };
-                  let none = fn() {
-                    1
-                  };
+                  let none = || 1;
                   Rows(
                     attrs: [
                       labels: labels,
-                      row: render fn(label, depth: Int) {
+                      row: render |label, depth: Int| {
                         let n = double(depth);
                         element(
                           tag: "li",
@@ -3754,11 +3782,83 @@ mod tests {
     }
 
     #[test]
+    fn accepts_a_lambda_body_that_extends_as_far_right_as_it_can() {
+        accept(
+            indoc! {"
+                fn main() -> Bool {
+                    let a = |n: Int| n + 1 == 2 || false;
+                    let b = (|n: Int| n) == a;
+                    let c = |x: Int, y: Int,| |z: Int| x + y + z;
+                    let d = | | 1;
+                    let e = mut || set(|curr| curr + 1);
+                    let f = render |n| <b></b>;
+                    true
+                }
+            "},
+            expect![[r#"
+                fn main() -> Bool {
+                  let a = |n: Int| or(eq(add(n, 1), 2), false);
+                  let b = eq(|n: Int| n, a);
+                  let c = |x: Int, y: Int| |z: Int| add(add(x, y), z);
+                  let d = || 1;
+                  let e = mut || set(|curr| add(curr, 1));
+                  let f = render |n| element(
+                    tag: "b",
+                    attrs: [],
+                    children: [],
+                  );
+                  true
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_return_type_on_a_lambda_without_a_block() {
+        reject(
+            indoc! {"
+                fn main() -> Int {
+                    let a = |n: Int| -> Int n;
+                    1
+                }
+            "},
+            expect![[r#"
+                -- errors --
+                error: Expected token '{' but got 'n'
+                1 | fn main() -> Int {
+                2 |     let a = |n: Int| -> Int n;
+                  |                             ^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_modifier_without_a_lambda() {
+        reject(
+            indoc! {"
+                fn main() -> Int {
+                    let a = mut 1;
+                    1
+                }
+            "},
+            expect![[r#"
+                -- errors --
+                error: Expected token '|' but got '1'
+                1 | fn main() -> Int {
+                2 |     let a = mut 1;
+                  |                 ^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_a_lambda_without_a_body_and_resumes_at_the_next_declaration() {
         reject(
             indoc! {"
                 render fn Main() -> Html {
-                    f(fn(x: Int), 1)
+                    f(|x: Int|, 1)
                 }
                 render fn Other() -> Html {
                     <div></div>
@@ -3766,10 +3866,10 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: Expected token '{' but got ','
+                error: Unexpected token ','
                 1 | render fn Main() -> Html {
-                2 |     f(fn(x: Int), 1)
-                  |                 ^
+                2 |     f(|x: Int|, 1)
+                  |               ^
                 -- ast --
                 render fn Main() -> Html {
                   f(1)
@@ -7451,12 +7551,12 @@ mod tests {
                 label: String,
               }
 
-              fn apply(check: test fn(Int) -> Tuple[]) -> Tuple[] {
+              fn apply(check: test Fn[Int, Tuple[]]) -> Tuple[] {
                 check(1)
               }
 
               fn checker() -> Tuple[] {
-                let check = test fn(x: Int) { assert!(x > 0) };
+                let check = test |x: Int| assert!(x > 0);
                 check(1)
               }
             "#},
@@ -7468,25 +7568,21 @@ mod tests {
 
                 error: Expected type name but got 'test'
                  4 | 
-                 5 | fn apply(check: test fn(Int) -> Tuple[]) -> Tuple[] {
+                 5 | fn apply(check: test Fn[Int, Tuple[]]) -> Tuple[] {
                    |                 ^^^^
 
-                error: Expected token '{' but got ')'
+                error: Expected identifier but got 'Tuple'
                  4 | 
-                 5 | fn apply(check: test fn(Int) -> Tuple[]) -> Tuple[] {
-                   |                                        ^
+                 5 | fn apply(check: test Fn[Int, Tuple[]]) -> Tuple[] {
+                   |                              ^^^^^
 
                 error: Unexpected token 'test'
                  9 | fn checker() -> Tuple[] {
-                10 |   let check = test fn(x: Int) { assert!(x > 0) };
+                10 |   let check = test |x: Int| assert!(x > 0);
                    |               ^^^^
                 -- ast --
                 record Item {
                   label: String,
-                }
-
-                fn apply() -> Tuple[] {
-                  check(1)
                 }
             "#]],
         );

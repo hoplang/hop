@@ -196,6 +196,9 @@ pub enum ParseErrorKind {
     #[error("Expected type name but got end of file")]
     ExpectedTypeNameButGotEof,
 
+    #[error("{keyword}[] has no result type: the last type in the brackets is the result")]
+    FunctionTypeWithoutResult { keyword: LangToken },
+
     #[error("Invalid number format")]
     InvalidNumberFormat,
 

@@ -38,7 +38,7 @@ pub enum ParsedType {
         range: DocumentRange,
     },
     Function {
-        modifier: Option<(ParsedModifier, DocumentRange)>,
+        modifier: Option<ParsedModifier>,
         parameters: Vec<ParsedType>,
         result: Box<ParsedType>,
         range: DocumentRange,
@@ -98,10 +98,18 @@ impl Display for ParsedType {
                 result,
                 ..
             } => {
-                if let Some((modifier, _)) = modifier {
-                    write!(f, "{} ", modifier.as_str())?;
+                f.write_str(match modifier {
+                    None => "Fn[",
+                    Some(ParsedModifier::Render) => "RenderFn[",
+                    Some(ParsedModifier::Mut) => "MutFn[",
+                    Some(ParsedModifier::Test) => {
+                        unreachable!("the parser has no test function type")
+                    }
+                })?;
+                for parameter in parameters {
+                    write!(f, "{parameter}, ")?;
                 }
-                write!(f, "fn({}) -> {result}", join(parameters, ", "))
+                write!(f, "{result}]")
             }
         }
     }

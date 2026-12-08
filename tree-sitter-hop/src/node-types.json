@@ -234,10 +234,6 @@
     "named": true,
     "subtypes": [
       {
-        "type": "function_type",
-        "named": true
-      },
-      {
         "type": "generic_type",
         "named": true
       },
@@ -910,46 +906,6 @@
     }
   },
   {
-    "type": "function_type",
-    "named": true,
-    "fields": {
-      "parameters": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "parameter_types",
-            "named": true
-          }
-        ]
-      },
-      "return_type": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "_type",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": false,
-      "types": [
-        {
-          "type": "mutable_specifier",
-          "named": true
-        },
-        {
-          "type": "render_modifier",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "generic_type",
     "named": true,
     "fields": {
@@ -1049,7 +1005,7 @@
         "required": true,
         "types": [
           {
-            "type": "block",
+            "type": "_expression",
             "named": true
           }
         ]
@@ -1393,21 +1349,6 @@
           }
         ]
       }
-    }
-  },
-  {
-    "type": "parameter_types",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "_type",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -2098,6 +2039,10 @@
   },
   {
     "type": "{",
+    "named": false
+  },
+  {
+    "type": "|",
     "named": false
   },
   {

@@ -47,7 +47,7 @@ pub fn next_if_eq(
 }
 
 /// Whether the next token starts a declaration. A `fn` followed by `(`
-/// starts a lambda instead.
+/// starts a function type instead.
 pub fn at_declaration(iter: &DocumentCursor) -> bool {
     match peek(iter) {
         Some((LangToken::Fn, _)) => !matches!(peek2(iter), Some((LangToken::LeftParen, _))),

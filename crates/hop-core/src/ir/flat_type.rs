@@ -73,7 +73,7 @@ impl FlatDataType {
 
     /// What a cell of `value` binds: the value a render gives it, and the
     /// setter that updates it to what a closure gives for the value it has.
-    /// `Tuple[T, mut fn(fn(T) -> T) -> Tuple[]]`.
+    /// `Tuple[T, MutFn[Fn[T, T], Tuple[]]]`.
     pub fn cell(value: FlatDataType) -> FlatDataType {
         let update = FlatDataType::Function(FlatSignature {
             modifier: IrModifier::Pure,

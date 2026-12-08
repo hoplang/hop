@@ -377,25 +377,26 @@ pub fn parse_primary(
         parse_match(iter, comments, errors, match_range)?
     } else if let Some(for_range) = next_if_eq(iter, comments, errors, LangToken::For) {
         parse_for(iter, comments, errors, for_range)?
-    } else if let Some(fn_range) = next_if_eq(iter, comments, errors, LangToken::Fn) {
-        parse_lambda(iter, comments, errors, None, fn_range)?
+    } else if matches!(
+        peek(iter),
+        Some((LangToken::Pipe | LangToken::LogicalOr, _))
+    ) {
+        parse_lambda(iter, comments, errors, restrictions, None)?
     } else if let Some(mut_range) = next_if_eq(iter, comments, errors, LangToken::Mut) {
-        let fn_range = expect_token(iter, comments, errors, &LangToken::Fn)?;
         parse_lambda(
             iter,
             comments,
             errors,
+            restrictions,
             Some((ParsedModifier::Mut, mut_range)),
-            fn_range,
         )?
     } else if let Some(render_range) = next_if_eq(iter, comments, errors, LangToken::Render) {
-        let fn_range = expect_token(iter, comments, errors, &LangToken::Fn)?;
         parse_lambda(
             iter,
             comments,
             errors,
+            restrictions,
             Some((ParsedModifier::Render, render_range)),
-            fn_range,
         )?
     } else if let Some(some_range) = next_if_eq(iter, comments, errors, LangToken::Some) {
         let left_paren = expect_token(iter, comments, errors, &LangToken::LeftParen)?;
@@ -821,55 +822,71 @@ fn parse_lambda(
     iter: &mut DocumentCursor,
     comments: &mut Vec<DocumentRange>,
     errors: &mut Vec<ParseError>,
+    restrictions: Restrictions,
     modifier: Option<(ParsedModifier, DocumentRange)>,
-    fn_range: DocumentRange,
 ) -> Result<ParsedExpr, ErrorEmitted> {
-    let left_paren = expect_token(iter, comments, errors, &LangToken::LeftParen)?;
-    let (params, _) = parse_delimited_list(
-        iter,
-        comments,
-        errors,
-        LangTokenPair::Parens,
-        &left_paren,
-        &[LangToken::Arrow, LangToken::LeftBrace],
-        |iter, comments, errors| {
-            let (var_name, var_name_range) =
-                match next_if_eq(iter, comments, errors, LangToken::Underscore) {
-                    Some(range) => (None, range),
-                    None => {
-                        let (name, range) = expect_identifier(iter, comments, errors)?;
-                        (Some(VarName::new(name).or_emit(errors, &range)?), range)
-                    }
+    let (params, params_range) =
+        if let Some(range) = next_if_eq(iter, comments, errors, LangToken::LogicalOr) {
+            (Vec::new(), range)
+        } else {
+            let left_pipe = expect_token(iter, comments, errors, &LangToken::Pipe)?;
+            let mut params = Vec::new();
+            loop {
+                if let Some(right_pipe) = next_if_eq(iter, comments, errors, LangToken::Pipe) {
+                    break (params, left_pipe.to(right_pipe));
+                }
+                let (var_name, var_name_range) =
+                    match next_if_eq(iter, comments, errors, LangToken::Underscore) {
+                        Some(range) => (None, range),
+                        None => {
+                            let (name, range) = expect_identifier(iter, comments, errors)?;
+                            (Some(VarName::new(name).or_emit(errors, &range)?), range)
+                        }
+                    };
+                let var_type = if next_if_eq(iter, comments, errors, LangToken::Colon).is_some() {
+                    Some(parse_type(iter, comments, errors)?)
+                } else {
+                    None
                 };
-            let var_type = if next_if_eq(iter, comments, errors, LangToken::Colon).is_some() {
-                Some(parse_type(iter, comments, errors)?)
+                params.push(ParsedLambdaParameter {
+                    var_name,
+                    var_name_range,
+                    var_type,
+                });
+                if let Some(right_pipe) = next_if_eq(iter, comments, errors, LangToken::Pipe) {
+                    break (params, left_pipe.to(right_pipe));
+                }
+                expect_token(iter, comments, errors, &LangToken::Comma)?;
+            }
+        };
+    let start = modifier
+        .as_ref()
+        .map_or(params_range, |(_, range)| range.clone());
+    if next_if_eq(iter, comments, errors, LangToken::Arrow).is_some() {
+        let return_type = parse_type(iter, comments, errors)?;
+        let left_brace = expect_token(iter, comments, errors, &LangToken::LeftBrace)?;
+        let block = parse_block(iter, comments, errors, &left_brace)?;
+        Ok(ParsedExpr::Lambda {
+            range: start.to(block.range.clone()),
+            modifier,
+            params,
+            return_type: Some(Box::new(return_type)),
+            body: Box::new(if block.statements.is_empty() {
+                *block.tail
             } else {
-                None
-            };
-            Ok(ParsedLambdaParameter {
-                var_name,
-                var_name_range,
-                var_type,
-            })
-        },
-    )?;
-    let return_type = if next_if_eq(iter, comments, errors, LangToken::Arrow).is_some() {
-        Some(parse_type(iter, comments, errors)?)
+                ParsedExpr::Block { block }
+            }),
+        })
     } else {
-        None
-    };
-    let left_brace = expect_token(iter, comments, errors, &LangToken::LeftBrace)?;
-    let body = parse_block(iter, comments, errors, &left_brace)?;
-    Ok(ParsedExpr::Lambda {
-        range: (modifier
-            .as_ref()
-            .map_or(fn_range, |(_, range)| range.clone()))
-        .to(body.range.clone()),
-        modifier,
-        params,
-        return_type: return_type.map(Box::new),
-        body,
-    })
+        let body = parse_expr_with(iter, comments, errors, restrictions)?;
+        Ok(ParsedExpr::Lambda {
+            range: start.to(body.range().clone()),
+            modifier,
+            params,
+            return_type: None,
+            body: Box::new(body),
+        })
+    }
 }
 
 fn parse_match(
@@ -3761,11 +3778,9 @@ mod tests {
     #[test]
     fn accepts_a_wildcard_lambda_parameter() {
         accept(
-            "fn(_: Int, x) { x }",
+            "|_: Int, x| x",
             expect![[r#"
-                fn(_: Int, x) {
-                  x
-                }
+                |_: Int, x| x
             "#]],
         );
     }

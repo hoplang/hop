@@ -1151,14 +1151,12 @@ fn collect_names_in_expr(expr: &ParsedExpr, out: &mut HashSet<CheapString>) {
         ParsedExpr::Lambda {
             params,
             return_type,
-            body,
             ..
         } => {
             for var_type in params
                 .iter()
                 .filter_map(|param| param.var_type.as_ref())
                 .chain(return_type.as_deref())
-                .chain(body.let_bindings().filter_map(|b| b.var_type.as_ref()))
             {
                 collect_names_in_type(var_type, out);
             }
@@ -13828,7 +13826,7 @@ mod tests {
                 -- main.hop --
                 render fn Main() -> Html {
                   let x = <input/>;
-                  let id = render fn(h: Html) -> Html { h };
+                  let id = render |h: Html| -> Html { h };
                   let y = id(x);
                   <div>
                     {x}
@@ -13851,7 +13849,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(is_empty: fn(Html) -> Bool, children: Html) -> Html {
+                render fn Main(is_empty: Fn[Html, Bool], children: Html) -> Html {
                   match is_empty(children) {
                     true => <></>,
                     false => children,
@@ -15128,35 +15126,33 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Rows(labels: Array[String], row: render fn(String, Int) -> Html) -> Html {
+                render fn Rows(labels: Array[String], row: RenderFn[String, Int, Html]) -> Html {
                   <ul>
                     {for label in labels {
                       row(label, 1)
                     }}
                   </ul>
                 }
-                fn total(weight: fn(Int) -> Int) -> Int {
+                fn total(weight: Fn[Int, Int]) -> Int {
                   weight(2)
                 }
                 render fn Main(labels: Array[String]) -> Html {
-                  let double = fn(n: Int) -> Int { n * 2 };
-                  <Rows labels={labels} row={render fn(label, depth) {
-                    <li>{label}{total(fn(n) { double(n) + depth }).to_string()}</li>
-                  }}/>
+                  let double = |n: Int| -> Int { n * 2 };
+                  <Rows labels={labels} row={render |label, depth| <li>{label}{total(|n| double(n) + depth).to_string()}</li>}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
                 render fn Main(labels: Array[String]) -> Html {
-                  let double = fn(n: Int) -> Int {
+                  let double = |n: Int| -> Int {
                     mul(n, 2)
-                  } in Rows(labels: labels, row: render fn(label: String, depth: Int) -> Html {
+                  } in Rows(labels: labels, row: render |label: String, depth: Int| -> Html {
                     element(
                       tag: "li",
                       attrs: [],
                       children: concat(
                         escape(label),
-                        escape(total(weight: fn(n: Int) -> Int {
+                        escape(total(weight: |n: Int| -> Int {
                           add(double(n), depth)
                         }).to_string()),
                       ),
@@ -15164,7 +15160,7 @@ mod tests {
                   })
                 }
 
-                render fn Rows(labels: Array[String], row: render fn(String, Int) -> Html) -> Html {
+                render fn Rows(labels: Array[String], row: RenderFn[String, Int, Html]) -> Html {
                   element(
                     tag: "ul",
                     attrs: [],
@@ -15176,7 +15172,7 @@ mod tests {
                   )
                 }
 
-                fn total(weight: fn(Int) -> Int) -> Int {
+                fn total(weight: Fn[Int, Int]) -> Int {
                   weight(2)
                 }
             "#]],
@@ -15189,16 +15185,16 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Main() -> Int {
-                  let double = fn(n) { n * 2 };
+                  let double = |n| n * 2;
                   double(2)
                 }
             "#},
             expect![[r#"
                 error: The type of parameter n cannot be inferred
-                  --> main.hop (line 2, col 19)
+                  --> main.hop (line 2, col 17)
                 1 | fn Main() -> Int {
-                2 |   let double = fn(n) { n * 2 };
-                  |                   ^
+                2 |   let double = |n| n * 2;
+                  |                 ^
             "#]],
         );
     }
@@ -15209,15 +15205,15 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Row {
-                  redraw: render fn() -> Html,
+                  redraw: RenderFn[Html],
                 }
                 enum Step {
-                  Apply { run: fn(Int) -> Int },
+                  Apply { run: Fn[Int, Int] },
                   Skip,
                 }
-                render fn Main(rows: Array[fn(Int) -> Int], step: Step) -> Html {
-                  let row = Row { redraw: render fn() { <b></b> } };
-                  let pair = (fn(n: Int) { n }, Some(fn(n: Int) { n + 1 }));
+                render fn Main(rows: Array[Fn[Int, Int]], step: Step) -> Html {
+                  let row = Row { redraw: render || <b></b> };
+                  let pair = (|n: Int| n, Some(|n: Int| n + 1));
                   let redraw = row.redraw;
                   let (first, second) = pair;
                   let n = match second {
@@ -15236,16 +15232,16 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(rows: Array[fn(Int) -> Int], step: Step) -> Html {
-                  let row = Row {redraw: render fn() -> Html {
+                render fn Main(rows: Array[Fn[Int, Int]], step: Step) -> Html {
+                  let row = Row {redraw: render || -> Html {
                     element(
                       tag: "b",
                       attrs: [],
                       children: concat(),
                     )
-                  }} in let pair = (fn(n: Int) -> Int {
+                  }} in let pair = (|n: Int| -> Int {
                     n
-                  }, Some(fn(n: Int) -> Int {
+                  }, Some(|n: Int| -> Int {
                     add(n, 1)
                   })) in let redraw = row.redraw in let (first, second) = pair in let n = match second {
                     Some(f) => f(first(1)),
@@ -15269,11 +15265,11 @@ mod tests {
 
                 -- type registry --
                 record Row {
-                  redraw: render fn() -> Html,
+                  redraw: RenderFn[Html],
                 }
 
                 enum Step {
-                  Apply {run: fn(Int) -> Int},
+                  Apply {run: Fn[Int, Int]},
                   Skip,
                 }
             "#]],
@@ -15287,17 +15283,17 @@ mod tests {
                 -- main.hop --
                 record Column {
                   title: String,
-                  cell: render fn(Int) -> Html,
+                  cell: RenderFn[Int, Html],
                 }
                 enum Step {
-                  Apply { run: fn(Int) -> Int },
+                  Apply { run: Fn[Int, Int] },
                 }
                 render fn Main() -> Html {
-                  let columns = [Column { title: "n", cell: render fn(n) { <b>{n.to_string()}</b> } }];
-                  let steps: Array[fn(Int) -> Int] = [fn(n) { n + 1 }];
-                  let pair: Tuple[fn(Int) -> Int, Option[fn(String) -> String]] =
-                    (fn(n) { n }, Some(fn(s) { s }));
-                  let step = Step::Apply { run: fn(n) { n * 2 } };
+                  let columns = [Column { title: "n", cell: render |n| <b>{n.to_string()}</b> }];
+                  let steps: Array[Fn[Int, Int]] = [|n| n + 1];
+                  let pair: Tuple[Fn[Int, Int], Option[Fn[String, String]]] =
+                    (|n| n, Some(|s| s));
+                  let step = Step::Apply { run: |n| n * 2 };
                   let (first, second) = pair;
                   let run = match step {
                     Step::Apply { run } => run,
@@ -15318,7 +15314,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let columns = [Column {title: "n", cell: render fn(n: Int) -> Html {
+                  let columns = [Column {title: "n", cell: render |n: Int| -> Html {
                     element(
                       tag: "b",
                       attrs: [],
@@ -15326,13 +15322,13 @@ mod tests {
                         escape(n.to_string()),
                       ),
                     )
-                  }}] in let steps = [fn(n: Int) -> Int {
+                  }}] in let steps = [|n: Int| -> Int {
                     add(n, 1)
-                  }] in let pair = (fn(n: Int) -> Int {
+                  }] in let pair = (|n: Int| -> Int {
                     n
-                  }, Some(fn(s: String) -> String {
+                  }, Some(|s: String| -> String {
                     s
-                  })) in let step = Step::Apply {run: fn(n: Int) -> Int {
+                  })) in let step = Step::Apply {run: |n: Int| -> Int {
                     mul(n, 2)
                   }} in let (first, second) = pair in let run = match step {
                     Step::Apply {run: run} => run,
@@ -15362,11 +15358,11 @@ mod tests {
                 -- type registry --
                 record Column {
                   title: String,
-                  cell: render fn(Int) -> Html,
+                  cell: RenderFn[Int, Html],
                 }
 
                 enum Step {
-                  Apply {run: fn(Int) -> Int},
+                  Apply {run: Fn[Int, Int]},
                 }
             "#]],
         );
@@ -15378,18 +15374,18 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Column {
-                  cell: render fn(Int) -> Html,
+                  cell: RenderFn[Int, Html],
                 }
                 enum Tree {
                   Leaf,
-                  Node { children: Array[Tree], draw: render fn() -> Html },
+                  Node { children: Array[Tree], draw: RenderFn[Html] },
                 }
                 render fn A() -> Html {
-                  let (a, set_a) = state!((1, fn(n: Int) { n }));
+                  let (a, set_a) = state!((1, |n: Int| n));
                   <></>
                 }
                 render fn B() -> Html {
-                  let (b, set_b) = state!([Column { cell: render fn(n) { <b></b> } }]);
+                  let (b, set_b) = state!([Column { cell: render |n| <b></b> }]);
                   <></>
                 }
                 render fn C() -> Html {
@@ -15398,23 +15394,23 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: state! cannot hold Tuple[Int, fn(Int) -> Int]
+                error: state! cannot hold Tuple[Int, Fn[Int, Int]]
                   --> main.hop (line 9, col 27)
                  8 | render fn A() -> Html {
-                 9 |   let (a, set_a) = state!((1, fn(n: Int) { n }));
-                   |                           ^^^^^^^^^^^^^^^^^^^^^
+                 9 |   let (a, set_a) = state!((1, |n: Int| n));
+                   |                           ^^^^^^^^^^^^^^^
 
                 error: state! cannot hold Array[Column]
                   --> main.hop (line 13, col 27)
                 12 | render fn B() -> Html {
-                13 |   let (b, set_b) = state!([Column { cell: render fn(n) { <b></b> } }]);
-                   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                13 |   let (b, set_b) = state!([Column { cell: render |n| <b></b> }]);
+                   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 warning: Unused variable n
-                  --> main.hop (line 13, col 53)
+                  --> main.hop (line 13, col 51)
                 12 | render fn B() -> Html {
-                13 |   let (b, set_b) = state!([Column { cell: render fn(n) { <b></b> } }]);
-                   |                                                     ^
+                13 |   let (b, set_b) = state!([Column { cell: render |n| <b></b> }]);
+                   |                                                   ^
 
                 error: state! cannot hold Tree
                   --> main.hop (line 17, col 27)
@@ -15431,9 +15427,9 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Column {
-                  cell: render fn(Int) -> Html,
+                  cell: RenderFn[Int, Html],
                 }
-                page Main(columns: Array[Column], pair: Tuple[Int, Option[fn() -> Int]]) {
+                page Main(columns: Array[Column], pair: Tuple[Int, Option[Fn[Int]]]) {
                   fn body() -> Html {
                     <></>
                   }
@@ -15443,26 +15439,26 @@ mod tests {
                 warning: Unused variable columns
                   --> main.hop (line 4, col 11)
                 3 | }
-                4 | page Main(columns: Array[Column], pair: Tuple[Int, Option[fn() -> Int]]) {
+                4 | page Main(columns: Array[Column], pair: Tuple[Int, Option[Fn[Int]]]) {
                   |           ^^^^^^^
 
                 error: Array[Column] is not allowed in page parameters
                   --> main.hop (line 4, col 20)
                 3 | }
-                4 | page Main(columns: Array[Column], pair: Tuple[Int, Option[fn() -> Int]]) {
+                4 | page Main(columns: Array[Column], pair: Tuple[Int, Option[Fn[Int]]]) {
                   |                    ^^^^^^^^^^^^^
 
                 warning: Unused variable pair
                   --> main.hop (line 4, col 35)
                 3 | }
-                4 | page Main(columns: Array[Column], pair: Tuple[Int, Option[fn() -> Int]]) {
+                4 | page Main(columns: Array[Column], pair: Tuple[Int, Option[Fn[Int]]]) {
                   |                                   ^^^^
 
-                error: Tuple[Int, Option[fn() -> Int]] is not allowed in page parameters
+                error: Tuple[Int, Option[Fn[Int]]] is not allowed in page parameters
                   --> main.hop (line 4, col 41)
                 3 | }
-                4 | page Main(columns: Array[Column], pair: Tuple[Int, Option[fn() -> Int]]) {
-                  |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                4 | page Main(columns: Array[Column], pair: Tuple[Int, Option[Fn[Int]]]) {
+                  |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -15473,13 +15469,13 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Column {
-                  cell: render fn(Int) -> Html,
+                  cell: RenderFn[Int, Html],
                 }
                 mut fn columns() -> Array[Column] {
                   []
                 }
                 render fn Main() -> Html {
-                  let pair = mut fn() { (1, fn(n: Int) { n }) };
+                  let pair = mut || (1, |n: Int| n);
                   <></>
                 }
             "#},
@@ -15490,11 +15486,11 @@ mod tests {
                  4 | mut fn columns() -> Array[Column] {
                    |                     ^^^^^^^^^^^^^
 
-                error: A mut fn can not return Tuple[Int, fn(Int) -> Int]
-                  --> main.hop (line 8, col 25)
+                error: A mut fn can not return Tuple[Int, Fn[Int, Int]]
+                  --> main.hop (line 8, col 21)
                  7 | render fn Main() -> Html {
-                 8 |   let pair = mut fn() { (1, fn(n: Int) { n }) };
-                   |                         ^^^^^^^^^^^^^^^^^^^^^
+                 8 |   let pair = mut || (1, |n: Int| n);
+                   |                     ^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -15504,7 +15500,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                fn Main(pair: Tuple[fn() -> Int, Int]) -> Int {
+                fn Main(pair: Tuple[Fn[Int], Int]) -> Int {
                   match pair {
                     (true, n) => n,
                     (_, n) => n,
@@ -15512,7 +15508,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Pattern does not match type fn() -> Int
+                error: Pattern does not match type Fn[Int]
                   --> main.hop (line 3, col 6)
                 2 |   match pair {
                 3 |     (true, n) => n,
@@ -15526,11 +15522,11 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                fn curry() -> fn(Int) -> Int {
-                  fn(n: Int) { n }
+                fn curry() -> Fn[Int, Int] {
+                  |n: Int| n
                 }
-                render fn Main(make: render fn() -> render fn() -> Html) -> Html {
-                  let add = fn(a: Int) { fn(b: Int) { a + b } };
+                render fn Main(make: RenderFn[RenderFn[Html]]) -> Html {
+                  let add = |a: Int| |b: Int| a + b;
                   let row = make();
                   let add_one = add(1);
                   let identity = curry();
@@ -15539,9 +15535,9 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(make: render fn() -> render fn() -> Html) -> Html {
-                  let add = fn(a: Int) -> fn(Int) -> Int {
-                    fn(b: Int) -> Int {
+                render fn Main(make: RenderFn[RenderFn[Html]]) -> Html {
+                  let add = |a: Int| -> Fn[Int, Int] {
+                    |b: Int| -> Int {
                       add(a, b)
                     }
                   } in let row = make() in let add_one = add(1) in let identity = curry() in concat(
@@ -15550,8 +15546,8 @@ mod tests {
                   )
                 }
 
-                fn curry() -> fn(Int) -> Int {
-                  fn(n: Int) -> Int {
+                fn curry() -> Fn[Int, Int] {
+                  |n: Int| -> Int {
                     n
                   }
                 }
@@ -15564,18 +15560,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(measure: fn(render fn(Html) -> Html, Int) -> Int) -> Html {
-                  let count = fn(_: render fn() -> Html, n: Int) { n + 1 };
-                  <>{measure(render fn(content) { <b>{content}</b> }, count(render fn() { <i></i> }, 1)).to_string()}</>
+                render fn Main(measure: Fn[RenderFn[Html, Html], Int, Int]) -> Html {
+                  let count = |_: RenderFn[Html], n: Int| n + 1;
+                  <>{measure(render |content| <b>{content}</b>, count(render || <i></i>, 1)).to_string()}</>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(measure: fn(render fn(Html) -> Html, Int) -> Int) -> Html {
-                  let count = fn(_: render fn() -> Html, n: Int) -> Int {
+                render fn Main(measure: Fn[RenderFn[Html, Html], Int, Int]) -> Html {
+                  let count = |_: RenderFn[Html], n: Int| -> Int {
                     add(n, 1)
                   } in concat(
-                    escape(measure(render fn(content: Html) -> Html {
+                    escape(measure(render |content: Html| -> Html {
                       element(
                         tag: "b",
                         attrs: [],
@@ -15583,7 +15579,7 @@ mod tests {
                           content,
                         ),
                       )
-                    }, count(render fn() -> Html {
+                    }, count(render || -> Html {
                       element(
                         tag: "i",
                         attrs: [],
@@ -15601,15 +15597,15 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(measure: fn(Html) -> Int) -> Html {
-                  let count = fn(_: Html, n: Int) { n + 1 };
+                render fn Main(measure: Fn[Html, Int]) -> Html {
+                  let count = |_: Html, n: Int| n + 1;
                   <>{measure(<b></b>).to_string()}{count(<i></i>, 1).to_string()}</>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(measure: fn(Html) -> Int) -> Html {
-                  let count = fn(_: Html, n: Int) -> Int {
+                render fn Main(measure: Fn[Html, Int]) -> Html {
+                  let count = |_: Html, n: Int| -> Int {
                     add(n, 1)
                   } in concat(
                     escape(measure(element(
@@ -15633,17 +15629,17 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                page Home(redraw: render fn() -> Html) {
+                page Home(redraw: RenderFn[Html]) {
                   fn body() -> Html {
                     redraw()
                   }
                 }
             "#},
             expect![[r#"
-                error: render fn() -> Html is not allowed in page parameters
+                error: RenderFn[Html] is not allowed in page parameters
                   --> main.hop (line 1, col 19)
-                1 | page Home(redraw: render fn() -> Html) {
-                  |                   ^^^^^^^^^^^^^^^^^^^
+                1 | page Home(redraw: RenderFn[Html]) {
+                  |                   ^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -15655,8 +15651,8 @@ mod tests {
                 -- main.hop --
                 render fn Main(bold: Bool) -> Html {
                   let wrap = match bold {
-                    true => render fn(s: String) { <b>{s}</b> },
-                    false => render fn(s: String) { <i>{s}</i> },
+                    true => render |s: String| <b>{s}</b>,
+                    false => render |s: String| <i>{s}</i>,
                   };
                   wrap("x")
                 }
@@ -15665,7 +15661,7 @@ mod tests {
                 -- main.hop --
                 render fn Main(bold: Bool) -> Html {
                   let wrap = match bold {
-                    true => render fn(s: String) -> Html {
+                    true => render |s: String| -> Html {
                       element(
                         tag: "b",
                         attrs: [],
@@ -15674,7 +15670,7 @@ mod tests {
                         ),
                       )
                     },
-                    false => render fn(s: String) -> Html {
+                    false => render |s: String| -> Html {
                       element(
                         tag: "i",
                         attrs: [],
@@ -15696,8 +15692,8 @@ mod tests {
                 -- main.hop --
                 render fn Main(bold: Bool) -> Html {
                   let pick = match bold {
-                    true => render fn() { render fn(s: String) { <b>{s}</b> } },
-                    false => render fn() { render fn(s: String) { <i>{s}</i> } },
+                    true => render || render |s: String| <b>{s}</b>,
+                    false => render || render |s: String| <i>{s}</i>,
                   };
                   let wrap = pick();
                   wrap("x")
@@ -15707,8 +15703,8 @@ mod tests {
                 -- main.hop --
                 render fn Main(bold: Bool) -> Html {
                   let pick = match bold {
-                    true => render fn() -> render fn(String) -> Html {
-                      render fn(s: String) -> Html {
+                    true => render || -> RenderFn[String, Html] {
+                      render |s: String| -> Html {
                         element(
                           tag: "b",
                           attrs: [],
@@ -15718,8 +15714,8 @@ mod tests {
                         )
                       }
                     },
-                    false => render fn() -> render fn(String) -> Html {
-                      render fn(s: String) -> Html {
+                    false => render || -> RenderFn[String, Html] {
+                      render |s: String| -> Html {
                         element(
                           tag: "i",
                           attrs: [],
@@ -15742,18 +15738,18 @@ mod tests {
                 -- main.hop --
                 fn Main(double: Bool) -> Int {
                   let scale = match double {
-                    true => fn(n: Int) { n * 2 },
-                    false => fn(n: Int, m: Int) { n * m },
+                    true => |n: Int| n * 2,
+                    false => |n: Int, m: Int| n * m,
                   };
                   scale(1)
                 }
             "#},
             expect![[r#"
-                error: Expected fn(Int) -> Int got fn(Int, Int) -> Int
+                error: Expected Fn[Int, Int] got Fn[Int, Int, Int]
                   --> main.hop (line 4, col 14)
-                3 |     true => fn(n: Int) { n * 2 },
-                4 |     false => fn(n: Int, m: Int) { n * m },
-                  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                3 |     true => |n: Int| n * 2,
+                4 |     false => |n: Int, m: Int| n * m,
+                  |              ^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -15766,8 +15762,8 @@ mod tests {
                 render fn Main(flag: Bool) -> Html {
                   let (count, set_count) = state!(0);
                   let step = match flag {
-                    true => mut fn() { set_count(fn(curr) { curr + 1 }) },
-                    false => fn() { () },
+                    true => mut || set_count(|curr| curr + 1),
+                    false => || (),
                   };
                   <button on:click={step}>{count.to_string()}</button>
                 }
@@ -15779,11 +15775,11 @@ mod tests {
                 2 |   let (count, set_count) = state!(0);
                   |        ^^^^^
 
-                error: Expected mut fn() -> Tuple[] got fn() -> Tuple[]
+                error: Expected MutFn[Tuple[]] got Fn[Tuple[]]
                   --> main.hop (line 5, col 14)
-                4 |     true => mut fn() { set_count(fn(curr) { curr + 1 }) },
-                5 |     false => fn() { () },
-                  |              ^^^^^^^^^^^
+                4 |     true => mut || set_count(|curr| curr + 1),
+                5 |     false => || (),
+                  |              ^^^^^
             "#]],
         );
     }
@@ -15793,21 +15789,21 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                fn scale_by(double: Bool) -> fn(Int) -> Int {
+                fn scale_by(double: Bool) -> Fn[Int, Int] {
                   match double {
-                    true => fn(n) { n * 2 },
-                    false => fn(n) { n },
+                    true => |n| n * 2,
+                    false => |n| n,
                   }
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                fn scale_by(double: Bool) -> fn(Int) -> Int {
+                fn scale_by(double: Bool) -> Fn[Int, Int] {
                   match double {
-                    true => fn(n: Int) -> Int {
+                    true => |n: Int| -> Int {
                       mul(n, 2)
                     },
-                    false => fn(n: Int) -> Int {
+                    false => |n: Int| -> Int {
                       n
                     },
                   }
@@ -15823,16 +15819,16 @@ mod tests {
                 -- main.hop --
                 render fn Main() -> Html {
                   let star = <b>*</b>;
-                  let stars = fn() { star };
+                  let stars = || star;
                   stars()
                 }
             "#},
             expect![[r#"
                 error: Html value star is bound outside the lambda it is used in
-                  --> main.hop (line 3, col 22)
+                  --> main.hop (line 3, col 18)
                 2 |   let star = <b>*</b>;
-                3 |   let stars = fn() { star };
-                  |                      ^^^^
+                3 |   let stars = || star;
+                  |                  ^^^^
             "#]],
         );
     }
@@ -15843,14 +15839,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let wrap = render fn(content: Html) { <p>{content}</p> };
+                  let wrap = render |content: Html| <p>{content}</p>;
                   wrap(<b>*</b>)
                 }
             "#},
             expect![[r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let wrap = render fn(content: Html) -> Html {
+                  let wrap = render |content: Html| -> Html {
                     element(
                       tag: "p",
                       attrs: [],
@@ -15881,16 +15877,16 @@ mod tests {
                   </aside>
                 }
                 render fn Tip(...rest) -> Html {
-                  let callout = render fn() { <Callout ...rest/> };
+                  let callout = render || <Callout ...rest/>;
                   callout()
                 }
             "#},
             expect![[r#"
                 error: Html value children is bound outside the lambda it is used in
-                  --> main.hop (line 7, col 32)
+                  --> main.hop (line 7, col 28)
                 6 | render fn Tip(...rest) -> Html {
-                7 |   let callout = render fn() { <Callout ...rest/> };
-                  |                                ^^^^^^^
+                7 |   let callout = render || <Callout ...rest/>;
+                  |                            ^^^^^^^
             "#]],
         );
     }
@@ -15900,7 +15896,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(redraw: render fn(String, Int) -> Html) -> Html {
+                render fn Main(redraw: RenderFn[String, Int, Html]) -> Html {
                   <>
                     {redraw(label: "a", depth: 1)}
                     {redraw("a")}
@@ -15941,7 +15937,7 @@ mod tests {
                 pub record Item {
                   tag: Tag,
                 }
-                pub render fn Show(redraw: fn(Item) -> Tag) -> Html {
+                pub render fn Show(redraw: Fn[Item, Tag]) -> Html {
                   <>{redraw(Item {tag: Tag {name: "x"}}).name}</>
                 }
                 -- main.hop --
@@ -15949,12 +15945,12 @@ mod tests {
                 import other::Tag
                 import other::Show
                 render fn Main() -> Html {
-                  <Show redraw={fn(item: Item) -> Tag { item.tag }}/>
+                  <Show redraw={|item: Item| -> Tag { item.tag }}/>
                 }
             "#},
             expect![[r#"
                 -- other.hop --
-                render fn Show(redraw: fn(Item) -> Tag) -> Html {
+                render fn Show(redraw: Fn[Item, Tag]) -> Html {
                   concat(
                     escape(redraw(Item {tag: Tag {name: "x"}}).name),
                   )
@@ -15962,7 +15958,7 @@ mod tests {
 
                 -- main.hop --
                 render fn Main() -> Html {
-                  Show(redraw: fn(item: Item) -> Tag {
+                  Show(redraw: |item: Item| -> Tag {
                     item.tag
                   })
                 }
@@ -15985,16 +15981,16 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Main() -> Int {
-                  let label = fn(n: Int) -> String { n };
+                  let label = |n: Int| -> String { n };
                   1
                 }
             "#},
             expect![[r#"
                 error: Expected String got Int
-                  --> main.hop (line 2, col 38)
+                  --> main.hop (line 2, col 36)
                 1 | fn Main() -> Int {
-                2 |   let label = fn(n: Int) -> String { n };
-                  |                                      ^
+                2 |   let label = |n: Int| -> String { n };
+                  |                                    ^
             "#]],
         );
     }
@@ -16004,17 +16000,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                mut fn both(first: mut fn() -> Tuple[], second: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn both(first: MutFn[Tuple[]], second: MutFn[Tuple[]]) -> Tuple[] {
                   first();
                   second()
                 }
                 render fn Main(ids: Array[Int]) -> Html {
                   let (count, set_count) = state!(0);
                   let (on, set_on) = state!(false);
-                  let bump = mut fn() { set_count(fn(old) { old + 1 }) };
-                  let flip = mut fn() -> Tuple[] { set_on(fn(_) { !on }) };
+                  let bump = mut || set_count(|old| old + 1);
+                  let flip = mut || -> Tuple[] { set_on(|_| !on) };
                   <>
-                    <button on:click={mut fn() { both(bump, flip) }}>
+                    <button on:click={mut || both(bump, flip)}>
                       {count.to_string()}
                     </button>
                     {for id in ids key id {
@@ -16026,12 +16022,12 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Main(ids: Array[Int]) -> Html {
-                  let (count, set_count) = state!(0) in let (on, set_on) = state!(false) in let bump = mut fn() -> Tuple[] {
-                    set_count(fn(old: Int) -> Int {
+                  let (count, set_count) = state!(0) in let (on, set_on) = state!(false) in let bump = mut || -> Tuple[] {
+                    set_count(|old: Int| -> Int {
                       add(old, 1)
                     })
-                  } in let flip = mut fn() -> Tuple[] {
-                    set_on(fn(_: Bool) -> Bool {
+                  } in let flip = mut || -> Tuple[] {
+                    set_on(|_: Bool| -> Bool {
                       not(on)
                     })
                   } in concat(
@@ -16041,7 +16037,7 @@ mod tests {
                       children: concat(
                         escape(count.to_string()),
                       ),
-                      on_click: mut fn() -> Tuple[] {
+                      on_click: mut || -> Tuple[] {
                         both(first: bump, second: flip)
                       },
                     ),
@@ -16057,7 +16053,7 @@ mod tests {
                   )
                 }
 
-                mut fn both(first: mut fn() -> Tuple[], second: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn both(first: MutFn[Tuple[]], second: MutFn[Tuple[]]) -> Tuple[] {
                   first(); second()
                 }
             "#]],
@@ -16075,9 +16071,9 @@ mod tests {
                 }
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut fn() {
+                  <button on:click={mut || {
                     let (last, set_last) = state!(count);
-                    set_count(fn(_) { last + 1 })
+                    set_count(|_| last + 1)
                   }}>{count.to_string()}</button>
                 }
             "#},
@@ -16096,13 +16092,13 @@ mod tests {
 
                 warning: Unused variable set_last
                   --> main.hop (line 8, col 16)
-                 7 |   <button on:click={mut fn() {
+                 7 |   <button on:click={mut || {
                  8 |     let (last, set_last) = state!(count);
                    |                ^^^^^^^^
 
                 error: state! in a mut fn
                   --> main.hop (line 8, col 28)
-                 7 |   <button on:click={mut fn() {
+                 7 |   <button on:click={mut || {
                  8 |     let (last, set_last) = state!(count);
                    |                            ^^^^^^
             "#]],
@@ -16117,9 +16113,7 @@ mod tests {
                 render fn Main() -> Html {
                   let row = {
                     let (open, set_open) = state!(false);
-                    render fn(label: String) {
-                      <li on:click={mut fn() { set_open(fn(_) { !open }) }}>{label}</li>
-                    }
+                    render |label: String| <li on:click={mut || set_open(|_| !open)}>{label}</li>
                   };
                   <ul>{row("a")}{row("b")}</ul>
                 }
@@ -16127,15 +16121,15 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let row = let (open, set_open) = state!(false) in render fn(label: String) -> Html {
+                  let row = let (open, set_open) = state!(false) in render |label: String| -> Html {
                     element(
                       tag: "li",
                       attrs: [],
                       children: concat(
                         escape(label),
                       ),
-                      on_click: mut fn() -> Tuple[] {
-                        set_open(fn(_: Bool) -> Bool {
+                      on_click: mut || -> Tuple[] {
+                        set_open(|_: Bool| -> Bool {
                           not(open)
                         })
                       },
@@ -16162,7 +16156,7 @@ mod tests {
                   match open {
                     true => {
                       let (count, set_count) = state!(0);
-                      <button on:click={mut fn() { set_count(fn(old) { old + 1 }) }}>{count.to_string()}</button>
+                      <button on:click={mut || set_count(|old| old + 1)}>{count.to_string()}</button>
                     },
                     false => <i>closed</i>,
                   }
@@ -16178,8 +16172,8 @@ mod tests {
                       children: concat(
                         escape(count.to_string()),
                       ),
-                      on_click: mut fn() -> Tuple[] {
-                        set_count(fn(old: Int) -> Int {
+                      on_click: mut || -> Tuple[] {
+                        set_count(|old: Int| -> Int {
                           add(old, 1)
                         })
                       },
@@ -16203,9 +16197,9 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let row = render fn(label: String) {
+                  let row = render |label: String| {
                     let (open, set_open) = state!(false);
-                    <li on:click={mut fn() { set_open(fn(_) { !open }) }}>{label}</li>
+                    <li on:click={mut || set_open(|_| !open)}>{label}</li>
                   };
                   <ul>{row("a")}{row("b")}</ul>
                 }
@@ -16213,15 +16207,15 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let row = render fn(label: String) -> Html {
+                  let row = render |label: String| -> Html {
                     let (open, set_open) = state!(false) in element(
                       tag: "li",
                       attrs: [],
                       children: concat(
                         escape(label),
                       ),
-                      on_click: mut fn() -> Tuple[] {
-                        set_open(fn(_: Bool) -> Bool {
+                      on_click: mut || -> Tuple[] {
+                        set_open(|_: Bool| -> Bool {
                           not(open)
                         })
                       },
@@ -16288,7 +16282,7 @@ mod tests {
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   <>
-                    <button on:click={fn() { count + 1 }}>{count.to_string()}</button>
+                    <button on:click={|| count + 1}>{count.to_string()}</button>
                     <button on:click="go()">x</button>
                     <button on:click>y</button>
                   </>
@@ -16301,15 +16295,15 @@ mod tests {
                 2 |   let (count, set_count) = state!(0);
                   |               ^^^^^^^^^
 
-                error: Expected mut fn() -> Tuple[] got fn() -> Int
+                error: Expected MutFn[Tuple[]] got Fn[Int]
                   --> main.hop (line 4, col 23)
                 3 |   <>
-                4 |     <button on:click={fn() { count + 1 }}>{count.to_string()}</button>
-                  |                       ^^^^^^^^^^^^^^^^^^
+                4 |     <button on:click={|| count + 1}>{count.to_string()}</button>
+                  |                       ^^^^^^^^^^^^
 
-                error: Expected mut fn() -> Tuple[] got String
+                error: Expected MutFn[Tuple[]] got String
                   --> main.hop (line 5, col 22)
-                4 |     <button on:click={fn() { count + 1 }}>{count.to_string()}</button>
+                4 |     <button on:click={|| count + 1}>{count.to_string()}</button>
                 5 |     <button on:click="go()">x</button>
                   |                      ^^^^^^
 
@@ -16332,21 +16326,21 @@ mod tests {
                 }
                 render fn Twice() -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut fn() { set_count(fn(_) { 1 }) }} on:click={mut fn() { set_count(fn(_) { 2 }) }}>
+                  <button on:click={mut || set_count(|_| 1)} on:click={mut || set_count(|_| 2)}>
                     {count.to_string()}
                   </button>
                 }
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  <Button on:click={mut fn() { set_count(fn(old) { old + 1 }) }}>{count.to_string()}</Button>
+                  <Button on:click={mut || set_count(|old| old + 1)}>{count.to_string()}</Button>
                 }
             "#},
             expect![[r#"
                 error: Duplicate attribute 'on:click'
-                  --> main.hop (line 6, col 58)
+                  --> main.hop (line 6, col 46)
                  5 |   let (count, set_count) = state!(0);
-                 6 |   <button on:click={mut fn() { set_count(fn(_) { 1 }) }} on:click={mut fn() { set_count(fn(_) { 2 }) }}>
-                   |                                                          ^^^^^^^^
+                 6 |   <button on:click={mut || set_count(|_| 1)} on:click={mut || set_count(|_| 2)}>
+                   |                                              ^^^^^^^^
 
                 warning: Unused variable set_count
                   --> main.hop (line 11, col 15)
@@ -16357,7 +16351,7 @@ mod tests {
                 error: Function Button does not accept argument 'on:click'
                   --> main.hop (line 12, col 11)
                 11 |   let (count, set_count) = state!(0);
-                12 |   <Button on:click={mut fn() { set_count(fn(old) { old + 1 }) }}>{count.to_string()}</Button>
+                12 |   <Button on:click={mut || set_count(|old| old + 1)}>{count.to_string()}</Button>
                    |           ^^^^^^^^
             "#]],
         );
@@ -16370,7 +16364,7 @@ mod tests {
                 -- main.hop --
                 render fn Listed() -> Html {
                   let (count, set_count) = state!(0);
-                  let writes = [mut fn() { set_count(fn(_) { 1 }) }];
+                  let writes = [mut || set_count(|_| 1)];
                   <>
                     {for write in writes { <button on:click={write}></button> }}
                     <b>{count.to_string()}</b>
@@ -16380,8 +16374,8 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Listed() -> Html {
-                  let (count, set_count) = state!(0) in let writes = [mut fn() -> Tuple[] {
-                    set_count(fn(_: Int) -> Int {
+                  let (count, set_count) = state!(0) in let writes = [mut || -> Tuple[] {
+                    set_count(|_: Int| -> Int {
                       1
                     })
                   }] in concat(
@@ -16411,24 +16405,24 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
                   press();
                   press()
                 }
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  let bump = mut fn() { set_count(fn(old) { old + 1 }) };
-                  <button on:click={mut fn() {
+                  let bump = mut || set_count(|old| old + 1);
+                  <button on:click={mut || {
                     twice(bump);
-                    match count > 2 {true => set_count(fn(_) { 0 }), false => ()}
+                    match count > 2 {true => set_count(|_| 0), false => ()}
                   }}>{count.to_string()}</button>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let (count, set_count) = state!(0) in let bump = mut fn() -> Tuple[] {
-                    set_count(fn(old: Int) -> Int {
+                  let (count, set_count) = state!(0) in let bump = mut || -> Tuple[] {
+                    set_count(|old: Int| -> Int {
                       add(old, 1)
                     })
                   } in element(
@@ -16437,9 +16431,9 @@ mod tests {
                     children: concat(
                       escape(count.to_string()),
                     ),
-                    on_click: mut fn() -> Tuple[] {
+                    on_click: mut || -> Tuple[] {
                       twice(press: bump); match gt(count, 2) {
-                        true => set_count(fn(_: Int) -> Int {
+                        true => set_count(|_: Int| -> Int {
                           0
                         }),
                         false => (),
@@ -16448,7 +16442,7 @@ mod tests {
                   )
                 }
 
-                mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
                   press(); press()
                 }
             "#]],
@@ -16478,15 +16472,15 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(content: render fn() -> Html) -> Html {
-                  let row = render fn(label: String) -> Html { <li>{label}</li> };
+                render fn Card(content: RenderFn[Html]) -> Html {
+                  let row = render |label: String| -> Html { <li>{label}</li> };
                   <ul>{content()}{row("a")}</ul>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(content: render fn() -> Html) -> Html {
-                  let row = render fn(label: String) -> Html {
+                render fn Card(content: RenderFn[Html]) -> Html {
+                  let row = render |label: String| -> Html {
                     element(
                       tag: "li",
                       attrs: [],
@@ -16521,15 +16515,15 @@ mod tests {
                 }
                 render fn Main(items: Array[Int]) -> Html {
                   let (a, set_a) = state!(first(1));
-                  let later = render fn() -> Int { 2 };
-                  let f = fn() -> Int { first(3) };
-                  let g = fn() { later() };
+                  let later = render || -> Int { 2 };
+                  let f = || -> Int { first(3) };
+                  let g = || later();
                   <>
                     {f().to_string()}{g().to_string()}
                     {for item in items key first(item) {
                       <i>{a.to_string()}</i>
                     }}
-                    <b on:click={mut fn() { let next = first(4); set_a(fn(_) { next }) }}>x</b>
+                    <b on:click={mut || { let next = first(4); set_a(|_| next) }}>x</b>
                   </>
                 }
             "#},
@@ -16553,16 +16547,16 @@ mod tests {
                    |                           ^^^^^^^^
 
                 error: Render fn called from a non-render fn
-                  --> main.hop (line 11, col 25)
-                10 |   let later = render fn() -> Int { 2 };
-                11 |   let f = fn() -> Int { first(3) };
-                   |                         ^^^^^^^^
+                  --> main.hop (line 11, col 23)
+                10 |   let later = render || -> Int { 2 };
+                11 |   let f = || -> Int { first(3) };
+                   |                       ^^^^^^^^
 
                 error: Render fn called from a non-render fn
-                  --> main.hop (line 12, col 18)
-                11 |   let f = fn() -> Int { first(3) };
-                12 |   let g = fn() { later() };
-                   |                  ^^^^^^^
+                  --> main.hop (line 12, col 14)
+                11 |   let f = || -> Int { first(3) };
+                12 |   let g = || later();
+                   |              ^^^^^^^
 
                 error: Render fn called in a key
                   --> main.hop (line 15, col 28)
@@ -16571,10 +16565,10 @@ mod tests {
                    |                            ^^^^^^^^^^^
 
                 error: Render fn called from a mut fn
-                  --> main.hop (line 18, col 40)
+                  --> main.hop (line 18, col 38)
                 17 |     }}
-                18 |     <b on:click={mut fn() { let next = first(4); set_a(fn(_) { next }) }}>x</b>
-                   |                                        ^^^^^^^^
+                18 |     <b on:click={mut || { let next = first(4); set_a(|_| next) }}>x</b>
+                   |                                      ^^^^^^^^
             "#]],
         );
     }
@@ -16584,19 +16578,19 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Show(count: render fn() -> Int) -> Html {
+                render fn Show(count: RenderFn[Int]) -> Html {
                   <p>{count().to_string()}</p>
                 }
                 render fn Main() -> Html {
-                  <Show count={fn() -> Int { 1 }}/>
+                  <Show count={|| -> Int { 1 }}/>
                 }
             "#},
             expect![[r#"
-                error: Expected render fn() -> Int got fn() -> Int
+                error: Expected RenderFn[Int] got Fn[Int]
                   --> main.hop (line 5, col 16)
                 4 | render fn Main() -> Html {
-                5 |   <Show count={fn() -> Int { 1 }}/>
-                  |                ^^^^^^^^^^^^^^^^^
+                5 |   <Show count={|| -> Int { 1 }}/>
+                  |                ^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -16607,10 +16601,8 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let rows = render fn() {
-                    <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>
-                  };
-                  let count = fn() {
+                  let rows = render || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                  let count = || {
                     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
                     1
                   };
@@ -16619,28 +16611,28 @@ mod tests {
             "#},
             expect![[r#"
                 warning: Unused variable set_c
-                  --> main.hop (line 3, col 31)
-                 2 |   let rows = render fn() {
-                 3 |     <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>
-                   |                               ^^^^^
+                  --> main.hop (line 2, col 50)
+                1 | render fn Main() -> Html {
+                2 |   let rows = render || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                  |                                                  ^^^^^
 
                 warning: Unused variable shown
-                  --> main.hop (line 6, col 9)
-                 5 |   let count = fn() {
-                 6 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
-                   |         ^^^^^
+                  --> main.hop (line 4, col 9)
+                3 |   let count = || {
+                4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                  |         ^^^^^
 
                 error: Markup needs a render fn
-                  --> main.hop (line 6, col 17)
-                 5 |   let count = fn() {
-                 6 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
-                   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  --> main.hop (line 4, col 17)
+                3 |   let count = || {
+                4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 warning: Unused variable set_c
-                  --> main.hop (line 6, col 43)
-                 5 |   let count = fn() {
-                 6 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
-                   |                                           ^^^^^
+                  --> main.hop (line 4, col 43)
+                3 |   let count = || {
+                4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                  |                                           ^^^^^
             "#]],
         );
     }
@@ -16692,14 +16684,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(next: mut fn() -> Int) -> Html {
+                render fn Main(next: MutFn[Int]) -> Html {
                   <b>{next().to_string()}</b>
                 }
             "#},
             expect![[r#"
                 error: Call to a mut fn from a non-mut fn
                   --> main.hop (line 2, col 7)
-                1 | render fn Main(next: mut fn() -> Int) -> Html {
+                1 | render fn Main(next: MutFn[Int]) -> Html {
                 2 |   <b>{next().to_string()}</b>
                   |       ^^^^^^
             "#]],
@@ -16713,7 +16705,7 @@ mod tests {
                 -- main.hop --
                 render fn Counter() -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut fn() { set_count(fn(curr) { curr + 1 }) }}>
+                  <button on:click={mut || set_count(|curr| curr + 1)}>
                     {count.to_string()}
                   </button>
                 }
@@ -16727,8 +16719,8 @@ mod tests {
                     children: concat(
                       escape(count.to_string()),
                     ),
-                    on_click: mut fn() -> Tuple[] {
-                      set_count(fn(curr: Int) -> Int {
+                    on_click: mut || -> Tuple[] {
+                      set_count(|curr: Int| -> Int {
                         add(curr, 1)
                       })
                     },
@@ -16749,7 +16741,7 @@ mod tests {
                 }
                 mut fn writer() -> Tuple[] {
                   let (count, set_count) = state!(0);
-                  set_count(fn(_) { count })
+                  set_count(|_| count)
                 }
             "#},
             expect![[r#"
@@ -16873,10 +16865,10 @@ mod tests {
                   weigh(badge, 1)
                 }
                 fn weigh(icon: Html, n: Int) -> Int {
-                  let again = render fn() { <i>{n.to_string()}</i> };
+                  let again = render || <i>{n.to_string()}</i>;
                   count(icon, again, n)
                 }
-                fn count(icon: Html, mark: render fn() -> Html, n: Int) -> Int {
+                fn count(icon: Html, mark: RenderFn[Html], n: Int) -> Int {
                   match n <= 0 {
                     true => 0,
                     false => count(icon, mark, n - 1) + 1,
@@ -16885,7 +16877,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                fn count(icon: Html, mark: render fn() -> Html, n: Int) -> Int {
+                fn count(icon: Html, mark: RenderFn[Html], n: Int) -> Int {
                   match lt_eq(n, 0) {
                     true => 0,
                     false => add(count(icon: icon, mark: mark, n: sub(n, 1)), 1),
@@ -16893,7 +16885,7 @@ mod tests {
                 }
 
                 fn weigh(icon: Html, n: Int) -> Int {
-                  let again = render fn() -> Html {
+                  let again = render || -> Html {
                     element(
                       tag: "i",
                       attrs: [],
@@ -16941,25 +16933,25 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Rows(row: render fn(String) -> Html) -> Html {
+                render fn Rows(row: RenderFn[String, Html]) -> Html {
                   row("a")
                 }
                 render fn Main() -> Html {
-                  <Rows row={fn(label) { <li>{label}</li> }}/>
+                  <Rows row={|label| <li>{label}</li>}/>
                 }
             "#},
             expect![[r#"
-                error: Expected render fn(String) -> Html got fn(String) -> Html
+                error: Expected RenderFn[String, Html] got Fn[String, Html]
                   --> main.hop (line 5, col 14)
                 4 | render fn Main() -> Html {
-                5 |   <Rows row={fn(label) { <li>{label}</li> }}/>
-                  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                5 |   <Rows row={|label| <li>{label}</li>}/>
+                  |              ^^^^^^^^^^^^^^^^^^^^^^^^
 
                 error: Markup needs a render fn
-                  --> main.hop (line 5, col 26)
+                  --> main.hop (line 5, col 22)
                 4 | render fn Main() -> Html {
-                5 |   <Rows row={fn(label) { <li>{label}</li> }}/>
-                  |                          ^^^^^^^^^^^^^^^^
+                5 |   <Rows row={|label| <li>{label}</li>}/>
+                  |                      ^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -16969,19 +16961,19 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Wrap(wrap: render fn(Html) -> Html) -> Html {
+                render fn Wrap(wrap: RenderFn[Html, Html]) -> Html {
                   wrap(<b></b>)
                 }
                 render fn Main() -> Html {
-                  <Wrap wrap={fn(content) { content }}/>
+                  <Wrap wrap={|content| content}/>
                 }
             "#},
             expect![[r#"
-                error: Expected render fn(Html) -> Html got fn(Html) -> Html
+                error: Expected RenderFn[Html, Html] got Fn[Html, Html]
                   --> main.hop (line 5, col 15)
                 4 | render fn Main() -> Html {
-                5 |   <Wrap wrap={fn(content) { content }}/>
-                  |               ^^^^^^^^^^^^^^^^^^^^^^^
+                5 |   <Wrap wrap={|content| content}/>
+                  |               ^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -16995,14 +16987,14 @@ mod tests {
                   content
                 }
                 render fn Main() -> Html {
-                  let wrap = fn(content: Html) { pass(content) };
+                  let wrap = |content: Html| pass(content);
                   wrap(<b></b>)
                 }
             "#},
             expect![[r#"
                 -- main.hop --
                 render fn Main() -> Html {
-                  let wrap = fn(content: Html) -> Html {
+                  let wrap = |content: Html| -> Html {
                     pass(content: content)
                   } in wrap(element(
                     tag: "b",
@@ -17026,7 +17018,7 @@ mod tests {
                 render fn Badge(label: String) -> Html {
                   <b>{label}</b>
                 }
-                fn plain(row: render fn(String) -> Html) -> Int {
+                fn plain(row: RenderFn[String, Html]) -> Int {
                   let badge = Badge("a");
                   let cell = row("b");
                   0
@@ -17035,13 +17027,13 @@ mod tests {
             expect![[r#"
                 warning: Unused variable badge
                   --> main.hop (line 5, col 7)
-                4 | fn plain(row: render fn(String) -> Html) -> Int {
+                4 | fn plain(row: RenderFn[String, Html]) -> Int {
                 5 |   let badge = Badge("a");
                   |       ^^^^^
 
                 error: Render fn called from a non-render fn
                   --> main.hop (line 5, col 15)
-                4 | fn plain(row: render fn(String) -> Html) -> Int {
+                4 | fn plain(row: RenderFn[String, Html]) -> Int {
                 5 |   let badge = Badge("a");
                   |               ^^^^^^^^^^
 
@@ -17103,9 +17095,9 @@ mod tests {
                 render fn Counter() -> Html {
                   let pair = state!(0);
                   let (count, set_count) = pair;
-                  <button on:click={mut fn() { set_count(fn(n) { n + 1 }) }}>{count.to_string()}</button>
+                  <button on:click={mut || set_count(|n| n + 1)}>{count.to_string()}</button>
                 }
-                render fn counter(start: Int) -> Tuple[Int, mut fn(fn(Int) -> Int) -> Tuple[]] {
+                render fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
                   state!(start)
                 }
             "#},
@@ -17118,15 +17110,15 @@ mod tests {
                     children: concat(
                       escape(count.to_string()),
                     ),
-                    on_click: mut fn() -> Tuple[] {
-                      set_count(fn(n: Int) -> Int {
+                    on_click: mut || -> Tuple[] {
+                      set_count(|n: Int| -> Int {
                         add(n, 1)
                       })
                     },
                   )
                 }
 
-                render fn counter(start: Int) -> Tuple[Int, mut fn(fn(Int) -> Int) -> Tuple[]] {
+                render fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
                   state!(start)
                 }
             "#]],
@@ -17138,14 +17130,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                fn counter() -> Tuple[Int, mut fn(fn(Int) -> Int) -> Tuple[]] {
+                fn counter() -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
                   state!(0)
                 }
             "#},
             expect![[r#"
                 error: state! needs a render fn
                   --> main.hop (line 2, col 3)
-                1 | fn counter() -> Tuple[Int, mut fn(fn(Int) -> Int) -> Tuple[]] {
+                1 | fn counter() -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
                 2 |   state!(0)
                   |   ^^^^^^
             "#]],
@@ -17403,7 +17395,7 @@ mod tests {
                 -- main.hop --
                 render fn Counter() -> Html {
                   let (shown, set_shown) = state!(<p>x</p>);
-                  <button on:click={mut fn() { set_shown(fn(old) { old }) }}>{shown}</button>
+                  <button on:click={mut || set_shown(|old| old)}>{shown}</button>
                 }
             "#},
             expect![[r#"
@@ -17518,7 +17510,7 @@ mod tests {
                 }
 
                 test fn applies() -> Tuple[] {
-                  let positive = fn(x: Int) { assert!(x > 0) };
+                  let positive = |x: Int| assert!(x > 0);
                   positive(1)
                 }
             "#},
@@ -17536,10 +17528,10 @@ mod tests {
                    |   ^^^^^^^^^^
 
                 error: assert! needs a test fn
-                  --> main.hop (line 10, col 31)
+                  --> main.hop (line 10, col 27)
                  9 | test fn applies() -> Tuple[] {
-                10 |   let positive = fn(x: Int) { assert!(x > 0) };
-                   |                               ^^^^^^^
+                10 |   let positive = |x: Int| assert!(x > 0);
+                   |                           ^^^^^^^
             "#]],
         );
     }
@@ -17636,7 +17628,7 @@ mod tests {
                 test fn compares() -> Tuple[] {
                   assert!(1);
                   assert_eq!(1, "1");
-                  assert_eq!(fn(x: Int) { x }, fn(x: Int) { x });
+                  assert_eq!(|x: Int| x, |x: Int| x);
                   assert_eq!(1.5, 1.5);
                   assert_eq!(Item {price: 1.5}, Item {price: 1.5})
                 }
@@ -17654,15 +17646,15 @@ mod tests {
                  7 |   assert_eq!(1, "1");
                    |                 ^^^
 
-                error: Type fn(Int) -> Int can not be compared for equality
+                error: Type Fn[Int, Int] can not be compared for equality
                   --> main.hop (line 8, col 14)
                  7 |   assert_eq!(1, "1");
-                 8 |   assert_eq!(fn(x: Int) { x }, fn(x: Int) { x });
-                   |              ^^^^^^^^^^^^^^^^
+                 8 |   assert_eq!(|x: Int| x, |x: Int| x);
+                   |              ^^^^^^^^^^
 
                 error: Type Float can not be compared for equality
                   --> main.hop (line 9, col 14)
-                 8 |   assert_eq!(fn(x: Int) { x }, fn(x: Int) { x });
+                 8 |   assert_eq!(|x: Int| x, |x: Int| x);
                  9 |   assert_eq!(1.5, 1.5);
                    |              ^^^
 

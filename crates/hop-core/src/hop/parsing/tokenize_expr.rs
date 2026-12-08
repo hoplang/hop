@@ -65,7 +65,7 @@ pub fn step(iter: &mut DocumentCursor) -> Option<LexStep> {
         },
         '|' => match iter.next_if(|s| s.ch() == '|') {
             Some(end) => LexStep::Token(LangToken::LogicalOr, start.to(end)),
-            None => LexStep::Error(ParseErrorKind::UnexpectedCharacter { ch: '|' }, start),
+            None => LexStep::Token(LangToken::Pipe, start),
         },
         '/' => match iter.next_if(|s| s.ch() == '/') {
             Some(second_slash) => LexStep::Comment(
@@ -159,9 +159,12 @@ pub fn step(iter: &mut DocumentCursor) -> Option<LexStep> {
                 "Array" => LangToken::TypeArray,
                 "Bool" => LangToken::TypeBool,
                 "Float" => LangToken::TypeFloat,
+                "Fn" => LangToken::TypeFn,
                 "Html" => LangToken::TypeHtml,
                 "Int" => LangToken::TypeInt,
+                "MutFn" => LangToken::TypeMutFn,
                 "Option" => LangToken::TypeOption,
+                "RenderFn" => LangToken::TypeRenderFn,
                 "String" => LangToken::TypeString,
                 "Tuple" => LangToken::TypeTuple,
                 _ => LangToken::Identifier(identifier.to_cheap_string()),

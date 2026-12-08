@@ -415,7 +415,7 @@ lambdas with and without parameter types
 ================================================================================
 
 fn f() -> Html {
-  <Rows row={fn(label, depth: Int) -> Html { let n = depth; <li>{label}</li> }}/>
+  <Rows row={|label, depth: Int| -> Html { let n = depth; <li>{label}</li> }}/>
 }
 
 --------------------------------------------------------------------------------
@@ -645,14 +645,14 @@ fn f(key: Int, n: Int) -> Int {
 mut functions and expression statements
 ================================================================================
 
-mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
+mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
   press();
   press()
 }
 
 fn Main() -> Int {
   let (count, set_count) = state!(0);
-  let reset = mut fn() { set_count(0); set_count(count + 1) };
+  let reset = mut || { set_count(0); set_count(count + 1) };
   count
 }
 
@@ -665,12 +665,12 @@ fn Main() -> Int {
     (parameters
       (parameter
         (identifier)
-        (function_type
-          (mutable_specifier)
-          (parameter_types)
-          (generic_type
-            (type_identifier)
-            (type_arguments)))))
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (generic_type
+              (type_identifier)
+              (type_arguments))))))
     (generic_type
       (type_identifier)
       (type_arguments))
@@ -718,13 +718,13 @@ fn Main() -> Int {
 render functions
 ================================================================================
 
-render fn first(start: Int, f: render fn(Int) -> Int) -> Int {
+render fn first(start: Int, f: RenderFn[Int, Int]) -> Int {
   let (value, set_value) = state!(start);
   value
 }
 
 pub render fn Card() -> Html {
-  let count = render fn() -> Int { 0 };
+  let count = render || -> Int { 0 };
   <p>{count().to_string()}</p>
 }
 
@@ -740,11 +740,11 @@ pub render fn Card() -> Html {
         (type_identifier))
       (parameter
         (identifier)
-        (function_type
-          (render_modifier)
-          (parameter_types
-            (type_identifier))
-          (type_identifier))))
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (type_identifier)))))
     (type_identifier)
     (block
       (let_statement
@@ -784,6 +784,85 @@ pub render fn Card() -> Html {
             (arguments)))
         (end_tag
           (tag_name))))))
+
+================================================================================
+lambda bodies extend as far right as they can
+================================================================================
+
+fn f() -> Bool {
+  let a = |n: Int| n + 1 == 2 || false;
+  let b = (|n: Int| n) == a;
+  let c = |x, y,| |z| x + y + z;
+  let d = mut || set(|curr| curr + 1);
+  true
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (block
+      (let_statement
+        (identifier)
+        (lambda_expression
+          (lambda_parameters
+            (lambda_parameter
+              (identifier)
+              (type_identifier)))
+          (binary_expression
+            (binary_expression
+              (binary_expression
+                (identifier)
+                (integer_literal))
+              (integer_literal))
+            (boolean_literal))))
+      (let_statement
+        (identifier)
+        (binary_expression
+          (parenthesized_expression
+            (lambda_expression
+              (lambda_parameters
+                (lambda_parameter
+                  (identifier)
+                  (type_identifier)))
+              (identifier)))
+          (identifier)))
+      (let_statement
+        (identifier)
+        (lambda_expression
+          (lambda_parameters
+            (lambda_parameter
+              (identifier))
+            (lambda_parameter
+              (identifier)))
+          (lambda_expression
+            (lambda_parameters
+              (lambda_parameter
+                (identifier)))
+            (binary_expression
+              (binary_expression
+                (identifier)
+                (identifier))
+              (identifier)))))
+      (let_statement
+        (identifier)
+        (lambda_expression
+          (mutable_specifier)
+          (lambda_parameters)
+          (call_expression
+            (identifier)
+            (arguments
+              (lambda_expression
+                (lambda_parameters
+                  (lambda_parameter
+                    (identifier)))
+                (binary_expression
+                  (identifier)
+                  (integer_literal)))))))
+      (boolean_literal))))
 
 ================================================================================
 ranges as expressions bind looser than other operators

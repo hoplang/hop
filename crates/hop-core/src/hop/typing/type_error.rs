@@ -379,7 +379,7 @@ pub enum TypeErrorKind {
     #[error("Expected a lambda with {expected} parameter(s), found {found}")]
     LambdaParameterCountMismatch { expected: usize, found: usize },
 
-    #[error("Expected fn({parameter}) -> T got {found}")]
+    #[error("Expected Fn[{parameter}, T] got {found}")]
     ExpectedFunctionOf { parameter: Type, found: Type },
 
     #[error("Function {name} cannot be used as a value")]

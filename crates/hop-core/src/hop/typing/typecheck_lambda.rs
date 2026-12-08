@@ -5,13 +5,13 @@ use super::r#type::{DataType, FunctionType, Modifier, Type};
 use super::type_env::TypeEnv;
 use super::type_registry::TypeRegistry;
 use super::typecheck_call::CallArguments;
-use super::typecheck_expr::{typecheck_block, typecheck_expr};
+use super::typecheck_expr::typecheck_expr;
 use super::typed_expr::TypedExpr;
 use super::variable_scope::{Context, Position, VariableScope};
 use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
 use crate::document::DocumentRange;
-use crate::hop::parsing::{ParsedBlock, ParsedLambdaParameter, ParsedModifier, ParsedType};
+use crate::hop::parsing::{ParsedExpr, ParsedLambdaParameter, ParsedModifier, ParsedType};
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hover_annotation::HoverAnnotation;
 use crate::symbols::function_name::FunctionName;
@@ -25,7 +25,7 @@ pub fn typecheck_lambda(
     declared: Option<ParsedModifier>,
     params: &[ParsedLambdaParameter],
     return_type: Option<&ParsedType>,
-    body: &ParsedBlock,
+    body: &ParsedExpr,
     range: &DocumentRange,
     expected_params: Option<&[Type]>,
     expected_result: Option<&Type>,
@@ -133,7 +133,7 @@ pub fn typecheck_lambda(
             }
         }
     }
-    let typed_body = typecheck_block(
+    let typed_body = typecheck_expr(
         body,
         expected_result,
         forwarded_params,
@@ -160,6 +160,10 @@ pub fn typecheck_lambda(
     if failed {
         return None;
     }
+    let tail = match body {
+        ParsedExpr::Block { block } => &*block.tail,
+        body => body,
+    };
     let body_type = typed_body.typ();
     if let Some(declared) = &declared_result
         && body_type != *declared
@@ -170,7 +174,7 @@ pub fn typecheck_lambda(
                 expected: declared.clone(),
                 found: body_type,
             },
-            body.tail.range().clone(),
+            tail.range().clone(),
         ));
         return None;
     }
@@ -187,7 +191,7 @@ pub fn typecheck_lambda(
             TypeErrorKind::MutFunctionReturnsNonData {
                 result: *function.result,
             },
-            body.tail.range().clone(),
+            tail.range().clone(),
         ));
         return None;
     }

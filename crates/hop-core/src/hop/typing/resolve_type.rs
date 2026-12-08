@@ -33,7 +33,7 @@ pub fn resolve_type(
             let result_type = resolve_type(result, names, definition_links, errors)?;
             let parameters = parameters.into_iter().collect::<Option<Vec<_>>>()?;
             let function = FunctionType {
-                modifier: Modifier::of(modifier.as_ref().map(|(m, _)| *m)),
+                modifier: Modifier::of(*modifier),
                 parameters,
                 result: Box::new(result_type),
             };

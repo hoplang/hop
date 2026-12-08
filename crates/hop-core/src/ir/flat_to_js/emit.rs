@@ -2959,20 +2959,18 @@ mod tests {
                 }
 
                 fn build(next_id: Int, count: Int) -> Array[Row] {
-                  (next_id..next_id + count).map(fn(id) { Row {id: id, label: "item " + id.to_string()} })
+                  (next_id..next_id + count).map(|id| Row {id: id, label: "item " + id.to_string()})
                 }
 
                 fn swap(rows: Array[Row], a: Int, b: Int) -> Array[Row] {
-                  rows.enumerate().map(fn(p) {
-                    match p {
-                      (i, row) => match i == a {
-                        true => rows.get(b).unwrap_or(row),
-                        false => match i == b {
-                          true => rows.get(a).unwrap_or(row),
-                          false => row,
-                        },
+                  rows.enumerate().map(|p| match p {
+                    (i, row) => match i == a {
+                      true => rows.get(b).unwrap_or(row),
+                      false => match i == b {
+                        true => rows.get(a).unwrap_or(row),
+                        false => row,
                       },
-                    }
+                    },
                   })
                 }
 
@@ -2980,37 +2978,21 @@ mod tests {
                   fn body() -> Html {
                     let (store, set_store) = state!(Store {rows: [], next_id: 1});
                     let (selected, set_selected) = state!(0);
-                    let create_10 = mut fn() {
-                      set_store(fn(s) { Store {rows: build(s.next_id, 10), next_id: s.next_id + 10} })
-                    };
-                    let create_1000 = mut fn() {
-                      set_store(fn(s) { Store {rows: build(s.next_id, 1000), next_id: s.next_id + 1000} })
-                    };
-                    let append_10 = mut fn() {
-                      set_store(fn(s) {
-                        Store {rows: s.rows.concat(build(s.next_id, 10)), next_id: s.next_id + 10}
-                      })
-                    };
-                    let update = mut fn() {
-                      set_store(fn(s) {
-                        Store {
-                          ...s,
-                          rows: s.rows.enumerate().map(fn(p) {
-                            match p {
-                              (i, row) => match i == 0 {
-                                true => Row {...row, label: row.label + " !!!"},
-                                false => row,
-                              },
-                            }
-                          }),
-                        }
-                      })
-                    };
-                    let keep = mut fn() { set_store(fn(s) { s }) };
-                    let clear = mut fn() { set_store(fn(s) { Store {...s, rows: []} }) };
-                    let swap_rows = mut fn() {
-                      set_store(fn(s) { Store {...s, rows: swap(s.rows, 1, s.rows.len() - 2)} })
-                    };
+                    let create_10 = mut || set_store(|s| Store {rows: build(s.next_id, 10), next_id: s.next_id + 10});
+                    let create_1000 = mut || set_store(|s| Store {rows: build(s.next_id, 1000), next_id: s.next_id + 1000});
+                    let append_10 = mut || set_store(|s| Store {rows: s.rows.concat(build(s.next_id, 10)), next_id: s.next_id + 10});
+                    let update = mut || set_store(|s| Store {
+                      ...s,
+                      rows: s.rows.enumerate().map(|p| match p {
+                        (i, row) => match i == 0 {
+                          true => Row {...row, label: row.label + " !!!"},
+                          false => row,
+                        },
+                      }),
+                    });
+                    let keep = mut || set_store(|s| s);
+                    let clear = mut || set_store(|s| Store {...s, rows: []});
+                    let swap_rows = mut || set_store(|s| Store {...s, rows: swap(s.rows, 1, s.rows.len() - 2)});
 
                     <div>
                       <button on:click={create_10}>create 10</button>
@@ -3026,16 +3008,12 @@ mod tests {
                             <tr class={match selected == row.id {true => "danger", false => ""}}>
                               <td class="col-md-1">{row.id.to_string()}</td>
                               <td class="col-md-4">
-                                <a on:click={mut fn() { set_selected(fn(_) { row.id }) }}>
+                                <a on:click={mut || set_selected(|_| row.id)}>
                                   {row.label}
                                 </a>
                               </td>
                               <td class="col-md-1">
-                                <a on:click={mut fn() {
-                                  set_store(fn(s) {
-                                    Store {...s, rows: s.rows.filter(fn(r) { r.id != row.id })}
-                                  })
-                                }}>
+                                <a on:click={mut || set_store(|s| Store {...s, rows: s.rows.filter(|r| r.id != row.id)})}>
                                   <span class="glyphicon glyphicon-remove" aria-hidden="true"></span>
                                 </a>
                               </td>
@@ -3236,18 +3214,12 @@ mod tests {
                 page Test {
                   fn body() -> Html {
                     let (store, set_store) = state!(Store {items: [], count: 0});
-                    let create = mut fn() {
-                      set_store(fn(s) {
-                        Store {
-                          ...s,
-                          items: (1..=1000).map(fn(id) { Item {id: id, label: "item " + id.to_string()} }),
-                        }
-                      })
-                    };
-                    let bump = mut fn() { set_store(fn(s) { Store {...s, count: s.count + 1} }) };
-                    let copy = mut fn() {
-                      set_store(fn(s) { Store {...s, items: s.items.filter(fn(item) { item.id > 0 })} })
-                    };
+                    let create = mut || set_store(|s| Store {
+                      ...s,
+                      items: (1..=1000).map(|id| Item {id: id, label: "item " + id.to_string()}),
+                    });
+                    let bump = mut || set_store(|s| Store {...s, count: s.count + 1});
+                    let copy = mut || set_store(|s| Store {...s, items: s.items.filter(|item| item.id > 0)});
                     <div>
                       <button on:click={create}>create</button>
                       <button on:click={bump}>bump</button>
@@ -3328,7 +3300,7 @@ mod tests {
                 page Test {
                   fn body() -> Html {
                     let (count, set_count) = state!(0);
-                    let bump = mut fn() { set_count(fn(c) { c + 1 }) };
+                    let bump = mut || set_count(|c| c + 1);
                     <div>
                       <button on:click={bump}>bump</button>
                       <ul>
@@ -3380,16 +3352,12 @@ mod tests {
                     let (pair, set_pair) = state!(Some((0, 0)));
                     let (label, _) = state!("a");
                     let (count, set_count) = state!(0);
-                    let bump_first = mut fn() {
-                      set_pair(fn(p) {
-                        match p {
-                          Some((a, b)) => Some((a + 1, b)),
-                          None => None,
-                        }
-                      })
-                    };
-                    let bump_count = mut fn() { set_count(fn(c) { c + 1 }) };
-                    let show = render fn() -> Html {
+                    let bump_first = mut || set_pair(|p| match p {
+                      Some((a, b)) => Some((a + 1, b)),
+                      None => None,
+                    });
+                    let bump_count = mut || set_count(|c| c + 1);
+                    let show = render || -> Html {
                       <p>{label}{count.to_string()}</p>
                     };
                     <div>
@@ -3450,13 +3418,13 @@ mod tests {
 
                 page Test {
                   fn body() -> Html {
-                    let rows = (1..=1000).map(fn(id) { Row {id: id, label: "item " + id.to_string()} });
+                    let rows = (1..=1000).map(|id| Row {id: id, label: "item " + id.to_string()});
                     let (start, set_start) = state!(0);
-                    let forward_1 = mut fn() { set_start(fn(s) { s + 1 }) };
-                    let forward_10 = mut fn() { set_start(fn(s) { s + 10 }) };
-                    let forward_100 = mut fn() { set_start(fn(s) { s + 100 }) };
-                    let backward_10 = mut fn() { set_start(fn(s) { s - 10 }) };
-                    let backward_1 = mut fn() { set_start(fn(s) { s - 1 }) };
+                    let forward_1 = mut || set_start(|s| s + 1);
+                    let forward_10 = mut || set_start(|s| s + 10);
+                    let forward_100 = mut || set_start(|s| s + 100);
+                    let backward_10 = mut || set_start(|s| s - 10);
+                    let backward_1 = mut || set_start(|s| s - 1);
                     <div>
                       <button on:click={forward_1}>forward 1</button>
                       <button on:click={forward_10}>forward 10</button>
@@ -3557,24 +3525,14 @@ mod tests {
 
                 page Test {
                   fn body() -> Html {
-                    let (rows, set_rows) = state!((1..=100).map(fn(id) { Row {id: id, level: None} }));
-                    let raise_first = mut fn() {
-                      set_rows(fn(rs) {
-                        rs.map(fn(row) {
-                          match row.id == 1 {
-                            true => Row {...row, level: raise(row.level)},
-                            false => row,
-                          }
-                        })
-                      })
-                    };
-                    let raise_all = mut fn() {
-                      set_rows(fn(rs) { rs.map(fn(row) { Row {...row, level: raise(row.level)} }) })
-                    };
-                    let reset_all = mut fn() {
-                      set_rows(fn(rs) { rs.map(fn(row) { Row {...row, level: None} }) })
-                    };
-                    let badge = render fn(id: Int) -> Html {
+                    let (rows, set_rows) = state!((1..=100).map(|id| Row {id: id, level: None}));
+                    let raise_first = mut || set_rows(|rs| rs.map(|row| match row.id == 1 {
+                      true => Row {...row, level: raise(row.level)},
+                      false => row,
+                    }));
+                    let raise_all = mut || set_rows(|rs| rs.map(|row| Row {...row, level: raise(row.level)}));
+                    let reset_all = mut || set_rows(|rs| rs.map(|row| Row {...row, level: None}));
+                    let badge = render |id: Int| -> Html {
                       <em>{id.to_string()}</em>
                     };
                     <div>

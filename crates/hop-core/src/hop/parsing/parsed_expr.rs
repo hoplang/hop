@@ -143,7 +143,7 @@ pub enum ParsedExpr {
         modifier: Option<(ParsedModifier, DocumentRange)>,
         params: Vec<ParsedLambdaParameter>,
         return_type: Option<Box<ParsedType>>,
-        body: ParsedBlock,
+        body: Box<Self>,
         range: DocumentRange,
     },
 
@@ -263,8 +263,8 @@ pub struct ParsedLetBinding {
 /// A parameter of a lambda, whose type may be inferred.
 ///
 /// ```text
-/// fn(item: Item) { item.label }
-///    ^^^^^^^^^^
+/// |item: Item| item.label
+///  ^^^^^^^^^^
 /// ```
 #[derive(Debug, Clone)]
 pub struct ParsedLambdaParameter {
@@ -307,6 +307,7 @@ pub enum ParsedBinaryOp {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Precedence {
+    Lambda,
     Range,
     LogicalOr,
     LogicalAnd,
@@ -606,9 +607,10 @@ impl ParsedExpr {
                     f(value);
                 }
             }
-            ParsedExpr::Block { block: body } | ParsedExpr::Lambda { body, .. } => {
-                body.for_each_child(f);
+            ParsedExpr::Block { block } => {
+                block.for_each_child(f);
             }
+            ParsedExpr::Lambda { body, .. } => f(body),
 
             ParsedExpr::Markup { .. }
             | ParsedExpr::VariableReference { .. }
@@ -708,6 +710,7 @@ impl ParsedExpr {
                 minus_range: Some(_),
                 ..
             } => Precedence::Prefix,
+            ParsedExpr::Lambda { .. } => Precedence::Lambda,
             ParsedExpr::FieldAccess { .. } | ParsedExpr::MethodCall { .. } => Precedence::Postfix,
             ParsedExpr::VariableReference { .. }
             | ParsedExpr::StringLiteral { .. }
@@ -727,7 +730,6 @@ impl ParsedExpr {
             | ParsedExpr::Option { .. }
             | ParsedExpr::Macro { .. }
             | ParsedExpr::Block { .. }
-            | ParsedExpr::Lambda { .. }
             | ParsedExpr::Markup { .. }
             | ParsedExpr::Call { .. }
             | ParsedExpr::AssociatedCall { .. } => Precedence::Atom,
@@ -903,7 +905,7 @@ impl Display for ParsedExpr {
                 if let Some((modifier, _)) = modifier {
                     write!(f, "{} ", modifier.as_str())?;
                 }
-                f.write_str("fn(")?;
+                f.write_str("|")?;
                 for (i, param) in params.iter().enumerate() {
                     let sep = if i > 0 { ", " } else { "" };
                     write!(f, "{sep}{}", param.name())?;
@@ -911,13 +913,18 @@ impl Display for ParsedExpr {
                         write!(f, ": {var_type}")?;
                     }
                 }
-                f.write_str(")")?;
-                if let Some(return_type) = return_type {
-                    write!(f, " -> {return_type}")?;
+                f.write_str("|")?;
+                match (return_type, body.as_ref()) {
+                    (Some(return_type), ParsedExpr::Block { .. }) => {
+                        write!(f, " -> {return_type} {body}")
+                    }
+                    (Some(return_type), _) => {
+                        write!(f, " -> {return_type} {{")?;
+                        write!(Indent::new(f), "\n{body}")?;
+                        f.write_str("\n}")
+                    }
+                    (None, _) => write!(f, " {body}"),
                 }
-                f.write_str(" {")?;
-                write!(Indent::new(f), "\n{body}")?;
-                f.write_str("\n}")
             }
             ParsedExpr::Block { block } => {
                 f.write_str("{")?;

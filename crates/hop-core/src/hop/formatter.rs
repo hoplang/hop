@@ -910,6 +910,11 @@ fn contains_exterior_record_literal(expr: &ParsedExpr) -> bool {
             receiver.precedence() >= Precedence::Postfix
                 && contains_exterior_record_literal(receiver)
         }
+        ParsedExpr::Lambda {
+            return_type: None,
+            body,
+            ..
+        } => contains_exterior_record_literal(body),
         _ => false,
     }
 }
@@ -944,21 +949,21 @@ fn format_type<'a>(arena: &'a Arena<'a>, ty: &ParsedType) -> DocBuilder<'a, Aren
             ..
         } => arena
             .text(match modifier {
-                Some((ParsedModifier::Render, _)) => "render fn(",
-                Some((ParsedModifier::Mut, _)) => "mut fn(",
-                Some((ParsedModifier::Test, _)) => "test fn(",
-                None => "fn(",
+                None => "Fn[",
+                Some(ParsedModifier::Render) => "RenderFn[",
+                Some(ParsedModifier::Mut) => "MutFn[",
+                Some(ParsedModifier::Test) => unreachable!("the parser has no test function type"),
             })
             .append(
                 arena.intersperse(
                     parameters
                         .iter()
-                        .map(|parameter| format_type(arena, parameter)),
+                        .chain(std::iter::once(result.as_ref()))
+                        .map(|typ| format_type(arena, typ)),
                     arena.text(", "),
                 ),
             )
-            .append(arena.text(") -> "))
-            .append(format_type(arena, result)),
+            .append(arena.text("]")),
     }
 }
 
@@ -1064,10 +1069,8 @@ fn format_expr<'a>(
             ..
         } => arena
             .text(match modifier {
-                Some((ParsedModifier::Render, _)) => "render fn(",
-                Some((ParsedModifier::Mut, _)) => "mut fn(",
-                Some((ParsedModifier::Test, _)) => "test fn(",
-                None => "fn(",
+                Some((modifier, _)) => format!("{} |", modifier.as_str()),
+                None => "|".to_string(),
             })
             .append(arena.intersperse(
                 params.iter().map(|param| {
@@ -1081,20 +1084,40 @@ fn format_expr<'a>(
                 }),
                 arena.text(", "),
             ))
-            .append(arena.text(")"))
-            .append(match return_type {
-                Some(return_type) => arena.text(" -> ").append(format_type(arena, return_type)),
-                None => arena.nil(),
-            })
-            .append(arena.text(" {"))
-            .append(
-                arena
-                    .hardline()
-                    .append(format_block_body(arena, body, comments))
-                    .nest(2),
-            )
-            .append(arena.hardline())
-            .append(arena.text("}")),
+            .append(arena.text("| "))
+            .append(match (return_type, body.as_ref()) {
+                (Some(return_type), ParsedExpr::Block { .. }) => arena
+                    .text("-> ")
+                    .append(format_type(arena, return_type))
+                    .append(arena.text(" "))
+                    .append(format_expr(arena, body, comments)),
+                (Some(return_type), _) => arena
+                    .text("-> ")
+                    .append(format_type(arena, return_type))
+                    .append(arena.text(" {"))
+                    .append(
+                        arena
+                            .line()
+                            .append(format_expr(arena, body, comments))
+                            .nest(2),
+                    )
+                    .append(arena.line())
+                    .append(arena.text("}"))
+                    .group(),
+                (None, ParsedExpr::Markup { .. }) => arena
+                    .text("{")
+                    .flat_alt(arena.nil())
+                    .append(
+                        arena
+                            .line_()
+                            .append(format_expr(arena, body, comments))
+                            .nest(2),
+                    )
+                    .append(arena.line_())
+                    .append(arena.text("}").flat_alt(arena.nil()))
+                    .group(),
+                (None, _) => format_expr(arena, body, comments),
+            }),
         ParsedExpr::Markup { markup } => format_markup(arena, markup, comments),
         ParsedExpr::FieldAccess {
             record: object,
@@ -1698,28 +1721,77 @@ mod tests {
     fn formats_function_types_and_lambdas() {
         check(
             indoc! {"
-                render fn Main(labels: Array[String], row: render fn(String,Int)->Html) -> Html {
-                  let double = fn(n:Int)->Int{n*2};
-                  <Rows labels={labels} row={render fn(label,depth){ let n = double(depth); <li>{label}</li> }}/>
+                render fn Main(labels: Array[String], row: RenderFn[String,Int,Html]) -> Html {
+                  let double = |n:Int| -> Int {n*2};
+                  <Rows labels={labels} row={render |label, depth| { let n = double(depth); <li>{label}</li> }}/>
                 }
             "},
             expect![[r#"
                 render fn Main(
                   labels: Array[String],
-                  row: render fn(String, Int) -> Html,
+                  row: RenderFn[String, Int, Html],
                 ) -> Html {
-                  let double = fn(n: Int) -> Int {
-                    n * 2
-                  };
+                  let double = |n: Int| -> Int { n * 2 };
                   <Rows
                     labels={labels}
-                    row={render fn(label, depth) {
+                    row={render |label, depth| {
                       let n = double(depth);
                       <li>
                         {label}
                       </li>
                     }}
                   />
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn formats_lambdas_without_braces_and_parenthesizes_them_as_operands() {
+        check(
+            indoc! {"
+                fn main() -> Bool {
+                  let a = mut || { set(|curr| { curr + 1 }) };
+                  let b = (|n: Int| n) == (|n: Int| n);
+                  let c = (|n: Int| -> Int { n }).to_string();
+                  let d = |x: Int, y: Int,| |z: Int| x + y + z;
+                  let e = render |n| <ul><li>{n}</li><li>{n}</li><li>{n}</li><li>{n}</li><li>{n}</li></ul>;
+                  let f = |n: Int| { let m = n; m };
+                  for x in (|n: Int| Point { x: n }) { x }
+                }
+            "},
+            expect![[r#"
+                fn main() -> Bool {
+                  let a = mut || set(|curr| curr + 1);
+                  let b = (|n: Int| n) == (|n: Int| n);
+                  let c = (|n: Int| -> Int { n }).to_string();
+                  let d = |x: Int, y: Int| |z: Int| x + y + z;
+                  let e = render |n| {
+                    <ul>
+                      <li>
+                        {n}
+                      </li>
+                      <li>
+                        {n}
+                      </li>
+                      <li>
+                        {n}
+                      </li>
+                      <li>
+                        {n}
+                      </li>
+                      <li>
+                        {n}
+                      </li>
+                    </ul>
+                  };
+                  let f = |n: Int| {
+                    let m = n;
+                    m
+                  };
+                  for x in (|n: Int| Point {x: n}) {
+                    x
+                  }
                 }
             "#]],
         );
@@ -2276,29 +2348,27 @@ mod tests {
     fn mut_functions_statements_and_setters() {
         check(
             indoc! {r#"
-                mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
                   press(); press()
                 }
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  let reset = mut fn() { set_count(0) };
-                  <button on:click={mut fn() { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
+                  let reset = mut || set_count(0);
+                  <button on:click={mut || { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
                     {count.to_string()}
                   </button>
                 }
             "#},
             expect![[r#"
-                mut fn twice(press: mut fn() -> Tuple[]) -> Tuple[] {
+                mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
                   press();
                   press()
                 }
 
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  let reset = mut fn() {
-                    set_count(0)
-                  };
-                  <button on:click={mut fn() {
+                  let reset = mut || set_count(0);
+                  <button on:click={mut || {
                     set_count(count + 1);
                     match count > 2 {true => set_count(0), false => ()}
                   }}>
@@ -2317,7 +2387,7 @@ mod tests {
                   let (count,set_count)=state!(0);
                   // the label
                   let ( label , set_label ) = state!("none");
-                  <button on:click={mut fn() { set_count(count + 1) }}>{label}</button>
+                  <button on:click={mut || set_count(count + 1)}>{label}</button>
                 }
             "#},
             expect![[r#"
@@ -2325,9 +2395,7 @@ mod tests {
                   let (count, set_count) = state!(0);
                   // the label
                   let (label, set_label) = state!("none");
-                  <button on:click={mut fn() {
-                    set_count(count + 1)
-                  }}>
+                  <button on:click={mut || set_count(count + 1)}>
                     {label}
                   </button>
                 }
@@ -2366,27 +2434,25 @@ mod tests {
     fn render_functions() {
         check(
             indoc! {r#"
-                render fn first(start: Int, f: render fn(Int) -> Int) -> Int {
+                render fn first(start: Int, f: RenderFn[Int, Int]) -> Int {
                   let (value, set_value) = state!(start); value
                 }
                 pub render fn Card() -> Html {
-                  let count = render fn() -> Int { 0 };
+                  let count = render || -> Int { 0 };
                   <p>{count().to_string()}</p>
                 }
             "#},
             expect![[r#"
                 render fn first(
                   start: Int,
-                  f: render fn(Int) -> Int,
+                  f: RenderFn[Int, Int],
                 ) -> Int {
                   let (value, set_value) = state!(start);
                   value
                 }
 
                 pub render fn Card() -> Html {
-                  let count = render fn() -> Int {
-                    0
-                  };
+                  let count = render || -> Int { 0 };
                   <p>
                     {count().to_string()}
                   </p>
@@ -6336,7 +6402,7 @@ mod tests {
                 render fn Counter(ids: Array[Int]) -> Html {
                   let   (count,set_count)=state!(0);
                   let (on, set_on) = state!(false);
-                  <ul on:click={mut fn()->Tuple[]{set_count(count+1);set_on(!on)}}>
+                  <ul on:click={mut || -> Tuple[] {set_count(count+1);set_on(!on)}}>
                     {for id in ids key id*2 {
                       <li>{id.to_string()}</li>
                     }}
@@ -6350,7 +6416,7 @@ mod tests {
                 render fn Counter(ids: Array[Int]) -> Html {
                   let (count, set_count) = state!(0);
                   let (on, set_on) = state!(false);
-                  <ul on:click={mut fn() -> Tuple[] {
+                  <ul on:click={mut || -> Tuple[] {
                     set_count(count + 1);
                     set_on(!on)
                   }}>

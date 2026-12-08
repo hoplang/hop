@@ -190,13 +190,18 @@ impl fmt::Display for DataType {
             DataType::Option(element) => write!(f, "Option[{element}]"),
             DataType::Tuple(elements) => write!(f, "Tuple[{}]", join(elements, ", ")),
             DataType::Named { name, .. } => f.write_str(name.as_str()),
-            DataType::Function(function) => write!(
-                f,
-                "{}fn({}) -> {}",
-                function.modifier.prefix(),
-                join(&function.parameters, ", "),
-                function.result
-            ),
+            DataType::Function(function) => {
+                f.write_str(match function.modifier {
+                    Modifier::Pure => "Fn[",
+                    Modifier::Render => "RenderFn[",
+                    Modifier::Mut => "MutFn[",
+                    Modifier::Test => unreachable!("no function type is a test"),
+                })?;
+                for parameter in &function.parameters {
+                    write!(f, "{parameter}, ")?;
+                }
+                write!(f, "{}]", function.result)
+            }
         }
     }
 }

@@ -6,7 +6,7 @@
 (type_identifier) @type
 
 ((type_identifier) @type.builtin
-  (#any-of? @type.builtin "Int" "String" "Bool" "Float" "Html" "Array" "Option" "Tuple"))
+  (#any-of? @type.builtin "Int" "String" "Bool" "Float" "Html" "Array" "Option" "Tuple" "Fn" "RenderFn" "MutFn"))
 
 (_expression/type_identifier) @constructor
 (_pattern/type_identifier) @constructor
@@ -100,6 +100,8 @@
   "{"
   "}"
 ] @punctuation.bracket
+
+(lambda_parameters ["|" "||"] @punctuation.bracket)
 
 [
   "import"

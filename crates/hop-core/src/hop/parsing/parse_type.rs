@@ -58,36 +58,36 @@ pub fn parse_type(
             range: type_option.to(brackets),
         });
     }
-    let modifier = match next_if_eq(iter, comments, errors, LangToken::Mut) {
-        Some(range) => Some((ParsedModifier::Mut, range)),
-        None => next_if_eq(iter, comments, errors, LangToken::Render)
-            .map(|range| (ParsedModifier::Render, range)),
-    };
-    let fn_keyword = match &modifier {
-        Some(_) => Some(expect_token(iter, comments, errors, &LangToken::Fn)?),
-        None => next_if_eq(iter, comments, errors, LangToken::Fn),
-    };
-    if let Some(fn_keyword) = fn_keyword {
-        let left_paren = expect_token(iter, comments, errors, &LangToken::LeftParen)?;
-        let (parameters, _) = parse_delimited_list(
+    let function = next_if_eq(iter, comments, errors, LangToken::TypeFn)
+        .map(|range| (LangToken::TypeFn, None, range))
+        .or_else(|| {
+            next_if_eq(iter, comments, errors, LangToken::TypeRenderFn)
+                .map(|range| (LangToken::TypeRenderFn, Some(ParsedModifier::Render), range))
+        })
+        .or_else(|| {
+            next_if_eq(iter, comments, errors, LangToken::TypeMutFn)
+                .map(|range| (LangToken::TypeMutFn, Some(ParsedModifier::Mut), range))
+        });
+    if let Some((keyword, modifier, keyword_range)) = function {
+        let left_bracket = expect_token(iter, comments, errors, &LangToken::LeftBracket)?;
+        let (mut parameters, brackets) = parse_delimited_list(
             iter,
             comments,
             errors,
-            LangTokenPair::Parens,
-            &left_paren,
-            &[LangToken::Arrow],
+            LangTokenPair::Brackets,
+            &left_bracket,
+            &[],
             parse_type,
         )?;
-        expect_token(iter, comments, errors, &LangToken::Arrow)?;
-        let result = parse_type(iter, comments, errors)?;
+        let range = keyword_range.to(brackets);
+        let Some(result) = parameters.pop() else {
+            return Err(errors.emit(ParseErrorKind::FunctionTypeWithoutResult { keyword }, range));
+        };
         return Ok(ParsedType::Function {
-            range: (modifier
-                .as_ref()
-                .map_or(fn_keyword, |(_, range)| range.clone()))
-            .to(result.range().clone()),
             modifier,
             parameters,
             result: Box::new(result),
+            range,
         });
     }
     if let Some(type_tuple) = next_if_eq(iter, comments, errors, LangToken::TypeTuple) {

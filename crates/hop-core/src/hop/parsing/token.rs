@@ -65,6 +65,7 @@ pub enum LangToken {
     GreaterThanOrEqual,
     LogicalAnd,
     LogicalOr,
+    Pipe,
     Plus,
     Minus,
     Asterisk,
@@ -117,6 +118,9 @@ pub enum LangToken {
     TypeArray,
     TypeOption,
     TypeTuple,
+    TypeFn,
+    TypeRenderFn,
+    TypeMutFn,
 }
 
 /// A token in the markup tokenization mode.
@@ -281,6 +285,7 @@ impl fmt::Display for LangToken {
             LangToken::GreaterThanOrEqual => write!(f, ">="),
             LangToken::LogicalAnd => write!(f, "&&"),
             LangToken::LogicalOr => write!(f, "||"),
+            LangToken::Pipe => write!(f, "|"),
             LangToken::Plus => write!(f, "+"),
             LangToken::Minus => write!(f, "-"),
             LangToken::Asterisk => write!(f, "*"),
@@ -331,6 +336,9 @@ impl fmt::Display for LangToken {
             LangToken::TypeArray => write!(f, "Array"),
             LangToken::TypeOption => write!(f, "Option"),
             LangToken::TypeTuple => write!(f, "Tuple"),
+            LangToken::TypeFn => write!(f, "Fn"),
+            LangToken::TypeRenderFn => write!(f, "RenderFn"),
+            LangToken::TypeMutFn => write!(f, "MutFn"),
         }
     }
 }

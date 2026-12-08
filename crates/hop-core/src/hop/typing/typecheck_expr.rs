@@ -2599,7 +2599,7 @@ mod tests {
             &[("f", Ty::function([], Ty::Int))],
             "f == f",
             expect![[r#"
-                error: Type fn() -> Int can not be compared for equality
+                error: Type Fn[Int] can not be compared for equality
                 f == f
                 ^
             "#]],
@@ -6046,7 +6046,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int)), ("min", Ty::Int)],
-            "items.filter(fn(n) { n > min })",
+            "items.filter(|n| n > min)",
             expect!["Array[Int]"],
         );
     }
@@ -6056,7 +6056,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int)), ("min", Ty::Int)],
-            "items.all(fn(n) { n > min })",
+            "items.all(|n| n > min)",
             expect!["Bool"],
         );
     }
@@ -6079,7 +6079,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int)), ("min", Ty::Int)],
-            "items.find(fn(n) { n > min })",
+            "items.find(|n| n > min)",
             expect!["Option[Int]"],
         );
     }
@@ -6089,11 +6089,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::String))],
-            "items.find(fn(s) { s })",
+            "items.find(|s| s)",
             expect![[r#"
-                error: Expected fn(String) -> Bool got fn(String) -> String
-                items.find(fn(s) { s })
-                           ^^^^^^^^^^^
+                error: Expected Fn[String, Bool] got Fn[String, String]
+                items.find(|s| s)
+                           ^^^^^
             "#]],
         );
     }
@@ -6103,11 +6103,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.any(fn(n) { n })",
+            "items.any(|n| n)",
             expect![[r#"
-                error: Expected fn(Int) -> Bool got fn(Int) -> Int
-                items.any(fn(n) { n })
-                          ^^^^^^^^^^^
+                error: Expected Fn[Int, Bool] got Fn[Int, Int]
+                items.any(|n| n)
+                          ^^^^^
             "#]],
         );
     }
@@ -6117,11 +6117,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.all(fn(a, b) { true })",
+            "items.all(|a, b| true)",
             expect![[r#"
                 error: Expected a lambda with 1 parameter(s), found 2
-                items.all(fn(a, b) { true })
-                          ^^^^^^^^^^^^^^^^^
+                items.all(|a, b| true)
+                          ^^^^^^^^^^^
             "#]],
         );
     }
@@ -6131,11 +6131,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.filter(fn(n) { n })",
+            "items.filter(|n| n)",
             expect![[r#"
-                error: Expected fn(Int) -> Bool got fn(Int) -> Int
-                items.filter(fn(n) { n })
-                             ^^^^^^^^^^^
+                error: Expected Fn[Int, Bool] got Fn[Int, Int]
+                items.filter(|n| n)
+                             ^^^^^
             "#]],
         );
     }
@@ -6145,15 +6145,15 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.filter(mut fn(n: Int) -> Bool { true })",
+            "items.filter(mut |n: Int| -> Bool { true })",
             expect![[r#"
-                error: Expected fn(Int) -> Bool got mut fn(Int) -> Bool
-                items.filter(mut fn(n: Int) -> Bool { true })
-                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                error: Expected Fn[Int, Bool] got MutFn[Int, Bool]
+                items.filter(mut |n: Int| -> Bool { true })
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 warning: Unused variable n
-                items.filter(mut fn(n: Int) -> Bool { true })
-                                    ^
+                items.filter(mut |n: Int| -> Bool { true })
+                                  ^
             "#]],
         );
     }
@@ -6165,7 +6165,7 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.filter(1)",
             expect![[r#"
-                error: Expected fn(Int) -> Bool got Int
+                error: Expected Fn[Int, Bool] got Int
                 items.filter(1)
                              ^
             "#]],
@@ -6177,11 +6177,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.filter(fn(a, b) { true })",
+            "items.filter(|a, b| true)",
             expect![[r#"
                 error: Expected a lambda with 1 parameter(s), found 2
-                items.filter(fn(a, b) { true })
-                             ^^^^^^^^^^^^^^^^^
+                items.filter(|a, b| true)
+                             ^^^^^^^^^^^
             "#]],
         );
     }
@@ -6191,7 +6191,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.map(fn(n) { n.to_string() })",
+            "items.map(|n| n.to_string())",
             expect!["Array[String]"],
         );
     }
@@ -6214,11 +6214,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.map(render fn(n) { <b>{n.to_string()}</b> })",
+            "items.map(render |n| <b>{n.to_string()}</b>)",
             expect![[r#"
                 error: Html is not allowed inside another type
-                items.map(render fn(n) { <b>{n.to_string()}</b> })
-                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                items.map(render |n| <b>{n.to_string()}</b>)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -6228,11 +6228,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.map(mut fn(n: Int) -> Int { n })",
+            "items.map(mut |n: Int| -> Int { n })",
             expect![[r#"
-                error: Expected fn(Int) -> T got mut fn(Int) -> Int
-                items.map(mut fn(n: Int) -> Int { n })
-                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                error: Expected Fn[Int, T] got MutFn[Int, Int]
+                items.map(mut |n: Int| -> Int { n })
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -6244,7 +6244,7 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.map(1)",
             expect![[r#"
-                error: Expected fn(Int) -> T got Int
+                error: Expected Fn[Int, T] got Int
                 items.map(1)
                           ^
             "#]],
@@ -6261,7 +6261,7 @@ mod tests {
             ],
             "items.map(shout)",
             expect![[r#"
-                error: Expected fn(Int) -> T got fn(String) -> String
+                error: Expected Fn[Int, T] got Fn[String, String]
                 items.map(shout)
                           ^^^^^
             "#]],
@@ -6273,11 +6273,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.map(fn(a, b) { a })",
+            "items.map(|a, b| a)",
             expect![[r#"
                 error: Expected a lambda with 1 parameter(s), found 2
-                items.map(fn(a, b) { a })
-                          ^^^^^^^^^^^^^^
+                items.map(|a, b| a)
+                          ^^^^^^^^
             "#]],
         );
     }
@@ -6933,8 +6933,8 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[],
-            "fn(n: Int) -> Int { n * 2 }",
-            expect!["fn(Int) -> Int"],
+            "|n: Int| -> Int { n * 2 }",
+            expect!["Fn[Int, Int]"],
         );
     }
 
@@ -6947,7 +6947,7 @@ mod tests {
                 Ty::Int,
             ),
             &[],
-            "apply(fn(n) { n + 1 })",
+            "apply(|n| n + 1)",
             expect!["Int"],
         );
     }
@@ -6975,7 +6975,7 @@ mod tests {
                 Ty::Int,
             ),
             &[("double", Ty::function([Ty::Int], Ty::Int))],
-            "apply(fn(n) { double(n) + 1 })",
+            "apply(|n| double(n) + 1)",
             expect!["Int"],
         );
     }
@@ -6989,11 +6989,11 @@ mod tests {
                 Ty::Int,
             ),
             &[],
-            "apply(fn(n) { n.to_string() })",
+            "apply(|n| n.to_string())",
             expect![[r#"
-                error: Expected fn(Int) -> Int got fn(Int) -> String
-                apply(fn(n) { n.to_string() })
-                      ^^^^^^^^^^^^^^^^^^^^^^^
+                error: Expected Fn[Int, Int] got Fn[Int, String]
+                apply(|n| n.to_string())
+                      ^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -7007,11 +7007,11 @@ mod tests {
                 Ty::Int,
             ),
             &[],
-            "apply(fn(a, b) { a })",
+            "apply(|a, b| a)",
             expect![[r#"
                 error: Expected a lambda with 1 parameter(s), found 2
-                apply(fn(a, b) { a })
-                      ^^^^^^^^^^^^^^
+                apply(|a, b| a)
+                      ^^^^^^^^
             "#]],
         );
     }
@@ -7027,7 +7027,7 @@ mod tests {
             &[("show", Ty::function([Ty::Int], Ty::String))],
             "apply(show)",
             expect![[r#"
-                error: Expected fn(Int) -> Int got fn(Int) -> String
+                error: Expected Fn[Int, Int] got Fn[Int, String]
                 apply(show)
                       ^^^^
             "#]],

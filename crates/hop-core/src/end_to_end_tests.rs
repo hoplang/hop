@@ -3621,9 +3621,9 @@ fn array_filter() {
               fn body() -> Html {
                 let items = [3, -1, 4, 0, 5];
                 let min = 3;
-                let keep = fn(n: Int) { n != 4 };
+                let keep = |n: Int| n != 4;
                 <>
-                  {for x in items.filter(fn(n) { n >= min }) {
+                  {for x in items.filter(|n| n >= min) {
                     <>{x.to_string()},</>
                   }}
                   |
@@ -3631,9 +3631,9 @@ fn array_filter() {
                     <>{x.to_string()},</>
                   }}
                   |
-                  {items.filter(fn(_) { false }).len().to_string()}
+                  {items.filter(|_| false).len().to_string()}
                   |
-                  {for x in (0..10).filter(fn(n) { n.is_multiple_of(3) }).filter(fn(n) { n > 0 }) {
+                  {for x in (0..10).filter(|n| n.is_multiple_of(3)).filter(|n| n > 0) {
                     <>{x.to_string()},</>
                   }}
                 </>
@@ -3658,24 +3658,22 @@ fn array_all_and_any() {
               fn body() -> Html {
                 let items = [3, -1, 4];
                 let empty: Array[Int] = [];
-                let positive = fn(n: Int) { n > 0 };
-                let show = fn(b: Bool) {
-                  match b {
-                    true => "T",
-                    false => "F",
-                  }
+                let positive = |n: Int| n > 0;
+                let show = |b: Bool| match b {
+                  true => "T",
+                  false => "F",
                 };
                 <>
                   {show(items.all(positive))}
                   {show(items.any(positive))}
-                  {show(items.all(fn(n) { n > -2 }))}
-                  {show(items.any(fn(n) { n > 4 }))}
+                  {show(items.all(|n| n > -2))}
+                  {show(items.any(|n| n > 4))}
                   |
-                  {show(empty.all(fn(_) { false }))}
-                  {show(empty.any(fn(_) { true }))}
+                  {show(empty.all(|_| false))}
+                  {show(empty.any(|_| true))}
                   |
-                  {show([0, 1].all(fn(n) { n == 1 && spin() }))}
-                  {show([1, 0].any(fn(n) { n == 1 || spin() }))}
+                  {show([0, 1].all(|n| n == 1 && spin()))}
+                  {show([1, 0].any(|n| n == 1 || spin()))}
                 </>
               }
             }
@@ -3705,7 +3703,7 @@ fn array_find() {
 
             impl Shelf {
               fn label_of(self, id: Int) -> String {
-                match self.items.find(fn(item) { item.id == id }) {
+                match self.items.find(|item| item.id == id) {
                   Some(item) => item.label,
                   None => "-",
                 }
@@ -3722,12 +3720,10 @@ fn array_find() {
                   ],
                 };
                 let empty: Array[Int] = [];
-                let negative = fn(n: Int) { n < 0 };
-                let show = fn(found: Option[Int]) {
-                  match found {
-                    Some(n) => n.to_string(),
-                    None => "none",
-                  }
+                let negative = |n: Int| n < 0;
+                let show = |found: Option[Int]| match found {
+                  Some(n) => n.to_string(),
+                  None => "none",
                 };
                 <>
                   {shelf.label_of(2)}
@@ -3736,8 +3732,8 @@ fn array_find() {
                   |
                   {show([3, -1, -4].find(negative))},
                   {show([3, 1].find(negative))},
-                  {show(empty.find(fn(_) { true }))},
-                  {show([5, 6].find(fn(n) { n == 5 || spin() }))}
+                  {show(empty.find(|_| true))},
+                  {show([5, 6].find(|n| n == 5 || spin()))}
                 </>
               }
             }
@@ -3776,11 +3772,9 @@ fn structural_equality() {
 
             page Test() {
               fn body() -> Html {
-                let show = fn(b: Bool) {
-                  match b {
-                    true => "T",
-                    false => "F",
-                  }
+                let show = |b: Bool| match b {
+                  true => "T",
+                  false => "F",
                 };
                 let a = Item {name: "A", tags: ["x", "y"], status: Status::Blocked {reason: "r"}, parent: Some((1, "B"))};
                 let same = Item {name: "A", tags: ["x", "y"], status: Status::Blocked {reason: "r"}, parent: Some((1, "B"))};
@@ -3824,9 +3818,9 @@ fn array_map() {
             page Test() {
               fn body() -> Html {
                 let items = [1, 2, 3];
-                let double = fn(n: Int) { n * 2 };
+                let double = |n: Int| n * 2;
                 <>
-                  {for s in items.map(fn(n) { n.to_string() + "!" }) {
+                  {for s in items.map(|n| n.to_string() + "!") {
                     <>{s}</>
                   }}
                   |
@@ -3834,13 +3828,13 @@ fn array_map() {
                     <>{x.to_string()},</>
                   }}
                   |
-                  {for x in (1..5).filter(fn(n) { n != 2 }).map(fn(n) { (n, n * n) }) {
+                  {for x in (1..5).filter(|n| n != 2).map(|n| (n, n * n)) {
                     match x {
                       (n, square) => <>{n.to_string()}={square.to_string()},</>,
                     }
                   }}
                   |
-                  {[0].filter(fn(_) { false }).map(fn(n) { n + 1 }).len().to_string()}
+                  {[0].filter(|_| false).map(|n| n + 1).len().to_string()}
                 </>
               }
             }
@@ -7884,7 +7878,7 @@ fn lambda_renders_each_row_with_a_captured_value() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Rows(labels: Array[String], row: render fn(String, Html) -> Html) -> Html {
+            render fn Rows(labels: Array[String], row: RenderFn[String, Html, Html]) -> Html {
               <ul>
                 {for label in labels {
                   row(label, <i>{label}</i>)
@@ -7895,9 +7889,7 @@ fn lambda_renders_each_row_with_a_captured_value() {
             page Test() {
               fn body() -> Html {
                 let suffix = "!";
-                <Rows labels={["a", "b"]} row={render fn(label, icon) {
-                  <li>{icon}{label}{suffix}</li>
-                }}/>
+                <Rows labels={["a", "b"]} row={render |label, icon| <li>{icon}{label}{suffix}</li>}/>
               }
             }
         "#},
@@ -7911,14 +7903,14 @@ fn lambda_passed_through_a_recursive_function() {
     check(
         indoc! {r#"
             -- main.hop --
-            fn sum(n: Int, weight: fn(Int) -> Int) -> Int {
+            fn sum(n: Int, weight: Fn[Int, Int]) -> Int {
               match n <= 0 {
                 true => 0,
                 false => weight(n) + sum(n - 1, weight),
               }
             }
 
-            render fn Countdown(n: Int, item: render fn(Int) -> Html) -> Html {
+            render fn Countdown(n: Int, item: RenderFn[Int, Html]) -> Html {
               match n <= 0 {
                 true => <></>,
                 false => <>{item(n)}<Countdown n={n - 1} item={item}/></>,
@@ -7929,8 +7921,8 @@ fn lambda_passed_through_a_recursive_function() {
               fn body() -> Html {
                 let scale = 10;
                 <>
-                  {sum(3, fn(n) { n * scale }).to_string()}
-                  <Countdown n={3} item={render fn(n) { <b>{n.to_string()}</b> }}/>
+                  {sum(3, |n| n * scale).to_string()}
+                  <Countdown n={3} item={render |n| <b>{n.to_string()}</b>}/>
                 </>
               }
             }
@@ -7945,7 +7937,7 @@ fn lambda_that_renders_html_passed_to_what_computes_a_value() {
     check(
         indoc! {r#"
             -- main.hop --
-            fn depth(n: Int, item: render fn(Int) -> Html, measure: fn(render fn(Int) -> Html, Int) -> Int) -> Int {
+            fn depth(n: Int, item: RenderFn[Int, Html], measure: Fn[RenderFn[Int, Html], Int, Int]) -> Int {
               match n <= 0 {
                 true => measure(item, 0),
                 false => 1 + depth(n - 1, item, measure),
@@ -7955,10 +7947,10 @@ fn lambda_that_renders_html_passed_to_what_computes_a_value() {
             page Test() {
               fn body() -> Html {
                 let scale = 10;
-                let item = render fn(n: Int) { <b>{n.to_string()}</b> };
+                let item = render |n: Int| <b>{n.to_string()}</b>;
                 let total = match scale > 5 {
                   true => {
-                    let measure = fn(_: render fn(Int) -> Html, n: Int) { n + scale };
+                    let measure = |_: RenderFn[Int, Html], n: Int| n + scale;
                     depth(3, item, measure)
                   },
                   false => 0,
@@ -7991,7 +7983,7 @@ fn html_passed_to_what_computes_a_value() {
 
             page Test() {
               fn body() -> Html {
-                let measure = fn(_: Html, n: Int) { n * 10 };
+                let measure = |_: Html, n: Int| n * 10;
                 <>{width("a").to_string()}<b>{measure(<i></i>, 2).to_string()}</b></>
               }
             }
@@ -8006,7 +7998,7 @@ fn lambda_through_a_rest_specialization() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Item(label: String, mark: render fn(String) -> Html, ...rest) -> Html {
+            render fn Item(label: String, mark: RenderFn[String, Html], ...rest) -> Html {
               <li ...rest>{mark(label)}</li>
             }
 
@@ -8017,8 +8009,8 @@ fn lambda_through_a_rest_specialization() {
             page Test() {
               fn body() -> Html {
                 <ul>
-                  <Bullet label="x" class="a" mark={render fn(text) { <em>{text}</em> }}/>
-                  <Bullet label="y" mark={render fn(text) { <>{text}</> }}/>
+                  <Bullet label="x" class="a" mark={render |text| <em>{text}</em>}/>
+                  <Bullet label="y" mark={render |text| <>{text}</>}/>
                 </ul>
               }
             }
@@ -8035,7 +8027,7 @@ fn lambda_bound_by_let_and_applied_in_a_loop() {
             -- main.hop --
             page Test() {
               fn body() -> Html {
-                let wrap = render fn(content: Html, n: Int) -> Html {
+                let wrap = render |content: Html, n: Int| -> Html {
                   <p class={n.to_string()}>{content}</p>
                 };
                 <div>
@@ -8056,8 +8048,8 @@ fn closure_returned_by_a_function_keeps_the_argument_it_captures() {
     check(
         indoc! {r#"
             -- main.hop --
-            fn adder(n: Int) -> fn(Int) -> Int {
-              fn(m) { n + m }
+            fn adder(n: Int) -> Fn[Int, Int] {
+              |m| n + m
             }
 
             page Test() {
@@ -8078,8 +8070,8 @@ fn closure_that_renders_html_returned_by_a_function() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Decorate(suffix: String) -> render fn(String) -> Html {
-              render fn(label) { <b>{label}{suffix}</b> }
+            render fn Decorate(suffix: String) -> RenderFn[String, Html] {
+              render |label| <b>{label}{suffix}</b>
             }
 
             page Test() {
@@ -8103,13 +8095,13 @@ fn closure_built_from_closures_a_function_takes() {
     check(
         indoc! {r#"
             -- main.hop --
-            fn compose(f: fn(Int) -> Int, g: fn(Int) -> Int) -> fn(Int) -> Int {
-              fn(x) { g(f(x)) }
+            fn compose(f: Fn[Int, Int], g: Fn[Int, Int]) -> Fn[Int, Int] {
+              |x| g(f(x))
             }
 
             page Test() {
               fn body() -> Html {
-                let double = fn(x: Int) { x * 2 };
+                let double = |x: Int| x * 2;
                 let quadruple = compose(double, double);
                 let octuple = compose(quadruple, double);
                 <>{octuple(5).to_string()}</>
@@ -8128,8 +8120,8 @@ fn closure_that_a_match_produces() {
             -- main.hop --
             fn scaled(factor: Option[Int], n: Int) -> Int {
               let scale = match factor {
-                Some(k) => fn(m: Int) { m * k },
-                None => fn(m: Int) { m },
+                Some(k) => |m: Int| m * k,
+                None => |m: Int| m,
               };
               scale(n)
             }
@@ -8154,10 +8146,10 @@ fn closure_that_a_function_returns_from_a_match() {
     check(
         indoc! {r#"
             -- main.hop --
-            fn scale_by(factor: Option[Int]) -> fn(Int) -> Int {
+            fn scale_by(factor: Option[Int]) -> Fn[Int, Int] {
               match factor {
-                Some(k) => fn(m) { m * k },
-                None => fn(m) { m },
+                Some(k) => |m| m * k,
+                None => |m| m,
               }
             }
 
@@ -8184,8 +8176,8 @@ fn closure_that_renders_html_that_a_match_produces() {
             -- main.hop --
             render fn Wrapped(bold: Bool, text: String) -> Html {
               let wrap = match bold {
-                true => render fn(s: String) { <b>{s}</b> },
-                false => render fn(s: String) { <i>{s}</i> },
+                true => render |s: String| <b>{s}</b>,
+                false => render |s: String| <i>{s}</i>,
               };
               wrap(text)
             }
@@ -8217,7 +8209,7 @@ fn closures_in_the_fields_of_records_in_an_array() {
 
             record Column {
               title: String,
-              cell: render fn(Item) -> Html,
+              cell: RenderFn[Item, Html],
             }
 
             render fn Table(columns: Array[Column], items: Array[Item]) -> Html {
@@ -8244,15 +8236,11 @@ fn closures_in_the_fields_of_records_in_an_array() {
                 let columns = [
                   Column {
                     title: "X",
-                    cell: render fn(item) {
-                      <b>{item.label}{suffix}</b>
-                    },
+                    cell: render |item| <b>{item.label}{suffix}</b>,
                   },
                   Column {
                     title: "Y",
-                    cell: render fn(item) {
-                      <>{item.count.to_string()}</>
-                    },
+                    cell: render |item| <>{item.count.to_string()}</>,
                   },
                 ];
                 let items = [
@@ -8276,8 +8264,8 @@ fn closures_in_the_fields_of_enum_variants_that_a_match_takes_out() {
         indoc! {r#"
             -- main.hop --
             enum Action {
-              Link { href: String, label: render fn() -> Html },
-              Compute { run: fn(Int) -> Int },
+              Link { href: String, label: RenderFn[Html] },
+              Compute { run: Fn[Int, Int] },
               Nothing,
             }
 
@@ -8299,13 +8287,11 @@ fn closures_in_the_fields_of_enum_variants_that_a_match_takes_out() {
               match kind == 0 {
                 true => Action::Link {
                   href: "/x",
-                  label: render fn() {
-                    <em>{k.to_string()}</em>
-                  },
+                  label: render || <em>{k.to_string()}</em>,
                 },
                 false => match kind == 1 {
                   true => Action::Compute {
-                    run: fn(n) { n * k },
+                    run: |n| n * k,
                   },
                   false => Action::Nothing,
                 },
@@ -8332,14 +8318,14 @@ fn closures_in_a_tuple_and_an_option_that_a_match_produces() {
     check(
         indoc! {r#"
             -- main.hop --
-            fn pick(flag: Bool, k: Int) -> Tuple[fn(Int) -> Int, Option[fn(Int) -> Int]] {
+            fn pick(flag: Bool, k: Int) -> Tuple[Fn[Int, Int], Option[Fn[Int, Int]]] {
               match flag {
                 true => (
-                  fn(n) { n + k },
-                  Some(fn(n) { n * k }),
+                  |n| n + k,
+                  Some(|n| n * k),
                 ),
                 false => (
-                  fn(n) { n - k },
+                  |n| n - k,
                   None,
                 ),
               }
@@ -8373,11 +8359,11 @@ fn closures_in_an_array_that_a_loop_and_a_get_take_out() {
     check(
         indoc! {r#"
             -- main.hop --
-            fn steps(k: Int) -> Array[fn(Int) -> Int] {
+            fn steps(k: Int) -> Array[Fn[Int, Int]] {
               [
-                fn(n) { n + k },
-                fn(n) { n * k },
-                fn(n) { n - k },
+                |n| n + k,
+                |n| n * k,
+                |n| n - k,
               ]
             }
 
@@ -8422,27 +8408,19 @@ fn closure_that_takes_and_returns_records_of_closures() {
         indoc! {r#"
             -- main.hop --
             record Theme {
-              heading: render fn(String) -> Html,
-              emphasis: render fn(Html) -> Html,
+              heading: RenderFn[String, Html],
+              emphasis: RenderFn[Html, Html],
             }
 
             fn pick(loud: Bool) -> Theme {
               match loud {
                 true => Theme {
-                  heading: render fn(text) {
-                    <h1>{text}!</h1>
-                  },
-                  emphasis: render fn(content) {
-                    <strong>{content}</strong>
-                  },
+                  heading: render |text| <h1>{text}!</h1>,
+                  emphasis: render |content| <strong>{content}</strong>,
                 },
                 false => Theme {
-                  heading: render fn(text) {
-                    <h2>{text}</h2>
-                  },
-                  emphasis: render fn(content) {
-                    <em>{content}</em>
-                  },
+                  heading: render |text| <h2>{text}</h2>,
+                  emphasis: render |content| <em>{content}</em>,
                 },
               }
             }
@@ -8457,13 +8435,11 @@ fn closure_that_takes_and_returns_records_of_closures() {
 
             page Test() {
               fn body() -> Html {
-                let swap = fn(theme: Theme) {
+                let swap = |theme: Theme| {
                   let heading = theme.heading;
                   Theme {
                     ...theme,
-                    emphasis: render fn(content) {
-                      <del>{content}</del>
-                    },
+                    emphasis: render |content| <del>{content}</del>,
                     heading: heading,
                   }
                 };
@@ -8492,8 +8468,8 @@ fn closure_in_a_field_of_a_recursive_enum() {
         indoc! {r#"
             -- main.hop --
             enum Tree {
-              Leaf { label: render fn() -> Html },
-              Node { label: render fn() -> Html, children: Array[Tree] },
+              Leaf { label: RenderFn[Html] },
+              Node { label: RenderFn[Html], children: Array[Tree] },
             }
 
             render fn Show(tree: Tree) -> Html {
@@ -8516,24 +8492,18 @@ fn closure_in_a_field_of_a_recursive_enum() {
 
             fn leaf(text: String) -> Tree {
               Tree::Leaf {
-                label: render fn() {
-                  <i>{text}</i>
-                },
+                label: render || <i>{text}</i>,
               }
             }
 
             page Test() {
               fn body() -> Html {
                 let tree = Tree::Node {
-                  label: render fn() {
-                    <b>root</b>
-                  },
+                  label: render || <b>root</b>,
                   children: [
                     leaf("a"),
                     Tree::Node {
-                      label: render fn() {
-                        <b>b</b>
-                      },
+                      label: render || <b>b</b>,
                       children: [leaf("c")],
                     },
                   ],

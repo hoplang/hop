@@ -91,7 +91,7 @@ Type ::= "Bool"
        | "Option" "[" Type "]"
        | "Tuple" "[" ( Type ( "," Type )* ","? )? "]"
        | UppercaseIdentifier
-       | "fn" "(" ( Type ( "," Type )* ","? )? ")" "->" Type
+       | "Fn" "[" ( Type "," )* Type ","? "]"
 ```
 
 An `UppercaseIdentifier` names a [record](#record-declarations) or
@@ -108,9 +108,10 @@ Option[T]         None, Some(v)
 Tuple[T1, T2, …]  (v1, v2, …)
 ```
 
-A function type `fn(T1, T2, …) -> R` is the type of a
+A function type `Fn[T1, T2, …, R]` is the type of a
 [lambda](#lambda-expressions) that takes arguments of the types `T1, T2, …` and
-evaluates to a value of type `R`.
+evaluates to a value of type `R`. The last type in the brackets is the result
+type, so `Fn[R]` takes no arguments.
 
 `Html` cannot be part of another type. It is a compile error as the element
 type of an array or an option, as an element type of a tuple, and as the type
@@ -408,7 +409,7 @@ is a compile error too:
 
 ```hop
 let star = <b>*</b>;
-let stars = fn() { star }; // error: Html value star is bound outside the lambda it is used in
+let stars = || star; // error: Html value star is bound outside the lambda it is used in
 ```
 
 <a id="parenthesized-expressions"></a>
@@ -471,7 +472,7 @@ of the function type. Passing them by name is a compile error, and so is a
 call of a variable of any other type:
 
 ```hop
-let double = fn(n: Int) { n * 2 };
+let double = |n: Int| n * 2;
 double(4)    // 8
 double(n: 4) // error: Variable double takes its arguments by position
 
@@ -993,30 +994,33 @@ for _ in 1..=3 { "*" }                           // error: Expected Html got Str
 
 ### Lambda expressions
 
-A lambda expression `fn(x, …) { … }` evaluates to a lambda, which a
+A lambda expression `|x, …| …` evaluates to a lambda, which a
 [call](#call-expressions) applies to arguments, one for each parameter: the
 application evaluates the body with each parameter bound to its argument. The
 body can use the variables in scope where the lambda is written. The type of
 the lambda is the [function type](#types) of its parameters and its body.
 
 ```ebnf
-LambdaExpr  ::= "fn" "(" ( LambdaParam ( "," LambdaParam )* ","? )? ")" ( "->" Type )? BlockExpr
-LambdaParam ::= LowercaseIdentifier ( ":" Type )?
+LambdaExpr   ::= LambdaParams Expr
+               | LambdaParams "->" Type BlockExpr
+LambdaParams ::= "|" ( LambdaParam ( "," LambdaParam )* ","? )? "|"
+LambdaParam  ::= LowercaseIdentifier ( ":" Type )?
 ```
 
 A parameter `x: T` has type `T`. A parameter without a type has its type
 inferred, and it is a compile error where it cannot be. With `-> R` after the
-parameters, a body that does not have type `R` is a compile error.
+parameters, the body is a block, and a body that does not have type `R` is a
+compile error.
 
 ```hop
-fn twice(step: fn(Int) -> Int, n: Int) -> Int {
+fn twice(step: Fn[Int, Int], n: Int) -> Int {
   step(step(n))
 }
 
 let offset = 1;
-twice(fn(n) { n + offset }, 3) // 5
+twice(|n| n + offset, 3) // 5
 
-let triple = fn(n) { n * 3 };  // error: The type of parameter n cannot be inferred
+let triple = |n| n * 3; // error: The type of parameter n cannot be inferred
 ```
 
 A lambda whose body uses an `Html` value bound outside it is a compile error,

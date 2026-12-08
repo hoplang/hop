@@ -242,7 +242,7 @@ pub fn typecheck_asset(
 
 /// Typecheck `state!(initial)`, which holds data and is allowed only in
 /// what renders. Its type is a tuple of the type of the initial value `T`
-/// and the type of the setter, `mut fn(fn(T) -> T) -> Tuple[]`.
+/// and the type of the setter, `MutFn[Fn[T, T], Tuple[]]`.
 pub fn typecheck_state(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
