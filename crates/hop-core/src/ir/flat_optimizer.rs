@@ -2,7 +2,8 @@ use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_transform;
 
 pub fn optimize_flat(program: FlatProgram) -> FlatProgram {
-    let program = flat_transform::inline_function_calls(program);
+    let program =
+        flat_transform::inline_function_calls(program, flat_transform::InliningStrategy::All);
     let program = flat_transform::perform_partial_evaluation(program);
     let program = flat_transform::eliminate_dead_bindings(program);
     let program = flat_transform::eliminate_unreachable_functions(program);

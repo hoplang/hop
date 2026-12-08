@@ -52,10 +52,6 @@ pub enum IrDataOp {
     ArraySlice(ValueId, ValueId, ValueId),
     /// `Array[T] -> Array[Tuple[Int, T]]`.
     ArrayEnumerate(ValueId),
-    /// `Option[T] -> Bool`.
-    OptionIsSome(ValueId),
-    /// `Option[T] -> Bool`.
-    OptionIsNone(ValueId),
     /// `Int -> String`.
     IntToString(ValueId),
     /// Saturates at the i32 bounds and maps NaN to 0.
@@ -84,8 +80,6 @@ impl IrDataOp {
             | IrDataOp::ArrayLength(name)
             | IrDataOp::ArrayIsEmpty(name)
             | IrDataOp::ArrayEnumerate(name)
-            | IrDataOp::OptionIsSome(name)
-            | IrDataOp::OptionIsNone(name)
             | IrDataOp::IntToString(name)
             | IrDataOp::FloatToInt(name)
             | IrDataOp::IntToFloat(name) => f(*name),
@@ -142,8 +136,6 @@ impl IrDataOp {
             | IrDataOp::ArrayLength(name)
             | IrDataOp::ArrayIsEmpty(name)
             | IrDataOp::ArrayEnumerate(name)
-            | IrDataOp::OptionIsSome(name)
-            | IrDataOp::OptionIsNone(name)
             | IrDataOp::IntToString(name)
             | IrDataOp::FloatToInt(name)
             | IrDataOp::IntToFloat(name) => f(name),
@@ -267,8 +259,6 @@ mod test_support {
                     write!(f, "array_slice({array}, {start}, {end})")
                 }
                 IrDataOp::ArrayEnumerate(operand) => write!(f, "array_enumerate({operand})"),
-                IrDataOp::OptionIsSome(operand) => write!(f, "option_is_some({operand})"),
-                IrDataOp::OptionIsNone(operand) => write!(f, "option_is_none({operand})"),
                 IrDataOp::IntToString(operand) => write!(f, "int_to_string({operand})"),
                 IrDataOp::FloatToInt(operand) => write!(f, "float_to_int({operand})"),
                 IrDataOp::IntToFloat(operand) => write!(f, "int_to_float({operand})"),

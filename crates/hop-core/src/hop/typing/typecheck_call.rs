@@ -668,6 +668,10 @@ pub fn typecheck_call(
                 owner,
                 function_name: name.clone(),
                 module: definition_range.document_id().clone(),
+                type_args: (signature.type_params.iter())
+                    .map(|name| Some((name.clone(), bindings.get(name)?.clone())))
+                    .collect::<Option<_>>()
+                    .expect("the receiver and the arguments bind every type parameter"),
                 args,
                 rest,
                 typ,

@@ -3,6 +3,7 @@ use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::CheapString;
 use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, args_json, emit};
+use crate::ir::{InliningStrategy, inline_function_calls};
 use crate::symbols::type_name::TypeName;
 use std::sync::Arc;
 
@@ -39,6 +40,7 @@ impl Session {
     ) -> Result<String, PageJsError> {
         let page_name = self.page_to_compile(page)?;
         let (program, pages) = self.compile_flat(Some(&page_name), asset_path_rewriter);
+        let program = inline_function_calls(program, InliningStrategy::SingleOp);
         let ir_page = (pages.iter())
             .find(|ir_page| ir_page.name == page_name)
             .expect("the program compiles the page");

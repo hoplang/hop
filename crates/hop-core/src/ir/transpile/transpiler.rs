@@ -385,8 +385,6 @@ pub trait Transpiler {
         loop_: &'a WriterArrayLoop,
         typ: &'a WriterType,
     ) -> Doc<'a>;
-    fn transpile_option_is_some<'a>(&mut self, arena: &'a Arena<'a>, option: ValueId) -> Doc<'a>;
-    fn transpile_option_is_none<'a>(&mut self, arena: &'a Arena<'a>, option: ValueId) -> Doc<'a>;
     fn transpile_int_to_string<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_float_to_int<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_int_to_float<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
@@ -528,12 +526,6 @@ pub trait Transpiler {
                 },
                 _ => unreachable!("ArrayEnumerate must produce an Array"),
             },
-            WriterOp::Data(IrDataOp::OptionIsSome(operand)) => {
-                self.transpile_option_is_some(arena, *operand)
-            }
-            WriterOp::Data(IrDataOp::OptionIsNone(operand)) => {
-                self.transpile_option_is_none(arena, *operand)
-            }
             WriterOp::Data(IrDataOp::IntToString(operand)) => {
                 self.transpile_int_to_string(arena, *operand)
             }

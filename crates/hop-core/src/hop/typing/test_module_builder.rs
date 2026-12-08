@@ -75,6 +75,7 @@ impl TestModuleBuilder {
                 .collect();
             let signature = FunctionSignature {
                 modifier: Modifier::Pure,
+                type_params: Vec::new(),
                 declared: params.len(),
                 row: Row {
                     fields: params,

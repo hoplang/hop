@@ -279,6 +279,7 @@ pub fn resolve_rest_targets(
                 name.clone(),
                 FunctionSignature {
                     modifier: provisional.modifier,
+                    type_params: provisional.type_params.clone(),
                     declared: provisional.declared,
                     row: Row {
                         fields,

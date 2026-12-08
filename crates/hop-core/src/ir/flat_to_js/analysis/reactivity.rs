@@ -149,13 +149,20 @@ impl Pass<'_> {
                 FlatOp::Match(match_) => {
                     let fixed = reactive && !self.reactivity.is_tracked(match_.subject);
                     let data = reactive
-                        && !fixed
                         && matches!(binding.binder.typ, FlatType::Data(_))
                         && (match_.arms.iter()).all(|arm| self.only_data(arm));
-                    let kind = match (reactive, fixed, data) {
+                    let mut sources = Vec::new();
+                    if data {
+                        self.reactivity.note_source(match_.subject, &mut sources);
+                        for arm in &match_.arms {
+                            self.reactivity.block_sources(&arm.body, &mut sources);
+                        }
+                    }
+                    let constant = data && sources.is_empty();
+                    let kind = match (reactive && !constant, data, fixed) {
                         (false, _, _) => MatchKind::Plain,
-                        (true, _, true) => MatchKind::Data,
-                        (true, true, false) => MatchKind::Fixed,
+                        (true, true, _) => MatchKind::Data,
+                        (true, false, true) => MatchKind::Fixed,
                         (true, false, false) => MatchKind::Tracked,
                     };
                     self.reactivity.matches.insert(binding.binder.var, kind);
@@ -170,12 +177,11 @@ impl Pass<'_> {
                         });
                         self.block(&arm.body, reactive && !data);
                     }
+                    if constant {
+                        self.reactivity.statics.insert(binding.binder.var);
+                        continue;
+                    }
                     if data {
-                        let mut sources = Vec::new();
-                        self.reactivity.note_source(match_.subject, &mut sources);
-                        for arm in &match_.arms {
-                            self.reactivity.block_sources(&arm.body, &mut sources);
-                        }
                         (self.reactivity.computations)
                             .insert(binding.binder.var, (Computation::Memo, sources));
                     }

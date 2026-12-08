@@ -607,10 +607,6 @@ impl<'a> Checker<'a> {
                 }
                 _ => false,
             },
-            IrDataOp::OptionIsSome(operand) | IrDataOp::OptionIsNone(operand) => {
-                matches!(self.data(*operand)?, Some(FlatDataType::Option(_)))
-                    && *declared == FlatDataType::Bool
-            }
             IrDataOp::IntToString(operand) => {
                 all(&[*operand], FlatType::INT)? && *declared == FlatDataType::String
             }

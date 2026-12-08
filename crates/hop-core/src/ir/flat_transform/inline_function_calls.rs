@@ -7,14 +7,52 @@ use crate::ir::flat_program::{
 };
 use crate::ir::flat_transform::callees::collect_callees;
 use crate::ir::flat_transform::freshener::Freshener;
+use crate::ir::flat_type::{FlatType, IrModifier};
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
+use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
 
-/// A pass that replaces a call to a non-recursive function with the
-/// callee's body, and drops the function once no call to it is left. Only
-/// the functions in a call cycle and the entrypoints remain.
+#[derive(Clone, Copy)]
+pub enum InliningStrategy {
+    All,
+    SingleOp,
+}
+
+impl InliningStrategy {
+    fn inlines(self, function: &FlatFunction) -> bool {
+        match self {
+            InliningStrategy::All => true,
+            InliningStrategy::SingleOp => {
+                function.modifier == IrModifier::Pure
+                    && matches!(function.return_type, FlatType::Data(_))
+                    && ops(&function.body).is_some_and(|ops| ops <= 1)
+            }
+        }
+    }
+}
+
+fn ops(block: &FlatBlock) -> Option<usize> {
+    (block.bindings.iter()).try_fold(0, |count, binding| match &binding.op {
+        FlatOp::Data(
+            IrDataOp::StringLiteral(_)
+            | IrDataOp::IntLiteral(_)
+            | IrDataOp::FloatLiteral(_)
+            | IrDataOp::BoolLiteral(_),
+        ) => Some(count),
+        FlatOp::Data(_) => Some(count + 1),
+        FlatOp::Match(match_) => {
+            (match_.arms.iter()).try_fold(count + 1, |count, arm| Some(count + ops(&arm.body)?))
+        }
+        _ => None,
+    })
+}
+
+/// A pass that replaces a call to a non-recursive function the strategy
+/// inlines with the callee's body, and drops the function once no call to it
+/// is left. When the strategy inlines all, only the functions in a call cycle
+/// and the entrypoints remain.
 ///
 /// A call's arguments are names, computed before the call, so a parameter
 /// is bound by reading the argument's name in its place. The body is copied
@@ -23,7 +61,7 @@ use crate::ir::value_id::{ValueId, ValueIdCounter};
 /// call is transparent for state, and each copy has names of its own, so a
 /// cell or an element of the copy is identified from one invocation to the
 /// next exactly as the one of the callee at the call was.
-pub fn inline_function_calls(program: FlatProgram) -> FlatProgram {
+pub fn inline_function_calls(program: FlatProgram, strategy: InliningStrategy) -> FlatProgram {
     let FlatProgram {
         types,
         functions,
@@ -40,12 +78,17 @@ pub fn inline_function_calls(program: FlatProgram) -> FlatProgram {
     }
 
     let sccs = graph.sorted_sccs();
-    let recursive: HashSet<FunctionId> = sccs
+    let mut kept: HashSet<FunctionId> = sccs
         .iter()
         .filter(|scc| scc.len() > 1 || scc.iter().any(|name| graph.depends_on(name, name)))
         .flatten()
         .cloned()
         .collect();
+    kept.extend(
+        (functions.iter())
+            .filter(|function| !strategy.inlines(function))
+            .map(|function| function.function.id),
+    );
 
     // Declaration order is part of the program's identity, so keep it.
     let order: Vec<FunctionId> = functions.iter().map(|f| f.function.id).collect();
@@ -66,7 +109,7 @@ pub fn inline_function_calls(program: FlatProgram) -> FlatProgram {
         };
         let mut inliner = Inliner {
             decls: &decls,
-            recursive: &recursive,
+            kept: &kept,
             value_ids: &mut value_ids,
             renames: &mut renames,
         };
@@ -82,7 +125,7 @@ pub fn inline_function_calls(program: FlatProgram) -> FlatProgram {
         .map(|lambda| {
             let mut inliner = Inliner {
                 decls: &decls,
-                recursive: &recursive,
+                kept: &kept,
                 value_ids: &mut value_ids,
                 renames: &mut renames,
             };
@@ -98,7 +141,7 @@ pub fn inline_function_calls(program: FlatProgram) -> FlatProgram {
         .map(|entrypoint| {
             let mut inliner = Inliner {
                 decls: &decls,
-                recursive: &recursive,
+                kept: &kept,
                 value_ids: &mut value_ids,
                 renames: &mut renames,
             };
@@ -114,7 +157,7 @@ pub fn inline_function_calls(program: FlatProgram) -> FlatProgram {
     let functions = order
         .into_iter()
         .map(|id| decls.remove(&id).expect("each function is declared once"))
-        .filter(|decl| recursive.contains(&decl.function.id))
+        .filter(|decl| kept.contains(&decl.function.id))
         .collect();
 
     FlatProgram {
@@ -130,7 +173,7 @@ pub fn inline_function_calls(program: FlatProgram) -> FlatProgram {
 /// through `renames`, extended with the result of every call it inlines.
 struct Inliner<'a> {
     decls: &'a HashMap<FunctionId, FlatFunction>,
-    recursive: &'a HashSet<FunctionId>,
+    kept: &'a HashSet<FunctionId>,
     value_ids: &'a mut ValueIdCounter,
     renames: &'a mut HashMap<ValueId, ValueId>,
 }
@@ -146,7 +189,7 @@ impl<'a> Inliner<'a> {
         let decls = self.decls;
         decls
             .get(&function)
-            .filter(|_| !self.recursive.contains(&function))
+            .filter(|_| !self.kept.contains(&function))
     }
 
     /// A freshener that reads each argument of the call for the parameter
@@ -279,28 +322,182 @@ mod tests {
                 })
                 .collect();
 
-            let program = inline_function_calls(program);
-            flat_typecheck::typecheck(&program).unwrap();
+            for strategy in [InliningStrategy::All, InliningStrategy::SingleOp] {
+                let program = inline_function_calls(before_program.clone(), strategy);
+                flat_typecheck::typecheck(&program).unwrap();
 
-            for ((entrypoint, args), before) in entrypoint_args.iter().zip(&before) {
-                // An entrypoint that hit a limit has no output to preserve.
-                let Some(before) = before else {
-                    continue;
-                };
-                let after = evaluate_entrypoint(&program, *entrypoint, args.clone()).unwrap();
-                assert_eq!(
-                    before, &after,
-                    "entrypoint {entrypoint}\n-- before --\n{before_program}\n-- after --\n{program}"
-                );
+                for ((entrypoint, args), before) in entrypoint_args.iter().zip(&before) {
+                    // An entrypoint that hit a limit has no output to preserve.
+                    let Some(before) = before else {
+                        continue;
+                    };
+                    let after = evaluate_entrypoint(&program, *entrypoint, args.clone()).unwrap();
+                    assert_eq!(
+                        before, &after,
+                        "entrypoint {entrypoint}\n-- before --\n{before_program}\n-- after --\n{program}"
+                    );
+                }
             }
             Ok(())
         });
     }
 
-    fn check(program: FlatProgram, expected: Expect) {
+    fn check(program: FlatProgram, strategy: InliningStrategy, expected: Expect) {
         let before = program.to_string();
-        let after = inline_function_calls(program).to_string();
+        let after = inline_function_calls(program, strategy).to_string();
         expected.assert_eq(&format!("-- before --\n{before}\n-- after --\n{after}"));
+    }
+
+    #[test]
+    fn should_inline_only_the_functions_of_a_single_op_with_the_single_op_strategy() {
+        check(
+            FlatProgramBuilder::new()
+                .function("AddOne", [("x", Ty::Int)], Ty::Int, |t| {
+                    t.add(NumericType::Int, t.param("x"), t.int(1))
+                })
+                .function("AddTwo", [("x", Ty::Int)], Ty::Int, |t| {
+                    let one = t.add(NumericType::Int, t.param("x"), t.int(1));
+                    t.add(NumericType::Int, one, t.int(1))
+                })
+                .entrypoint("Test", [("n", Ty::Int)], |t| {
+                    let n = t.param("n");
+                    let sum = t.add(
+                        NumericType::Int,
+                        t.call("AddOne", [n]),
+                        t.call("AddTwo", [n]),
+                    );
+                    t.escape(t.int_to_string(sum))
+                })
+                .build()
+                .unwrap(),
+            InliningStrategy::SingleOp,
+            expect![[r#"
+                -- before --
+                fn AddOne@f0(
+                  x@v0: Int,
+                ) -> Int {
+                  let v1: Int = 1
+                  let v2: Int = int_add(v0, v1)
+                  v2
+                }
+                fn AddTwo@f1(
+                  x@v3: Int,
+                ) -> Int {
+                  let v4: Int = 1
+                  let v5: Int = int_add(v3, v4)
+                  let v6: Int = 1
+                  let v7: Int = int_add(v5, v6)
+                  v7
+                }
+                entrypoint Test@e0(
+                  n@v8: Int,
+                ) -> Html {
+                  let v9: Int = f0(v8)
+                  let v10: Int = f1(v8)
+                  let v11: Int = int_add(v9, v10)
+                  let v12: String = int_to_string(v11)
+                  let v13: Html = escape(v12)
+                  v13
+                }
+
+                -- after --
+                fn AddTwo@f1(
+                  x@v3: Int,
+                ) -> Int {
+                  let v4: Int = 1
+                  let v5: Int = int_add(v3, v4)
+                  let v6: Int = 1
+                  let v7: Int = int_add(v5, v6)
+                  v7
+                }
+                entrypoint Test@e0(
+                  n@v8: Int,
+                ) -> Html {
+                  let v14: Int = 1
+                  let v15: Int = int_add(v8, v14)
+                  let v10: Int = f1(v8)
+                  let v11: Int = int_add(v15, v10)
+                  let v12: String = int_to_string(v11)
+                  let v13: Html = escape(v12)
+                  v13
+                }
+        "#]],
+        );
+    }
+
+    #[test]
+    fn should_keep_a_function_that_gives_html_with_the_single_op_strategy() {
+        check(
+            FlatProgramBuilder::new()
+                .function(
+                    "Choose",
+                    [("on", Ty::Bool), ("yes", Ty::Html), ("no", Ty::Html)],
+                    Ty::Html,
+                    |t| {
+                        t.match_(t.param("on"), |m| {
+                            m.arm(Pat::True, |t, _| t.param("yes"));
+                            m.arm(Pat::False, |t, _| t.param("no"));
+                        })
+                    },
+                )
+                .entrypoint("Test", [("on", Ty::Bool)], |t| {
+                    t.call("Choose", [t.param("on"), t.text("yes"), t.text("no")])
+                })
+                .build()
+                .unwrap(),
+            InliningStrategy::SingleOp,
+            expect![[r#"
+                -- before --
+                fn Choose@f0(
+                  on@v0: Bool,
+                  yes@v1: Html,
+                  no@v2: Html,
+                ) -> Html {
+                  let v3: Html = match v0 {
+                    true => {
+                      v1
+                    }
+                    false => {
+                      v2
+                    }
+                  }
+                  v3
+                }
+                entrypoint Test@e0(
+                  on@v4: Bool,
+                ) -> Html {
+                  let v5: Html = text("yes")
+                  let v6: Html = text("no")
+                  let v7: Html = f0(v4, v5, v6)
+                  v7
+                }
+
+                -- after --
+                fn Choose@f0(
+                  on@v0: Bool,
+                  yes@v1: Html,
+                  no@v2: Html,
+                ) -> Html {
+                  let v3: Html = match v0 {
+                    true => {
+                      v1
+                    }
+                    false => {
+                      v2
+                    }
+                  }
+                  v3
+                }
+                entrypoint Test@e0(
+                  on@v4: Bool,
+                ) -> Html {
+                  let v5: Html = text("yes")
+                  let v6: Html = text("no")
+                  let v7: Html = f0(v4, v5, v6)
+                  v7
+                }
+            "#]],
+        );
     }
 
     #[test]
@@ -327,6 +524,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 fn Twice@f0(
@@ -410,6 +608,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 fn double@f0(
@@ -455,6 +654,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 fn inner@f0(
@@ -518,6 +718,7 @@ mod tests {
                 )
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 render fn list@f0(
@@ -582,6 +783,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 render fn counter@f0() -> Html {
@@ -697,6 +899,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 mut fn both@f0(
@@ -837,6 +1040,7 @@ mod tests {
                 .entrypoint("Test", [], |t| t.call("count", [t.int(3)]))
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 render fn count@f0(
@@ -912,6 +1116,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 fn count@f0(
@@ -1004,6 +1209,7 @@ mod tests {
                 .entrypoint("Test", [], |t| t.call("ping", [t.int(2)]))
                 .build()
                 .unwrap(),
+            InliningStrategy::All,
             expect![[r#"
                 -- before --
                 render fn ping@f0(

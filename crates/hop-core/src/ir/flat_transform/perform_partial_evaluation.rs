@@ -747,16 +747,6 @@ impl<'a> Evaluator<'a> {
                         }
                         _ => None,
                     },
-                    IrDataOp::OptionIsSome(operand) => match self.values.get(operand) {
-                        Some(IrDataOp::OptionSome(_)) => Some(IrDataOp::BoolLiteral(true)),
-                        Some(IrDataOp::OptionNone) => Some(IrDataOp::BoolLiteral(false)),
-                        _ => None,
-                    },
-                    IrDataOp::OptionIsNone(operand) => match self.values.get(operand) {
-                        Some(IrDataOp::OptionSome(_)) => Some(IrDataOp::BoolLiteral(false)),
-                        Some(IrDataOp::OptionNone) => Some(IrDataOp::BoolLiteral(true)),
-                        _ => None,
-                    },
                     _ => None,
                 };
                 Folded::Op(folded.unwrap_or(data))
@@ -940,12 +930,26 @@ mod tests {
             "#},
             expect![[r#"
                 -- before --
+                fn unwrap_or@f0(
+                  self@v13: Option[String],
+                  fallback@v14: String,
+                ) -> String {
+                  let v16: String = match v13 {
+                    Some(v15: String) => {
+                      v15
+                    }
+                    None => {
+                      v14
+                    }
+                  }
+                  v16
+                }
                 entrypoint body@e0(
                   nickname@v0: Option[String],
                 ) -> Html {
                   let v1: Bool = true
                   let v2: Tuple[Bool, Option[String]] = (v1, v0)
-                  let v13: Html = match v2 {
+                  let v12: Html = match v2 {
                     (false, _) => {
                       let v3: Html = text("guest")
                       let v4: Html = concat(v3)
@@ -953,42 +957,42 @@ mod tests {
                       v5
                     }
                     (true, v6: Option[String]) => {
-                      let v9: String = match v6 {
-                        Some(v7: String) => {
-                          v7
-                        }
-                        None => {
-                          let v8: String = "member"
-                          v8
-                        }
-                      }
-                      let v10: Html = escape(v9)
-                      let v11: Html = concat(v10)
-                      let v12: Html = element("p", {}, v11)
-                      v12
+                      let v7: String = "member"
+                      let v8: String = f0(v6, v7)
+                      let v9: Html = escape(v8)
+                      let v10: Html = concat(v9)
+                      let v11: Html = element("p", {}, v10)
+                      v11
                     }
                   }
-                  v13
+                  v12
                 }
 
                 -- after --
+                fn unwrap_or@f0(
+                  self@v13: Option[String],
+                  fallback@v14: String,
+                ) -> String {
+                  let v16: String = match v13 {
+                    Some(v15: String) => {
+                      v15
+                    }
+                    None => {
+                      v14
+                    }
+                  }
+                  v16
+                }
                 entrypoint body@e0(
                   nickname@v0: Option[String],
                 ) -> Html {
                   let v1: Bool = true
                   let v2: Tuple[Bool, Option[String]] = (v1, v0)
-                  let v9: String = match v0 {
-                    Some(v7: String) => {
-                      v7
-                    }
-                    None => {
-                      let v8: String = "member"
-                      v8
-                    }
-                  }
-                  let v10: Html = escape(v9)
-                  let v12: Html = element("p", {}, v10)
-                  v12
+                  let v7: String = "member"
+                  let v8: String = f0(v0, v7)
+                  let v9: Html = escape(v8)
+                  let v11: Html = element("p", {}, v9)
+                  v11
                 }
             "#]],
         );

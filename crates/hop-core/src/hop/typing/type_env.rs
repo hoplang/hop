@@ -5,11 +5,13 @@ use super::typed_expr::TypedExpr;
 use crate::document::{CheapString, DocumentRange};
 use crate::html::HtmlElementKind;
 use crate::symbols::attribute_name::AttributeName;
+use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 
 #[derive(Debug, Clone)]
 pub struct FunctionSignature {
     pub modifier: Modifier,
+    pub type_params: Vec<TypeName>,
     /// How many fields of the row the function declares. They come first,
     /// and they are the only fields a caller can pass by position.
     pub declared: usize,

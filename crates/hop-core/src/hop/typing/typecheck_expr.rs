@@ -6351,60 +6351,6 @@ mod tests {
         );
     }
 
-    // Int is_multiple_of tests
-
-    #[test]
-    fn accepts_is_multiple_of_on_int() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("count", Ty::Int)],
-            "count.is_multiple_of(3)",
-            expect!["Bool"],
-        );
-    }
-
-    #[test]
-    fn rejects_is_multiple_of_with_float_divisor() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("count", Ty::Int)],
-            "count.is_multiple_of(1.5)",
-            expect![[r#"
-                error: Expected Int got Float
-                count.is_multiple_of(1.5)
-                                     ^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_is_multiple_of_without_arguments() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("count", Ty::Int)],
-            "count.is_multiple_of()",
-            expect![[r#"
-                error: Function is_multiple_of requires arguments: divisor
-                count.is_multiple_of()
-                ^^^^^^^^^^^^^^^^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_is_multiple_of_on_float() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("price", Ty::Float)],
-            "price.is_multiple_of(2)",
-            expect![[r#"
-                error: Method 'is_multiple_of' is not available on type Float
-                price.is_multiple_of(2)
-                      ^^^^^^^^^^^^^^
-            "#]],
-        );
-    }
-
     // Method calls on literals
 
     #[test]

@@ -18,9 +18,6 @@ pub enum Primitive {
     ArrayAll,
     ArrayAny,
     ArrayFind,
-    OptionIsSome,
-    OptionIsNone,
-    OptionUnwrapOr,
     OptionMap,
 }
 
@@ -41,9 +38,6 @@ impl Primitive {
             (TypeHead::Array, "all") => Some(Primitive::ArrayAll),
             (TypeHead::Array, "any") => Some(Primitive::ArrayAny),
             (TypeHead::Array, "find") => Some(Primitive::ArrayFind),
-            (TypeHead::Option, "is_some") => Some(Primitive::OptionIsSome),
-            (TypeHead::Option, "is_none") => Some(Primitive::OptionIsNone),
-            (TypeHead::Option, "unwrap_or") => Some(Primitive::OptionUnwrapOr),
             (TypeHead::Option, "map") => Some(Primitive::OptionMap),
             _ => None,
         }
@@ -93,13 +87,6 @@ impl Primitive {
             Primitive::ArrayFind => TypedExpr::ArrayFind {
                 array: arg(),
                 f: arg(),
-                typ,
-            },
-            Primitive::OptionIsSome => TypedExpr::OptionIsSome { option: arg() },
-            Primitive::OptionIsNone => TypedExpr::OptionIsNone { option: arg() },
-            Primitive::OptionUnwrapOr => TypedExpr::OptionUnwrapOr {
-                option: arg(),
-                default: arg(),
                 typ,
             },
             Primitive::OptionMap => TypedExpr::OptionMap {

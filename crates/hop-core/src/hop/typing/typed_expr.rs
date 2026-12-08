@@ -307,23 +307,6 @@ pub enum TypedExpr {
         right: Box<Self>,
     },
 
-    /// Option is_some expression, e.g. maybe_value.is_some()
-    OptionIsSome {
-        option: Box<Self>,
-    },
-
-    /// Option is_none expression, e.g. maybe_value.is_none()
-    OptionIsNone {
-        option: Box<Self>,
-    },
-
-    /// Option unwrap_or expression, e.g. maybe_value.unwrap_or("default")
-    OptionUnwrapOr {
-        option: Box<Self>,
-        default: Box<Self>,
-        typ: Type,
-    },
-
     OptionMap {
         option: Box<Self>,
         f: Box<Self>,
@@ -423,6 +406,7 @@ pub enum TypedExpr {
         function_name: FunctionName,
         /// The module that declares the callee.
         module: DocumentId,
+        type_args: Vec<(TypeName, DataType)>,
         args: Vec<(VarName, Self)>,
         /// The callee's rest parameter and the attributes it receives.
         rest: Option<(VarName, Box<TypedAttrs>)>,
@@ -486,7 +470,6 @@ impl TypedExpr {
             | TypedExpr::Option { typ, .. }
             | TypedExpr::Match { typ, .. }
             | TypedExpr::For { typ, .. }
-            | TypedExpr::OptionUnwrapOr { typ, .. }
             | TypedExpr::OptionMap { typ, .. }
             | TypedExpr::ArrayGet { typ, .. }
             | TypedExpr::ArrayEnumerate { typ, .. }
@@ -543,9 +526,7 @@ impl TypedExpr {
             | TypedExpr::BoolLogicalOr { .. }
             | TypedExpr::ArrayIsEmpty { .. }
             | TypedExpr::ArrayAll { .. }
-            | TypedExpr::ArrayAny { .. }
-            | TypedExpr::OptionIsSome { .. }
-            | TypedExpr::OptionIsNone { .. } => Type::BOOL,
+            | TypedExpr::ArrayAny { .. } => Type::BOOL,
 
             TypedExpr::ArrayLength { .. } | TypedExpr::FloatToInt { .. } => Type::INT,
 
@@ -698,11 +679,6 @@ impl Display for TypedExpr {
             TypedExpr::RangeInclusive { start, end } => {
                 write!(f, "range_inclusive({start}, {end})")
             }
-            TypedExpr::OptionIsSome { option } => write!(f, "{option}.is_some()"),
-            TypedExpr::OptionIsNone { option } => write!(f, "{option}.is_none()"),
-            TypedExpr::OptionUnwrapOr {
-                option, default, ..
-            } => write!(f, "{option}.unwrap_or({default})"),
             TypedExpr::OptionMap { option, f: map, .. } => write!(f, "{option}.map({map})"),
             TypedExpr::IntToString { value } => write!(f, "{value}.to_string()"),
             TypedExpr::FloatToInt { value } => write!(f, "{value}.to_int()"),
@@ -774,6 +750,7 @@ impl Display for TypedExpr {
             TypedExpr::Call {
                 owner,
                 function_name,
+                type_args,
                 args,
                 rest,
                 ..
@@ -781,7 +758,11 @@ impl Display for TypedExpr {
                 if let Some(owner) = owner {
                     write!(f, "{owner}::")?;
                 }
-                write!(f, "{}(", function_name.as_str())?;
+                f.write_str(function_name.as_str())?;
+                if !type_args.is_empty() {
+                    write!(f, "[{}]", join(type_args.iter().map(|(_, typ)| typ), ", "))?;
+                }
+                f.write_str("(")?;
                 let mut sep = "";
                 for (name, value) in args {
                     write!(f, "{sep}{}: {value}", name.as_str())?;

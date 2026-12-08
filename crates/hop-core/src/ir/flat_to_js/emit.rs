@@ -408,6 +408,7 @@ fn write_binding(
             out.line(if folded { "};" } else { "});" });
         }
         FlatOp::Match(match_) => {
+            let scope = scope.filter(|_| analysis.reactivity.match_kind(var) != MatchKind::Plain);
             write_match(out, program, analysis, scope, binding, match_);
         }
         FlatOp::Cell(initial) => {
@@ -542,9 +543,39 @@ fn write_match(
             "const {var}s /*: {subject_annotation} */ = {read};"
         ));
     };
+    let values: Option<Vec<(Vec<ValueId>, Option<String>)>> = (scope.is_none() && !tracked_arms)
+        .then(|| {
+            (match_.arms.iter())
+                .map(|arm| {
+                    let result = arm.body.result;
+                    let mut bound = false;
+                    (arm.pattern).for_each_binding(&mut |binder| bound |= binder.var == result);
+                    match arm.body.bindings.as_slice() {
+                        [] if bound => Some((vec![result], None)),
+                        [] => Some((Vec::new(), Some(read(analysis, result)))),
+                        [
+                            FlatBinding {
+                                binder,
+                                op:
+                                    FlatOp::Data(
+                                        op @ (IrDataOp::BoolLiteral(_)
+                                        | IrDataOp::IntLiteral(_)
+                                        | IrDataOp::FloatLiteral(_)
+                                        | IrDataOp::StringLiteral(_)),
+                                    ),
+                            },
+                        ] if binder.var == result => {
+                            Some((Vec::new(), Some(data_op(analysis, op))))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+        })
+        .flatten();
     let mut leaves = vec![0; match_.arms.len()];
     count_leaves(&decision, &mut leaves);
-    if !tracked_arms && leaves.iter().all(|count| *count <= 1) {
+    if values.is_none() && !tracked_arms && leaves.iter().all(|count| *count <= 1) {
         bind_subject(out);
         out.line(format!("let {var} /*: {result} */;"));
         let paths = &mut HashMap::from([(CaseVar(0), subject)]);
@@ -557,6 +588,10 @@ fn write_match(
     let arm_scope = format!("{var}scope");
     let mut binders = Vec::new();
     for (index, arm) in match_.arms.iter().enumerate() {
+        if let Some(values) = &values {
+            binders.push(values[index].0.clone());
+            continue;
+        }
         let mut binds = Vec::new();
         (arm.pattern).for_each_binding(&mut |binder| binds.push(binder.clone()));
         match tracked_arms {
@@ -606,11 +641,17 @@ fn write_match(
         out.line("};");
         binders.push(binds.into_iter().map(|binder| binder.var).collect());
     }
-    let leaf = |arm: usize, args: String| match tracked_arms {
-        true => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
-        false => format!("{var}a{arm}({args})"),
+    let leaf = |arm: usize, args: String| match (&values, tracked_arms) {
+        (Some(values), _) => values[arm].1.clone().unwrap_or(args),
+        (None, true) => format!("$.arm({arm}, {var}a{arm}, [{args}])"),
+        (None, false) => format!("{var}a{arm}({args})"),
     };
-    let paths = &mut HashMap::from([(CaseVar(0), subject)]);
+    let named = tracked_arms || analysis.reactivity.is_tracked(match_.subject);
+    let root = match named {
+        true => subject,
+        false => match_.subject.to_string(),
+    };
+    let paths = &mut HashMap::from([(CaseVar(0), root)]);
     let lines = tree(&decision, &binders, paths, &leaf);
     let write = |out: &mut Printer, head: &str| match lines.as_slice() {
         [line] => out.line(format!("{head} {line};")),
@@ -639,7 +680,9 @@ fn write_match(
             out.line("});");
         }
         false => {
-            bind_subject(out);
+            if named {
+                bind_subject(out);
+            }
             write(out, &format!("const {var} /*: {result} */ ="));
         }
     }
@@ -850,8 +893,17 @@ fn tree(
         } => {
             let path = paths[&variable.id].clone();
             let then = tree(&true_case.body, binders, paths, leaf);
-            branch(&mut lines, path, then);
-            lines.extend(tree(&false_case.body, binders, paths, leaf));
+            let otherwise = tree(&false_case.body, binders, paths, leaf);
+            match (then.as_slice(), otherwise.as_slice()) {
+                ([then], [otherwise]) if then == "true" && otherwise == "false" => lines.push(path),
+                ([then], [otherwise]) if then == "false" && otherwise == "true" => {
+                    lines.push(format!("!{path}"));
+                }
+                _ => {
+                    branch(&mut lines, path, then);
+                    lines.extend(otherwise);
+                }
+            }
         }
         Decision::SwitchOption {
             variable,
@@ -861,8 +913,19 @@ fn tree(
             let path = paths[&variable.id].clone();
             paths.insert(some_case.var.id, format!("{path}.value"));
             let none = tree(&none_case.body, binders, paths, leaf);
-            branch(&mut lines, format!("{path}._tag === \"None\""), none);
-            lines.extend(tree(&some_case.body, binders, paths, leaf));
+            let some = tree(&some_case.body, binders, paths, leaf);
+            match (none.as_slice(), some.as_slice()) {
+                ([none], [some]) if none == "true" && some == "false" => {
+                    lines.push(format!("{path}._tag === \"None\""));
+                }
+                ([none], [some]) if none == "false" && some == "true" => {
+                    lines.push(format!("{path}._tag === \"Some\""));
+                }
+                _ => {
+                    branch(&mut lines, format!("{path}._tag === \"None\""), none);
+                    lines.extend(some);
+                }
+            }
         }
         Decision::SwitchEnum { variable, cases } => {
             let path = paths[&variable.id].clone();
@@ -960,8 +1023,6 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
             r(c)
         ),
         IrDataOp::ArrayEnumerate(a) => format!("{}.map((x, i) => [i, x])", r(a)),
-        IrDataOp::OptionIsSome(a) => format!("({}._tag === \"Some\")", r(a)),
-        IrDataOp::OptionIsNone(a) => format!("({}._tag === \"None\")", r(a)),
         IrDataOp::IntToString(a) => format!("String({})", r(a)),
         IrDataOp::FloatToInt(a) => format!("$.floatToInt({})", r(a)),
         IrDataOp::IntToFloat(a) => r(a),
@@ -992,19 +1053,15 @@ mod tests {
     use super::*;
     use crate::document::CheapString;
 
-    use crate::hop::typing::{ComparableType, NumericType, Ty};
     use crate::ir::browser::worker::Worker;
-    use crate::ir::flat_html_element::FlatAttribute;
-    use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_program_generator::random_program_with_test_view;
-    use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
     use crate::ir::optimize_flat;
     use crate::ir::quick_browser::{QuickBrowser, Usage};
     use crate::ir::runtime::EvalError;
     use crate::ir::runtime::page_runtime::PageRuntime;
+    use crate::ir::{InliningStrategy, inline_function_calls};
     use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
-    use crate::symbols::attribute_name::AttributeName;
     use crate::symbols::type_name::TypeName;
     use arbitrary::Unstructured;
     use expect_test::{Expect, expect};
@@ -1158,23 +1215,39 @@ mod tests {
         .size_max(MAX_SEED_BYTES);
     }
 
-    fn check(program: FlatProgram, expected: Expect) {
-        let js = emit(&program, &[("entry", EntrypointId::new(0))]);
+    fn check(source: &str, expected: Expect) {
+        let path = RootContainedFilePath::new("main.hop").unwrap();
+        let mut session = Session::new();
+        session.update_hop_document(&path, source.to_string());
+        let diagnostics = session.diagnostics();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
+        let (program, pages) = session.compile_flat(Some(&page), None);
+        let program = inline_function_calls(program, InliningStrategy::SingleOp);
+        let body = (pages.iter())
+            .find(|ir_page| ir_page.name == page)
+            .expect("the program compiles the page")
+            .body;
+        let js = emit(&program, &[("body", body)]);
         expected.assert_eq(&format!("-- flat --\n{program}\n-- js --\n{js}"));
     }
 
     #[test]
     fn text() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| t.text("hello"))
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test() {
+                  fn body() -> Html {
+                    <>hello</>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                entrypoint Test@e0() -> Html {
+                entrypoint body@e0() -> Html {
                   let v0: Html = text("hello")
-                  v0
+                  let v1: Html = concat(v0)
+                  v1
                 }
 
                 -- js --
@@ -1183,9 +1256,10 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v0 /*: DomText */ = $.text("hello");
-                  return v0;
+                  const v1 /*: Html */ = [v0];
+                  return v1;
                 }
             "#]],
         );
@@ -1194,16 +1268,20 @@ mod tests {
     #[test]
     fn element_with_text() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| t.element("p", [], Some(t.text("hello"))))
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test() {
+                  fn body() -> Html {
+                    <p>hello</p>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                entrypoint Test@e0() -> Html {
+                entrypoint body@e0() -> Html {
                   let v0: Html = text("hello")
-                  let v1: Html = element("p", {}, v0)
-                  v1
+                  let v1: Html = concat(v0)
+                  let v2: Html = element("p", {}, v1)
+                  v2
                 }
 
                 -- js --
@@ -1213,9 +1291,9 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], ["hello"]]);
-                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v1 /*: DomElement */ = t0();
-                  return v1;
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                  const v2 /*: DomElement */ = t0();
+                  return v2;
                 }
             "#]],
         );
@@ -1224,19 +1302,21 @@ mod tests {
     #[test]
     fn escaped_parameter() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [("name", Ty::String)], |t| {
-                    t.escape(t.param("name"))
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test(name: String) {
+                  fn body() -> Html {
+                    <>{name}</>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                entrypoint Test@e0(
+                entrypoint body@e0(
                   name@v0: String,
                 ) -> Html {
                   let v1: Html = escape(v0)
-                  v1
+                  let v2: Html = concat(v1)
+                  v2
                 }
 
                 -- js --
@@ -1245,10 +1325,11 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
+                export function body(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
                   const v0 /*: string */ = args["name"];
                   const v1 /*: DomText */ = $.text(v0);
-                  return v1;
+                  const v2 /*: Html */ = [v1];
+                  return v2;
                 }
             "#]],
         );
@@ -1257,17 +1338,21 @@ mod tests {
     #[test]
     fn escaped_int_literal() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| t.escape(t.int_to_string(t.int(1))))
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test() {
+                  fn body() -> Html {
+                    <>{1.to_string()}</>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                entrypoint Test@e0() -> Html {
+                entrypoint body@e0() -> Html {
                   let v0: Int = 1
                   let v1: String = int_to_string(v0)
                   let v2: Html = escape(v1)
-                  v2
+                  let v3: Html = concat(v2)
+                  v3
                 }
 
                 -- js --
@@ -1276,11 +1361,12 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v0 /*: number */ = 1;
                   const v1 /*: string */ = String(v0);
                   const v2 /*: DomText */ = $.text(v1);
-                  return v2;
+                  const v3 /*: Html */ = [v2];
+                  return v3;
                 }
             "#]],
         );
@@ -1289,114 +1375,22 @@ mod tests {
     #[test]
     fn concatenated_string() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [("name", Ty::String)], |t| {
-                    t.escape(t.string_concat([t.str("Hello, "), t.param("name")]))
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test(name: String) {
+                  fn body() -> Html {
+                    <>{"Hello, " + name}</>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                entrypoint Test@e0(
+                entrypoint body@e0(
                   name@v0: String,
                 ) -> Html {
                   let v1: String = "Hello, "
                   let v2: String = string_concat(v1, v0)
                   let v3: Html = escape(v2)
-                  v3
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["name"];
-                  const v1 /*: string */ = "Hello, ";
-                  const v2 /*: string */ = ("" + v1 + v0);
-                  const v3 /*: DomText */ = $.text(v2);
-                  return v3;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn element_with_attributes() {
-        check(
-            FlatProgramBuilder::new()
-                .entrypoint(
-                    "Test",
-                    [("href", Ty::String), ("disabled", Ty::Bool)],
-                    |t| {
-                        let class = (
-                            AttributeName::parse("class").unwrap(),
-                            FlatAttribute::Constant(Some(CheapString::new("link".to_string()))),
-                        );
-                        let href = t.attr_value("href", t.param("href"));
-                        let disabled = t.attr_presence("disabled", t.param("disabled"));
-                        t.element("a", [class, href, disabled], Some(t.text("Home")))
-                    },
-                )
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                entrypoint Test@e0(
-                  href@v0: String,
-                  disabled@v1: Bool,
-                ) -> Html {
-                  let v2: Html = text("Home")
-                  let v3: Html = element("a", {class: "link", href: v0, disabled: v1}, v2)
-                  v3
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["a", ["class", "link"], ["Home"]]);
-                export function entry(s /*: Scope */, args /*: { "href": string, "disabled": boolean } */) /*: Html */ {
-                  const v0 /*: string */ = args["href"];
-                  const v1 /*: boolean */ = args["disabled"];
-                  const v3 /*: DomElement */ = t0();
-                  v3.setAttribute("href", v0);
-                  v3.toggleAttribute("disabled", v1);
-                  return v3;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn call_to_render_function() {
-        check(
-            FlatProgramBuilder::new()
-                .render_function("Greeting", [("name", Ty::String)], Ty::Html, |t| {
-                    t.element("p", [], Some(t.escape(t.param("name"))))
-                })
-                .entrypoint("Test", [("name", Ty::String)], |t| {
-                    t.call("Greeting", [t.param("name")])
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                render fn Greeting@f0(
-                  name@v0: String,
-                ) -> Html {
-                  let v1: Html = escape(v0)
-                  let v2: Html = element("p", {}, v1)
-                  v2
-                }
-                entrypoint Test@e0(
-                  name@v3: String,
-                ) -> Html {
-                  let v4: Html = f0(v3)
+                  let v4: Html = concat(v3)
                   v4
                 }
 
@@ -1406,16 +1400,108 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["p", [], []]);
-                function f0(s /*: Scope */, v0 /*: Tracked<string> */) /*: Html */ {
-                  const v2 /*: DomElement */ = t0();
-                  $.effect(s, [v0], () => { $.setText(v2, $.read(v0)); });
-                  return v2;
-                }
-                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v3 /*: string */ = args["name"];
-                  const v4 /*: Html */ = f0($.createCallScope(s, 4), $.constant(v3));
+                export function body(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
+                  const v0 /*: string */ = args["name"];
+                  const v1 /*: string */ = "Hello, ";
+                  const v2 /*: string */ = ("" + v1 + v0);
+                  const v3 /*: DomText */ = $.text(v2);
+                  const v4 /*: Html */ = [v3];
                   return v4;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn element_with_attributes() {
+        check(
+            indoc! {r#"
+                page Test(title: String, disabled: Bool) {
+                  fn body() -> Html {
+                    <button class="link" title={title} disabled={disabled}>Home</button>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  title@v0: String,
+                  disabled@v1: Bool,
+                ) -> Html {
+                  let v2: String = "link"
+                  let v3: Html = text("Home")
+                  let v4: Html = concat(v3)
+                  let v5: Html = element("button", {class: v2, title: v0, disabled: v1}, v4)
+                  v5
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["button", ["class", "link"], ["Home"]]);
+                export function body(s /*: Scope */, args /*: { "title": string, "disabled": boolean } */) /*: Html */ {
+                  const v0 /*: string */ = args["title"];
+                  const v1 /*: boolean */ = args["disabled"];
+                  const v2 /*: string */ = "link";
+                  const v5 /*: DomElement */ = t0();
+                  v5.setAttribute("title", v0);
+                  v5.toggleAttribute("disabled", v1);
+                  return v5;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn call_to_render_function() {
+        check(
+            indoc! {r#"
+                render fn Greeting(name: String) -> Html {
+                  <p>{name}</p>
+                }
+
+                page Test(name: String) {
+                  fn body() -> Html {
+                    <Greeting name={name}/>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                render fn Greeting@f0(
+                  name@v2: String,
+                ) -> Html {
+                  let v3: Html = escape(v2)
+                  let v4: Html = concat(v3)
+                  let v5: Html = element("p", {}, v4)
+                  v5
+                }
+                entrypoint body@e0(
+                  name@v0: String,
+                ) -> Html {
+                  let v1: Html = f0(v0)
+                  v1
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["p", [], []]);
+                function f0(s /*: Scope */, v2 /*: Tracked<string> */) /*: Html */ {
+                  const v5 /*: DomElement */ = t0();
+                  $.effect(s, [v2], () => { $.setText(v5, $.read(v2)); });
+                  return v5;
+                }
+                export function body(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
+                  const v0 /*: string */ = args["name"];
+                  const v1 /*: Html */ = f0($.createCallScope(s, 1), $.constant(v0));
+                  return v1;
                 }
             "#]],
         );
@@ -1424,30 +1510,307 @@ mod tests {
     #[test]
     fn match_on_bool() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [("on", Ty::Bool)], |t| {
-                    t.match_(t.param("on"), |m| {
-                        m.arm(Pat::True, |t, _| t.text("on"));
-                        m.arm(Pat::False, |t, _| t.text("off"));
-                    })
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                entrypoint Test@e0(
-                  on@v0: Bool,
-                ) -> Html {
-                  let v3: Html = match v0 {
-                    true => {
-                      let v1: Html = text("on")
-                      v1
-                    }
-                    false => {
-                      let v2: Html = text("off")
-                      v2
+            indoc! {r#"
+                page Test(enabled: Bool) {
+                  fn body() -> Html {
+                    match enabled {
+                      true => <>on</>,
+                      false => <>off</>,
                     }
                   }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  enabled@v0: Bool,
+                ) -> Html {
+                  let v5: Html = match v0 {
+                    true => {
+                      let v1: Html = text("on")
+                      let v2: Html = concat(v1)
+                      v2
+                    }
+                    false => {
+                      let v3: Html = text("off")
+                      let v4: Html = concat(v3)
+                      v4
+                    }
+                  }
+                  v5
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                export function body(s /*: Scope */, args /*: { "enabled": boolean } */) /*: Html */ {
+                  const v0 /*: boolean */ = args["enabled"];
+                  const v5s /*: boolean */ = v0;
+                  let v5 /*: Html */;
+                  if (v5s) {
+                    const v5scope /*: Scope */ = $.createArmScope(s, 5, 0);
+                    const v1 /*: DomText */ = $.text("on");
+                    const v2 /*: Html */ = [v1];
+                    v5 = v2;
+                  } else {
+                    const v5scope /*: Scope */ = $.createArmScope(s, 5, 1);
+                    const v3 /*: DomText */ = $.text("off");
+                    const v4 /*: Html */ = [v3];
+                    v5 = v4;
+                  }
+                  return v5;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn match_in_render_code_that_gives_data() {
+        check(
+            indoc! {r#"
+                render fn Label(enabled: Bool, name: String) -> Html {
+                  let label = match enabled {
+                    true => "on " + name,
+                    false => "off",
+                  };
+                  <>{label}</>
+                }
+
+                page Test(enabled: Bool, name: String) {
+                  fn body() -> Html {
+                    <Label enabled={enabled} name={name}/>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                render fn Label@f0(
+                  enabled@v3: Bool,
+                  name@v4: String,
+                ) -> Html {
+                  let v8: String = match v3 {
+                    true => {
+                      let v5: String = "on "
+                      let v6: String = string_concat(v5, v4)
+                      v6
+                    }
+                    false => {
+                      let v7: String = "off"
+                      v7
+                    }
+                  }
+                  let v9: Html = escape(v8)
+                  let v10: Html = concat(v9)
+                  v10
+                }
+                entrypoint body@e0(
+                  enabled@v0: Bool,
+                  name@v1: String,
+                ) -> Html {
+                  let v2: Html = f0(v0, v1)
+                  v2
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                function f0(s /*: Scope */, v3 /*: Tracked<boolean> */, v4 /*: Tracked<string> */) /*: Html */ {
+                  const v8 /*: Tracked<string> */ = $.memo(s, [v3, v4], () => {
+                    const v8s /*: boolean */ = $.read(v3);
+                    let v8 /*: string */;
+                    if (v8s) {
+                      const v5 /*: string */ = "on ";
+                      const v6 /*: string */ = ("" + v5 + $.read(v4));
+                      v8 = v6;
+                    } else {
+                      const v7 /*: string */ = "off";
+                      v8 = v7;
+                    }
+                    return v8;
+                  });
+                  const v9 /*: DomText */ = $.text("");
+                  $.effect(s, [v8], () => { v9.data = $.read(v8); });
+                  const v10 /*: Html */ = [v9];
+                  return v10;
+                }
+                export function body(s /*: Scope */, args /*: { "enabled": boolean, "name": string } */) /*: Html */ {
+                  const v0 /*: boolean */ = args["enabled"];
+                  const v1 /*: string */ = args["name"];
+                  const v2 /*: Html */ = f0($.createCallScope(s, 2), $.constant(v0), $.constant(v1));
+                  return v2;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn memos_that_only_a_sink_reads_fold_into_it() {
+        check(
+            indoc! {r#"
+                render fn Row(enabled: Bool, name: String) -> Html {
+                  let class = match enabled {
+                    true => "danger",
+                    false => "",
+                  };
+                  let disabled = !enabled;
+                  let label = "item " + name;
+                  let title = "about " + name;
+                  <button class={class} disabled={disabled}><b>{title}</b>{label}</button>
+                }
+
+                page Test(enabled: Bool, name: String) {
+                  fn body() -> Html {
+                    <Row enabled={enabled} name={name}/>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                render fn Row@f0(
+                  enabled@v3: Bool,
+                  name@v4: String,
+                ) -> Html {
+                  let v7: String = match v3 {
+                    true => {
+                      let v5: String = "danger"
+                      v5
+                    }
+                    false => {
+                      let v6: String = ""
+                      v6
+                    }
+                  }
+                  let v8: Bool = bool_not(v3)
+                  let v9: String = "item "
+                  let v10: String = string_concat(v9, v4)
+                  let v11: String = "about "
+                  let v12: String = string_concat(v11, v4)
+                  let v13: Html = escape(v12)
+                  let v14: Html = concat(v13)
+                  let v15: Html = element("b", {}, v14)
+                  let v16: Html = escape(v10)
+                  let v17: Html = concat(v15, v16)
+                  let v18: Html = element("button", {class: v7, disabled: v8}, v17)
+                  v18
+                }
+                entrypoint body@e0(
+                  enabled@v0: Bool,
+                  name@v1: String,
+                ) -> Html {
+                  let v2: Html = f0(v0, v1)
+                  v2
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["button", [], [["b", [], []], ""]]);
+                function f0(s /*: Scope */, v3 /*: Tracked<boolean> */, v4 /*: Tracked<string> */) /*: Html */ {
+                  const v7 /*: () => string */ = () => {
+                    const v7s /*: boolean */ = $.read(v3);
+                    const v7 /*: string */ = (
+                      v7s ? "danger" :
+                      ""
+                    );
+                    return v7;
+                  };
+                  const v8 /*: () => boolean */ = () => (!$.read(v3));
+                  const v9 /*: string */ = "item ";
+                  const v10 /*: () => string */ = () => ("" + v9 + $.read(v4));
+                  const v11 /*: string */ = "about ";
+                  const v12 /*: () => string */ = () => ("" + v11 + $.read(v4));
+                  const v18 /*: DomElement */ = t0();
+                  const v15 = v18.firstChild;
+                  ASSERT(v15 instanceof Element, "a clone has the shape of its template");
+                  const v16 = v15.nextSibling;
+                  ASSERT(v16 instanceof Text, "a clone has the shape of its template");
+                  $.effect(s, [v3], (last /*: string | void */) => {
+                    const next = v7();
+                    if (next !== last) v18.setAttribute("class", next);
+                    return next;
+                  });
+                  $.effect(s, [v3], (last /*: boolean | void */) => {
+                    const next = v8();
+                    if (next !== last) v18.toggleAttribute("disabled", next);
+                    return next;
+                  });
+                  $.effect(s, [v4], (last /*: string | void */) => {
+                    const next = v12();
+                    if (next !== last) $.setText(v15, next);
+                    return next;
+                  });
+                  $.effect(s, [v4], (last /*: string | void */) => {
+                    const next = v10();
+                    if (next !== last) v16.data = next;
+                    return next;
+                  });
+                  return v18;
+                }
+                export function body(s /*: Scope */, args /*: { "enabled": boolean, "name": string } */) /*: Html */ {
+                  const v0 /*: boolean */ = args["enabled"];
+                  const v1 /*: string */ = args["name"];
+                  const v2 /*: Html */ = f0($.createCallScope(s, 2), $.constant(v0), $.constant(v1));
+                  return v2;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn match_in_render_code_that_applies_a_render_closure_it_binds() {
+        check(
+            indoc! {r#"
+                render fn Count(count: Option[RenderFn[Int]]) -> Html {
+                  let n = match count {
+                    Some(f) => f(),
+                    None => 0,
+                  };
+                  <>{n.to_string()}</>
+                }
+
+                page Test() {
+                  fn body() -> Html {
+                    <Count count={Some(render || 1)}/>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                render fn Count@f0(
+                  count@v4: Option[render () -> Int],
+                ) -> Html {
+                  let v8: Int = match v4 {
+                    Some(v5: render () -> Int) => {
+                      let v6: Int = v5()
+                      v6
+                    }
+                    None => {
+                      let v7: Int = 0
+                      v7
+                    }
+                  }
+                  let v9: String = int_to_string(v8)
+                  let v10: Html = escape(v9)
+                  let v11: Html = concat(v10)
+                  v11
+                }
+                render lambda l0[]() -> Int {
+                  let v0: Int = 1
+                  v0
+                }
+                entrypoint body@e0() -> Html {
+                  let v1: render () -> Int = l0[]
+                  let v2: Option[render () -> Int] = Some(v1)
+                  let v3: Html = f0(v2)
                   v3
                 }
 
@@ -1457,330 +1820,37 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(s /*: Scope */, args /*: { "on": boolean } */) /*: Html */ {
-                  const v0 /*: boolean */ = args["on"];
-                  const v3s /*: boolean */ = v0;
-                  let v3 /*: Html */;
-                  if (v3s) {
-                    const v3scope /*: Scope */ = $.createArmScope(s, 3, 0);
-                    const v1 /*: DomText */ = $.text("on");
-                    v3 = v1;
-                  } else {
-                    const v3scope /*: Scope */ = $.createArmScope(s, 3, 1);
-                    const v2 /*: DomText */ = $.text("off");
-                    v3 = v2;
-                  }
-                  return v3;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn match_in_render_code_that_gives_data() {
-        check(
-            FlatProgramBuilder::new()
-                .render_function(
-                    "Label",
-                    [("on", Ty::Bool), ("name", Ty::String)],
-                    Ty::Html,
-                    |t| {
-                        let label = t.match_(t.param("on"), |m| {
-                            m.arm(Pat::True, |t, _| {
-                                t.string_concat([t.str("on "), t.param("name")])
-                            });
-                            m.arm(Pat::False, |t, _| t.str("off"));
-                        });
-                        t.escape(label)
-                    },
-                )
-                .entrypoint("Test", [("on", Ty::Bool), ("name", Ty::String)], |t| {
-                    t.call("Label", [t.param("on"), t.param("name")])
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                render fn Label@f0(
-                  on@v0: Bool,
-                  name@v1: String,
-                ) -> Html {
-                  let v5: String = match v0 {
-                    true => {
-                      let v2: String = "on "
-                      let v3: String = string_concat(v2, v1)
-                      v3
-                    }
-                    false => {
-                      let v4: String = "off"
-                      v4
-                    }
-                  }
-                  let v6: Html = escape(v5)
-                  v6
-                }
-                entrypoint Test@e0(
-                  on@v7: Bool,
-                  name@v8: String,
-                ) -> Html {
-                  let v9: Html = f0(v7, v8)
-                  v9
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(s /*: Scope */, v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
-                  const v5 /*: Tracked<string> */ = $.memo(s, [v0, v1], () => {
-                    const v5s /*: boolean */ = $.read(v0);
-                    let v5 /*: string */;
-                    if (v5s) {
-                      const v2 /*: string */ = "on ";
-                      const v3 /*: string */ = ("" + v2 + $.read(v1));
-                      v5 = v3;
-                    } else {
-                      const v4 /*: string */ = "off";
-                      v5 = v4;
-                    }
-                    return v5;
-                  });
-                  const v6 /*: DomText */ = $.text("");
-                  $.effect(s, [v5], () => { v6.data = $.read(v5); });
-                  return v6;
-                }
-                export function entry(s /*: Scope */, args /*: { "on": boolean, "name": string } */) /*: Html */ {
-                  const v7 /*: boolean */ = args["on"];
-                  const v8 /*: string */ = args["name"];
-                  const v9 /*: Html */ = f0($.createCallScope(s, 9), $.constant(v7), $.constant(v8));
-                  return v9;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn memos_that_only_a_sink_reads_fold_into_it() {
-        check(
-            FlatProgramBuilder::new()
-                .render_function(
-                    "Row",
-                    [("on", Ty::Bool), ("name", Ty::String)],
-                    Ty::Html,
-                    |t| {
-                        let class = t.match_(t.param("on"), |m| {
-                            m.arm(Pat::True, |t, _| t.str("danger"));
-                            m.arm(Pat::False, |t, _| t.str(""));
-                        });
-                        let hidden = t.not(t.param("on"));
-                        let label = t.string_concat([t.str("item "), t.param("name")]);
-                        let title = t.string_concat([t.str("about "), t.param("name")]);
-                        let heading = t.element("b", [], Some(t.escape(title)));
-                        t.element(
-                            "li",
-                            [
-                                t.attr_value("class", class),
-                                t.attr_presence("hidden", hidden),
-                            ],
-                            Some(t.html_concat([heading, t.escape(label)])),
-                        )
-                    },
-                )
-                .entrypoint("Test", [("on", Ty::Bool), ("name", Ty::String)], |t| {
-                    t.call("Row", [t.param("on"), t.param("name")])
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                render fn Row@f0(
-                  on@v0: Bool,
-                  name@v1: String,
-                ) -> Html {
-                  let v4: String = match v0 {
-                    true => {
-                      let v2: String = "danger"
-                      v2
-                    }
-                    false => {
-                      let v3: String = ""
-                      v3
-                    }
-                  }
-                  let v5: Bool = bool_not(v0)
-                  let v6: String = "item "
-                  let v7: String = string_concat(v6, v1)
-                  let v8: String = "about "
-                  let v9: String = string_concat(v8, v1)
-                  let v10: Html = escape(v9)
-                  let v11: Html = element("b", {}, v10)
-                  let v12: Html = escape(v7)
-                  let v13: Html = concat(v11, v12)
-                  let v14: Html = element("li", {class: v4, hidden: v5}, v13)
-                  v14
-                }
-                entrypoint Test@e0(
-                  on@v15: Bool,
-                  name@v16: String,
-                ) -> Html {
-                  let v17: Html = f0(v15, v16)
-                  v17
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["li", [], [["b", [], []], ""]]);
-                function f0(s /*: Scope */, v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
-                  const v4 /*: () => string */ = () => {
-                    const v4s /*: boolean */ = $.read(v0);
-                    let v4 /*: string */;
-                    if (v4s) {
-                      const v2 /*: string */ = "danger";
-                      v4 = v2;
-                    } else {
-                      const v3 /*: string */ = "";
-                      v4 = v3;
-                    }
-                    return v4;
+                function f0(s /*: Scope */, v4 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
+                  const v8a0 = (v8scope /*: Scope */, [v5] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
+                    const v6 /*: Tracked<number> */ = $.apply(v8scope, 6, v5);
+                    return v6;
                   };
-                  const v5 /*: () => boolean */ = () => (!$.read(v0));
-                  const v6 /*: string */ = "item ";
-                  const v7 /*: () => string */ = () => ("" + v6 + $.read(v1));
-                  const v8 /*: string */ = "about ";
-                  const v9 /*: () => string */ = () => ("" + v8 + $.read(v1));
-                  const v14 /*: DomElement */ = t0();
-                  const v11 = v14.firstChild;
-                  ASSERT(v11 instanceof Element, "a clone has the shape of its template");
-                  const v12 = v11.nextSibling;
-                  ASSERT(v12 instanceof Text, "a clone has the shape of its template");
-                  $.effect(s, [v0], (last /*: string | void */) => {
-                    const next = v4();
-                    if (next !== last) v14.setAttribute("class", next);
-                    return next;
-                  });
-                  $.effect(s, [v0], (last /*: boolean | void */) => {
-                    const next = v5();
-                    if (next !== last) v14.toggleAttribute("hidden", next);
-                    return next;
-                  });
-                  $.effect(s, [v1], (last /*: string | void */) => {
-                    const next = v9();
-                    if (next !== last) $.setText(v11, next);
-                    return next;
-                  });
-                  $.effect(s, [v1], (last /*: string | void */) => {
-                    const next = v7();
-                    if (next !== last) v12.data = next;
-                    return next;
-                  });
-                  return v14;
-                }
-                export function entry(s /*: Scope */, args /*: { "on": boolean, "name": string } */) /*: Html */ {
-                  const v15 /*: boolean */ = args["on"];
-                  const v16 /*: string */ = args["name"];
-                  const v17 /*: Html */ = f0($.createCallScope(s, 17), $.constant(v15), $.constant(v16));
-                  return v17;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn match_in_render_code_that_applies_a_render_closure_it_binds() {
-        check(
-            FlatProgramBuilder::new()
-                .render_function(
-                    "Count",
-                    [("count", Ty::option(Ty::render_function([], Ty::Int)))],
-                    Ty::Html,
-                    |t| {
-                        let count = t.match_(t.param("count"), |m| {
-                            m.arm(Pat::some(Pat::bind("f")), |t, b| {
-                                t.apply(b.binding("f"), [])
-                            });
-                            m.arm(Pat::None, |t, _| t.int(0));
-                        });
-                        t.escape(t.int_to_string(count))
-                    },
-                )
-                .entrypoint("Test", [], |t| {
-                    let one = t.render_lambda([], |t, _| t.int(1));
-                    t.call("Count", [t.some(one)])
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                render fn Count@f0(
-                  count@v0: Option[render () -> Int],
-                ) -> Html {
-                  let v4: Int = match v0 {
-                    Some(v1: render () -> Int) => {
-                      let v2: Int = v1()
-                      v2
-                    }
-                    None => {
-                      let v3: Int = 0
-                      v3
-                    }
-                  }
-                  let v5: String = int_to_string(v4)
-                  let v6: Html = escape(v5)
-                  v6
-                }
-                render lambda l0[]() -> Int {
-                  let v7: Int = 1
-                  v7
-                }
-                entrypoint Test@e0() -> Html {
-                  let v8: render () -> Int = l0[]
-                  let v9: Option[render () -> Int] = Some(v8)
-                  let v10: Html = f0(v9)
-                  v10
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(s /*: Scope */, v0 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
-                  const v4a0 = (v4scope /*: Scope */, [v1] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
-                    const v2 /*: Tracked<number> */ = $.apply(v4scope, 2, v1);
-                    return v2;
+                  const v8a1 = (v8scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ => {
+                    const v7 /*: number */ = 0;
+                    return $.constant(v7);
                   };
-                  const v4a1 = (v4scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ => {
-                    const v3 /*: number */ = 0;
-                    return $.constant(v3);
-                  };
-                  const v4 /*: Tracked<number> */ = $.match(s, 4, [v0], () => {
-                    const v4s /*: Option<RenderFn<[], Tracked<number>>> */ = $.read(v0);
+                  const v8 /*: Tracked<number> */ = $.match(s, 8, [v4], () => {
+                    const v8s /*: Option<RenderFn<[], Tracked<number>>> */ = $.read(v4);
                     return (
-                      v4s._tag === "None" ? $.arm(1, v4a1, []) :
-                      $.arm(0, v4a0, [v4s.value])
+                      v8s._tag === "None" ? $.arm(1, v8a1, []) :
+                      $.arm(0, v8a0, [v8s.value])
                     );
                   });
-                  const v5 /*: Tracked<string> */ = $.memo(s, [v4], () => String($.read(v4)));
-                  const v6 /*: DomText */ = $.text("");
-                  $.effect(s, [v5], () => { v6.data = $.read(v5); });
-                  return v6;
+                  const v9 /*: Tracked<string> */ = $.memo(s, [v8], () => String($.read(v8)));
+                  const v10 /*: DomText */ = $.text("");
+                  $.effect(s, [v9], () => { v10.data = $.read(v9); });
+                  const v11 /*: Html */ = [v10];
+                  return v11;
                 }
                 function l0(s /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ {
-                  const v7 /*: number */ = 1;
-                  return $.constant(v7);
+                  const v0 /*: number */ = 1;
+                  return $.constant(v0);
                 }
-                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v8 /*: RenderFn<[], Tracked<number>> */ = $.renderFn(0, l0, []);
-                  const v9 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v8});
-                  const v10 /*: Html */ = f0($.createCallScope(s, 10), $.constant(v9));
-                  return v10;
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                  const v1 /*: RenderFn<[], Tracked<number>> */ = $.renderFn(0, l0, []);
+                  const v2 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v1});
+                  const v3 /*: Html */ = f0($.createCallScope(s, 3), $.constant(v2));
+                  return v3;
                 }
             "#]],
         );
@@ -1789,22 +1859,17 @@ mod tests {
     #[test]
     fn keyed_loop_whose_key_captures_a_tracked_value() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint(
-                    "Test",
-                    [("prefix", Ty::String), ("items", Ty::array(Ty::String))],
-                    |t| {
-                        let prefix = t.param("prefix");
-                        let items = t
-                            .html_for_keyed(t.param("items"), |t, item| {
-                                t.string_concat([prefix, item])
-                            })
-                            .body(|t, item| t.element("li", [], Some(t.escape(item))));
-                        t.element("ul", [], Some(items))
-                    },
-                )
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test(prefix: String, items: Array[String]) {
+                  fn body() -> Html {
+                    <ul>
+                      {for item in items key prefix + item {
+                        <li>{item}</li>
+                      }}
+                    </ul>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
                 lambda l0[
@@ -1815,18 +1880,20 @@ mod tests {
                   let v3: String = string_concat(v4, v2)
                   v3
                 }
-                entrypoint Test@e0(
+                entrypoint body@e0(
                   prefix@v0: String,
                   items@v1: Array[String],
                 ) -> Html {
                   let v5: (String) -> String = l0[v0]
-                  let v9: Html = for v6: String in v1 key v5 {
+                  let v10: Html = for v6: String in v1 key v5 {
                     let v7: Html = escape(v6)
-                    let v8: Html = element("li", {}, v7)
-                    v8
+                    let v8: Html = concat(v7)
+                    let v9: Html = element("li", {}, v8)
+                    v9
                   }
-                  let v10: Html = element("ul", {}, v9)
-                  v10
+                  let v11: Html = concat(v10)
+                  let v12: Html = element("ul", {}, v11)
+                  v12
                 }
 
                 -- js --
@@ -1837,21 +1904,21 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                export function entry(s /*: Scope */, args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
+                export function body(s /*: Scope */, args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: string */ = args["prefix"];
                   const v1 /*: ReadonlyArray<string> */ = args["items"];
                   const v5 /*: Fn<[string], string> */ = ((v4 /*: string */) => (v2 /*: string */) /*: string */ => {
                     const v3 /*: string */ = ("" + v4 + v2);
                     return v3;
                   })(v0);
-                  const v9 /*: Html */ = $.each(s, 9, v1, v5, (v9scope, v6) => {
-                    const v8 /*: DomElement */ = t1();
-                    v8.textContent = v6;
-                    return v8;
+                  const v10 /*: Html */ = $.each(s, 10, v1, v5, (v10scope, v6) => {
+                    const v9 /*: DomElement */ = t1();
+                    v9.textContent = v6;
+                    return v9;
                   });
-                  const v10 /*: DomElement */ = t0();
-                  $.fill(v10, v9);
-                  return v10;
+                  const v12 /*: DomElement */ = t0();
+                  $.fill(v12, v10);
+                  return v12;
                 }
             "#]],
         );
@@ -1860,43 +1927,48 @@ mod tests {
     #[test]
     fn keyed_loop_whose_items_are_their_own_keys() {
         check(
-            FlatProgramBuilder::new()
-                .render_function("Items", [("ids", Ty::array(Ty::Int))], Ty::Html, |t| {
-                    let items = t
-                        .html_for_keyed(t.param("ids"), |_, id| id)
-                        .body(|t, id| t.element("li", [], Some(t.escape(t.int_to_string(id)))));
-                    t.element("ul", [], Some(items))
-                })
-                .entrypoint("Test", [("ids", Ty::array(Ty::Int))], |t| {
-                    t.call("Items", [t.param("ids")])
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                render fn Items(ids: Array[Int]) -> Html {
+                  <ul>
+                    {for id in ids key id {
+                      <li>{id.to_string()}</li>
+                    }}
+                  </ul>
+                }
+
+                page Test(ids: Array[Int]) {
+                  fn body() -> Html {
+                    <Items ids={ids}/>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
                 render fn Items@f0(
-                  ids@v0: Array[Int],
+                  ids@v2: Array[Int],
                 ) -> Html {
-                  let v2: (Int) -> Int = l0[]
-                  let v7: Html = for v3: Int in v0 key v2 {
-                    let v4: String = int_to_string(v3)
-                    let v5: Html = escape(v4)
-                    let v6: Html = element("li", {}, v5)
-                    v6
+                  let v4: (Int) -> Int = l0[]
+                  let v10: Html = for v5: Int in v2 key v4 {
+                    let v6: String = int_to_string(v5)
+                    let v7: Html = escape(v6)
+                    let v8: Html = concat(v7)
+                    let v9: Html = element("li", {}, v8)
+                    v9
                   }
-                  let v8: Html = element("ul", {}, v7)
-                  v8
+                  let v11: Html = concat(v10)
+                  let v12: Html = element("ul", {}, v11)
+                  v12
                 }
                 lambda l0[](
-                  v1: Int,
+                  v3: Int,
                 ) -> Int {
-                  v1
+                  v3
                 }
-                entrypoint Test@e0(
-                  ids@v9: Array[Int],
+                entrypoint body@e0(
+                  ids@v0: Array[Int],
                 ) -> Html {
-                  let v10: Html = f0(v9)
-                  v10
+                  let v1: Html = f0(v0)
+                  v1
                 }
 
                 -- js --
@@ -1907,25 +1979,25 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                function f0(s /*: Scope */, v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
-                  const v2 /*: Fn<[number], number> */ = (v1 /*: number */) /*: number */ => {
-                    return v1;
+                function f0(s /*: Scope */, v2 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
+                  const v4 /*: Fn<[number], number> */ = (v3 /*: number */) /*: number */ => {
+                    return v3;
                   };
-                  const v7 /*: Html */ = $.loopHtml(s, 7, v0, $.constant(v2), (v7scope, v3s) => {
-                    const v3 /*: number */ = $.read(v3s);
-                    const v4 /*: string */ = String(v3);
-                    const v6 /*: DomElement */ = t1();
-                    v6.textContent = v4;
-                    return v6;
+                  const v10 /*: Html */ = $.loopHtml(s, 10, v2, $.constant(v4), (v10scope, v5s) => {
+                    const v5 /*: number */ = $.read(v5s);
+                    const v6 /*: string */ = String(v5);
+                    const v9 /*: DomElement */ = t1();
+                    v9.textContent = v6;
+                    return v9;
                   });
-                  const v8 /*: DomElement */ = t0();
-                  $.fill(v8, v7);
-                  return v8;
+                  const v12 /*: DomElement */ = t0();
+                  $.fill(v12, v10);
+                  return v12;
                 }
-                export function entry(s /*: Scope */, args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
-                  const v9 /*: ReadonlyArray<number> */ = args["ids"];
-                  const v10 /*: Html */ = f0($.createCallScope(s, 10), $.constant(v9));
-                  return v10;
+                export function body(s /*: Scope */, args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
+                  const v0 /*: ReadonlyArray<number> */ = args["ids"];
+                  const v1 /*: Html */ = f0($.createCallScope(s, 1), $.constant(v0));
+                  return v1;
                 }
             "#]],
         );
@@ -1933,79 +2005,69 @@ mod tests {
 
     #[test]
     fn template_of_an_element_with_mixed_children() {
-        let parameters = [
-            ("title", Ty::String),
-            ("hidden", Ty::Bool),
-            ("name", Ty::String),
-            ("items", Ty::array(Ty::String)),
-        ];
         check(
-            FlatProgramBuilder::new()
-                .render_function("Panel", parameters.clone(), Ty::Html, |t| {
-                    let heading = t.element("h1", [], Some(t.text("Items")));
-                    let count = t.escape(t.int_to_string(t.int(1)));
-                    let name = t.escape(t.param("name"));
-                    let line =
-                        t.element("p", [], Some(t.html_concat([count, t.text(" of "), name])));
-                    let items = t.html_for(t.param("items"), |t, item| {
-                        t.element("li", [], Some(t.escape(item)))
-                    });
-                    let go = t.event_handler(|t| t.tuple([]));
-                    let button = t.element_on_click("button", [], go, Some(t.text("go")));
-                    let attributes = [
-                        t.attr_value("title", t.param("title")),
-                        t.attr_presence("hidden", t.param("hidden")),
-                    ];
-                    let children = t.html_concat([heading, line, items, button]);
-                    t.element("section", attributes, Some(children))
-                })
-                .entrypoint("Test", parameters, |t| {
-                    let args = ["title", "hidden", "name", "items"].map(|name| t.param(name));
-                    t.call("Panel", args)
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                render fn Panel(title: String, open: Bool, name: String, items: Array[String]) -> Html {
+                  <details title={title} open={open}>
+                    <h1>Items</h1>
+                    <p>{1.to_string()} of {name}</p>
+                    {for item in items {
+                      <li>{item}</li>
+                    }}
+                    <button on:click={mut || ()}>go</button>
+                  </details>
+                }
+
+                page Test(title: String, open: Bool, name: String, items: Array[String]) {
+                  fn body() -> Html {
+                    <Panel title={title} open={open} name={name} items={items}/>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
                 render fn Panel@f0(
+                  title@v5: String,
+                  open@v6: Bool,
+                  name@v7: String,
+                  items@v8: Array[String],
+                ) -> Html {
+                  let v9: Html = text("Items")
+                  let v10: Html = concat(v9)
+                  let v11: Html = element("h1", {}, v10)
+                  let v12: Int = 1
+                  let v13: String = int_to_string(v12)
+                  let v14: Html = escape(v13)
+                  let v15: Html = text(" of ")
+                  let v16: Html = escape(v7)
+                  let v17: Html = concat(v14, v15, v16)
+                  let v18: Html = element("p", {}, v17)
+                  let v23: Html = for v19: String in v8 {
+                    let v20: Html = escape(v19)
+                    let v21: Html = concat(v20)
+                    let v22: Html = element("li", {}, v21)
+                    v22
+                  }
+                  let v25: mut () -> Tuple[] = l0[]
+                  let v26: Html = text("go")
+                  let v27: Html = concat(v26)
+                  let v28: Html = element("button", {}, v27) on_click v25
+                  let v29: Html = concat(v11, v18, v23, v28)
+                  let v30: Html = element("details", {title: v5, open: v6}, v29)
+                  v30
+                }
+                mut lambda l0[]() -> Tuple[] {
+                  let v24: Tuple[] = ()
+                  v24
+                }
+                entrypoint body@e0(
                   title@v0: String,
-                  hidden@v1: Bool,
+                  open@v1: Bool,
                   name@v2: String,
                   items@v3: Array[String],
                 ) -> Html {
-                  let v4: Html = text("Items")
-                  let v5: Html = element("h1", {}, v4)
-                  let v6: Int = 1
-                  let v7: String = int_to_string(v6)
-                  let v8: Html = escape(v7)
-                  let v9: Html = escape(v2)
-                  let v10: Html = text(" of ")
-                  let v11: Html = concat(v8, v10, v9)
-                  let v12: Html = element("p", {}, v11)
-                  let v16: Html = for v13: String in v3 {
-                    let v14: Html = escape(v13)
-                    let v15: Html = element("li", {}, v14)
-                    v15
-                  }
-                  let v18: mut () -> Tuple[] = l0[]
-                  let v19: Html = text("go")
-                  let v20: Html = element("button", {}, v19) on_click v18
-                  let v21: Html = concat(v5, v12, v16, v20)
-                  let v22: Html = element("section", {title: v0, hidden: v1}, v21)
-                  v22
-                }
-                mut lambda l0[]() -> Tuple[] {
-                  let v17: Tuple[] = ()
-                  v17
-                }
-                entrypoint Test@e0(
-                  title@v23: String,
-                  hidden@v24: Bool,
-                  name@v25: String,
-                  items@v26: Array[String],
-                ) -> Html {
-                  let v27: Html = f0(v23, v24, v25, v26)
-                  v27
+                  let v4: Html = f0(v0, v1, v2, v3)
+                  v4
                 }
 
                 -- js --
@@ -2014,52 +2076,52 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["section", [], [["h1", [], ["Items"]], ["p", [], ["", " of ", ""]], null, null, ["button", [], ["go"]]]]);
+                const t0 /*: () => DomElement */ = $.template(["details", [], [["h1", [], ["Items"]], ["p", [], ["", " of ", ""]], null, null, ["button", [], ["go"]]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                function f0(s /*: Scope */, v0 /*: Tracked<string> */, v1 /*: Tracked<boolean> */, v2 /*: Tracked<string> */, v3 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
-                  const v6 /*: number */ = 1;
-                  const v7 /*: string */ = String(v6);
-                  const v16 /*: Html */ = $.loopHtml(s, 16, v3, null, (v16scope, v13) => {
-                    const v15 /*: DomElement */ = t1();
-                    $.effect(v16scope, [v13], () => { $.setText(v15, $.read(v13)); });
-                    return v15;
+                function f0(s /*: Scope */, v5 /*: Tracked<string> */, v6 /*: Tracked<boolean> */, v7 /*: Tracked<string> */, v8 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
+                  const v12 /*: number */ = 1;
+                  const v13 /*: string */ = String(v12);
+                  const v23 /*: Html */ = $.loopHtml(s, 23, v8, null, (v23scope, v19) => {
+                    const v22 /*: DomElement */ = t1();
+                    $.effect(v23scope, [v19], () => { $.setText(v22, $.read(v19)); });
+                    return v22;
                   });
-                  const v18 /*: Fn<[], Readonly<[]>> */ = () /*: Readonly<[]> */ => {
-                    const v17 /*: Readonly<[]> */ = [];
-                    return v17;
+                  const v25 /*: Fn<[], Readonly<[]>> */ = () /*: Readonly<[]> */ => {
+                    const v24 /*: Readonly<[]> */ = [];
+                    return v24;
                   };
-                  const v22 /*: DomElement */ = t0();
-                  const v5 = v22.firstChild;
-                  ASSERT(v5 instanceof Element, "a clone has the shape of its template");
-                  const v12 = v5.nextSibling;
-                  ASSERT(v12 instanceof Element, "a clone has the shape of its template");
-                  const v8 = v12.firstChild;
-                  ASSERT(v8 instanceof Text, "a clone has the shape of its template");
-                  const v10 = v8.nextSibling;
-                  ASSERT(v10 instanceof Text, "a clone has the shape of its template");
-                  const v9 = v10.nextSibling;
-                  ASSERT(v9 instanceof Text, "a clone has the shape of its template");
-                  const v22n7 = v12.nextSibling;
-                  ASSERT(v22n7 instanceof Comment, "a clone has the shape of its template");
-                  const v22n8 = v22n7.nextSibling;
-                  ASSERT(v22n8 instanceof Comment, "a clone has the shape of its template");
-                  const v20 = v22n8.nextSibling;
-                  ASSERT(v20 instanceof Element, "a clone has the shape of its template");
-                  $.effect(s, [v0], () => { v22.setAttribute("title", $.read(v0)); });
-                  $.effect(s, [v1], () => { v22.toggleAttribute("hidden", $.read(v1)); });
-                  v8.data = v7;
-                  $.effect(s, [v2], () => { v9.data = $.read(v2); });
-                  $.insert(v22, v22n7, v22n8, v16);
-                  $.onClick(v20, v18);
-                  return v22;
+                  const v30 /*: DomElement */ = t0();
+                  const v11 = v30.firstChild;
+                  ASSERT(v11 instanceof Element, "a clone has the shape of its template");
+                  const v18 = v11.nextSibling;
+                  ASSERT(v18 instanceof Element, "a clone has the shape of its template");
+                  const v14 = v18.firstChild;
+                  ASSERT(v14 instanceof Text, "a clone has the shape of its template");
+                  const v15 = v14.nextSibling;
+                  ASSERT(v15 instanceof Text, "a clone has the shape of its template");
+                  const v16 = v15.nextSibling;
+                  ASSERT(v16 instanceof Text, "a clone has the shape of its template");
+                  const v30n7 = v18.nextSibling;
+                  ASSERT(v30n7 instanceof Comment, "a clone has the shape of its template");
+                  const v30n8 = v30n7.nextSibling;
+                  ASSERT(v30n8 instanceof Comment, "a clone has the shape of its template");
+                  const v28 = v30n8.nextSibling;
+                  ASSERT(v28 instanceof Element, "a clone has the shape of its template");
+                  $.effect(s, [v5], () => { v30.setAttribute("title", $.read(v5)); });
+                  $.effect(s, [v6], () => { v30.toggleAttribute("open", $.read(v6)); });
+                  v14.data = v13;
+                  $.effect(s, [v7], () => { v16.data = $.read(v7); });
+                  $.insert(v30, v30n7, v30n8, v23);
+                  $.onClick(v28, v25);
+                  return v30;
                 }
-                export function entry(s /*: Scope */, args /*: { "title": string, "hidden": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v23 /*: string */ = args["title"];
-                  const v24 /*: boolean */ = args["hidden"];
-                  const v25 /*: string */ = args["name"];
-                  const v26 /*: ReadonlyArray<string> */ = args["items"];
-                  const v27 /*: Html */ = f0($.createCallScope(s, 27), $.constant(v23), $.constant(v24), $.constant(v25), $.constant(v26));
-                  return v27;
+                export function body(s /*: Scope */, args /*: { "title": string, "open": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
+                  const v0 /*: string */ = args["title"];
+                  const v1 /*: boolean */ = args["open"];
+                  const v2 /*: string */ = args["name"];
+                  const v3 /*: ReadonlyArray<string> */ = args["items"];
+                  const v4 /*: Html */ = f0($.createCallScope(s, 4), $.constant(v0), $.constant(v1), $.constant(v2), $.constant(v3));
+                  return v4;
                 }
             "#]],
         );
@@ -2068,19 +2130,17 @@ mod tests {
     #[test]
     fn filter_in_render_code_recomputes_on_what_its_body_reads() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
-                    let min = t.cell(|t| t.int(1));
-                    let value = t.tuple_index(min, 0);
-                    let kept = t
-                        .array_filter(t.param("items"), |t, n| t.lt(ComparableType::Int, value, n));
-                    t.escape(t.int_to_string(t.array_length(kept)))
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test(items: Array[Int]) {
+                  fn body() -> Html {
+                    let (min, _) = state!(1);
+                    <>{items.filter(|n| min < n).len().to_string()}</>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                entrypoint Test@e0(
+                entrypoint body@e0(
                   items@v0: Array[Int],
                 ) -> Html {
                   let v2: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
@@ -2095,7 +2155,8 @@ mod tests {
                   let v7: Int = array_length(v6)
                   let v8: String = int_to_string(v7)
                   let v9: Html = escape(v8)
-                  v9
+                  let v10: Html = concat(v9)
+                  v10
                 }
 
                 -- js --
@@ -2104,7 +2165,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(s /*: Scope */, args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
+                export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<number> */ = args["items"];
                   const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
                     const v1 /*: number */ = 1;
@@ -2119,7 +2180,8 @@ mod tests {
                   const v8 /*: Tracked<string> */ = $.memo(s, [v7], () => String($.read(v7)));
                   const v9 /*: DomText */ = $.text("");
                   $.effect(s, [v8], () => { v9.data = $.read(v8); });
-                  return v9;
+                  const v10 /*: Html */ = [v9];
+                  return v10;
                 }
             "#]],
         );
@@ -2128,27 +2190,31 @@ mod tests {
     #[test]
     fn loop_over_array() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [("items", Ty::array(Ty::String))], |t| {
-                    let items = t.html_for(t.param("items"), |t, item| {
-                        t.element("li", [], Some(t.escape(item)))
-                    });
-                    t.element("ul", [], Some(items))
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test(items: Array[String]) {
+                  fn body() -> Html {
+                    <ul>
+                      {for item in items {
+                        <li>{item}</li>
+                      }}
+                    </ul>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                entrypoint Test@e0(
+                entrypoint body@e0(
                   items@v0: Array[String],
                 ) -> Html {
-                  let v4: Html = for v1: String in v0 {
+                  let v5: Html = for v1: String in v0 {
                     let v2: Html = escape(v1)
-                    let v3: Html = element("li", {}, v2)
-                    v3
+                    let v3: Html = concat(v2)
+                    let v4: Html = element("li", {}, v3)
+                    v4
                   }
-                  let v5: Html = element("ul", {}, v4)
-                  v5
+                  let v6: Html = concat(v5)
+                  let v7: Html = element("ul", {}, v6)
+                  v7
                 }
 
                 -- js --
@@ -2159,16 +2225,16 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                export function entry(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
+                export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<string> */ = args["items"];
-                  const v4 /*: Html */ = $.each(s, 4, v0, null, (v4scope, v1) => {
-                    const v3 /*: DomElement */ = t1();
-                    v3.textContent = v1;
-                    return v3;
+                  const v5 /*: Html */ = $.each(s, 5, v0, null, (v5scope, v1) => {
+                    const v4 /*: DomElement */ = t1();
+                    v4.textContent = v1;
+                    return v4;
                   });
-                  const v5 /*: DomElement */ = t0();
-                  $.fill(v5, v4);
-                  return v5;
+                  const v7 /*: DomElement */ = t0();
+                  $.fill(v7, v5);
+                  return v7;
                 }
             "#]],
         );
@@ -2177,48 +2243,49 @@ mod tests {
     #[test]
     fn counter() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| {
-                    let count = t.cell(|t| t.int(0));
-                    let shown = t.escape(t.int_to_string(t.tuple_index(count, 0)));
-                    let bump = t.event_handler(|t| {
-                        let increment = t.lambda([FlatType::INT], |t, params| {
-                            t.add(NumericType::Int, params[0], t.int(1))
-                        });
-                        t.apply(t.tuple_index(count, 1), [increment])
-                    });
-                    t.element_on_click("button", [], bump, Some(shown))
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test() {
+                  fn body() -> Html {
+                    let counter = state!(0);
+                    let (count, _) = counter;
+                    <button on:click={mut || {
+                      let (_, set_count) = counter;
+                      set_count(|n| n + 1)
+                    }}>
+                      {count.to_string()}
+                    </button>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
                 lambda l0[](
-                  v5: Int,
+                  v4: Int,
                 ) -> Int {
-                  let v6: Int = 1
-                  let v7: Int = int_add(v5, v6)
-                  v7
+                  let v5: Int = 1
+                  let v6: Int = int_add(v4, v5)
+                  v6
                 }
                 mut lambda l1[
-                  v11: Tuple[Int, mut ((Int) -> Int) -> Tuple[]],
+                  v9: Tuple[Int, mut ((Int) -> Int) -> Tuple[]],
                 ]() -> Tuple[] {
-                  let v8: (Int) -> Int = l0[]
-                  let v9: mut ((Int) -> Int) -> Tuple[] = tuple_index(v11, 1)
-                  let v10: Tuple[] = v9(v8)
-                  v10
+                  let v3: mut ((Int) -> Int) -> Tuple[] = tuple_index(v9, 1)
+                  let v7: (Int) -> Int = l0[]
+                  let v8: Tuple[] = v3(v7)
+                  v8
                 }
-                entrypoint Test@e0() -> Html {
+                entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
                     let v0: Int = 0
                     v0
                   }
                   let v2: Int = tuple_index(v1, 0)
-                  let v3: String = int_to_string(v2)
-                  let v4: Html = escape(v3)
-                  let v12: mut () -> Tuple[] = l1[v1]
-                  let v13: Html = element("button", {}, v4) on_click v12
-                  v13
+                  let v10: mut () -> Tuple[] = l1[v1]
+                  let v11: String = int_to_string(v2)
+                  let v12: Html = escape(v11)
+                  let v13: Html = concat(v12)
+                  let v14: Html = element("button", {}, v13) on_click v10
+                  v14
                 }
 
                 -- js --
@@ -2228,31 +2295,31 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
                     const v0 /*: number */ = 0;
                     return v0;
                   });
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
-                  const v3 /*: () => string */ = () => String($.read(v2));
-                  const v12 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(s, [v1], () => ((v11 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => () /*: Readonly<[]> */ => {
-                    const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
-                      const v6 /*: number */ = 1;
-                      const v7 /*: number */ = ((v5 + v6) | 0);
-                      return v7;
+                  const v10 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(s, [v1], () => ((v9 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => () /*: Readonly<[]> */ => {
+                    const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v9[1];
+                    const v7 /*: Fn<[number], number> */ = (v4 /*: number */) /*: number */ => {
+                      const v5 /*: number */ = 1;
+                      const v6 /*: number */ = ((v4 + v5) | 0);
+                      return v6;
                     };
-                    const v9 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v11[1];
-                    const v10 /*: Readonly<[]> */ = v9(v8);
-                    return v10;
+                    const v8 /*: Readonly<[]> */ = v3(v7);
+                    return v8;
                   })($.read(v1)));
-                  const v13 /*: DomElement */ = t0();
-                  $.onClick(v13, v12);
+                  const v11 /*: () => string */ = () => String($.read(v2));
+                  const v14 /*: DomElement */ = t0();
+                  $.onClick(v14, v10);
                   $.effect(s, [v2], (last /*: string | void */) => {
-                    const next = v3();
-                    if (next !== last) $.setText(v13, next);
+                    const next = v11();
+                    if (next !== last) $.setText(v14, next);
                     return next;
                   });
-                  return v13;
+                  return v14;
                 }
             "#]],
         );
@@ -2261,21 +2328,682 @@ mod tests {
     #[test]
     fn counter_whose_handler_captures_the_setter() {
         check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| {
-                    let count = t.cell(|t| t.int(0));
-                    let shown = t.escape(t.int_to_string(t.tuple_index(count, 0)));
-                    let set_count = t.tuple_index(count, 1);
-                    let bump = t.event_handler(|t| {
-                        let increment = t.lambda([FlatType::INT], |t, params| {
-                            t.add(NumericType::Int, params[0], t.int(1))
-                        });
-                        t.apply(set_count, [increment])
-                    });
-                    t.element_on_click("button", [], bump, Some(shown))
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test() {
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    <button on:click={mut || set_count(|n| n + 1)}>{count.to_string()}</button>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                lambda l0[](
+                  v4: Int,
+                ) -> Int {
+                  let v5: Int = 1
+                  let v6: Int = int_add(v4, v5)
+                  v6
+                }
+                mut lambda l1[
+                  v9: mut ((Int) -> Int) -> Tuple[],
+                ]() -> Tuple[] {
+                  let v7: (Int) -> Int = l0[]
+                  let v8: Tuple[] = v9(v7)
+                  v8
+                }
+                entrypoint body@e0() -> Html {
+                  let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                    let v0: Int = 0
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: mut ((Int) -> Int) -> Tuple[] = tuple_index(v1, 1)
+                  let v10: mut () -> Tuple[] = l1[v3]
+                  let v11: String = int_to_string(v2)
+                  let v12: Html = escape(v11)
+                  let v13: Html = concat(v12)
+                  let v14: Html = element("button", {}, v13) on_click v10
+                  v14
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["button", [], []]);
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
+                    const v0 /*: number */ = 0;
+                    return v0;
+                  });
+                  const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
+                  const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
+                  const v10 /*: Fn<[], Readonly<[]>> */ = ((v9 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
+                    const v7 /*: Fn<[number], number> */ = (v4 /*: number */) /*: number */ => {
+                      const v5 /*: number */ = 1;
+                      const v6 /*: number */ = ((v4 + v5) | 0);
+                      return v6;
+                    };
+                    const v8 /*: Readonly<[]> */ = v9(v7);
+                    return v8;
+                  })(v3);
+                  const v11 /*: () => string */ = () => String($.read(v2));
+                  const v14 /*: DomElement */ = t0();
+                  $.onClick(v14, v10);
+                  $.effect(s, [v2], (last /*: string | void */) => {
+                    const next = v11();
+                    if (next !== last) $.setText(v14, next);
+                    return next;
+                  });
+                  return v14;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn render_lambda_with_a_capture() {
+        check(
+            indoc! {r#"
+                page Test(name: String) {
+                  fn body() -> Html {
+                    let greet = render || <b>{name}</b>;
+                    <>{greet()}</>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                render lambda l0[
+                  v4: String,
+                ]() -> Html {
+                  let v1: Html = escape(v4)
+                  let v2: Html = concat(v1)
+                  let v3: Html = element("b", {}, v2)
+                  v3
+                }
+                entrypoint body@e0(
+                  name@v0: String,
+                ) -> Html {
+                  let v5: render () -> Html = l0[v0]
+                  let v6: Html = v5()
+                  let v7: Html = concat(v6)
+                  v7
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["b", [], []]);
+                function l0(s /*: Scope */, [v4] /*: Readonly<[Tracked<string>]> */) /*: Html */ {
+                  const v3 /*: DomElement */ = t0();
+                  $.effect(s, [v4], () => { $.setText(v3, $.read(v4)); });
+                  return v3;
+                }
+                export function body(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
+                  const v0 /*: string */ = args["name"];
+                  const v5 /*: RenderFn<[], Html> */ = $.renderFn(0, l0, [v0]);
+                  const v6 /*: Html */ = $.applyHtml(s, 6, $.constant(v5));
+                  const v7 /*: Html */ = [v6];
+                  return v7;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn pure_function_that_chooses_html_by_a_match() {
+        check(
+            indoc! {r#"
+                fn choose(enabled: Bool, yes: Html, no: Html) -> Html {
+                  match enabled {
+                    true => yes,
+                    false => no,
+                  }
+                }
+
+                page Test(enabled: Bool) {
+                  fn body() -> Html {
+                    <>{choose(enabled, <>yes</>, <>no</>)}</>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                fn choose@f0(
+                  enabled@v7: Bool,
+                  yes@v8: Html,
+                  no@v9: Html,
+                ) -> Html {
+                  let v10: Html = match v7 {
+                    true => {
+                      v8
+                    }
+                    false => {
+                      v9
+                    }
+                  }
+                  v10
+                }
+                entrypoint body@e0(
+                  enabled@v0: Bool,
+                ) -> Html {
+                  let v1: Html = text("yes")
+                  let v2: Html = concat(v1)
+                  let v3: Html = text("no")
+                  let v4: Html = concat(v3)
+                  let v5: Html = f0(v0, v2, v4)
+                  let v6: Html = concat(v5)
+                  v6
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                function f0(v7 /*: boolean */, v8 /*: Html */, v9 /*: Html */) /*: Html */ {
+                  const v10 /*: Html */ = (
+                    v7 ? v8 :
+                    v9
+                  );
+                  return v10;
+                }
+                export function body(s /*: Scope */, args /*: { "enabled": boolean } */) /*: Html */ {
+                  const v0 /*: boolean */ = args["enabled"];
+                  const v1 /*: DomText */ = $.text("yes");
+                  const v2 /*: Html */ = [v1];
+                  const v3 /*: DomText */ = $.text("no");
+                  const v4 /*: Html */ = [v3];
+                  const v5 /*: Html */ = f0(v0, v2, v4);
+                  const v6 /*: Html */ = [v5];
+                  return v6;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn matches_on_a_field_that_two_variants_have() {
+        check(
+            indoc! {r#"
+                enum Item {
+                  A {value: Bool},
+                  B {value: Option[Int]},
+                }
+
+                fn count(item: Item) -> Int {
+                  match item {
+                    Item::A {value: true} => 1,
+                    Item::A {value: false} => 0,
+                    Item::B {value: Some(n)} => n,
+                    Item::B {value: None} => 0,
+                  }
+                }
+
+                page Test(item: Item) {
+                  fn body() -> Html {
+                    match item {
+                      Item::A {value: true} => <>A</>,
+                      Item::B {value: Some(_)} => <>B</>,
+                      _ => <>{count(item).to_string()}</>,
+                    }
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  item@v0: Item,
+                ) -> Html {
+                  let v9: Html = match v0 {
+                    Item::A {value: true} => {
+                      let v1: Html = text("A")
+                      let v2: Html = concat(v1)
+                      v2
+                    }
+                    Item::B {value: Some(_)} => {
+                      let v3: Html = text("B")
+                      let v4: Html = concat(v3)
+                      v4
+                    }
+                    _ => {
+                      let v20: Int = match v0 {
+                        Item::A {value: true} => {
+                          let v16: Int = 1
+                          v16
+                        }
+                        Item::A {value: false} => {
+                          let v17: Int = 0
+                          v17
+                        }
+                        Item::B {value: Some(v18: Int)} => {
+                          v18
+                        }
+                        Item::B {value: None} => {
+                          let v19: Int = 0
+                          v19
+                        }
+                      }
+                      let v6: String = int_to_string(v20)
+                      let v7: Html = escape(v6)
+                      let v8: Html = concat(v7)
+                      v8
+                    }
+                  }
+                  v9
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
+                export function body(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
+                  const v0 /*: T_Item */ = args["item"];
+                  const v9a0 = () /*: Html */ => {
+                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 0);
+                    const v1 /*: DomText */ = $.text("A");
+                    const v2 /*: Html */ = [v1];
+                    return v2;
+                  };
+                  const v9a1 = () /*: Html */ => {
+                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 1);
+                    const v3 /*: DomText */ = $.text("B");
+                    const v4 /*: Html */ = [v3];
+                    return v4;
+                  };
+                  const v9a2 = () /*: Html */ => {
+                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 2);
+                    const v20 /*: number */ = (
+                      v0._tag === "A" ? (
+                        v0["value"] ? 1 :
+                        0
+                      ) :
+                      v0["value"]._tag === "None" ? 0 :
+                      v0["value"].value
+                    );
+                    const v6 /*: string */ = String(v20);
+                    const v7 /*: DomText */ = $.text(v6);
+                    const v8 /*: Html */ = [v7];
+                    return v8;
+                  };
+                  const v9 /*: Html */ = (
+                    v0._tag === "A" ? (
+                      v0["value"] ? v9a0() :
+                      v9a2()
+                    ) :
+                    v0["value"]._tag === "None" ? v9a2() :
+                    v9a1()
+                  );
+                  return v9;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn match_in_render_code_that_binds_inside_a_field_it_tests() {
+        check(
+            indoc! {r#"
+                enum Item {
+                  A {value: Bool},
+                  B {value: Option[Int]},
+                }
+
+                page Test(item: Item) {
+                  fn body() -> Html {
+                    match item {
+                      Item::A {value: true} => <>A</>,
+                      Item::B {value: Some(n)} => <>{n.to_string()}</>,
+                      _ => <>other</>,
+                    }
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  item@v0: Item,
+                ) -> Html {
+                  let v9: Html = match v0 {
+                    Item::A {value: true} => {
+                      let v1: Html = text("A")
+                      let v2: Html = concat(v1)
+                      v2
+                    }
+                    Item::B {value: Some(v3: Int)} => {
+                      let v4: String = int_to_string(v3)
+                      let v5: Html = escape(v4)
+                      let v6: Html = concat(v5)
+                      v6
+                    }
+                    _ => {
+                      let v7: Html = text("other")
+                      let v8: Html = concat(v7)
+                      v8
+                    }
+                  }
+                  v9
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
+                export function body(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
+                  const v0 /*: T_Item */ = args["item"];
+                  const v9a0 = () /*: Html */ => {
+                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 0);
+                    const v1 /*: DomText */ = $.text("A");
+                    const v2 /*: Html */ = [v1];
+                    return v2;
+                  };
+                  const v9a1 = (v3 /*: number */) /*: Html */ => {
+                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 1);
+                    const v4 /*: string */ = String(v3);
+                    const v5 /*: DomText */ = $.text(v4);
+                    const v6 /*: Html */ = [v5];
+                    return v6;
+                  };
+                  const v9a2 = () /*: Html */ => {
+                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 2);
+                    const v7 /*: DomText */ = $.text("other");
+                    const v8 /*: Html */ = [v7];
+                    return v8;
+                  };
+                  const v9 /*: Html */ = (
+                    v0._tag === "A" ? (
+                      v0["value"] ? v9a0() :
+                      v9a2()
+                    ) :
+                    v0["value"]._tag === "None" ? v9a2() :
+                    v9a1(v0["value"].value)
+                  );
+                  return v9;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn is_some_and_is_none_of_static_options() {
+        check(
+            indoc! {r#"
+                page Test(a: Option[Int], b: Option[String], c: Option[Int]) {
+                  fn body() -> Html {
+                    <>
+                      <input disabled={a.is_none()}/>
+                      <input disabled={b.is_none()}/>
+                      <input disabled={c.is_some()}/>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  a@v0: Option[Int],
+                  b@v1: Option[String],
+                  c@v2: Option[Int],
+                ) -> Html {
+                  let v24: Bool = match v0 {
+                    Some(_) => {
+                      let v22: Bool = false
+                      v22
+                    }
+                    None => {
+                      let v23: Bool = true
+                      v23
+                    }
+                  }
+                  let v4: Html = element("input", {disabled: v24})
+                  let v27: Bool = match v1 {
+                    Some(_) => {
+                      let v25: Bool = false
+                      v25
+                    }
+                    None => {
+                      let v26: Bool = true
+                      v26
+                    }
+                  }
+                  let v6: Html = element("input", {disabled: v27})
+                  let v30: Bool = match v2 {
+                    Some(_) => {
+                      let v28: Bool = true
+                      v28
+                    }
+                    None => {
+                      let v29: Bool = false
+                      v29
+                    }
+                  }
+                  let v8: Html = element("input", {disabled: v30})
+                  let v9: Html = concat(v4, v6, v8)
+                  v9
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t1 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t2 /*: () => DomElement */ = $.template(["input", [], []]);
+                export function body(s /*: Scope */, args /*: { "a": Option<number>, "b": Option<string>, "c": Option<number> } */) /*: Html */ {
+                  const v0 /*: Option<number> */ = args["a"];
+                  const v1 /*: Option<string> */ = args["b"];
+                  const v2 /*: Option<number> */ = args["c"];
+                  const v24 /*: boolean */ = v0._tag === "None";
+                  const v4 /*: DomElement */ = t0();
+                  v4.toggleAttribute("disabled", v24);
+                  const v27 /*: boolean */ = v1._tag === "None";
+                  const v6 /*: DomElement */ = t1();
+                  v6.toggleAttribute("disabled", v27);
+                  const v30 /*: boolean */ = v2._tag === "Some";
+                  const v8 /*: DomElement */ = t2();
+                  v8.toggleAttribute("disabled", v30);
+                  const v9 /*: Html */ = [v4, v6, v8];
+                  return v9;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn is_empty_of_static_arrays() {
+        check(
+            indoc! {r#"
+                page Test(a: Array[String], b: Array[Int]) {
+                  fn body() -> Html {
+                    <>
+                      <input disabled={a.is_empty()}/>
+                      <input disabled={b.is_empty()}/>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  a@v0: Array[String],
+                  b@v1: Array[Int],
+                ) -> Html {
+                  let v2: Bool = array_is_empty(v0)
+                  let v3: Html = element("input", {disabled: v2})
+                  let v4: Bool = array_is_empty(v1)
+                  let v5: Html = element("input", {disabled: v4})
+                  let v6: Html = concat(v3, v5)
+                  v6
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t1 /*: () => DomElement */ = $.template(["input", [], []]);
+                export function body(s /*: Scope */, args /*: { "a": ReadonlyArray<string>, "b": ReadonlyArray<number> } */) /*: Html */ {
+                  const v0 /*: ReadonlyArray<string> */ = args["a"];
+                  const v1 /*: ReadonlyArray<number> */ = args["b"];
+                  const v2 /*: boolean */ = (v0.length === 0);
+                  const v3 /*: DomElement */ = t0();
+                  v3.toggleAttribute("disabled", v2);
+                  const v4 /*: boolean */ = (v1.length === 0);
+                  const v5 /*: DomElement */ = t1();
+                  v5.toggleAttribute("disabled", v4);
+                  const v6 /*: Html */ = [v3, v5];
+                  return v6;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn unwrap_or_of_static_options() {
+        check(
+            indoc! {r#"
+                page Test(a: Option[String], b: Option[Int], n: Int) {
+                  fn body() -> Html {
+                    <>
+                      <p>{a.unwrap_or("none")}</p>
+                      <p>{a.unwrap_or("item " + n.to_string())}</p>
+                      <p>{b.unwrap_or(n * 2).to_string()}</p>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  a@v0: Option[String],
+                  b@v1: Option[Int],
+                  n@v2: Int,
+                ) -> Html {
+                  let v3: String = "none"
+                  let v32: String = match v0 {
+                    Some(v31: String) => {
+                      v31
+                    }
+                    None => {
+                      v3
+                    }
+                  }
+                  let v5: Html = escape(v32)
+                  let v6: Html = concat(v5)
+                  let v7: Html = element("p", {}, v6)
+                  let v8: String = "item "
+                  let v9: String = int_to_string(v2)
+                  let v10: String = string_concat(v8, v9)
+                  let v34: String = match v0 {
+                    Some(v33: String) => {
+                      v33
+                    }
+                    None => {
+                      v10
+                    }
+                  }
+                  let v12: Html = escape(v34)
+                  let v13: Html = concat(v12)
+                  let v14: Html = element("p", {}, v13)
+                  let v15: Int = 2
+                  let v16: Int = int_mul(v2, v15)
+                  let v36: Int = match v1 {
+                    Some(v35: Int) => {
+                      v35
+                    }
+                    None => {
+                      v16
+                    }
+                  }
+                  let v18: String = int_to_string(v36)
+                  let v19: Html = escape(v18)
+                  let v20: Html = concat(v19)
+                  let v21: Html = element("p", {}, v20)
+                  let v22: Html = concat(v7, v14, v21)
+                  v22
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["p", [], []]);
+                const t1 /*: () => DomElement */ = $.template(["p", [], []]);
+                const t2 /*: () => DomElement */ = $.template(["p", [], []]);
+                export function body(s /*: Scope */, args /*: { "a": Option<string>, "b": Option<number>, "n": number } */) /*: Html */ {
+                  const v0 /*: Option<string> */ = args["a"];
+                  const v1 /*: Option<number> */ = args["b"];
+                  const v2 /*: number */ = args["n"];
+                  const v3 /*: string */ = "none";
+                  const v32 /*: string */ = (
+                    v0._tag === "None" ? v3 :
+                    v0.value
+                  );
+                  const v7 /*: DomElement */ = t0();
+                  v7.textContent = v32;
+                  const v8 /*: string */ = "item ";
+                  const v9 /*: string */ = String(v2);
+                  const v10 /*: string */ = ("" + v8 + v9);
+                  const v34 /*: string */ = (
+                    v0._tag === "None" ? v10 :
+                    v0.value
+                  );
+                  const v14 /*: DomElement */ = t1();
+                  v14.textContent = v34;
+                  const v15 /*: number */ = 2;
+                  const v16 /*: number */ = Math.imul(v2, v15);
+                  const v36 /*: number */ = (
+                    v1._tag === "None" ? v16 :
+                    v1.value
+                  );
+                  const v18 /*: string */ = String(v36);
+                  const v21 /*: DomElement */ = t2();
+                  v21.textContent = v18;
+                  const v22 /*: Html */ = [v7, v14, v21];
+                  return v22;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn prelude_methods_of_tracked_values() {
+        check(
+            indoc! {r#"
+                page Test(items: Array[String]) {
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    let picked = items.get(count);
+                    <>
+                      <button on:click={mut || set_count(|n| n + 1)}>next</button>
+                      <input disabled={items.slice(count, 3).is_empty()}/>
+                      <input disabled={picked.is_some()}/>
+                      <input disabled={picked.is_none()}/>
+                      <p>{picked.unwrap_or("none")}</p>
+                    </>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
                 lambda l0[](
@@ -2292,18 +3020,60 @@ mod tests {
                   let v10: Tuple[] = v11(v9)
                   v10
                 }
-                entrypoint Test@e0() -> Html {
-                  let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
-                    let v0: Int = 0
-                    v0
+                entrypoint body@e0(
+                  items@v0: Array[String],
+                ) -> Html {
+                  let v2: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                    let v1: Int = 0
+                    v1
                   }
-                  let v2: Int = tuple_index(v1, 0)
-                  let v3: String = int_to_string(v2)
-                  let v4: Html = escape(v3)
-                  let v5: mut ((Int) -> Int) -> Tuple[] = tuple_index(v1, 1)
-                  let v12: mut () -> Tuple[] = l1[v5]
-                  let v13: Html = element("button", {}, v4) on_click v12
-                  v13
+                  let v3: Int = tuple_index(v2, 0)
+                  let v4: mut ((Int) -> Int) -> Tuple[] = tuple_index(v2, 1)
+                  let v5: Option[String] = array_get(v0, v3)
+                  let v12: mut () -> Tuple[] = l1[v4]
+                  let v13: Html = text("next")
+                  let v14: Html = concat(v13)
+                  let v15: Html = element("button", {}, v14) on_click v12
+                  let v16: Int = 3
+                  let v17: Array[String] = array_slice(v0, v3, v16)
+                  let v18: Bool = array_is_empty(v17)
+                  let v19: Html = element("input", {disabled: v18})
+                  let v44: Bool = match v5 {
+                    Some(_) => {
+                      let v42: Bool = true
+                      v42
+                    }
+                    None => {
+                      let v43: Bool = false
+                      v43
+                    }
+                  }
+                  let v21: Html = element("input", {disabled: v44})
+                  let v47: Bool = match v5 {
+                    Some(_) => {
+                      let v45: Bool = false
+                      v45
+                    }
+                    None => {
+                      let v46: Bool = true
+                      v46
+                    }
+                  }
+                  let v23: Html = element("input", {disabled: v47})
+                  let v24: String = "none"
+                  let v49: String = match v5 {
+                    Some(v48: String) => {
+                      v48
+                    }
+                    None => {
+                      v24
+                    }
+                  }
+                  let v26: Html = escape(v49)
+                  let v27: Html = concat(v26)
+                  let v28: Html = element("p", {}, v27)
+                  let v29: Html = concat(v15, v19, v21, v23, v28)
+                  v29
                 }
 
                 -- js --
@@ -2312,15 +3082,20 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                export function entry(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
-                    const v0 /*: number */ = 0;
-                    return v0;
+                const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
+                const t1 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t2 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t3 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t4 /*: () => DomElement */ = $.template(["p", [], []]);
+                export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
+                  const v0 /*: ReadonlyArray<string> */ = args["items"];
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
+                    const v1 /*: number */ = 0;
+                    return v1;
                   });
-                  const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
-                  const v3 /*: () => string */ = () => String($.read(v2));
-                  const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
+                  const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
+                  const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
+                  const v5 /*: Tracked<Option<string>> */ = $.memo(s, [v3], () => $.arrayGet(v0, $.read(v3)));
                   const v12 /*: Fn<[], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
                     const v9 /*: Fn<[number], number> */ = (v6 /*: number */) /*: number */ => {
                       const v7 /*: number */ = 1;
@@ -2329,289 +3104,133 @@ mod tests {
                     };
                     const v10 /*: Readonly<[]> */ = v11(v9);
                     return v10;
-                  })(v5);
-                  const v13 /*: DomElement */ = t0();
-                  $.onClick(v13, v12);
-                  $.effect(s, [v2], (last /*: string | void */) => {
-                    const next = v3();
-                    if (next !== last) $.setText(v13, next);
+                  })(v4);
+                  const v15 /*: DomElement */ = t0();
+                  $.onClick(v15, v12);
+                  const v16 /*: number */ = 3;
+                  const v17 /*: Tracked<ReadonlyArray<string>> */ = $.memo(s, [v3], () => v0.slice(Math.max($.read(v3), 0), Math.max(v16, 0)));
+                  const v18 /*: () => boolean */ = () => ($.read(v17).length === 0);
+                  const v19 /*: DomElement */ = t1();
+                  $.effect(s, [v17], (last /*: boolean | void */) => {
+                    const next = v18();
+                    if (next !== last) v19.toggleAttribute("disabled", next);
                     return next;
                   });
-                  return v13;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn render_lambda_with_a_capture() {
-        check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [("name", Ty::String)], |t| {
-                    let name = t.param("name");
-                    let greet =
-                        t.render_lambda([], |t, _| t.element("b", [], Some(t.escape(name))));
-                    t.apply(greet, [])
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                render lambda l0[
-                  v3: String,
-                ]() -> Html {
-                  let v1: Html = escape(v3)
-                  let v2: Html = element("b", {}, v1)
-                  v2
-                }
-                entrypoint Test@e0(
-                  name@v0: String,
-                ) -> Html {
-                  let v4: render () -> Html = l0[v0]
-                  let v5: Html = v4()
-                  v5
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["b", [], []]);
-                function l0(s /*: Scope */, [v3] /*: Readonly<[Tracked<string>]> */) /*: Html */ {
-                  const v2 /*: DomElement */ = t0();
-                  $.effect(s, [v3], () => { $.setText(v2, $.read(v3)); });
-                  return v2;
-                }
-                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["name"];
-                  const v4 /*: RenderFn<[], Html> */ = $.renderFn(0, l0, [v0]);
-                  const v5 /*: Html */ = $.applyHtml(s, 5, $.constant(v4));
-                  return v5;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn pure_function_that_chooses_html_by_a_match() {
-        check(
-            FlatProgramBuilder::new()
-                .function(
-                    "choose",
-                    [("on", Ty::Bool), ("yes", Ty::Html), ("no", Ty::Html)],
-                    Ty::Html,
-                    |t| {
-                        t.match_(t.param("on"), |m| {
-                            m.arm(Pat::True, |t, _| t.param("yes"));
-                            m.arm(Pat::False, |t, _| t.param("no"));
-                        })
-                    },
-                )
-                .entrypoint("Test", [("on", Ty::Bool)], |t| {
-                    t.call("choose", [t.param("on"), t.text("yes"), t.text("no")])
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                fn choose@f0(
-                  on@v0: Bool,
-                  yes@v1: Html,
-                  no@v2: Html,
-                ) -> Html {
-                  let v3: Html = match v0 {
-                    true => {
-                      v1
-                    }
-                    false => {
-                      v2
-                    }
-                  }
-                  v3
-                }
-                entrypoint Test@e0(
-                  on@v4: Bool,
-                ) -> Html {
-                  let v5: Html = text("yes")
-                  let v6: Html = text("no")
-                  let v7: Html = f0(v4, v5, v6)
-                  v7
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(v0 /*: boolean */, v1 /*: Html */, v2 /*: Html */) /*: Html */ {
-                  const v3s /*: boolean */ = v0;
-                  let v3 /*: Html */;
-                  if (v3s) {
-                    v3 = v1;
-                  } else {
-                    v3 = v2;
-                  }
-                  return v3;
-                }
-                export function entry(s /*: Scope */, args /*: { "on": boolean } */) /*: Html */ {
-                  const v4 /*: boolean */ = args["on"];
-                  const v5 /*: DomText */ = $.text("yes");
-                  const v6 /*: DomText */ = $.text("no");
-                  const v7 /*: Html */ = f0(v4, v5, v6);
-                  return v7;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn pure_lambda_that_gives_html() {
-        check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [("name", Ty::String)], |t| {
-                    let name = t.param("name");
-                    let show = t.lambda([], |t, _| t.escape(name));
-                    t.apply(show, [])
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                lambda l0[
-                  v2: String,
-                ]() -> Html {
-                  let v1: Html = escape(v2)
-                  v1
-                }
-                entrypoint Test@e0(
-                  name@v0: String,
-                ) -> Html {
-                  let v3: () -> Html = l0[v0]
-                  let v4: Html = v3()
-                  v4
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["name"];
-                  const v3 /*: Fn<[], Html> */ = ((v2 /*: string */) => () /*: Html */ => {
-                    const v1 /*: DomText */ = $.text(v2);
-                    return v1;
-                  })(v0);
-                  const v4 /*: Html */ = v3();
-                  return v4;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn plain_code_in_render_code_escapes_a_tracked_value() {
-        check(
-            FlatProgramBuilder::new()
-                .entrypoint("Test", [("name", Ty::String)], |t| {
-                    let name = t.param("name");
-                    t.cell(|t| {
-                        t.escape(name);
-                        t.int(0)
-                    });
-                    t.text("hello")
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                entrypoint Test@e0(
-                  name@v0: String,
-                ) -> Html {
-                  let v3: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
-                    let v1: Html = escape(v0)
-                    let v2: Int = 0
-                    v2
-                  }
-                  let v4: Html = text("hello")
-                  v4
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["name"];
-                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 3, () => {
-                    const v1 /*: DomText */ = $.text(v0);
-                    const v2 /*: number */ = 0;
-                    return v2;
+                  const v44 /*: () => boolean */ = () => {
+                    const v44s /*: Option<string> */ = $.read(v5);
+                    const v44 /*: boolean */ = v44s._tag === "Some";
+                    return v44;
+                  };
+                  const v21 /*: DomElement */ = t2();
+                  $.effect(s, [v5], (last /*: boolean | void */) => {
+                    const next = v44();
+                    if (next !== last) v21.toggleAttribute("disabled", next);
+                    return next;
                   });
-                  const v4 /*: DomText */ = $.text("hello");
-                  return v4;
+                  const v47 /*: () => boolean */ = () => {
+                    const v47s /*: Option<string> */ = $.read(v5);
+                    const v47 /*: boolean */ = v47s._tag === "None";
+                    return v47;
+                  };
+                  const v23 /*: DomElement */ = t3();
+                  $.effect(s, [v5], (last /*: boolean | void */) => {
+                    const next = v47();
+                    if (next !== last) v23.toggleAttribute("disabled", next);
+                    return next;
+                  });
+                  const v24 /*: string */ = "none";
+                  const v49 /*: () => string */ = () => {
+                    const v49s /*: Option<string> */ = $.read(v5);
+                    const v49 /*: string */ = (
+                      v49s._tag === "None" ? v24 :
+                      v49s.value
+                    );
+                    return v49;
+                  };
+                  const v28 /*: DomElement */ = t4();
+                  $.effect(s, [v5], (last /*: string | void */) => {
+                    const next = v49();
+                    if (next !== last) $.setText(v28, next);
+                    return next;
+                  });
+                  const v29 /*: Html */ = [v15, v19, v21, v23, v28];
+                  return v29;
                 }
             "#]],
         );
     }
 
     #[test]
-    fn html_that_plain_code_builds() {
+    fn match_with_literal_arms_in_render_code() {
         check(
-            FlatProgramBuilder::new()
-                .function("ignore", [("content", Ty::Html)], Ty::Int, |t| t.int(0))
-                .function("show", [("s", Ty::String)], Ty::Html, |t| {
-                    t.escape(t.param("s"))
-                })
-                .function("size", [("s", Ty::String)], Ty::Int, |t| {
-                    let shown = t.call("show", [t.param("s")]);
-                    let escaped = t.escape(t.param("s"));
-                    let a = t.call("ignore", [shown]);
-                    let b = t.call("ignore", [escaped]);
-                    t.add(NumericType::Int, a, b)
-                })
-                .entrypoint("Test", [("name", Ty::String)], |t| {
-                    t.escape(t.int_to_string(t.call("size", [t.param("name")])))
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                page Test(a: Option[String], items: Array[String]) {
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    let picked = items.get(count);
+                    <>
+                      <button on:click={mut || set_count(|n| n + 1)}>next</button>
+                      <input disabled={match a {Some(_) => false, None => true}}/>
+                      <input disabled={match picked {Some(_) => false, None => true}}/>
+                    </>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                fn ignore@f0(
-                  content@v0: Html,
+                lambda l0[](
+                  v7: Int,
                 ) -> Int {
-                  let v1: Int = 0
-                  v1
-                }
-                fn show@f1(
-                  s@v2: String,
-                ) -> Html {
-                  let v3: Html = escape(v2)
-                  v3
-                }
-                fn size@f2(
-                  s@v4: String,
-                ) -> Int {
-                  let v5: Html = f1(v4)
-                  let v6: Html = escape(v4)
-                  let v7: Int = f0(v5)
-                  let v8: Int = f0(v6)
+                  let v8: Int = 1
                   let v9: Int = int_add(v7, v8)
                   v9
                 }
-                entrypoint Test@e0(
-                  name@v10: String,
+                mut lambda l1[
+                  v12: mut ((Int) -> Int) -> Tuple[],
+                ]() -> Tuple[] {
+                  let v10: (Int) -> Int = l0[]
+                  let v11: Tuple[] = v12(v10)
+                  v11
+                }
+                entrypoint body@e0(
+                  a@v0: Option[String],
+                  items@v1: Array[String],
                 ) -> Html {
-                  let v11: Int = f2(v10)
-                  let v12: String = int_to_string(v11)
-                  let v13: Html = escape(v12)
-                  v13
+                  let v3: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                    let v2: Int = 0
+                    v2
+                  }
+                  let v4: Int = tuple_index(v3, 0)
+                  let v5: mut ((Int) -> Int) -> Tuple[] = tuple_index(v3, 1)
+                  let v6: Option[String] = array_get(v1, v4)
+                  let v13: mut () -> Tuple[] = l1[v5]
+                  let v14: Html = text("next")
+                  let v15: Html = concat(v14)
+                  let v16: Html = element("button", {}, v15) on_click v13
+                  let v19: Bool = match v0 {
+                    Some(_) => {
+                      let v17: Bool = false
+                      v17
+                    }
+                    None => {
+                      let v18: Bool = true
+                      v18
+                    }
+                  }
+                  let v20: Html = element("input", {disabled: v19})
+                  let v23: Bool = match v6 {
+                    Some(_) => {
+                      let v21: Bool = false
+                      v21
+                    }
+                    None => {
+                      let v22: Bool = true
+                      v22
+                    }
+                  }
+                  let v24: Html = element("input", {disabled: v23})
+                  let v25: Html = concat(v16, v20, v24)
+                  v25
                 }
 
                 -- js --
@@ -2620,230 +3239,114 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(v0 /*: Html */) /*: number */ {
-                  const v1 /*: number */ = 0;
-                  return v1;
-                }
-                function f1(v2 /*: string */) /*: Html */ {
-                  const v3 /*: DomText */ = $.text(v2);
-                  return v3;
-                }
-                function f2(v4 /*: string */) /*: number */ {
-                  const v5 /*: Html */ = f1(v4);
-                  const v6 /*: DomText */ = $.text(v4);
-                  const v7 /*: number */ = f0(v5);
-                  const v8 /*: number */ = f0(v6);
-                  const v9 /*: number */ = ((v7 + v8) | 0);
-                  return v9;
-                }
-                export function entry(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v10 /*: string */ = args["name"];
-                  const v11 /*: number */ = f2(v10);
-                  const v12 /*: string */ = String(v11);
-                  const v13 /*: DomText */ = $.text(v12);
-                  return v13;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn matches_on_a_field_that_two_variants_have() {
-        let types = FlatTypeDeclarationsBuilder::new()
-            .enum_(
-                "Item",
-                [
-                    ("A", vec![("value", Ty::Bool)]),
-                    ("B", vec![("value", Ty::option(Ty::Int))]),
-                ],
-            )
-            .build();
-        check(
-            FlatProgramBuilder::with_types(types)
-                .function("count", [("item", Ty::named("Item"))], Ty::Int, |t| {
-                    t.match_(t.param("item"), |m| {
-                        m.arm(Pat::variant("A", [("value", Pat::True)]), |t, _| t.int(1));
-                        m.arm(Pat::variant("A", [("value", Pat::False)]), |t, _| t.int(0));
-                        m.arm(
-                            Pat::variant("B", [("value", Pat::some(Pat::bind("n")))]),
-                            |_, arm| arm.binding("n"),
-                        );
-                        m.arm(Pat::variant("B", [("value", Pat::None)]), |t, _| t.int(0));
-                    })
-                })
-                .entrypoint("Test", [("item", Ty::named("Item"))], |t| {
-                    t.match_(t.param("item"), |m| {
-                        m.arm(Pat::variant("A", [("value", Pat::True)]), |t, _| {
-                            t.text("A")
-                        });
-                        m.arm(
-                            Pat::variant("B", [("value", Pat::some(Pat::Wildcard))]),
-                            |t, _| t.text("B"),
-                        );
-                        m.arm(Pat::Wildcard, |t, _| {
-                            t.escape(t.int_to_string(t.call("count", [t.param("item")])))
-                        });
-                    })
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                fn count@f0(
-                  item@v0: Item,
-                ) -> Int {
-                  let v5: Int = match v0 {
-                    Item::A {value: true} => {
-                      let v1: Int = 1
-                      v1
-                    }
-                    Item::A {value: false} => {
-                      let v2: Int = 0
-                      v2
-                    }
-                    Item::B {value: Some(v3: Int)} => {
-                      v3
-                    }
-                    Item::B {value: None} => {
-                      let v4: Int = 0
-                      v4
-                    }
-                  }
-                  v5
-                }
-                entrypoint Test@e0(
-                  item@v6: Item,
-                ) -> Html {
-                  let v12: Html = match v6 {
-                    Item::A {value: true} => {
-                      let v7: Html = text("A")
-                      v7
-                    }
-                    Item::B {value: Some(_)} => {
-                      let v8: Html = text("B")
-                      v8
-                    }
-                    _ => {
-                      let v9: Int = f0(v6)
-                      let v10: String = int_to_string(v9)
-                      let v11: Html = escape(v10)
-                      v11
-                    }
-                  }
-                  v12
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
-                function f0(v0 /*: T_Item */) /*: number */ {
-                  const v5s /*: T_Item */ = v0;
-                  let v5 /*: number */;
-                  if (v5s._tag === "A") {
-                    if (v5s["value"]) {
-                      const v1 /*: number */ = 1;
-                      v5 = v1;
-                    } else {
-                      const v2 /*: number */ = 0;
-                      v5 = v2;
-                    }
-                  } else {
-                    if (v5s["value"]._tag === "None") {
-                      const v4 /*: number */ = 0;
-                      v5 = v4;
-                    } else {
-                      const v3 /*: number */ = v5s["value"].value;
-                      v5 = v3;
-                    }
-                  }
-                  return v5;
-                }
-                export function entry(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
-                  const v6 /*: T_Item */ = args["item"];
-                  const v12a0 = () /*: Html */ => {
-                    const v12scope /*: Scope */ = $.createArmScope(s, 12, 0);
-                    const v7 /*: DomText */ = $.text("A");
-                    return v7;
-                  };
-                  const v12a1 = () /*: Html */ => {
-                    const v12scope /*: Scope */ = $.createArmScope(s, 12, 1);
-                    const v8 /*: DomText */ = $.text("B");
-                    return v8;
-                  };
-                  const v12a2 = () /*: Html */ => {
-                    const v12scope /*: Scope */ = $.createArmScope(s, 12, 2);
-                    const v9 /*: number */ = f0(v6);
-                    const v10 /*: string */ = String(v9);
-                    const v11 /*: DomText */ = $.text(v10);
+                const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
+                const t1 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t2 /*: () => DomElement */ = $.template(["input", [], []]);
+                export function body(s /*: Scope */, args /*: { "a": Option<string>, "items": ReadonlyArray<string> } */) /*: Html */ {
+                  const v0 /*: Option<string> */ = args["a"];
+                  const v1 /*: ReadonlyArray<string> */ = args["items"];
+                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 3, () => {
+                    const v2 /*: number */ = 0;
+                    return v2;
+                  });
+                  const v4 /*: Tracked<number> */ = $.memo(s, [v3], () => $.read(v3)[0]);
+                  const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v3)[1];
+                  const v6 /*: Tracked<Option<string>> */ = $.memo(s, [v4], () => $.arrayGet(v1, $.read(v4)));
+                  const v13 /*: Fn<[], Readonly<[]>> */ = ((v12 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
+                    const v10 /*: Fn<[number], number> */ = (v7 /*: number */) /*: number */ => {
+                      const v8 /*: number */ = 1;
+                      const v9 /*: number */ = ((v7 + v8) | 0);
+                      return v9;
+                    };
+                    const v11 /*: Readonly<[]> */ = v12(v10);
                     return v11;
+                  })(v5);
+                  const v16 /*: DomElement */ = t0();
+                  $.onClick(v16, v13);
+                  const v19 /*: boolean */ = v0._tag === "None";
+                  const v20 /*: DomElement */ = t1();
+                  v20.toggleAttribute("disabled", v19);
+                  const v23 /*: () => boolean */ = () => {
+                    const v23s /*: Option<string> */ = $.read(v6);
+                    const v23 /*: boolean */ = v23s._tag === "None";
+                    return v23;
                   };
-                  const v12s /*: T_Item */ = v6;
-                  const v12 /*: Html */ = (
-                    v12s._tag === "A" ? (
-                      v12s["value"] ? v12a0() :
-                      v12a2()
-                    ) :
-                    v12s["value"]._tag === "None" ? v12a2() :
-                    v12a1()
-                  );
-                  return v12;
+                  const v24 /*: DomElement */ = t2();
+                  $.effect(s, [v6], (last /*: boolean | void */) => {
+                    const next = v23();
+                    if (next !== last) v24.toggleAttribute("disabled", next);
+                    return next;
+                  });
+                  const v25 /*: Html */ = [v16, v20, v24];
+                  return v25;
                 }
             "#]],
         );
     }
 
     #[test]
-    fn match_in_render_code_that_binds_inside_a_field_it_tests() {
-        let types = FlatTypeDeclarationsBuilder::new()
-            .enum_(
-                "Item",
-                [
-                    ("A", vec![("value", Ty::Bool)]),
-                    ("B", vec![("value", Ty::option(Ty::Int))]),
-                ],
-            )
-            .build();
+    fn call_to_a_small_pure_function_in_render_code() {
         check(
-            FlatProgramBuilder::with_types(types)
-                .entrypoint("Test", [("item", Ty::named("Item"))], |t| {
-                    t.match_(t.param("item"), |m| {
-                        m.arm(Pat::variant("A", [("value", Pat::True)]), |t, _| {
-                            t.text("A")
-                        });
-                        m.arm(
-                            Pat::variant("B", [("value", Pat::some(Pat::bind("n")))]),
-                            |t, arm| t.escape(t.int_to_string(arm.binding("n"))),
-                        );
-                        m.arm(Pat::Wildcard, |t, _| t.text("other"));
-                    })
-                })
-                .build()
-                .unwrap(),
+            indoc! {r#"
+                fn is_even(n: Int) -> Bool {
+                  n % 2 == 0
+                }
+
+                page Test(a: Int) {
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    <>
+                      <button on:click={mut || set_count(|n| n + 1)}>next</button>
+                      <input disabled={is_even(a)}/>
+                      <input disabled={is_even(count)}/>
+                    </>
+                  }
+                }
+            "#},
             expect![[r#"
                 -- flat --
-                entrypoint Test@e0(
-                  item@v0: Item,
+                fn is_even@f0(
+                  n@v20: Int,
+                ) -> Bool {
+                  let v21: Int = 2
+                  let v22: Int = int_rem(v20, v21)
+                  let v23: Int = 0
+                  let v24: Bool = int_eq(v22, v23)
+                  v24
+                }
+                lambda l0[](
+                  v5: Int,
+                ) -> Int {
+                  let v6: Int = 1
+                  let v7: Int = int_add(v5, v6)
+                  v7
+                }
+                mut lambda l1[
+                  v10: mut ((Int) -> Int) -> Tuple[],
+                ]() -> Tuple[] {
+                  let v8: (Int) -> Int = l0[]
+                  let v9: Tuple[] = v10(v8)
+                  v9
+                }
+                entrypoint body@e0(
+                  a@v0: Int,
                 ) -> Html {
-                  let v6: Html = match v0 {
-                    Item::A {value: true} => {
-                      let v1: Html = text("A")
-                      v1
-                    }
-                    Item::B {value: Some(v2: Int)} => {
-                      let v3: String = int_to_string(v2)
-                      let v4: Html = escape(v3)
-                      v4
-                    }
-                    _ => {
-                      let v5: Html = text("other")
-                      v5
-                    }
+                  let v2: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                    let v1: Int = 0
+                    v1
                   }
-                  v6
+                  let v3: Int = tuple_index(v2, 0)
+                  let v4: mut ((Int) -> Int) -> Tuple[] = tuple_index(v2, 1)
+                  let v11: mut () -> Tuple[] = l1[v4]
+                  let v12: Html = text("next")
+                  let v13: Html = concat(v12)
+                  let v14: Html = element("button", {}, v13) on_click v11
+                  let v15: Bool = f0(v0)
+                  let v16: Html = element("input", {disabled: v15})
+                  let v17: Bool = f0(v3)
+                  let v18: Html = element("input", {disabled: v17})
+                  let v19: Html = concat(v14, v16, v18)
+                  v19
                 }
 
                 -- js --
@@ -2852,35 +3355,47 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
-                export function entry(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
-                  const v0 /*: T_Item */ = args["item"];
-                  const v6a0 = () /*: Html */ => {
-                    const v6scope /*: Scope */ = $.createArmScope(s, 6, 0);
-                    const v1 /*: DomText */ = $.text("A");
+                const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
+                const t1 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t2 /*: () => DomElement */ = $.template(["input", [], []]);
+                function f0(v20 /*: number */) /*: boolean */ {
+                  const v21 /*: number */ = 2;
+                  const v22 /*: number */ = $.intRemainder(v20, v21);
+                  const v23 /*: number */ = 0;
+                  const v24 /*: boolean */ = (v22 === v23);
+                  return v24;
+                }
+                export function body(s /*: Scope */, args /*: { "a": number } */) /*: Html */ {
+                  const v0 /*: number */ = args["a"];
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
+                    const v1 /*: number */ = 0;
                     return v1;
-                  };
-                  const v6a1 = (v2 /*: number */) /*: Html */ => {
-                    const v6scope /*: Scope */ = $.createArmScope(s, 6, 1);
-                    const v3 /*: string */ = String(v2);
-                    const v4 /*: DomText */ = $.text(v3);
-                    return v4;
-                  };
-                  const v6a2 = () /*: Html */ => {
-                    const v6scope /*: Scope */ = $.createArmScope(s, 6, 2);
-                    const v5 /*: DomText */ = $.text("other");
-                    return v5;
-                  };
-                  const v6s /*: T_Item */ = v0;
-                  const v6 /*: Html */ = (
-                    v6s._tag === "A" ? (
-                      v6s["value"] ? v6a0() :
-                      v6a2()
-                    ) :
-                    v6s["value"]._tag === "None" ? v6a2() :
-                    v6a1(v6s["value"].value)
-                  );
-                  return v6;
+                  });
+                  const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
+                  const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
+                  const v11 /*: Fn<[], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
+                    const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
+                      const v6 /*: number */ = 1;
+                      const v7 /*: number */ = ((v5 + v6) | 0);
+                      return v7;
+                    };
+                    const v9 /*: Readonly<[]> */ = v10(v8);
+                    return v9;
+                  })(v4);
+                  const v14 /*: DomElement */ = t0();
+                  $.onClick(v14, v11);
+                  const v15 /*: boolean */ = f0(v0);
+                  const v16 /*: DomElement */ = t1();
+                  v16.toggleAttribute("disabled", v15);
+                  const v17 /*: () => boolean */ = () => f0($.read(v3));
+                  const v18 /*: DomElement */ = t2();
+                  $.effect(s, [v3], (last /*: boolean | void */) => {
+                    const next = v17();
+                    if (next !== last) v18.toggleAttribute("disabled", next);
+                    return next;
+                  });
+                  const v19 /*: Html */ = [v14, v16, v18];
+                  return v19;
                 }
             "#]],
         );
@@ -2894,6 +3409,7 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
         let (program, pages) = session.compile_flat(Some(&page), None);
+        let program = inline_function_calls(program, InliningStrategy::SingleOp);
         let body = (pages.iter())
             .find(|ir_page| ir_page.name == page)
             .expect("the program compiles the page")

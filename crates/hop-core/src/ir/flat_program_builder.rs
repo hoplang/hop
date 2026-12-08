@@ -730,20 +730,6 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
-    pub fn option_is_some(&self, operand: ValueId) -> ValueId {
-        self.push(
-            FlatType::BOOL,
-            FlatOp::Data(IrDataOp::OptionIsSome(operand)),
-        )
-    }
-
-    pub fn option_is_none(&self, operand: ValueId) -> ValueId {
-        self.push(
-            FlatType::BOOL,
-            FlatOp::Data(IrDataOp::OptionIsNone(operand)),
-        )
-    }
-
     pub fn text(&self, content: &str) -> ValueId {
         self.push_html(FlatOp::HtmlText(CheapString::new(content.to_string())))
     }

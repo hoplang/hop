@@ -44,5 +44,6 @@ mod transpile;
 pub use document_shell::{DocumentShell, TailwindInjection};
 pub use flat_optimizer::optimize_flat;
 pub use flat_to_writer::flat_to_writer;
+pub use flat_transform::{InliningStrategy, inline_function_calls};
 pub use transpile::transpile;
 pub use typed_to_flat::typed_to_flat;

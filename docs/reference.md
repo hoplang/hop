@@ -603,7 +603,6 @@ Array[T]    find(f)            Option[T]             Some(x) for the first eleme
 String      is_empty()         Bool                  true if the string is ""
 Int         to_string()        String                decimal representation, such as -42
 Int         to_float()         Float                 the same value as a float (exact, since Int is 32-bit)
-Int         is_multiple_of(n)  Bool                  true if dividing by n leaves no remainder, only 0 is a multiple of 0
 Float       to_int()           Int                   truncates toward zero, saturates at the Int bounds, NaN becomes 0
 Option[T]   is_some()          Bool                  true if the option is Some(_)
 Option[T]   is_none()          Bool                  true if the option is None

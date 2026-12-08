@@ -284,6 +284,7 @@ fn typecheck_module(
         pending_functions.extend(create_function_signature(
             function,
             None,
+            &[],
             in_prelude,
             &names,
             registry,
@@ -386,6 +387,7 @@ fn typecheck_module(
             let pending = create_function_signature(
                 function,
                 Some((owner.clone(), self_type.clone())),
+                type_params,
                 in_prelude,
                 &names,
                 registry,
@@ -856,6 +858,7 @@ struct PendingFunction<'a> {
 fn create_function_signature<'a>(
     function: &'a ParsedFunctionDeclaration,
     owner: Option<(TypeHead, DataType)>,
+    impl_type_params: &[(TypeName, DocumentRange)],
     in_prelude: bool,
     names: &HashMap<CheapString, Name>,
     registry: &TypeRegistry,
@@ -998,6 +1001,10 @@ fn create_function_signature<'a>(
         typed_params,
         signature: FunctionSignature {
             modifier,
+            type_params: (impl_type_params.iter())
+                .chain(&function.type_params)
+                .map(|(name, _)| name.clone())
+                .collect(),
             declared: declared_params.len(),
             row: Row {
                 fields: declared_params,
@@ -7826,7 +7833,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Greeting(name: Option[String]) -> Html {
-                  match name.is_none() {
+                  match Option::is_none[String](self: name) {
                     true => concat(),
                     false => concat(),
                   }
@@ -7854,7 +7861,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Greeting(name: Option[String]) -> Html {
-                  match name.is_none() {
+                  match Option::is_none[String](self: name) {
                     true => concat(),
                     false => concat(),
                   }
@@ -7882,7 +7889,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Greeting(name: Option[String]) -> Html {
-                  match name.is_none() {
+                  match Option::is_none[String](self: name) {
                     true => concat(),
                     false => concat(),
                   }
@@ -7910,7 +7917,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Greeting(name: Option[String]) -> Html {
-                  match name.is_none() {
+                  match Option::is_none[String](self: name) {
                     true => concat(),
                     false => concat(),
                   }
@@ -18533,9 +18540,9 @@ mod tests {
                 fn f(items: Array[Item], count: Option[Int]) -> Tuple[Int, Option[Item], Array[Tuple[Int, Item]], Array[Item], Bool, Int] {
                   (items.len(), items.get(0), items.enumerate(), items.filter(|item: Item| -> Bool {
                     eq(item.label, "A")
-                  }).concat([]), items.slice(0, 1).find(|item: Item| -> Bool {
+                  }).concat([]), Option::is_some[Item](self: items.slice(0, 1).find(|item: Item| -> Bool {
                     String::is_empty(self: item.label)
-                  }).is_some(), count.unwrap_or(0))
+                  })), Option::unwrap_or[Int](self: count, fallback: 0))
                 }
 
                 -- type registry --
@@ -18586,14 +18593,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                fn f(n: Int, s: String, x: Float) -> Tuple[Bool, Bool, String, Float, Int] {
-                  (n.is_multiple_of(3), s.is_empty(), n.to_string(), n.to_float(), x.to_int())
+                fn f(n: Int, s: String, x: Float) -> Tuple[Bool, String, Float, Int] {
+                  (s.is_empty(), n.to_string(), n.to_float(), x.to_int())
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                fn f(n: Int, s: String, x: Float) -> Tuple[Bool, Bool, String, Float, Int] {
-                  (Int::is_multiple_of(self: n, divisor: 3), String::is_empty(self: s), n.to_string(), n.to_float(), x.to_int())
+                fn f(n: Int, s: String, x: Float) -> Tuple[Bool, String, Float, Int] {
+                  (String::is_empty(self: s), n.to_string(), n.to_float(), x.to_int())
                 }
             "#]],
         );

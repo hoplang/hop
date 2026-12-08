@@ -1868,18 +1868,6 @@ impl Transpiler for RustTranspiler {
             ))
     }
 
-    fn transpile_option_is_some<'a>(&mut self, arena: &'a Arena<'a>, option: ValueId) -> Doc<'a> {
-        arena
-            .text(name_ident(option))
-            .append(arena.text(".is_some()"))
-    }
-
-    fn transpile_option_is_none<'a>(&mut self, arena: &'a Arena<'a>, option: ValueId) -> Doc<'a> {
-        arena
-            .text(name_ident(option))
-            .append(arena.text(".is_none()"))
-    }
-
     fn transpile_int_to_string<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a> {
         arena
             .text("arena.alloc_str(&")

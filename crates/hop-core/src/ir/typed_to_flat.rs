@@ -118,6 +118,7 @@ pub fn typed_to_flat(
                 module: module.clone(),
                 owner: None,
                 name: name.clone(),
+                type_args: Vec::new(),
                 shape: Vec::new(),
                 id: function,
             });
@@ -136,7 +137,8 @@ pub fn typed_to_flat(
     while let Some(request) = compiler.specializations.get(next).cloned() {
         let (index, decl) = source[&(request.module, request.owner, request.name.clone())];
         let function = IrFunction::new(request.id, request.name);
-        let function = compiler.compile_function_decl(decl, request.shape, function);
+        let function =
+            compiler.compile_function_decl(decl, request.type_args, request.shape, function);
         functions.push((index, function));
         next += 1;
     }
@@ -172,6 +174,7 @@ struct Specialization {
     module: DocumentId,
     owner: Option<TypeHead>,
     name: FunctionName,
+    type_args: Vec<(TypeName, DataType)>,
     /// The attributes supplied to the rest, with their types, in the order
     /// they render: those written at the call, then those the call forwards
     /// from the rest of the calling function.
@@ -227,6 +230,7 @@ struct Compiler<'a> {
     /// rest, each with the parameter that holds it, in the order they
     /// render. The spread reads these. They are not in scope by name.
     rest: Vec<(AttributeName, Type, ValueId)>,
+    type_args: HashMap<TypeName, DataType>,
     /// The bindings of the block being compiled, in evaluation order.
     bindings: Vec<FlatBinding>,
     context: IrModifier,
@@ -253,6 +257,7 @@ impl<'a> Compiler<'a> {
             scopes: vec![Vec::new()],
             params: HashMap::new(),
             rest: Vec::new(),
+            type_args: HashMap::new(),
             bindings: Vec::new(),
             context: IrModifier::Pure,
             lambda_id_counter: LambdaIdCounter::new(),
@@ -266,16 +271,18 @@ impl<'a> Compiler<'a> {
     fn compile_function_decl(
         &mut self,
         decl: &TypedFunctionDeclaration,
+        type_args: Vec<(TypeName, DataType)>,
         shape: Vec<(AttributeName, Type)>,
         function: IrFunction,
     ) -> FlatFunction {
         self.push_scope();
+        self.type_args = type_args.into_iter().collect();
 
         let mut parameters = Vec::with_capacity(decl.params.len() + shape.len());
         for param in &decl.params {
             let var = self.bind(&param.var_name);
             self.params.insert(param.var_name.clone(), var);
-            let typ = lower_type(self.registry, &param.var_type);
+            let typ = lower_type(self.registry, &self.type_args, &param.var_type);
             self.types.insert(var, typ.clone());
             parameters.push(IrParameter {
                 name: param.var_name.clone().into(),
@@ -289,7 +296,7 @@ impl<'a> Compiler<'a> {
             let var = self.value_id_counter.next();
             let binder = IrBinder {
                 var,
-                typ: lower_type(self.registry, &typ),
+                typ: lower_type(self.registry, &self.type_args, &typ),
             };
             self.types.insert(var, binder.typ.clone());
             self.rest.push((name.clone(), typ, var));
@@ -303,7 +310,7 @@ impl<'a> Compiler<'a> {
             Type::Data(_) => self.compile_value_block(&decl.body),
         };
         self.context = outer;
-        let return_type = lower_type(self.registry, &decl.return_type);
+        let return_type = lower_type(self.registry, &self.type_args, &decl.return_type);
         let declaration = FlatFunction {
             function,
             modifier,
@@ -314,6 +321,7 @@ impl<'a> Compiler<'a> {
         self.pop_scope();
         self.params.clear();
         self.rest.clear();
+        self.type_args.clear();
         declaration
     }
 
@@ -341,7 +349,7 @@ impl<'a> Compiler<'a> {
             .map(|param| {
                 let var = self.bind(&param.var_name);
                 let typ = match &param.var_type {
-                    Type::Data(typ) => lower_data_type(self.registry, typ),
+                    Type::Data(typ) => lower_data_type(self.registry, &self.type_args, typ),
                     _ => panic!("a page parameter must have a data type"),
                 };
                 self.types.insert(var, FlatType::Data(typ.clone()));
@@ -403,7 +411,7 @@ impl<'a> Compiler<'a> {
     /// Bind `op` to a fresh name of type `typ`, which is a value, in the
     /// block being compiled, and return the name.
     fn push(&mut self, typ: Type, op: FlatOp) -> ValueId {
-        let typ = lower_type(self.registry, &typ);
+        let typ = lower_type(self.registry, &self.type_args, &typ);
         assert!(
             matches!(typ, FlatType::Data(_)),
             "an op of a value produces a value"
@@ -561,7 +569,7 @@ impl<'a> Compiler<'a> {
                     unreachable!("a pattern binds data");
                 };
                 let var = self.bind(&binder.var);
-                let typ = lower_data_type(self.registry, &typ);
+                let typ = lower_data_type(self.registry, &self.type_args, &typ);
                 self.types.insert(var, FlatType::Data(typ.clone()));
                 Pattern::Binding(IrBinder { var, typ })
             }
@@ -656,7 +664,7 @@ impl<'a> Compiler<'a> {
                 right,
                 operand_type,
             } => FlatOp::Data(IrDataOp::Equals(
-                lower_data_type(self.registry, operand_type),
+                lower_data_type(self.registry, &self.type_args, operand_type),
                 self.compile_expr(left),
                 self.compile_expr(right),
             )),
@@ -667,7 +675,7 @@ impl<'a> Compiler<'a> {
             } => {
                 // Desugar NotEquals into BoolNegation(Equals(...))
                 let equals = FlatOp::Data(IrDataOp::Equals(
-                    lower_data_type(self.registry, operand_type),
+                    lower_data_type(self.registry, &self.type_args, operand_type),
                     self.compile_expr(left),
                     self.compile_expr(right),
                 ));
@@ -902,10 +910,20 @@ impl<'a> Compiler<'a> {
                 owner,
                 function_name,
                 module,
+                type_args,
                 args,
                 rest,
                 ..
             } => {
+                let type_args: Vec<(TypeName, DataType)> = type_args
+                    .iter()
+                    .map(|(name, typ)| {
+                        let typ = typ
+                            .substitute(&self.type_args)
+                            .expect("a type parameter in scope has an argument");
+                        (name.clone(), typ)
+                    })
+                    .collect();
                 // The typechecker orders the arguments as the callee
                 // declares its parameters.
                 let mut compiled_args: Vec<ValueId> = args
@@ -944,6 +962,7 @@ impl<'a> Compiler<'a> {
                     s.module == *module
                         && s.owner == *owner
                         && s.name == *function_name
+                        && s.type_args == type_args
                         && s.shape.len() == shape.len()
                         && s.shape.iter().zip(&shape).all(|((a, a_typ), (b, b_typ))| {
                             a.as_str() == b.as_str() && a_typ == b_typ
@@ -957,6 +976,7 @@ impl<'a> Compiler<'a> {
                             module: module.clone(),
                             owner: owner.clone(),
                             name: function_name.clone(),
+                            type_args,
                             shape,
                             id,
                         });
@@ -1012,7 +1032,7 @@ impl<'a> Compiler<'a> {
                 let Type::Data(DataType::Array(element_type)) = array.typ() else {
                     unreachable!("a for loop iterates an Array");
                 };
-                let element_type = lower_data_type(self.registry, &element_type);
+                let element_type = lower_data_type(self.registry, &self.type_args, &element_type);
                 let array = self.compile_expr(array);
                 let key = key.as_ref().map(|key| {
                     let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
@@ -1028,7 +1048,7 @@ impl<'a> Compiler<'a> {
                     let body = self.compile_value_block(key);
                     self.pop_scope();
                     self.context = outer;
-                    let result = lower_type(self.registry, &key.typ());
+                    let result = lower_type(self.registry, &self.type_args, &key.typ());
                     let typ = FlatType::Data(FlatDataType::Function(FlatSignature {
                         modifier: IrModifier::Pure,
                         parameters: vec![parameter.typ.clone()],
@@ -1093,7 +1113,7 @@ impl<'a> Compiler<'a> {
                             Some(name) => self.bind(name),
                             None => self.value_id_counter.next(),
                         },
-                        typ: lower_type(self.registry, typ),
+                        typ: lower_type(self.registry, &self.type_args, typ),
                     })
                     .collect();
                 for parameter in &parameters {
@@ -1109,7 +1129,7 @@ impl<'a> Compiler<'a> {
                 self.close_lambda(
                     IrModifier::from(function.modifier),
                     parameters,
-                    lower_type(self.registry, &function.result),
+                    lower_type(self.registry, &self.type_args, &function.result),
                     body,
                 )
             }
@@ -1160,7 +1180,11 @@ impl<'a> Compiler<'a> {
                     }
                     _ => unreachable!("a map gives an Array"),
                 };
-                let element_type = FlatType::Data(lower_data_type(self.registry, &element_type));
+                let element_type = FlatType::Data(lower_data_type(
+                    self.registry,
+                    &self.type_args,
+                    &element_type,
+                ));
                 let array = self.compile_expr(array);
                 let (var, body) = match f.as_ref() {
                     TypedExpr::Lambda { params, body, .. } => {
@@ -1206,7 +1230,7 @@ impl<'a> Compiler<'a> {
                 else {
                     unreachable!("a map of an Option gives an Option");
                 };
-                let inner = FlatType::Data(lower_data_type(self.registry, &inner));
+                let inner = FlatType::Data(lower_data_type(self.registry, &self.type_args, &inner));
                 let result = Type::Data((**result).clone());
                 let option = self.compile_expr(option);
                 let (var, body) = match f.as_ref() {
@@ -1255,49 +1279,6 @@ impl<'a> Compiler<'a> {
             TypedExpr::ArrayEnumerate { array, .. } => {
                 FlatOp::Data(IrDataOp::ArrayEnumerate(self.compile_expr(array)))
             }
-            TypedExpr::OptionIsSome { option } => {
-                FlatOp::Data(IrDataOp::OptionIsSome(self.compile_expr(option)))
-            }
-            TypedExpr::OptionIsNone { option } => {
-                FlatOp::Data(IrDataOp::OptionIsNone(self.compile_expr(option)))
-            }
-            TypedExpr::OptionUnwrapOr {
-                option, default, ..
-            } => {
-                let Type::Data(element_type) = typ.clone() else {
-                    unreachable!("an Option holds data");
-                };
-                let subject = self.compile_expr(option);
-                let binding = self.value_id_counter.next();
-                self.types.insert(
-                    binding,
-                    FlatType::Data(lower_data_type(self.registry, &element_type)),
-                );
-                FlatOp::Match(FlatMatch {
-                    subject,
-                    arms: vec![
-                        FlatMatchArm {
-                            pattern: Pattern::Constructor {
-                                constructor: Constructor::OptionSome,
-                                args: vec![Pattern::Binding(IrBinder {
-                                    var: binding,
-                                    typ: lower_data_type(self.registry, &element_type),
-                                })],
-                                fields: Vec::new(),
-                            },
-                            body: self.data_block(|_| binding),
-                        },
-                        FlatMatchArm {
-                            pattern: Pattern::Constructor {
-                                constructor: Constructor::OptionNone,
-                                args: Vec::new(),
-                                fields: Vec::new(),
-                            },
-                            body: self.compile_value_block(default),
-                        },
-                    ],
-                })
-            }
             TypedExpr::IntToString { value } => {
                 FlatOp::Data(IrDataOp::IntToString(self.compile_expr(value)))
             }
@@ -1318,7 +1299,7 @@ fn lower_type_declarations(registry: &TypeRegistry) -> FlatTypeDeclarations {
             .iter()
             .map(|field| FlatField {
                 name: field.name.clone(),
-                typ: lower_data_type(registry, &field.typ),
+                typ: lower_data_type(registry, &HashMap::new(), &field.typ),
             })
             .collect()
     };
@@ -1346,29 +1327,37 @@ fn lower_type_declarations(registry: &TypeRegistry) -> FlatTypeDeclarations {
     }
 }
 
-fn lower_type(registry: &TypeRegistry, typ: &Type) -> FlatType {
+fn lower_type(
+    registry: &TypeRegistry,
+    type_args: &HashMap<TypeName, DataType>,
+    typ: &Type,
+) -> FlatType {
     match typ {
-        Type::Data(data) => FlatType::Data(lower_data_type(registry, data)),
+        Type::Data(data) => FlatType::Data(lower_data_type(registry, type_args, data)),
         Type::Html(_) => FlatType::Html,
     }
 }
 
-fn lower_data_type(registry: &TypeRegistry, typ: &DataType) -> FlatDataType {
+fn lower_data_type(
+    registry: &TypeRegistry,
+    type_args: &HashMap<TypeName, DataType>,
+    typ: &DataType,
+) -> FlatDataType {
     match typ {
         DataType::String => FlatDataType::String,
         DataType::Bool => FlatDataType::Bool,
         DataType::Int => FlatDataType::Int,
         DataType::Float => FlatDataType::Float,
         DataType::Array(element) => {
-            FlatDataType::Array(Box::new(lower_data_type(registry, element)))
+            FlatDataType::Array(Box::new(lower_data_type(registry, type_args, element)))
         }
         DataType::Option(element) => {
-            FlatDataType::Option(Box::new(lower_data_type(registry, element)))
+            FlatDataType::Option(Box::new(lower_data_type(registry, type_args, element)))
         }
         DataType::Tuple(elements) => FlatDataType::Tuple(
             elements
                 .iter()
-                .map(|element| lower_data_type(registry, element))
+                .map(|element| lower_data_type(registry, type_args, element))
                 .collect(),
         ),
         DataType::Named { name, .. } => match registry.resolve(typ) {
@@ -1376,13 +1365,16 @@ fn lower_data_type(registry: &TypeRegistry, typ: &DataType) -> FlatDataType {
             Some(ResolvedType::Enum { .. }) => FlatDataType::Enum(name.clone()),
             _ => panic!("type `{name}` must be declared"),
         },
-        DataType::Param(name) => panic!("type parameter `{name}` must be substituted"),
+        DataType::Param(name) => match type_args.get(name) {
+            Some(argument) => lower_data_type(registry, &HashMap::new(), argument),
+            None => panic!("type parameter `{name}` must have an argument"),
+        },
         DataType::Function(function) => FlatDataType::Function(FlatSignature {
             modifier: IrModifier::from(function.modifier),
             parameters: (function.parameters.iter())
-                .map(|parameter| lower_type(registry, parameter))
+                .map(|parameter| lower_type(registry, type_args, parameter))
                 .collect(),
-            result: Box::new(lower_type(registry, &function.result)),
+            result: Box::new(lower_type(registry, type_args, &function.result)),
         }),
     }
 }
@@ -1917,6 +1909,70 @@ mod tests {
                   let v6: Html = f0(v5)
                   let v7: Html = concat(v1, v4, v6)
                   v7
+                }
+                page Test: e0
+            "#]],
+        );
+    }
+
+    #[test]
+    fn should_specialize_a_function_for_each_list_of_type_arguments_it_is_called_with() {
+        check(
+            indoc! {r#"
+                page Test(a: Option[String], b: Option[Int], c: Option[Int]) {
+                  fn body() -> Html {
+                    <>
+                      <input disabled={a.is_none()}/>
+                      <input disabled={b.is_none()}/>
+                      <input disabled={c.is_none()}/>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                fn is_none@f0(
+                  self@v10: Option[String],
+                ) -> Bool {
+                  let v13: Bool = match v10 {
+                    Some(_) => {
+                      let v11: Bool = false
+                      v11
+                    }
+                    None => {
+                      let v12: Bool = true
+                      v12
+                    }
+                  }
+                  v13
+                }
+                fn is_none@f1(
+                  self@v14: Option[Int],
+                ) -> Bool {
+                  let v17: Bool = match v14 {
+                    Some(_) => {
+                      let v15: Bool = false
+                      v15
+                    }
+                    None => {
+                      let v16: Bool = true
+                      v16
+                    }
+                  }
+                  v17
+                }
+                entrypoint body@e0(
+                  a@v0: Option[String],
+                  b@v1: Option[Int],
+                  c@v2: Option[Int],
+                ) -> Html {
+                  let v3: Bool = f0(v0)
+                  let v4: Html = element("input", {disabled: v3})
+                  let v5: Bool = f1(v1)
+                  let v6: Html = element("input", {disabled: v5})
+                  let v7: Bool = f1(v2)
+                  let v8: Html = element("input", {disabled: v7})
+                  let v9: Html = concat(v4, v6, v8)
+                  v9
                 }
                 page Test: e0
             "#]],

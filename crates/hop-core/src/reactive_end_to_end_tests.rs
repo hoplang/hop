@@ -1072,7 +1072,7 @@ fn a_setter_that_maps_a_keyed_loop_updates_only_the_items_it_changes() {
                   Item {id: 2, label: "b"},
                   Item {id: 3, label: "c"},
                 ]);
-                let mark = mut || set_items(|curr| curr.map(|item| match item.id.is_multiple_of(2) {
+                let mark = mut || set_items(|curr| curr.map(|item| match item.id % 2 == 0 {
                   true => Item {...item, label: item.label + "!"},
                   false => item,
                 }));
