@@ -9,7 +9,7 @@ pub struct IrLambda<Param, Body> {
 #[cfg(test)]
 mod test_support {
     use super::IrLambda;
-    use crate::display::Indent;
+    use crate::display::{Indent, join};
     use std::fmt::{self, Write};
 
     impl<Param: fmt::Display, Body> IrLambda<Param, Body> {
@@ -18,14 +18,7 @@ mod test_support {
             w: &mut dyn Write,
             write_body: impl Fn(&Body, &mut dyn Write) -> fmt::Result,
         ) -> fmt::Result {
-            w.write_str("fn(")?;
-            for parameter in &self.parameters {
-                write!(Indent::new(w), "\n{parameter},")?;
-            }
-            if !self.parameters.is_empty() {
-                w.write_str("\n")?;
-            }
-            w.write_str(") {")?;
+            write!(w, "|{}| {{", join(&self.parameters, ", "))?;
             write_body(&self.body, &mut Indent::new(w))?;
             w.write_str("\n}")
         }

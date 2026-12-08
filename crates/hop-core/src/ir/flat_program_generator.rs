@@ -2600,7 +2600,7 @@ mod tests {
 
                 entrypoint V0@e0() -> Html {
                   let v0: Int = -2147483648
-                  let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v0
                   }
                   let v2: Int = tuple_index(v1, 0)
@@ -2619,7 +2619,7 @@ mod tests {
             expect![[r#"
                 record R0 {
                   f0: R1,
-                  f1: mut () -> Tuple[],
+                  f1: MutFn[Tuple[]],
                   f2: Array[Array[E1]],
                 }
 
@@ -2631,7 +2631,7 @@ mod tests {
                 enum E0 {
                   W0,
                   W1,
-                  W2 {f0: Tuple[Option[Bool], (R1, Html) -> R0]},
+                  W2 {f0: Tuple[Option[Bool], Fn[R1, Html, R0]]},
                 }
 
                 enum E1 {
@@ -2642,11 +2642,11 @@ mod tests {
                 render fn C0@f0(
                   p0@v0: String,
                   p1@v1: Option[Float],
-                  p2@v2: mut () -> Tuple[],
-                  p3@v3: render () -> Html,
+                  p2@v2: MutFn[Tuple[]],
+                  p3@v3: RenderFn[Html],
                 ) -> Html {
                   let v7: Int = -2147483648
-                  let v8: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v7
                   }
                   let v9: Int = tuple_index(v8, 0)
@@ -2656,10 +2656,10 @@ mod tests {
                 render fn C1@f1(
                   p0@v4: Html,
                   p1@v5: E1,
-                  p2@v6: mut () -> Tuple[],
+                  p2@v6: MutFn[Tuple[]],
                 ) -> Html {
                   let v11: Int = -2147483648
-                  let v12: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v12: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v11
                   }
                   let v13: Int = tuple_index(v12, 0)
@@ -2670,7 +2670,7 @@ mod tests {
                   p1@v15: E1,
                 ) -> Html {
                   let v16: Int = -2147483648
-                  let v17: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v17: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v16
                   }
                   let v18: Int = tuple_index(v17, 0)
@@ -2688,7 +2688,7 @@ mod tests {
                   p7@v27: Tuple[],
                 ) -> Html {
                   let v28: Int = -2147483648
-                  let v29: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v29: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v28
                   }
                   let v30: Int = tuple_index(v29, 0)
@@ -2703,7 +2703,7 @@ mod tests {
                   p4@v36: Int,
                   p5@v37: Int,
                 ) -> Html {
-                  let v38: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v38: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v34
                   }
                   let v39: Int = tuple_index(v38, 0)
@@ -2725,7 +2725,7 @@ mod tests {
                 }
 
                 enum E1 {
-                  W0 {f0: render (E1, Option[String]) -> Html, f1: Float},
+                  W0 {f0: RenderFn[E1, Option[String], Html], f1: Float},
                   W1 {f0: Bool},
                 }
 
@@ -2754,27 +2754,27 @@ mod tests {
                   v74
                 }
                 entrypoint V0@e0() -> Html {
-                  let v1: mut () -> Tuple[] = l0[]
+                  let v1: MutFn[Tuple[]] = l0[]
                   let v2: Html = element("br", {}) on_click v1
                   v2
                 }
                 entrypoint V1@e1() -> Html {
                   let v3: Int = -2
-                  let v4: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v4: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v3
                   }
                   let v5: Int = tuple_index(v4, 0)
                   let v6: String = int_to_string(v5)
-                  let v8: () -> String = l1[]
+                  let v8: Fn[String] = l1[]
                   let v9: String = v8()
-                  let v10: Tuple[String, mut ((String) -> String) -> Tuple[]] = cell {
+                  let v10: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = cell {
                     v9
                   }
                   let v11: String = tuple_index(v10, 0)
                   let v12: Bool = false
                   let v13: E1 = W1 {f0: v12}
                   let v14: E1 = W1 {f0: v12}
-                  let v15: Tuple[Bool, mut ((Bool) -> Bool) -> Tuple[]] = cell {
+                  let v15: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
                     v12
                   }
                   let v16: Bool = tuple_index(v15, 0)
@@ -2789,93 +2789,93 @@ mod tests {
                   }
                   let v31: E1 = match v24 {
                     Some(v25: Array[E1]) => {
-                      let v26: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                      let v26: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                         v3
                       }
                       let v27: Int = tuple_index(v26, 0)
                       v13
                     }
                     v28: Option[Array[E1]] => {
-                      let v29: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                      let v29: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                         v3
                       }
                       let v30: Int = tuple_index(v29, 0)
                       v13
                     }
                   }
-                  let v45: () -> Tuple[Option[Array[E1]]] = match v31 {
-                    E1::W0 {f0@v32: render (E1, Option[String]) -> Html, f1@v33: Float} => {
-                      let v34: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v45: Fn[Tuple[Option[Array[E1]]]] = match v31 {
+                    E1::W0 {f0@v32: RenderFn[E1, Option[String], Html], f1@v33: Float} => {
+                      let v34: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                         v3
                       }
                       let v35: Int = tuple_index(v34, 0)
-                      let v38: () -> Tuple[Option[Array[E1]]] = l2[v24]
+                      let v38: Fn[Tuple[Option[Array[E1]]]] = l2[v24]
                       v38
                     }
                     v39: E1 => {
-                      let v40: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                      let v40: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                         v3
                       }
                       let v41: Int = tuple_index(v40, 0)
-                      let v44: () -> Tuple[Option[Array[E1]]] = l3[v24]
+                      let v44: Fn[Tuple[Option[Array[E1]]]] = l3[v24]
                       v44
                     }
                   }
                   let v46: Tuple[Option[Array[E1]]] = v45()
                   let v56: Int = match v46 {
                     (None,) => {
-                      let v47: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                      let v47: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                         v3
                       }
                       let v48: Int = tuple_index(v47, 0)
-                      let v49: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                      let v49: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                         v3
                       }
                       let v50: Int = tuple_index(v49, 0)
                       v50
                     }
                     (v51: Option[Array[E1]],) => {
-                      let v52: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                      let v52: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                         v3
                       }
                       let v53: Int = tuple_index(v52, 0)
-                      let v54: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                      let v54: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                         v3
                       }
                       let v55: Int = tuple_index(v54, 0)
                       v55
                     }
                   }
-                  let v57: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v57: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v56
                   }
                   let v58: Int = tuple_index(v57, 0)
-                  let v59: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v59: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v3
                   }
                   let v60: Int = tuple_index(v59, 0)
                   let v61: Int = int_div(v58, v60)
-                  let v62: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v62: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v61
                   }
                   let v63: Int = tuple_index(v62, 0)
                   let v64: Int = int_neg(v63)
-                  let v65: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v65: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v64
                   }
                   let v66: Int = tuple_index(v65, 0)
                   let v67: String = int_to_string(v66)
-                  let v68: Tuple[String, mut ((String) -> String) -> Tuple[]] = cell {
+                  let v68: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = cell {
                     v67
                   }
                   let v69: String = tuple_index(v68, 0)
                   let v70: String = string_concat(v11, v69)
-                  let v71: Tuple[String, mut ((String) -> String) -> Tuple[]] = cell {
+                  let v71: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = cell {
                     v70
                   }
                   let v72: String = tuple_index(v71, 0)
                   let v73: Html = concat()
-                  let v75: mut () -> Tuple[] = l4[]
+                  let v75: MutFn[Tuple[]] = l4[]
                   let v76: Html = element("pre", {class: v6, data-x: v72}, v73) on_click v75
                   v76
                 }

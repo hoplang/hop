@@ -156,7 +156,7 @@ mod tests {
                 -- before --
                 render fn Rows@f0(
                   items@v0: Array[String],
-                  row@v1: render (String) -> Html,
+                  row@v1: RenderFn[String, Html],
                 ) -> Html {
                   let v4: Html = for v2: String in v0 {
                     let v3: Html = v1(v2)
@@ -175,7 +175,7 @@ mod tests {
                 entrypoint Test@e0(
                   items@v6: Array[String],
                 ) -> Html {
-                  let v10: render (String) -> Html = l0[]
+                  let v10: RenderFn[String, Html] = l0[]
                   let v11: Html = f0(v6, v10)
                   v11
                 }

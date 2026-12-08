@@ -875,7 +875,7 @@ mod tests {
                   n@v0: Int,
                 ) -> Html {
                   let v1: Int = 10
-                  let v5: (Int) -> Int = l0[v1]
+                  let v5: Fn[Int, Int] = l0[v1]
                   let v6: Int = 1
                   let v7: Int = v5(v6)
                   let v8: Int = v5(v0)
@@ -900,7 +900,7 @@ mod tests {
                   n@v0: Int,
                 ) -> Html {
                   let v1: Int = 10
-                  let v5: (Int) -> Int = l0[v1]
+                  let v5: Fn[Int, Int] = l0[v1]
                   let v6: Int = 1
                   let v14: Int = 11
                   let v15: Int = int_add(v0, v1)

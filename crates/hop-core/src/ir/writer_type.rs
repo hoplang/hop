@@ -83,7 +83,11 @@ mod test_support {
 
     impl fmt::Display for WriterSignature {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "({}) -> {}", join(&self.parameters, ", "), self.result)
+            f.write_str("Fn[")?;
+            for parameter in &self.parameters {
+                write!(f, "{parameter}, ")?;
+            }
+            write!(f, "{}]", self.result)
         }
     }
 

@@ -1601,14 +1601,14 @@ mod tests {
                 render lambda l0[](
                   v0: Int,
                 ) -> Int {
-                  let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     v0
                   }
                   let v2: Int = tuple_index(v1, 0)
                   v2
                 }
                 entrypoint Test@e0() -> Html {
-                  let v3: render (Int) -> Int = l0[]
+                  let v3: RenderFn[Int, Int] = l0[]
                   let v4: Int = 1
                   let v5: Int = v3(v4)
                   let v6: Int = 2
@@ -1659,7 +1659,7 @@ mod tests {
                 entrypoint Test@e0(
                   base@v0: Int,
                 ) -> Html {
-                  let v4: (Int) -> Int = l0[v0]
+                  let v4: Fn[Int, Int] = l0[v0]
                   let v5: Int = 1
                   let v6: Int = v4(v5)
                   let v7: Int = 2
@@ -1710,7 +1710,7 @@ mod tests {
                 -- before --
                 render fn Rows@f0(
                   items@v0: Array[String],
-                  row@v1: render (String) -> Html,
+                  row@v1: RenderFn[String, Html],
                 ) -> Html {
                   let v4: Html = for v2: String in v0 {
                     let v3: Html = v1(v2)
@@ -1734,7 +1734,7 @@ mod tests {
                   items@v6: Array[String],
                 ) -> Html {
                   let v7: String = "- "
-                  let v14: render (String) -> Html = l0[v7]
+                  let v14: RenderFn[String, Html] = l0[v7]
                   let v15: Html = f0(v6, v14)
                   v15
                 }

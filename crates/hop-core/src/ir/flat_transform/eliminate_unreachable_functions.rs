@@ -179,7 +179,7 @@ mod tests {
                 entrypoint Test@e0(
                   items@v5: Array[Int],
                 ) -> Html {
-                  let v7: render () -> Html = l0[]
+                  let v7: RenderFn[Html] = l0[]
                   let v10: Html = for v8: Int in v5 {
                     let v9: Html = f0(v8)
                     v9
@@ -206,7 +206,7 @@ mod tests {
                 entrypoint Test@e0(
                   items@v5: Array[Int],
                 ) -> Html {
-                  let v7: render () -> Html = l0[]
+                  let v7: RenderFn[Html] = l0[]
                   let v10: Html = for v8: Int in v5 {
                     let v9: Html = f0(v8)
                     v9
@@ -244,7 +244,7 @@ mod tests {
                 entrypoint Test@e0(
                   items@v1: Array[Int],
                 ) -> Html {
-                  let v4: (Int) -> Int = l0[]
+                  let v4: Fn[Int, Int] = l0[]
                   let v7: Html = for v5: Int in v1 key v4 {
                     let v6: Html = text("row")
                     v6
@@ -267,7 +267,7 @@ mod tests {
                 entrypoint Test@e0(
                   items@v1: Array[Int],
                 ) -> Html {
-                  let v4: (Int) -> Int = l0[]
+                  let v4: Fn[Int, Int] = l0[]
                   let v7: Html = for v5: Int in v1 key v4 {
                     let v6: Html = text("row")
                     v6

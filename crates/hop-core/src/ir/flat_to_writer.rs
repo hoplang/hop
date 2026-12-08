@@ -1520,7 +1520,7 @@ mod tests {
                 -- flat --
                 render fn Buttons@f0(
                   n@v0: Int,
-                  on_press@v1: mut () -> Tuple[],
+                  on_press@v1: MutFn[Tuple[]],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1550,20 +1550,20 @@ mod tests {
                   v18
                 }
                 mut lambda l1[
-                  v22: Tuple[Int, mut ((Int) -> Int) -> Tuple[]],
+                  v22: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                 ]() -> Tuple[] {
-                  let v19: (Int) -> Int = l0[]
-                  let v20: mut ((Int) -> Int) -> Tuple[] = tuple_index(v22, 1)
+                  let v19: Fn[Int, Int] = l0[]
+                  let v20: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v22, 1)
                   let v21: Tuple[] = v20(v19)
                   v21
                 }
                 entrypoint Test@e0() -> Html {
-                  let v14: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v13: Int = 0
                     v13
                   }
                   let v15: Int = tuple_index(v14, 0)
-                  let v23: mut () -> Tuple[] = l1[v14]
+                  let v23: MutFn[Tuple[]] = l1[v14]
                   let v24: Int = 2
                   let v25: Html = f0(v24, v23)
                   let v26: String = int_to_string(v15)
@@ -1645,7 +1645,7 @@ mod tests {
                 -- flat --
                 render fn Countdown@f0(
                   n@v0: Int,
-                  row@v1: render (Int) -> Html,
+                  row@v1: RenderFn[Int, Html],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1679,7 +1679,7 @@ mod tests {
                 entrypoint Test@e0(
                   prefix@v11: String,
                 ) -> Html {
-                  let v18: render (Int) -> Html = l0[v11]
+                  let v18: RenderFn[Int, Html] = l0[v11]
                   let v19: Int = 3
                   let v20: Html = f0(v19, v18)
                   let v21: Html = element("ul", {}, v20)
@@ -1689,7 +1689,7 @@ mod tests {
                 -- writer --
                 fn Countdown@f0(
                   n@v0: Int,
-                  row@v1: (Int) -> Html,
+                  row@v1: Fn[Int, Html],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1705,9 +1705,7 @@ mod tests {
                   }
                 }
                 page Test(prefix@v11: String) {
-                  let v18: (Int) -> Html = fn(
-                    v12: Int,
-                  ) {
+                  let v18: Fn[Int, Html] = |v12: Int| {
                     let v13: String = int_to_string(v12)
                     write("<li>")
                     write_string(v11)
@@ -1761,7 +1759,7 @@ mod tests {
                 -- flat --
                 fn Sum@f0(
                   n@v0: Int,
-                  scale@v1: (Int) -> Int,
+                  scale@v1: Fn[Int, Int],
                 ) -> Int {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1801,7 +1799,7 @@ mod tests {
                 entrypoint Test@e0(
                   double@v11: Bool,
                 ) -> Html {
-                  let v17: (Int) -> Int = l0[v11]
+                  let v17: Fn[Int, Int] = l0[v11]
                   let v18: Int = 3
                   let v19: Int = f0(v18, v17)
                   let v20: String = int_to_string(v19)
@@ -1812,7 +1810,7 @@ mod tests {
                 -- writer --
                 fn Sum@f0(
                   n@v0: Int,
-                  scale@v1: (Int) -> Int,
+                  scale@v1: Fn[Int, Int],
                 ) -> Int {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1833,9 +1831,7 @@ mod tests {
                   v23
                 }
                 page Test(double@v11: Bool) {
-                  let v17: (Int) -> Int = fn(
-                    v12: Int,
-                  ) {
+                  let v17: Fn[Int, Int] = |v12: Int| {
                     let v22: Int = match v11 {
                       true => {
                         let v13: Int = 2
@@ -1891,7 +1887,7 @@ mod tests {
                 -- flat --
                 render fn Wrap@f0(
                   n@v0: Int,
-                  wrap@v1: render (Html) -> Html,
+                  wrap@v1: RenderFn[Html, Html],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1917,7 +1913,7 @@ mod tests {
                   v11
                 }
                 entrypoint Test@e0() -> Html {
-                  let v12: render (Html) -> Html = l0[]
+                  let v12: RenderFn[Html, Html] = l0[]
                   let v13: Int = 2
                   let v14: Html = f0(v13, v12)
                   v14
@@ -1926,7 +1922,7 @@ mod tests {
                 -- writer --
                 fn Wrap@f0(
                   n@v0: Int,
-                  wrap@v1: (() -> Html) -> Html,
+                  wrap@v1: Fn[Fn[Html], Html],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1937,7 +1933,7 @@ mod tests {
                     false => {
                       let v5: Int = 1
                       let v6: Int = int_sub(v0, v5)
-                      let v15: () -> Html = fn() {
+                      let v15: Fn[Html] = || {
                         write_function f0(v6, v1)
                       }
                       write_apply v1(v15)
@@ -1945,9 +1941,7 @@ mod tests {
                   }
                 }
                 page Test() {
-                  let v12: (() -> Html) -> Html = fn(
-                    v10: () -> Html,
-                  ) {
+                  let v12: Fn[Fn[Html], Html] = |v10: Fn[Html]| {
                     write("<b>")
                     write_apply v10()
                     write("</b>")
@@ -2024,7 +2018,7 @@ mod tests {
 
                 -- writer --
                 fn Width@f0(
-                  icon@v0: () -> Html,
+                  icon@v0: Fn[Html],
                   n@v1: Int,
                 ) -> Int {
                   let v2: Int = 0
@@ -2047,7 +2041,7 @@ mod tests {
                 }
                 page Test(label@v11: String) {
                   let v16: Int = 3
-                  let v20: () -> Html = fn() {
+                  let v20: Fn[Html] = || {
                     write("<b>")
                     write_string(v11)
                     write("</b>")
@@ -2100,7 +2094,7 @@ mod tests {
                 -- flat --
                 fn Count@f0(
                   n@v0: Int,
-                  row@v1: render (Int) -> Html,
+                  row@v1: RenderFn[Int, Html],
                 ) -> Int {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -2132,7 +2126,7 @@ mod tests {
                 ) -> Html {
                   let v19: Int = match v11 {
                     true => {
-                      let v15: render (Int) -> Html = l0[]
+                      let v15: RenderFn[Int, Html] = l0[]
                       let v16: Int = 3
                       let v17: Int = f0(v16, v15)
                       v17
@@ -2150,7 +2144,7 @@ mod tests {
                 -- writer --
                 fn Count@f0(
                   n@v0: Int,
-                  row@v1: (Int) -> Html,
+                  row@v1: Fn[Int, Html],
                 ) -> Int {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -2173,9 +2167,7 @@ mod tests {
                 page Test(show@v11: Bool) {
                   let v22: Int = match v11 {
                     true => {
-                      let v15: (Int) -> Html = fn(
-                        v12: Int,
-                      ) {
+                      let v15: Fn[Int, Html] = |v12: Int| {
                         let v13: String = int_to_string(v12)
                         write_string(v13)
                       }
@@ -2971,7 +2963,7 @@ mod tests {
                 -- writer --
                 fn Nest@f0(
                   depth@v7: Int,
-                  children@v8: () -> Html,
+                  children@v8: Fn[Html],
                 ) -> Html {
                   let v9: Int = 0
                   let v10: Bool = int_lt(v9, v7)
@@ -2990,7 +2982,7 @@ mod tests {
                 }
                 page Test(name@v0: String) {
                   let v1: Int = 2
-                  let v18: () -> Html = fn() {
+                  let v18: Fn[Html] = || {
                     write("<b>")
                     write_string(v0)
                     write("</b>")

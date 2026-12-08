@@ -1786,10 +1786,10 @@ mod tests {
             expect![[r#"
                 -- flat --
                 render fn Count@f0(
-                  count@v4: Option[render () -> Int],
+                  count@v4: Option[RenderFn[Int]],
                 ) -> Html {
                   let v8: Int = match v4 {
-                    Some(v5: render () -> Int) => {
+                    Some(v5: RenderFn[Int]) => {
                       let v6: Int = v5()
                       v6
                     }
@@ -1808,8 +1808,8 @@ mod tests {
                   v0
                 }
                 entrypoint body@e0() -> Html {
-                  let v1: render () -> Int = l0[]
-                  let v2: Option[render () -> Int] = Some(v1)
+                  let v1: RenderFn[Int] = l0[]
+                  let v2: Option[RenderFn[Int]] = Some(v1)
                   let v3: Html = f0(v2)
                   v3
                 }
@@ -1884,7 +1884,7 @@ mod tests {
                   prefix@v0: String,
                   items@v1: Array[String],
                 ) -> Html {
-                  let v5: (String) -> String = l0[v0]
+                  let v5: Fn[String, String] = l0[v0]
                   let v10: Html = for v6: String in v1 key v5 {
                     let v7: Html = escape(v6)
                     let v8: Html = concat(v7)
@@ -1947,7 +1947,7 @@ mod tests {
                 render fn Items@f0(
                   ids@v2: Array[Int],
                 ) -> Html {
-                  let v4: (Int) -> Int = l0[]
+                  let v4: Fn[Int, Int] = l0[]
                   let v10: Html = for v5: Int in v2 key v4 {
                     let v6: String = int_to_string(v5)
                     let v7: Html = escape(v6)
@@ -2048,7 +2048,7 @@ mod tests {
                     let v22: Html = element("li", {}, v21)
                     v22
                   }
-                  let v25: mut () -> Tuple[] = l0[]
+                  let v25: MutFn[Tuple[]] = l0[]
                   let v26: Html = text("go")
                   let v27: Html = concat(v26)
                   let v28: Html = element("button", {}, v27) on_click v25
@@ -2143,7 +2143,7 @@ mod tests {
                 entrypoint body@e0(
                   items@v0: Array[Int],
                 ) -> Html {
-                  let v2: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v1: Int = 1
                     v1
                   }
@@ -2267,20 +2267,20 @@ mod tests {
                   v6
                 }
                 mut lambda l1[
-                  v9: Tuple[Int, mut ((Int) -> Int) -> Tuple[]],
+                  v9: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                 ]() -> Tuple[] {
-                  let v3: mut ((Int) -> Int) -> Tuple[] = tuple_index(v9, 1)
-                  let v7: (Int) -> Int = l0[]
+                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v9, 1)
+                  let v7: Fn[Int, Int] = l0[]
                   let v8: Tuple[] = v3(v7)
                   v8
                 }
                 entrypoint body@e0() -> Html {
-                  let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
                   }
                   let v2: Int = tuple_index(v1, 0)
-                  let v10: mut () -> Tuple[] = l1[v1]
+                  let v10: MutFn[Tuple[]] = l1[v1]
                   let v11: String = int_to_string(v2)
                   let v12: Html = escape(v11)
                   let v13: Html = concat(v12)
@@ -2346,20 +2346,20 @@ mod tests {
                   v6
                 }
                 mut lambda l1[
-                  v9: mut ((Int) -> Int) -> Tuple[],
+                  v9: MutFn[Fn[Int, Int], Tuple[]],
                 ]() -> Tuple[] {
-                  let v7: (Int) -> Int = l0[]
+                  let v7: Fn[Int, Int] = l0[]
                   let v8: Tuple[] = v9(v7)
                   v8
                 }
                 entrypoint body@e0() -> Html {
-                  let v1: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
                   }
                   let v2: Int = tuple_index(v1, 0)
-                  let v3: mut ((Int) -> Int) -> Tuple[] = tuple_index(v1, 1)
-                  let v10: mut () -> Tuple[] = l1[v3]
+                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
+                  let v10: MutFn[Tuple[]] = l1[v3]
                   let v11: String = int_to_string(v2)
                   let v12: Html = escape(v11)
                   let v13: Html = concat(v12)
@@ -2428,7 +2428,7 @@ mod tests {
                 entrypoint body@e0(
                   name@v0: String,
                 ) -> Html {
-                  let v5: render () -> Html = l0[v0]
+                  let v5: RenderFn[Html] = l0[v0]
                   let v6: Html = v5()
                   let v7: Html = concat(v6)
                   v7
@@ -3014,23 +3014,23 @@ mod tests {
                   v8
                 }
                 mut lambda l1[
-                  v11: mut ((Int) -> Int) -> Tuple[],
+                  v11: MutFn[Fn[Int, Int], Tuple[]],
                 ]() -> Tuple[] {
-                  let v9: (Int) -> Int = l0[]
+                  let v9: Fn[Int, Int] = l0[]
                   let v10: Tuple[] = v11(v9)
                   v10
                 }
                 entrypoint body@e0(
                   items@v0: Array[String],
                 ) -> Html {
-                  let v2: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v1: Int = 0
                     v1
                   }
                   let v3: Int = tuple_index(v2, 0)
-                  let v4: mut ((Int) -> Int) -> Tuple[] = tuple_index(v2, 1)
+                  let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
                   let v5: Option[String] = array_get(v0, v3)
-                  let v12: mut () -> Tuple[] = l1[v4]
+                  let v12: MutFn[Tuple[]] = l1[v4]
                   let v13: Html = text("next")
                   let v14: Html = concat(v13)
                   let v15: Html = element("button", {}, v14) on_click v12
@@ -3186,9 +3186,9 @@ mod tests {
                   v9
                 }
                 mut lambda l1[
-                  v12: mut ((Int) -> Int) -> Tuple[],
+                  v12: MutFn[Fn[Int, Int], Tuple[]],
                 ]() -> Tuple[] {
-                  let v10: (Int) -> Int = l0[]
+                  let v10: Fn[Int, Int] = l0[]
                   let v11: Tuple[] = v12(v10)
                   v11
                 }
@@ -3196,14 +3196,14 @@ mod tests {
                   a@v0: Option[String],
                   items@v1: Array[String],
                 ) -> Html {
-                  let v3: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v3: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v2: Int = 0
                     v2
                   }
                   let v4: Int = tuple_index(v3, 0)
-                  let v5: mut ((Int) -> Int) -> Tuple[] = tuple_index(v3, 1)
+                  let v5: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v3, 1)
                   let v6: Option[String] = array_get(v1, v4)
-                  let v13: mut () -> Tuple[] = l1[v5]
+                  let v13: MutFn[Tuple[]] = l1[v5]
                   let v14: Html = text("next")
                   let v15: Html = concat(v14)
                   let v16: Html = element("button", {}, v15) on_click v13
@@ -3322,22 +3322,22 @@ mod tests {
                   v7
                 }
                 mut lambda l1[
-                  v10: mut ((Int) -> Int) -> Tuple[],
+                  v10: MutFn[Fn[Int, Int], Tuple[]],
                 ]() -> Tuple[] {
-                  let v8: (Int) -> Int = l0[]
+                  let v8: Fn[Int, Int] = l0[]
                   let v9: Tuple[] = v10(v8)
                   v9
                 }
                 entrypoint body@e0(
                   a@v0: Int,
                 ) -> Html {
-                  let v2: Tuple[Int, mut ((Int) -> Int) -> Tuple[]] = cell {
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v1: Int = 0
                     v1
                   }
                   let v3: Int = tuple_index(v2, 0)
-                  let v4: mut ((Int) -> Int) -> Tuple[] = tuple_index(v2, 1)
-                  let v11: mut () -> Tuple[] = l1[v4]
+                  let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
+                  let v11: MutFn[Tuple[]] = l1[v4]
                   let v12: Html = text("next")
                   let v13: Html = concat(v12)
                   let v14: Html = element("button", {}, v13) on_click v11

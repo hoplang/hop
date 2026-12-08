@@ -144,14 +144,16 @@ mod test_support {
 
     impl fmt::Display for FlatSignature {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "{}(", self.modifier)?;
-            for (i, parameter) in self.parameters.iter().enumerate() {
-                if i > 0 {
-                    write!(f, ", ")?;
-                }
-                write!(f, "{parameter}")?;
+            f.write_str(match self.modifier {
+                IrModifier::Pure => "Fn[",
+                IrModifier::Render => "RenderFn[",
+                IrModifier::Mut => "MutFn[",
+                IrModifier::Test => unreachable!("no function type is a test"),
+            })?;
+            for parameter in &self.parameters {
+                write!(f, "{parameter}, ")?;
             }
-            write!(f, ") -> {}", self.result)
+            write!(f, "{}]", self.result)
         }
     }
 
