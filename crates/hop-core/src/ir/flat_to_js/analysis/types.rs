@@ -76,6 +76,7 @@ pub fn analyze(program: &FlatProgram) -> Types {
                     }
                 }
                 FlatOp::ArrayLoop(loop_) => note(&mut types, loop_.var.var, &loop_.var.typ),
+                FlatOp::OptionMap(map) => note(&mut types, map.var.var, &map.var.typ),
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
                 | FlatOp::Lambda(..)

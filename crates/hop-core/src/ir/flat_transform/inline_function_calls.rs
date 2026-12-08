@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::dependency_graph::DependencyGraph;
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatProgram,
+    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatProgram,
 };
 use crate::ir::flat_transform::callees::collect_callees;
 use crate::ir::flat_transform::freshener::Freshener;
@@ -227,6 +227,13 @@ impl<'a> Inliner<'a> {
                 array,
                 body: self.block(body),
             }),
+            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+                FlatOp::OptionMap(FlatOptionMap {
+                    var,
+                    option,
+                    body: self.block(body),
+                })
+            }
             FlatOp::Cell(initial) => FlatOp::Cell(self.block(initial)),
             op => op,
         };

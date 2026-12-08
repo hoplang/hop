@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use crate::hop::typing::Pattern;
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatProgram,
+    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatProgram,
 };
 use crate::ir::flat_type::IrModifier;
 use crate::ir::ir_binding::IrBinding;
@@ -112,6 +112,10 @@ fn eliminate_binding(
                 array,
                 body,
             })
+        }
+        FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+            let body = eliminate_block(body, live, keep);
+            FlatOp::OptionMap(FlatOptionMap { var, option, body })
         }
         FlatOp::Cell(initial) => FlatOp::Cell(eliminate_block(initial, live, keep)),
         op => op,

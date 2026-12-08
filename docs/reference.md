@@ -608,6 +608,7 @@ Float       to_int()           Int                   truncates toward zero, satu
 Option[T]   is_some()          Bool                  true if the option is Some(_)
 Option[T]   is_none()          Bool                  true if the option is None
 Option[T]   unwrap_or(d)       T                     x if the option is Some(x), otherwise d
+Option[T]   map(f)             Option[U]             Some(f(x)) if the option is Some(x), otherwise None
 ```
 
 <a id="operator-expressions"></a>

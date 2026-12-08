@@ -9,7 +9,7 @@ use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
+    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
@@ -414,6 +414,11 @@ impl<'a> Lowerer<'a> {
                 self.read(*array, Reader::Value);
                 self.analyze_block(body);
             }
+            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+                self.analyze_binder(var);
+                self.read(*option, Reader::Value);
+                self.analyze_block(body);
+            }
             FlatOp::HtmlText(_)
             | FlatOp::HtmlEscape(_)
             | FlatOp::HtmlConcat(_)
@@ -470,7 +475,11 @@ impl<'a> Lowerer<'a> {
                     self.read_args(args);
                 }
                 FlatOp::Lambda(..) => unreachable!("a closure is bound, not written"),
-                FlatOp::Data(_) | FlatOp::Cell(_) | FlatOp::AssertEq(..) | FlatOp::ArrayLoop(_) => {
+                FlatOp::Data(_)
+                | FlatOp::Cell(_)
+                | FlatOp::AssertEq(..)
+                | FlatOp::ArrayLoop(_)
+                | FlatOp::OptionMap(_) => {
                     unreachable!("Html is not bound by an op of a value")
                 }
             }
@@ -735,6 +744,42 @@ impl<'a> Lowerer<'a> {
                     body: WriterBlock {
                         bindings,
                         result: self.name(body.result),
+                    },
+                })
+            }
+            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+                let subject = self.name(*option);
+                let binder = IrBinder {
+                    var: self.bind(var.var),
+                    typ: data_type(&var.typ),
+                };
+                let mut some_lets = Vec::new();
+                self.lower_value_bindings(&body.bindings, &mut some_lets);
+                let some = self.value_ids.next();
+                some_lets.push(IrBinding {
+                    binder: IrBinder {
+                        var: some,
+                        typ: value_type(binder_type),
+                    },
+                    op: WriterOp::Data(IrDataOp::OptionSome(self.name(body.result))),
+                });
+                let none = self.value_ids.next();
+                WriterOp::Match(WriterSwitch::Option {
+                    subject,
+                    some_arm_binding: Some(binder),
+                    some_arm_body: WriterBlock {
+                        bindings: some_lets,
+                        result: some,
+                    },
+                    none_arm_body: WriterBlock {
+                        bindings: vec![IrBinding {
+                            binder: IrBinder {
+                                var: none,
+                                typ: value_type(binder_type),
+                            },
+                            op: WriterOp::Data(IrDataOp::OptionNone),
+                        }],
+                        result: none,
                     },
                 })
             }
@@ -1217,7 +1262,11 @@ impl<'a> Lowerer<'a> {
             }
 
             FlatOp::Lambda(..) => unreachable!("a closure is bound, not written"),
-            FlatOp::Data(_) | FlatOp::Cell(_) | FlatOp::AssertEq(..) | FlatOp::ArrayLoop(_) => {
+            FlatOp::Data(_)
+            | FlatOp::Cell(_)
+            | FlatOp::AssertEq(..)
+            | FlatOp::ArrayLoop(_)
+            | FlatOp::OptionMap(_) => {
                 unreachable!("Html is not bound by an op of a value")
             }
         }

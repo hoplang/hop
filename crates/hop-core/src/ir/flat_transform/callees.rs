@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use crate::ir::flat_program::{FlatArrayLoop, FlatBlock, FlatFor, FlatLambda, FlatOp};
+use crate::ir::flat_program::{
+    FlatArrayLoop, FlatBlock, FlatFor, FlatLambda, FlatOp, FlatOptionMap,
+};
 use crate::ir::function_id::FunctionId;
 use crate::ir::lambda_id::LambdaId;
 
@@ -21,7 +23,8 @@ pub fn collect_callees(
                 }
             }
             FlatOp::HtmlFor(FlatFor { body, .. }) => collect_callees(body, lambdas, created, out),
-            FlatOp::ArrayLoop(FlatArrayLoop { body, .. }) => {
+            FlatOp::ArrayLoop(FlatArrayLoop { body, .. })
+            | FlatOp::OptionMap(FlatOptionMap { body, .. }) => {
                 collect_callees(body, lambdas, created, out);
             }
             FlatOp::Lambda(id, _) => {

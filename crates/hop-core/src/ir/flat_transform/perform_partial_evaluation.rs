@@ -5,7 +5,7 @@ use crate::hop::typing::{Constructor, Pattern};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
+    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_transform::freshener::Freshener;
 use crate::ir::flat_type::FlatType;
@@ -123,6 +123,7 @@ fn fits(block: &FlatBlock, budget: &mut usize) -> bool {
             FlatOp::Match(match_) => (match_.arms.iter()).all(|arm| fits(&arm.body, budget)),
             FlatOp::HtmlFor(for_) => fits(&for_.body, budget),
             FlatOp::ArrayLoop(loop_) => fits(&loop_.body, budget),
+            FlatOp::OptionMap(map) => fits(&map.body, budget),
             FlatOp::Cell(initial) => fits(initial, budget),
             _ => true,
         }
@@ -379,6 +380,26 @@ impl<'a> Evaluator<'a> {
                 array,
                 body: self.block(body),
             }),
+            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+                match self.values.get(&option).cloned() {
+                    Some(IrDataOp::OptionNone) => {
+                        self.values.insert(name, IrDataOp::OptionNone);
+                        FlatOp::Data(IrDataOp::OptionNone)
+                    }
+                    Some(IrDataOp::OptionSome(inner)) => {
+                        self.renames.insert(var.var, inner);
+                        self.bindings(body.bindings, out);
+                        let op = IrDataOp::OptionSome(self.resolve(body.result));
+                        self.values.insert(name, op.clone());
+                        FlatOp::Data(op)
+                    }
+                    _ => FlatOp::OptionMap(FlatOptionMap {
+                        var,
+                        option,
+                        body: self.block(body),
+                    }),
+                }
+            }
             FlatOp::Lambda(id, captures) => {
                 let lambdas = self.lambdas;
                 let lambda = lambdas.iter().find(|lambda| lambda.id == id).unwrap();

@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::ir::flat_program::{FlatBinding, FlatBlock, FlatMatchArm, FlatOp, FlatProgram};
+use crate::ir::flat_program::{
+    FlatArrayLoop, FlatBinding, FlatBlock, FlatMatchArm, FlatOp, FlatOptionMap, FlatProgram,
+};
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::value_id::ValueId;
@@ -81,7 +83,8 @@ impl Reactivity {
                         self.block_sources(&arm.body, out);
                     }
                 }
-                FlatOp::ArrayLoop(loop_) => self.block_sources(&loop_.body, out),
+                FlatOp::ArrayLoop(FlatArrayLoop { body, .. })
+                | FlatOp::OptionMap(FlatOptionMap { body, .. }) => self.block_sources(body, out),
                 _ => {}
             }
         }
@@ -201,12 +204,21 @@ impl Pass<'_> {
                     }
                     self.block(&for_.body, true);
                 }
-                FlatOp::ArrayLoop(loop_) => {
-                    self.block(&loop_.body, false);
+                FlatOp::ArrayLoop(FlatArrayLoop {
+                    array: subject,
+                    body,
+                    ..
+                })
+                | FlatOp::OptionMap(FlatOptionMap {
+                    option: subject,
+                    body,
+                    ..
+                }) => {
+                    self.block(body, false);
                     if reactive {
                         let mut sources = Vec::new();
-                        self.reactivity.note_source(loop_.array, &mut sources);
-                        self.reactivity.block_sources(&loop_.body, &mut sources);
+                        self.reactivity.note_source(*subject, &mut sources);
+                        self.reactivity.block_sources(body, &mut sources);
                         if sources.is_empty() {
                             self.reactivity.statics.insert(binding.binder.var);
                         } else {
@@ -277,7 +289,10 @@ impl Pass<'_> {
                 };
                 data(typ)
                     && match &binding.op {
-                        FlatOp::Data(_) | FlatOp::Lambda(..) | FlatOp::ArrayLoop(_) => true,
+                        FlatOp::Data(_)
+                        | FlatOp::Lambda(..)
+                        | FlatOp::ArrayLoop(_)
+                        | FlatOp::OptionMap(_) => true,
                         FlatOp::Call(id, _) => !self.types.is_render_function(*id),
                         FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
                         FlatOp::Match(match_) => {

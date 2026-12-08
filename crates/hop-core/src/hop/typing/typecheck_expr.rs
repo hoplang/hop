@@ -1448,14 +1448,14 @@ pub fn typecheck_expr(
                     }))),
                 ),
                 (Type::Data(DataType::Int), "is_multiple_of") => (1, Some(Type::INT)),
-                (Type::Data(DataType::Array(_)), "map") => (1, None),
+                (Type::Data(DataType::Array(_) | DataType::Option(_)), "map") => (1, None),
                 _ => (0, None),
             };
             let mut typed_args = Vec::with_capacity(args.len());
             for arg in args {
                 let typed = match (&receiver_type, method.as_str(), arg) {
                     (
-                        Type::Data(DataType::Array(element)),
+                        Type::Data(DataType::Array(element) | DataType::Option(element)),
                         "map",
                         ParsedExpr::Lambda {
                             modifier,
@@ -1648,7 +1648,10 @@ pub fn typecheck_expr(
                     };
                     (annotation, typed)
                 }
-                (Type::Data(DataType::Array(element)), "map") => {
+                (
+                    Type::Data(container @ (DataType::Array(element) | DataType::Option(element))),
+                    "map",
+                ) => {
                     let parameter = Type::Data(element.as_ref().clone());
                     let typed = match (args.as_slice(), typed_args.pop().flatten()) {
                         ([f], Some(typed_f)) => {
@@ -1666,12 +1669,18 @@ pub fn typecheck_expr(
                                             None
                                         }
                                         (Modifier::Pure, Type::Data(result)) => {
-                                            Some(TypedExpr::ArrayMap {
-                                                array: Box::new(typed_receiver),
-                                                f: Box::new(typed_f),
-                                                typ: Type::Data(DataType::Array(Box::new(
-                                                    result.clone(),
-                                                ))),
+                                            let result = Box::new(result.clone());
+                                            Some(match container {
+                                                DataType::Array(_) => TypedExpr::ArrayMap {
+                                                    array: Box::new(typed_receiver),
+                                                    f: Box::new(typed_f),
+                                                    typ: Type::Data(DataType::Array(result)),
+                                                },
+                                                _ => TypedExpr::OptionMap {
+                                                    option: Box::new(typed_receiver),
+                                                    f: Box::new(typed_f),
+                                                    typ: Type::Data(DataType::Option(result)),
+                                                },
                                             })
                                         }
                                         _ => {
@@ -1697,12 +1706,12 @@ pub fn typecheck_expr(
                         }
                         _ => None,
                     };
-                    (
-                        HoverAnnotation::ArrayMap {
-                            range: method_range.clone(),
-                        },
-                        typed,
-                    )
+                    let range = method_range.clone();
+                    let annotation = match container {
+                        DataType::Array(_) => HoverAnnotation::ArrayMap { range },
+                        _ => HoverAnnotation::OptionMap { range },
+                    };
+                    (annotation, typed)
                 }
                 (Type::Data(DataType::Array(element)), "enumerate") => (
                     HoverAnnotation::ArrayEnumerate {
@@ -6278,6 +6287,70 @@ mod tests {
                 error: Expected a lambda with 1 parameter(s), found 2
                 items.map(|a, b| a)
                           ^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_option_map_with_lambda() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("found", Ty::option(Ty::Int))],
+            "found.map(|n| n.to_string())",
+            expect!["Option[String]"],
+        );
+    }
+
+    #[test]
+    fn accepts_option_map_with_function_value() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[
+                ("found", Ty::option(Ty::Int)),
+                ("half", Ty::function([Ty::Int], Ty::Float)),
+            ],
+            "found.map(half)",
+            expect!["Option[Float]"],
+        );
+    }
+
+    #[test]
+    fn accepts_option_map_chained_with_unwrap_or() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.get(0).map(|n| n + 1).unwrap_or(0)",
+            expect!["Int"],
+        );
+    }
+
+    #[test]
+    fn rejects_option_map_to_html() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("found", Ty::option(Ty::Int))],
+            "found.map(render |n| <b>{n.to_string()}</b>)",
+            expect![[r#"
+                error: Html is not allowed inside another type
+                found.map(render |n| <b>{n.to_string()}</b>)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_option_map_with_function_of_another_parameter() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[
+                ("found", Ty::option(Ty::Int)),
+                ("shout", Ty::function([Ty::String], Ty::String)),
+            ],
+            "found.map(shout)",
+            expect![[r#"
+                error: Expected Fn[Int, T] got Fn[String, String]
+                found.map(shout)
+                          ^^^^^
             "#]],
         );
     }

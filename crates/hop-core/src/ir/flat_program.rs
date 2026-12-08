@@ -87,6 +87,7 @@ pub enum FlatOp {
     /// elements keep across renders. `Array[T] -> Html`.
     HtmlFor(FlatFor),
     ArrayLoop(FlatArrayLoop),
+    OptionMap(FlatOptionMap),
     Lambda(LambdaId, Vec<ValueId>),
     /// Invoke a closure.
     Apply(ValueId, Vec<ValueId>),
@@ -114,6 +115,13 @@ pub struct FlatArrayLoop {
     pub kind: ArrayLoopKind,
     pub var: IrBinder<FlatDataType>,
     pub array: ValueId,
+    pub body: FlatBlock,
+}
+
+#[derive(Debug, Clone)]
+pub struct FlatOptionMap {
+    pub var: IrBinder<FlatDataType>,
+    pub option: ValueId,
     pub body: FlatBlock,
 }
 
@@ -169,6 +177,10 @@ impl FlatLambda {
                     FlatOp::ArrayLoop(loop_) => {
                         bound.insert(loop_.var.var);
                         close_block(&mut loop_.body, bound, capture);
+                    }
+                    FlatOp::OptionMap(map) => {
+                        bound.insert(map.var.var);
+                        close_block(&mut map.body, bound, capture);
                     }
                     FlatOp::Cell(initial) => close_block(initial, bound, capture),
                     _ => {}
@@ -251,6 +263,7 @@ impl FlatBlock {
                 FlatOp::Cell(initial) => initial.for_each_block(f),
                 FlatOp::HtmlFor(for_) => for_.body.for_each_block(f),
                 FlatOp::ArrayLoop(loop_) => loop_.body.for_each_block(f),
+                FlatOp::OptionMap(map) => map.body.for_each_block(f),
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
                 | FlatOp::Lambda(..)
@@ -297,6 +310,7 @@ impl FlatOp {
                 }
             }
             FlatOp::ArrayLoop(loop_) => f(loop_.array),
+            FlatOp::OptionMap(map) => f(map.option),
             FlatOp::Apply(closure, args) => {
                 f(*closure);
                 for arg in args {
@@ -337,6 +351,7 @@ impl FlatOp {
                 }
             }
             FlatOp::ArrayLoop(loop_) => f(&mut loop_.array),
+            FlatOp::OptionMap(map) => f(&mut map.option),
             FlatOp::Apply(closure, args) => {
                 f(closure);
                 for arg in args {
@@ -355,6 +370,7 @@ mod test_support {
     use super::FlatFunction;
     use super::FlatLambda;
     use super::FlatOp;
+    use super::FlatOptionMap;
     use super::FlatPattern;
     use super::FlatProgram;
     use crate::display::{Indent, join, write_tuple};
@@ -480,6 +496,11 @@ mod test_support {
                         ArrayLoopKind::Find => "array_find",
                     };
                     write!(f, "{name} {var} in {array} {{")?;
+                    write!(Indent::new(f), "\n{body}")?;
+                    f.write_str("\n}")
+                }
+                FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+                    write!(f, "option_map {var} in {option} {{")?;
                     write!(Indent::new(f), "\n{body}")?;
                     f.write_str("\n}")
                 }

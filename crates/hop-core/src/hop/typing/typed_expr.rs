@@ -329,6 +329,12 @@ pub enum TypedExpr {
         typ: Type,
     },
 
+    OptionMap {
+        option: Box<Self>,
+        f: Box<Self>,
+        typ: Type,
+    },
+
     /// Int to string conversion, e.g. count.to_string()
     IntToString {
         value: Box<Self>,
@@ -492,6 +498,7 @@ impl TypedExpr {
             | TypedExpr::Match { typ, .. }
             | TypedExpr::For { typ, .. }
             | TypedExpr::OptionUnwrapOr { typ, .. }
+            | TypedExpr::OptionMap { typ, .. }
             | TypedExpr::ArrayGet { typ, .. }
             | TypedExpr::ArrayEnumerate { typ, .. }
             | TypedExpr::ArrayMap { typ, .. }
@@ -710,6 +717,7 @@ impl Display for TypedExpr {
             TypedExpr::OptionUnwrapOr {
                 option, default, ..
             } => write!(f, "{option}.unwrap_or({default})"),
+            TypedExpr::OptionMap { option, f: map, .. } => write!(f, "{option}.map({map})"),
             TypedExpr::IntToString { value } => write!(f, "{value}.to_string()"),
             TypedExpr::FloatToInt { value } => write!(f, "{value}.to_int()"),
             TypedExpr::IntToFloat { value } => write!(f, "{value}.to_float()"),

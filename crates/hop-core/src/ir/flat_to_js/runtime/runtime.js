@@ -367,6 +367,11 @@ export function arrayFind/*:: <T extends Value> */(array /*: ReadonlyArray<T> */
   return { _tag: "None" };
 }
 
+export function optionMap/*:: <T extends Value, U extends Value> */(option /*: Option<T> */, f /*: (value: T) => U */) /*: Option<U> */ {
+  if (option._tag === "None") return option;
+  return { _tag: "Some", value: f(option.value) };
+}
+
 export function equals(a /*: StorableValue */, b /*: StorableValue */) /*: boolean */ {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object") return false;

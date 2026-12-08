@@ -987,6 +987,46 @@ fn a_find_that_reads_a_cell_finds_another_element_after_each_click() {
 }
 
 #[test]
+fn an_option_map_that_reads_a_cell_maps_another_value_after_each_click() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (step, set_step) = state!(0);
+                let raise = mut || set_step(|curr| curr + 2);
+                let found = [1, 3, 5].find(|n| n > step).map(|n| n * 10);
+                let shifted = Some(1).map(|n| n + step);
+                <>
+                  <button on:click={raise}>raise</button>
+                  <p>{found.map(|n| n.to_string()).unwrap_or("none")}</p>
+                  <p>{shifted.map(|n| n.to_string()).unwrap_or("none")}</p>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>raise</button>
+            <p@e2>10</p>
+            <p@e3>1</p>
+            -- click button@e1 --
+            <button@e1>raise</button>
+            <p@e2>30</p>
+            <p@e3>3</p>
+            -- click button@e1 --
+            <button@e1>raise</button>
+            <p@e2>50</p>
+            <p@e3>5</p>
+            -- click button@e1 --
+            <button@e1>raise</button>
+            <p@e2>none</p>
+            <p@e3>7</p>
+        "#]],
+    );
+}
+
+#[test]
 fn a_setter_that_filters_a_keyed_loop_removes_the_item_it_drops() {
     check(
         indoc! {r#"

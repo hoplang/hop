@@ -73,6 +73,9 @@ pub enum HoverAnnotation {
     OptionUnwrapOr {
         range: DocumentRange,
     },
+    OptionMap {
+        range: DocumentRange,
+    },
     Join {
         range: DocumentRange,
     },
@@ -108,6 +111,7 @@ impl HoverAnnotation {
             HoverAnnotation::OptionIsSome { range } => range,
             HoverAnnotation::OptionIsNone { range } => range,
             HoverAnnotation::OptionUnwrapOr { range } => range,
+            HoverAnnotation::OptionMap { range } => range,
             HoverAnnotation::Join { range } => range,
             HoverAnnotation::Format { range } => range,
             HoverAnnotation::Asset { range } => range,
@@ -226,6 +230,11 @@ impl Display for HoverAnnotation {
                 f,
                 "Option::unwrap_or(default: T) -> T",
                 "Returns the contained value, or `default` if the option is `None`.",
+            ),
+            HoverAnnotation::OptionMap { .. } => format_builtin(
+                f,
+                "Option::map(f: Fn[T, U]) -> Option[U]",
+                "Returns `Some` of what `f` returns for the contained value, or `None` if the option is `None`.",
             ),
             HoverAnnotation::Join { .. } => format_builtin(
                 f,

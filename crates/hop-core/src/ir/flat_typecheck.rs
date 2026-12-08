@@ -410,6 +410,24 @@ impl<'a> Checker<'a> {
                 self.live = outer;
                 true
             }
+            FlatOp::OptionMap(map) => {
+                let Some(FlatDataType::Option(inner)) = self.data(map.option)? else {
+                    return Err(FlatTypeError::IllTypedBinding);
+                };
+                if map.var.typ != **inner {
+                    return Err(FlatTypeError::IllTypedBinding);
+                }
+                let BoundType::Data(FlatDataType::Option(result)) = declared else {
+                    return Err(FlatTypeError::IllTypedBinding);
+                };
+                let outer = std::mem::take(&mut self.live);
+                self.scoped(|checker| {
+                    checker.bind(map.var.var, BoundType::Data(&map.var.typ))?;
+                    checker.block(&map.body, BoundType::Data(result), IrModifier::Pure)
+                })?;
+                self.live = outer;
+                true
+            }
             FlatOp::Lambda(id, captures) => {
                 let BoundType::Data(FlatDataType::Function(signature)) = declared else {
                     return Err(FlatTypeError::IllTypedBinding);

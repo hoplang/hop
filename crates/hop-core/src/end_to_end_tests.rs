@@ -3744,6 +3744,62 @@ fn array_find() {
 
 #[test]
 #[ignore]
+fn option_map() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn spin() -> Int {
+              spin()
+            }
+
+            record Item {
+              id: Int,
+              label: String,
+            }
+
+            record Shelf {
+              items: Array[Item],
+            }
+
+            impl Shelf {
+              fn label_of(self, id: Int) -> String {
+                self.items.find(|item| item.id == id).map(|item| item.label).unwrap_or("-")
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let shelf = Shelf {
+                  items: [
+                    Item {id: 1, label: "A"},
+                    Item {id: 2, label: "B"},
+                  ],
+                };
+                let none: Option[Int] = None;
+                let double = |n: Int| n * 2;
+                let show = |found: Option[Int]| match found {
+                  Some(n) => n.to_string(),
+                  None => "none",
+                };
+                <>
+                  {shelf.label_of(2)}
+                  {shelf.label_of(1)}
+                  {shelf.label_of(3)}
+                  |
+                  {show(Some(4).map(double))},
+                  {show(none.map(double))},
+                  {show(Some(1).map(|n| n + 1).map(|n| n * 10))},
+                  {show(none.map(|_| spin()))}
+                </>
+              }
+            }
+        "#},
+        "BA-|8,none,20,none",
+    );
+}
+
+#[test]
+#[ignore]
 fn structural_equality() {
     check(
         indoc! {r#"

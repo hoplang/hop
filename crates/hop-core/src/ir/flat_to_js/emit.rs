@@ -4,7 +4,8 @@ use crate::display::join;
 use crate::hop::typing::{CaseVar, Decision, NumericType, compile_decision_tree};
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::{
-    ArrayLoopKind, FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatProgram,
+    ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatOptionMap,
+    FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
@@ -327,24 +328,53 @@ fn write_binding(
             let code = format!("{}({args})", read(analysis, *closure));
             out.line(format!("const {binder} = {};", lift(code)));
         }
-        FlatOp::ArrayLoop(loop_) => {
-            let array = read(analysis, loop_.array);
-            let (call, result) = match (loop_.kind, &binding.binder.typ) {
-                (ArrayLoopKind::Filter, _) => (format!("{array}.filter("), "boolean".to_string()),
-                (ArrayLoopKind::Map, FlatType::Data(FlatDataType::Array(result))) => {
-                    (format!("{array}.map("), types::data(result))
+        FlatOp::ArrayLoop(FlatArrayLoop {
+            var: loop_var,
+            body,
+            ..
+        })
+        | FlatOp::OptionMap(FlatOptionMap {
+            var: loop_var,
+            body,
+            ..
+        }) => {
+            let (call, result) = match (&binding.op, &binding.binder.typ) {
+                (FlatOp::OptionMap(map), FlatType::Data(FlatDataType::Option(result))) => (
+                    format!("$.optionMap({}, ", read(analysis, map.option)),
+                    types::data(result),
+                ),
+                (FlatOp::OptionMap(_), typ) => {
+                    unreachable!("an option map gives an Option, not {typ:?}")
                 }
-                (ArrayLoopKind::Map, typ) => unreachable!("a map gives an Array, not {typ:?}"),
-                (ArrayLoopKind::All, _) => (format!("{array}.every("), "boolean".to_string()),
-                (ArrayLoopKind::Any, _) => (format!("{array}.some("), "boolean".to_string()),
-                (ArrayLoopKind::Find, _) => {
-                    (format!("$.arrayFind({array}, "), "boolean".to_string())
+                (FlatOp::ArrayLoop(loop_), typ) => {
+                    let array = read(analysis, loop_.array);
+                    match (loop_.kind, typ) {
+                        (ArrayLoopKind::Filter, _) => {
+                            (format!("{array}.filter("), "boolean".to_string())
+                        }
+                        (ArrayLoopKind::Map, FlatType::Data(FlatDataType::Array(result))) => {
+                            (format!("{array}.map("), types::data(result))
+                        }
+                        (ArrayLoopKind::Map, typ) => {
+                            unreachable!("a map gives an Array, not {typ:?}")
+                        }
+                        (ArrayLoopKind::All, _) => {
+                            (format!("{array}.every("), "boolean".to_string())
+                        }
+                        (ArrayLoopKind::Any, _) => {
+                            (format!("{array}.some("), "boolean".to_string())
+                        }
+                        (ArrayLoopKind::Find, _) => {
+                            (format!("$.arrayFind({array}, "), "boolean".to_string())
+                        }
+                    }
                 }
+                _ => unreachable!("the op is an array loop or an option map"),
             };
             let head = format!(
                 "{call}({} /*: {} */) /*: {result} */ => {{",
-                loop_.var.var,
-                types::data(&loop_.var.typ)
+                loop_var.var,
+                types::data(&loop_var.typ)
             );
             let (head, tail) = match computation {
                 Some(_) if folded => (format!("const {binder} = () => {head}"), "});"),
@@ -359,7 +389,7 @@ fn write_binding(
                 None => (format!("const {binder} = {head}"), "});"),
             };
             out.line(head);
-            out.nest(|out| write_block(out, program, analysis, None, &loop_.body, "return"));
+            out.nest(|out| write_block(out, program, analysis, None, body, "return"));
             out.line(tail);
         }
         FlatOp::Match(match_) if analysis.reactivity.match_kind(var) == MatchKind::Data => {

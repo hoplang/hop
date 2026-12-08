@@ -4,7 +4,7 @@ use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
-    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
+    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
@@ -908,6 +908,26 @@ impl<'a> FlatBlockBuilder<'a> {
                 kind: ArrayLoopKind::Map,
                 var: IrBinder { var, typ: element },
                 array,
+                body,
+            }),
+        )
+    }
+
+    pub fn option_map<F>(&self, option: ValueId, result: FlatDataType, body_fn: F) -> ValueId
+    where
+        F: FnOnce(&FlatBlockBuilder<'_>, ValueId) -> ValueId,
+    {
+        let FlatType::Data(FlatDataType::Option(inner)) = self.typ(option) else {
+            panic!();
+        };
+        let inner = *inner;
+        let var = self.program.binder(FlatType::Data(inner.clone()));
+        let body = self.block(|t| body_fn(t, var)).into_block();
+        self.push(
+            FlatType::Data(FlatDataType::Option(Box::new(result))),
+            FlatOp::OptionMap(FlatOptionMap {
+                var: IrBinder { var, typ: inner },
+                option,
                 body,
             }),
         )

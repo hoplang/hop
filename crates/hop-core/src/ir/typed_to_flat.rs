@@ -13,7 +13,7 @@ use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
-    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatPattern, FlatProgram,
+    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatSignature, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{
@@ -1197,6 +1197,49 @@ impl<'a> Compiler<'a> {
                         typ: element_type,
                     },
                     array,
+                    body,
+                })
+            }
+            TypedExpr::OptionMap { option, f, .. } => {
+                let (Type::Data(DataType::Option(inner)), Type::Data(DataType::Option(result))) =
+                    (option.typ(), &typ)
+                else {
+                    unreachable!("a map of an Option gives an Option");
+                };
+                let inner = FlatType::Data(lower_data_type(self.registry, &inner));
+                let result = Type::Data((**result).clone());
+                let option = self.compile_expr(option);
+                let (var, body) = match f.as_ref() {
+                    TypedExpr::Lambda { params, body, .. } => {
+                        let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
+                        self.push_scope();
+                        let var = match &params[0].0 {
+                            Some(name) => self.bind(name),
+                            None => self.value_id_counter.next(),
+                        };
+                        self.types.insert(var, inner.clone());
+                        let body = self.compile_value_block(body);
+                        self.pop_scope();
+                        self.context = outer;
+                        (var, body)
+                    }
+                    f => {
+                        let f = self.compile_expr(f);
+                        let var = self.value_id_counter.next();
+                        self.types.insert(var, inner.clone());
+                        let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
+                        let body =
+                            self.data_block(|cx| cx.push(result, FlatOp::Apply(f, vec![var])));
+                        self.context = outer;
+                        (var, body)
+                    }
+                };
+                let FlatType::Data(inner) = inner else {
+                    unreachable!("the value of an Option is data");
+                };
+                FlatOp::OptionMap(FlatOptionMap {
+                    var: IrBinder { var, typ: inner },
+                    option,
                     body,
                 })
             }
