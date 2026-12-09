@@ -1,3 +1,4 @@
+use super::rest_spread::EnclosingRest;
 use super::r#type::{DataType, FunctionType, Modifier, Type};
 use super::type_registry::TypeRegistry;
 use super::typecheck_expr::{not_equatable, typecheck_expr};
@@ -11,11 +12,10 @@ use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hover_annotation::HoverAnnotation;
 use crate::root_relative_file_path::RootRelativeFilePath;
-use crate::symbols::var_name::VarName;
 
 pub fn typecheck_join(
     args: &[ParsedExpr],
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -31,7 +31,7 @@ pub fn typecheck_join(
         let Some(typed) = typecheck_expr(
             arg,
             Some(&string_type),
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,
@@ -76,7 +76,7 @@ pub fn typecheck_join(
 pub fn typecheck_format(
     args: &[ParsedExpr],
     range: &DocumentRange,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -140,7 +140,7 @@ pub fn typecheck_format(
         let Some(typed) = typecheck_expr(
             arg,
             None,
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,
@@ -247,7 +247,7 @@ pub fn typecheck_state(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -273,7 +273,7 @@ pub fn typecheck_state(
     let typed_initial = typecheck_expr(
         initial,
         None,
-        forwarded_params,
+        enclosing_rest,
         var_env,
         type_env,
         registry,
@@ -315,7 +315,7 @@ pub fn typecheck_assert(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -342,7 +342,7 @@ pub fn typecheck_assert(
     let typed_condition = typecheck_expr(
         condition,
         Some(&Type::BOOL),
-        forwarded_params,
+        enclosing_rest,
         var_env,
         type_env,
         registry,
@@ -375,7 +375,7 @@ pub fn typecheck_assert_eq(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -402,7 +402,7 @@ pub fn typecheck_assert_eq(
     let typed_left = typecheck_expr(
         left,
         None,
-        forwarded_params,
+        enclosing_rest,
         var_env,
         type_env,
         registry,
@@ -415,7 +415,7 @@ pub fn typecheck_assert_eq(
     let typed_right = typecheck_expr(
         right,
         left_type.as_ref(),
-        forwarded_params,
+        enclosing_rest,
         var_env,
         type_env,
         registry,

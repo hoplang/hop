@@ -1,11 +1,16 @@
-use super::parse_helpers::{expect_token, next_if_eq, parse_delimited, parse_delimited_list};
+use super::parse_helpers::{
+    expect_identifier, expect_token, next_if_eq, parse_delimited, parse_delimited_list,
+};
 use super::tokenize_expr::{next, peek};
 
-use super::parsed_type::{ParsedModifier, ParsedType};
+use super::parsed_type::{ParsedModifier, ParsedRow, ParsedType};
 use super::token::LangToken;
-use crate::document::{DocumentCursor, DocumentRange};
+use crate::document::{CheapString, DocumentCursor, DocumentRange};
 use crate::hop::parsing::parse_error::{Emit, ErrorEmitted, OrEmit, ParseError, ParseErrorKind};
 use crate::hop::parsing::token::LangTokenPair;
+use crate::html::HtmlElementKind;
+use crate::symbols::attribute_name::AttributeName;
+use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
 
 pub fn parse_type(
@@ -122,5 +127,111 @@ pub fn parse_type(
             ParseErrorKind::ExpectedTypeNameButGotEof {},
             iter.eof_range(),
         )),
+    }
+}
+
+enum OmitItem {
+    Row(ParsedRow),
+    Name(AttributeName, DocumentRange),
+}
+
+pub fn parse_row(
+    iter: &mut DocumentCursor,
+    comments: &mut Vec<DocumentRange>,
+    errors: &mut Vec<ParseError>,
+) -> Result<ParsedRow, ErrorEmitted> {
+    let (name, name_range) = match peek(iter) {
+        Some((LangToken::Identifier(name), name_range)) => (name, name_range),
+        Some((actual, actual_range)) => {
+            return Err(errors.emit(ParseErrorKind::ExpectedRowButGot { actual }, actual_range));
+        }
+        None => {
+            return Err(errors.emit(ParseErrorKind::ExpectedRowButGotEof {}, iter.eof_range()));
+        }
+    };
+    next(iter, comments, errors);
+    match name.as_str() {
+        "Params" => {
+            let left_bracket = expect_token(iter, comments, errors, &LangToken::LeftBracket)?;
+            let ((function, function_range), brackets) = parse_delimited(
+                iter,
+                comments,
+                errors,
+                LangTokenPair::Brackets,
+                &left_bracket,
+                expect_identifier,
+            )?;
+            Ok(ParsedRow::Params {
+                function: FunctionName::new(function).or_emit(errors, &function_range)?,
+                function_range,
+                range: name_range.to(brackets),
+            })
+        }
+        "Omit" => {
+            let left_bracket = expect_token(iter, comments, errors, &LangToken::LeftBracket)?;
+            let mut first = true;
+            let mut unquoted = None;
+            let (items, brackets) = parse_delimited_list(
+                iter,
+                comments,
+                errors,
+                LangTokenPair::Brackets,
+                &left_bracket,
+                &[],
+                |iter, comments, errors| {
+                    let is_first = std::mem::replace(&mut first, false);
+                    match peek(iter) {
+                        Some((LangToken::StringLiteral(value), range)) => {
+                            next(iter, comments, errors);
+                            let name = AttributeName::new(CheapString::new(
+                                value.as_raw_str().to_string(),
+                            ))
+                            .or_emit(errors, &range)?;
+                            Ok(OmitItem::Name(name, range))
+                        }
+                        Some((_, range)) if !is_first => {
+                            let reported = errors.emit(ParseErrorKind::OmitNameNotQuoted {}, range);
+                            unquoted = Some(reported);
+                            Err(reported)
+                        }
+                        _ => parse_row(iter, comments, errors).map(OmitItem::Row),
+                    }
+                },
+            )?;
+            let range = name_range.to(brackets);
+            let mut items = items.into_iter();
+            let row = match items.next() {
+                Some(OmitItem::Row(row)) => row,
+                Some(OmitItem::Name(_, name_range)) => {
+                    return Err(errors.emit(ParseErrorKind::OmitWithoutRow {}, name_range));
+                }
+                None => return Err(errors.emit(ParseErrorKind::OmitWithoutRow {}, range)),
+            };
+            let mut names = Vec::new();
+            for item in items {
+                match item {
+                    OmitItem::Name(name, name_range) => names.push((name, name_range)),
+                    OmitItem::Row(_) => unreachable!("only the first item of Omit is a row"),
+                }
+            }
+            if names.is_empty() {
+                return Err(match unquoted {
+                    Some(reported) => reported,
+                    None => errors.emit(ParseErrorKind::OmitWithoutNames {}, range),
+                });
+            }
+            Ok(ParsedRow::Omit {
+                row: Box::new(row),
+                names,
+                range,
+            })
+        }
+        _ => match HtmlElementKind::from_params_name(name.as_str()) {
+            Some(element) => Ok(ParsedRow::Element {
+                element,
+                range: name_range,
+            }),
+            None => Err(errors.emit(ParseErrorKind::UndefinedRow { name }, name_range)),
+        },
     }
 }

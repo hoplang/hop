@@ -1,3 +1,4 @@
+use super::rest_spread::EnclosingRest;
 use super::{Type, TypedExpr};
 use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
@@ -14,11 +15,10 @@ use crate::hop::typing::typecheck_expr::typecheck_expr;
 use crate::hop::typing::variable_scope::{FunctionScopeEntry, ScopeEntry, VariableScope};
 use crate::hover_annotation::HoverAnnotation;
 use crate::symbols::attribute_name::AttributeName;
-use crate::symbols::var_name::VarName;
 
 pub fn typecheck_markup(
     markup: &ParsedMarkup,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     registry: &TypeRegistry,
     errors: &mut Vec<TypeError>,
     var_env: &mut VariableScope,
@@ -34,7 +34,7 @@ pub fn typecheck_markup(
                 .filter_map(|child| {
                     typecheck_markup(
                         child,
-                        forwarded_params,
+                        enclosing_rest,
                         registry,
                         errors,
                         var_env,
@@ -102,9 +102,9 @@ pub fn typecheck_markup(
                     // A second spread is reported with the rest it spreads, so
                     // the first is kept, as on an element and in a call
                     // expression.
-                    ParsedAttribute::Spread { name, .. } => {
+                    ParsedAttribute::Spread { name, range } => {
                         if spread.is_none() {
-                            spread = Some(name.clone());
+                            spread = Some((name.clone(), range.clone()));
                         }
                         continue;
                     }
@@ -134,7 +134,7 @@ pub fn typecheck_markup(
                     self_argument: None,
                 },
                 CallArguments::Named { arguments, spread },
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -186,46 +186,32 @@ pub fn typecheck_markup(
             children,
             range: _,
         } => {
-            // A void element is written as a single self-closing tag and any
-            // other element with a start and an end tag, as HTML reads them.
-            // An SVG element is the exception: HTML honors a self-closing tag
-            // on it, so both forms are accepted.
-            match closing_tag_name {
-                Some(closing_tag_name) if element.is_void() => {
-                    errors.push(TypeError::new(
-                        TypeErrorKind::VoidElementWithEndTag {
-                            tag: tag_name.to_cheap_string(),
-                        },
-                        closing_tag_name.clone(),
-                    ));
-                }
-                None if !element.is_void() && !element.is_svg() => {
-                    errors.push(TypeError::new(
-                        TypeErrorKind::NonVoidElementSelfClosing {
-                            tag: tag_name.to_cheap_string(),
-                        },
-                        tag_name.clone(),
-                    ));
-                }
-                _ => {}
+            if let Some(closing_tag_name) = closing_tag_name
+                && element.is_void()
+            {
+                errors.push(TypeError::new(
+                    TypeErrorKind::VoidElementWithEndTag {
+                        tag: tag_name.to_cheap_string(),
+                    },
+                    closing_tag_name.clone(),
+                ));
             }
 
-            let typed_children = children
-                .iter()
-                .filter_map(|child| {
-                    typecheck_markup(
-                        child,
-                        forwarded_params,
-                        registry,
-                        errors,
-                        var_env,
-                        type_env,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                    )
-                })
-                .collect();
+            let content = closing_tag_name
+                .as_ref()
+                .filter(|_| !element.is_void())
+                .map(|closing_tag_name| {
+                    let range = match (children.first(), children.last()) {
+                        (Some(first), Some(last)) => first.range().clone().to(last.range().clone()),
+                        _ => closing_tag_name.clone(),
+                    };
+                    ParsedExpr::Markup {
+                        markup: Box::new(ParsedMarkup::Fragment {
+                            children: children.clone(),
+                            range,
+                        }),
+                    }
+                });
 
             let mut arguments: Vec<NamedArgument<'_>> = Vec::new();
             let mut spread = None;
@@ -252,9 +238,9 @@ pub fn typecheck_markup(
                     // A second spread is reported with the rest it spreads, so
                     // the first is kept, as in a markup call and in a call
                     // expression.
-                    ParsedAttribute::Spread { name, .. } => {
+                    ParsedAttribute::Spread { name, range } => {
                         if spread.is_none() {
-                            spread = Some(name.clone());
+                            spread = Some((name.clone(), range.clone()));
                         }
                         continue;
                     }
@@ -266,15 +252,22 @@ pub fn typecheck_markup(
                 });
             }
 
+            if let Some(content) = &content {
+                arguments.push(NamedArgument {
+                    name: AttributeName::new(CheapString::new("children".to_string()))
+                        .expect("children is an attribute name"),
+                    range: content.range().clone(),
+                    argument: Argument::Expression(content),
+                });
+            }
+
             typecheck_call(
                 Callee::Element {
                     element,
-                    content: TypedExpr::HtmlConcat {
-                        parts: typed_children,
-                    },
+                    tag_range: tag_name,
                 },
                 CallArguments::Named { arguments, spread },
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -292,7 +285,7 @@ pub fn typecheck_markup(
             if let Some(typed_expr) = typecheck_expr(
                 expression,
                 None,
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,

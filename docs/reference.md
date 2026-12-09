@@ -1048,8 +1048,9 @@ An end tag that does not have the same name as its start tag is a compile error.
 #### Element expressions
 
 An element expression `<x …>…</x>` evaluates to the element with that name,
-those attributes and that content. A void element has no content and is
-written as a single self-closing tag, `<x/>`.
+those attributes and that content. A self-closing tag `<x …/>` is the element
+without content. A void element has no content and is always written as a
+self-closing tag.
 
 ```ebnf
 ElementExpr ::= "<" ElementName Attribute* ">" MarkupContent "</" ElementName ">"
@@ -1068,15 +1069,14 @@ is a compile error for [XSS safety](#xss-safety).
 
 A void element is one of `area`, `br`, `col`, `hr`, `img`, `input`, `link`,
 `meta`, `source`, `track` and `wbr`. A void element with an end tag is a
-compile error, and so is a self-closing tag on an element that is not void. The
-exception is an SVG element, which can be written either way.
+compile error. Any other element can be written either way.
 
 ```hop
 <p class="note">Hello</p> // <p class="note">Hello</p>
 <div></div>               // <div></div>
+<div/>                    // <div></div>
 <br/>                     // <br>
 <path d="M0 0"/>          // <path d="M0 0"></path>
-<div/>                    // error: <div> is not a void element and cannot be self-closing
 <br></br>                 // error: <br> is a void element and cannot have an end tag
 ```
 
@@ -1269,35 +1269,29 @@ attribute written more than once in a start tag, as in `<div id="a" id="b">` or
 
 #### Rest parameters
 
-A rest parameter `...rest` is the last parameter, and adds parameters to its
-function. The body spreads it, as `...rest`, in the start tag of an element or
-markup call, or in the arguments of a call expression, and the rest parameter
-adds a parameter for each name that the [element](#attributes) or
-[function](#markup-call-expressions) it is spread into accepts, except the
-names written at the spread and the parameters its function declares itself.
-A caller passes the added parameters by name, as attributes of a markup call or
-in a call expression, and the spread passes on the arguments the caller gives
-them, placed as if written at the end of the start tag or the arguments, in the
-order the caller wrote them, wherever the spread is written. The added
-parameters are not in scope in the body. A rest parameter that is not the last
-parameter, or that the body does not spread exactly once, is a compile error.
-For example:
+A rest parameter `...rest: R` is the last parameter, and adds the parameters
+of the [row](#rows) `R` to its function. A caller passes them by name, as
+attributes of a markup call or in a call expression. The body spreads the rest,
+as `...rest`, in the start tag of an element or markup call, or in the
+arguments of a call expression, and the spread passes on the arguments the
+caller gives them, placed as if written at the end of the start tag or the
+arguments, in the order the caller wrote them, wherever the spread is written.
 
 ```hop
 render fn Button(
   kind: String,
-  ...rest,
+  ...rest: Omit[HtmlButtonParams, "class", "children"],
 ) -> Html {
   <button class={kind} ...rest>
     {kind}
   </button>
 }
 
-render fn PrimaryButton(...rest) -> Html {
+render fn PrimaryButton(...rest: Omit[Params[Button], "kind"]) -> Html {
   <Button kind="primary" ...rest/>
 }
 
-render fn SecondaryButton(...rest) -> Html {
+render fn SecondaryButton(...rest: Omit[Params[Button], "kind"]) -> Html {
   Button(kind: "secondary", ...rest)
 }
 
@@ -1305,6 +1299,7 @@ render fn SecondaryButton(...rest) -> Html {
 Button(kind: "k", id: "x", disabled: true) // <button class="k" id="x" disabled>k</button>
 <PrimaryButton type="submit"/>             // <button class="primary" type="submit">primary</button>
 SecondaryButton(type: "submit")            // <button class="secondary" type="submit">secondary</button>
+<Button kind="k" class="c"/>               // error: Function Button does not accept argument 'class'
 ```
 
 Exactly once means once in the source text, not once per evaluation: a spread
@@ -1316,134 +1311,44 @@ Since the spread places its arguments at the end, a spread written before an
 attribute renders after it:
 
 ```hop
-render fn Link(...rest) -> Html {
+render fn Link(...rest: Omit[HtmlAParams, "href", "children"]) -> Html {
   <a ...rest href="/">Home</a>
 }
 
 <Link id="home"/> // <a href="/" id="home">Home</a>
 ```
 
-Spread into an element, a rest parameter adds an optional parameter for each
-attribute the element accepts, with the type of the attribute, and a caller
-that leaves one out leaves out the attribute. For example, `class` is written
-on the `<button>` where `Button` spreads `rest`, so `Button` does not accept
-it:
+<a id="rows"></a>
 
-```hop
-render fn Button(
-  kind: String,
-  ...rest,
-) -> Html {
-  <button class={kind} ...rest>
-    {kind}
-  </button>
-}
+##### Rows
 
-<Button kind="k" class="c"/> // error: Function Button does not accept argument 'class'
+A row is a set of named parameters, each with a type, and each required or
+optional.
+
+```ebnf
+Row ::= "Params" "[" ( UppercaseIdentifier | LowercaseIdentifier ) "]"
+      | UppercaseIdentifier
+      | "Omit" "[" Row ( "," StringLiteral )+ ","? "]"
 ```
 
-A parameter that the function declares itself is not added, so an argument for
-it does not reach the element, even when the element accepts its name:
+Every row is a base minus a set of names:
 
-```hop
-render fn Field(
-  name: String,
-  ...rest,
-) -> Html {
-  <label>
-    {name}
-    <input ...rest/>
-  </label>
-}
+- `Params[F]` is every parameter of the function `F` that a caller can pass by
+  name: those it declares, and those of the row of its rest parameter. A
+  parameter with a fallback value is optional in the row. Its base is `F`.
+- The row of an element has an optional parameter for each
+  [attribute](#attributes) the element accepts, with the type of the
+  attribute, and, unless the element is void, the optional parameter
+  `children: Html`. Its base is the element. The row of each element that
+  markup can use is built in and needs no import. Its name is `Html`, followed
+  by the name of the element with its first letter in upper case, followed by
+  `Params`: `HtmlDivParams`, `HtmlInputParams`, `HtmlH1Params`.
+- `Omit[R, "a", "b"]` is `R` without the parameters `a` and `b`, and its base
+  is the base of `R`. The names are written as strings and compared ignoring
+  case. A name that `R` does not have is a compile error.
 
-<Field name="q" type="search"/> // <label>q<input type="search"></label>
-```
-
-Spread into a function, a rest parameter adds the parameters of that function,
-including those that its rest parameter adds, each with its type, and required
-if it is required there. In the example below, `Panel` adds the parameter
-`title` of `Card`, and the parameter `id` that the rest parameter of `Card` adds
-for the `<div>`:
-
-```hop
-render fn Card(
-  title: String,
-  ...rest,
-) -> Html {
-  <div ...rest>
-    {title}
-  </div>
-}
-
-render fn Panel(...rest) -> Html {
-  <section>
-    <Card ...rest/>
-  </section>
-}
-
-<Panel title="Home" id="p"/> // <section><div id="p">Home</div></section>
-Panel(title: "Home")         // <section><div>Home</div></section>
-<Panel title={1}/>           // error: Expected String got Int
-<Panel id="p"/>              // error: Function Panel requires arguments: title
-```
-
-The parameter `children` is added in the same way, unless the spread is in a
-markup call with an end tag, which passes `children` itself, even when it has
-no content:
-
-```hop
-render fn Callout(children: Html) -> Html {
-  <aside>
-    {children}
-  </aside>
-}
-
-render fn Tip(...rest) -> Html {
-  <Callout ...rest/>
-}
-
-render fn Warning(...rest) -> Html {
-  <Callout ...rest>
-    <b>Warning</b>
-  </Callout>
-}
-
-<Tip><b>x</b></Tip> // <aside><b>x</b></aside>
-<Warning/>          // <aside><b>Warning</b></aside>
-<Warning></Warning> // error: Function Warning does not accept argument 'children'
-```
-
-A parameter that a rest parameter adds is bound outside every `for` body and
-lambda body of its function, like the parameters the function declares. A
-spread inside a `for` body or a lambda body that adds a parameter of type
-`Html` therefore uses that [Html value](#variable-reference-expressions) in a
-body it is bound outside of, which is a compile error:
-
-```hop
-render fn Callout(children: Html) -> Html {
-  <aside>
-    {children}
-  </aside>
-}
-
-render fn Tips(count: Int, ...rest) -> Html {
-  for _ in 1..=count {
-    <Callout ...rest/> // error: Html value children is bound outside the loop it is used in
-  }
-}
-```
-
-Spreading rest parameters in a cycle is a compile error:
-
-```hop
-render fn A(...rest) -> Html {
-  <B ...rest/> // error: Rest spread of A forms a cycle and never reaches an element
-}
-
-render fn B(...rest) -> Html {
-  <A ...rest/> // error: Rest spread of B forms a cycle and never reaches an element
-}
-```
+A parameter that a function declares, and that is also in the row of its rest,
+is a compile error.
 
 <a id="whitespace-normalization"></a>
 
@@ -1589,7 +1494,7 @@ also be [called by a markup call](#markup-call-expressions).
 FunctionDecl ::= "pub"? "fn" ( LowercaseIdentifier | UppercaseIdentifier ) "(" ( Param ( "," Param )* ","? )? ")" "->" Type BlockExpr
 Param        ::= LowercaseIdentifier ":" Type
                | LowercaseIdentifier "?" ":" Type "=" Expr
-               | "..." LowercaseIdentifier
+               | "..." LowercaseIdentifier ":" Row
 ```
 
 A parameter has one of these forms:
@@ -1597,7 +1502,7 @@ A parameter has one of these forms:
 ```
 x: T        a required parameter of type T
 x?: T = v   an optional parameter with the fallback value v
-...x        a rest parameter
+...x: R     a rest parameter with the row R
 ```
 
 A function body that does not have the declared return type is a compile error:
@@ -1825,8 +1730,10 @@ An `UppercaseIdentifier` that is one of these words is a compile error:
 Any       Arena     Arr       Async     Auto      Box       CSS       Class
 Classes   Client    Comp      Computed  Dyn       Dynamic   Enum      Err
 Error     Fn        Fragment  Func      Function  Future    HTML      IO
-List      Map       Never     Object    Ok        Promise   Rec       Record
-Result    Runtime   Safe      Scope     Scoped    Self      Set       Static
-Struct    Task      Trusted   Tuple     Type      Union     Unknown   Vec
-View      Void
+List      Map       Never     Object    Ok        Omit      Params    Promise
+Rec       Record    Result    Runtime   Safe      Scope     Scoped    Self
+Set       Static    Struct    Task      Trusted   Tuple     Type      Union
+Unknown   Vec       View      Void
 ```
+
+So is the name of the [row](#rows) of an element, such as `HtmlDivParams`.

@@ -26,7 +26,7 @@ pub use parsed_module::{
     ParsedFunctionDeclaration, ParsedImplDeclaration, ParsedImportDeclaration, ParsedModule,
     ParsedPageDeclaration, ParsedParameter, ParsedRecordDeclaration,
 };
-pub use parsed_type::{ParsedModifier, ParsedType};
+pub use parsed_type::{ParsedModifier, ParsedRow, ParsedType};
 
 #[cfg(test)]
 mod source_generator;

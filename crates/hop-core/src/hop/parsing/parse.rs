@@ -3,15 +3,15 @@ use super::parse_helpers;
 use super::parsed_module::{
     ParsedDeclaration, ParsedEnumDeclaration, ParsedEnumDeclarationVariant, ParsedFieldDeclaration,
     ParsedFunctionDeclaration, ParsedImplDeclaration, ParsedImportDeclaration, ParsedModule,
-    ParsedPageDeclaration, ParsedRecordDeclaration,
+    ParsedPageDeclaration, ParsedRecordDeclaration, ParsedRestParam,
 };
-use super::parsed_type::ParsedModifier;
+use super::parsed_type::{ParsedModifier, ParsedRow};
 use super::tokenize_expr;
 use crate::document::{CheapString, Document, DocumentCursor, DocumentRange};
 
 use crate::hop::parsing::ParsedType;
 use crate::hop::parsing::parse_error::{Emit, ErrorEmitted, OrEmit, ParseError, ParseErrorKind};
-use crate::hop::parsing::parse_type::parse_type;
+use crate::hop::parsing::parse_type::{parse_row, parse_type};
 use crate::hop::parsing::parsed_module::ParsedParameter;
 use crate::hop::parsing::token::LangToken;
 use crate::hop::parsing::token::LangTokenPair;
@@ -389,7 +389,7 @@ fn parse_page_declaration(
         ) {
             (Some((_, range)), _, _) => Some(range.clone()),
             (None, Some(param), _) => Some(param.var_name_range.clone()),
-            (None, None, Some((_, range))) => Some(range.clone()),
+            (None, None, Some(rest)) => Some(rest.range.clone()),
             (None, None, None) => None,
         };
         if let Some(parameters_range) = parameters_range {
@@ -553,10 +553,10 @@ fn parse_impl_declaration(
             );
             continue;
         }
-        if let Some((_, rest_range)) = &function.rest_param {
+        if let Some(rest) = &function.rest_param {
             let _ = errors.emit(
                 ParseErrorKind::RestParamNotAllowedInImpl {},
-                rest_range.clone(),
+                rest.range.clone(),
             );
             continue;
         }
@@ -673,11 +673,11 @@ fn build_function_parameters(
     errors: &mut Vec<ParseError>,
 ) -> (
     Vec<ParsedParameter>,
-    Option<(VarName, DocumentRange)>,
+    Option<ParsedRestParam>,
     Option<DocumentRange>,
 ) {
     let mut params = Vec::new();
-    let mut rest_param: Option<(VarName, DocumentRange)> = None;
+    let mut rest_param: Option<ParsedRestParam> = None;
     let mut receiver = None;
     let count = items.len();
     for (index, item) in items.into_iter().enumerate() {
@@ -716,7 +716,11 @@ fn build_function_parameters(
                 }
                 params.push(*parameter);
             }
-            ParameterItem::Rest { var_name, range } => {
+            ParameterItem::Rest {
+                var_name,
+                range,
+                row,
+            } => {
                 if index + 1 != count {
                     let _ = errors.emit(ParseErrorKind::RestParamMustBeLast {}, range.clone());
                 }
@@ -724,7 +728,13 @@ fn build_function_parameters(
                     Some(_) => {
                         let _ = errors.emit(ParseErrorKind::DuplicateRestParam {}, range);
                     }
-                    None => rest_param = Some((var_name, range)),
+                    None => {
+                        rest_param = Some(ParsedRestParam {
+                            name: var_name,
+                            range,
+                            row,
+                        });
+                    }
                 }
             }
         }
@@ -744,10 +754,11 @@ enum ParameterItem {
     SelfParam {
         range: DocumentRange,
     },
-    /// A `...name` rest parameter.
+    /// A `...name: Row` rest parameter.
     Rest {
         var_name: VarName,
         range: DocumentRange,
+        row: ParsedRow,
     },
 }
 
@@ -777,9 +788,13 @@ fn parse_parameters(
             {
                 let (var_name, var_name_range) =
                     parse_helpers::expect_identifier(iter, comments, errors)?;
+                let var_name = VarName::new(var_name).or_emit(errors, &var_name_range)?;
+                parse_helpers::expect_token(iter, comments, errors, &LangToken::Colon)?;
+                let row = parse_row(iter, comments, errors)?;
                 return Ok(ParameterItem::Rest {
-                    var_name: VarName::new(var_name).or_emit(errors, &var_name_range)?,
+                    var_name,
                     range: dots_range.to(var_name_range),
+                    row,
                 });
             }
             let (var_name, var_name_range) =
@@ -5567,7 +5582,7 @@ mod tests {
         reject(
             indoc! {"
                 page Index() {
-                    fn body(...rest) -> Html {
+                    fn body(...rest: HtmlDivParams) -> Html {
                         <div>Hello</div>
                     }
                 }
@@ -5576,11 +5591,11 @@ mod tests {
                 -- errors --
                 error: Page member 'body' cannot have parameters
                 1 | page Index() {
-                2 |     fn body(...rest) -> Html {
+                2 |     fn body(...rest: HtmlDivParams) -> Html {
                   |             ^^^^^^^
                 -- ast --
                 page Index() {
-                  fn body(...rest) -> Html {
+                  fn body(...rest: HtmlDivParams) -> Html {
                     element(
                       tag: "div",
                       attrs: [],
@@ -6310,17 +6325,122 @@ mod tests {
     fn accepts_rest_param() {
         accept(
             indoc! {r#"
-                render fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                   <div ...rest></div>
                 }
             "#},
             expect![[r#"
-                render fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                   element(
                     tag: "div",
                     attrs: [
                       ...rest,
                     ],
+                    children: [],
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_rest_rows() {
+        reject(
+            indoc! {r#"
+                render fn A(...rest) -> Html {
+                  <div/>
+                }
+                render fn B(...rest: 1) -> Html {
+                  <div/>
+                }
+                render fn C(...rest: Omit["id"]) -> Html {
+                  <div/>
+                }
+                render fn D(...rest: Omit[HtmlDivParams]) -> Html {
+                  <div/>
+                }
+                render fn E(...rest: Omit[HtmlDivParams, id]) -> Html {
+                  <div/>
+                }
+                render fn F(...rest: Params) -> Html {
+                  <div/>
+                }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Expected token ':' but got ')'
+                 1 | render fn A(...rest) -> Html {
+                   |                    ^
+
+                error: Expected a row such as Params[F] or HtmlInputParams but got '1'
+                 3 | }
+                 4 | render fn B(...rest: 1) -> Html {
+                   |                      ^
+
+                error: Omit[] starts with the row to omit names from
+                 6 | }
+                 7 | render fn C(...rest: Omit["id"]) -> Html {
+                   |                           ^^^^
+
+                error: Omit[] needs at least one name after the row
+                 9 | }
+                10 | render fn D(...rest: Omit[HtmlDivParams]) -> Html {
+                   |                      ^^^^^^^^^^^^^^^^^^^
+
+                error: A name in Omit[] is written as a string, as in "class"
+                12 | }
+                13 | render fn E(...rest: Omit[HtmlDivParams, id]) -> Html {
+                   |                                          ^^
+
+                error: Expected token '[' but got ')'
+                15 | }
+                16 | render fn F(...rest: Params) -> Html {
+                   |                            ^
+                -- ast --
+                render fn A() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn B() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn C() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn D() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn E() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn F() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
                     children: [],
                   )
                 }
@@ -6332,17 +6452,17 @@ mod tests {
     fn rejects_rest_param_not_last() {
         reject(
             indoc! {r#"
-                render fn Foo(...rest, a: String, b: String) -> Html {
+                render fn Foo(...rest: Omit[HtmlDivParams, "children"], a: String, b: String) -> Html {
                   <div ...rest></div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Rest parameter must be the last parameter
-                1 | render fn Foo(...rest, a: String, b: String) -> Html {
+                1 | render fn Foo(...rest: Omit[HtmlDivParams, "children"], a: String, b: String) -> Html {
                   |               ^^^^^^^
                 -- ast --
-                render fn Foo(a: String, b: String, ...rest) -> Html {
+                render fn Foo(a: String, b: String, ...rest: Omit[HtmlDivParams, "children"]) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6356,24 +6476,151 @@ mod tests {
     }
 
     #[test]
+    fn rejects_rows_that_are_not_elements() {
+        reject(
+            indoc! {r#"
+                render fn A(...rest: HtmlParams) -> Html {
+                  <div/>
+                }
+                render fn B(...rest: HtmlHtmlParams) -> Html {
+                  <div/>
+                }
+                render fn C(...rest: HtmlDIVParams) -> Html {
+                  <div/>
+                }
+                render fn D(...rest: DivParams) -> Html {
+                  <div/>
+                }
+                render fn E(...rest: Omit[HtmlFooParams, "a"]) -> Html {
+                  <div/>
+                }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Row HtmlParams is not defined
+                 1 | render fn A(...rest: HtmlParams) -> Html {
+                   |                      ^^^^^^^^^^
+
+                error: Row HtmlHtmlParams is not defined
+                 3 | }
+                 4 | render fn B(...rest: HtmlHtmlParams) -> Html {
+                   |                      ^^^^^^^^^^^^^^
+
+                error: Row HtmlDIVParams is not defined
+                 6 | }
+                 7 | render fn C(...rest: HtmlDIVParams) -> Html {
+                   |                      ^^^^^^^^^^^^^
+
+                error: Row DivParams is not defined
+                 9 | }
+                10 | render fn D(...rest: DivParams) -> Html {
+                   |                      ^^^^^^^^^
+
+                error: Row HtmlFooParams is not defined
+                12 | }
+                13 | render fn E(...rest: Omit[HtmlFooParams, "a"]) -> Html {
+                   |                           ^^^^^^^^^^^^^
+
+                error: Omit[] starts with the row to omit names from
+                12 | }
+                13 | render fn E(...rest: Omit[HtmlFooParams, "a"]) -> Html {
+                   |                                          ^^^
+                -- ast --
+                render fn A() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn B() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn C() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn D() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+
+                render fn E() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_element_rows_as_type_names() {
+        reject(
+            indoc! {r#"
+                record HtmlDivParams {
+                  a: String,
+                }
+                render fn A(a: HtmlSpanParams) -> Html {
+                  <div/>
+                }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Type name 'HtmlDivParams' is a reserved word
+                1 | record HtmlDivParams {
+                  |        ^^^^^^^^^^^^^
+
+                error: Type name 'HtmlSpanParams' is a reserved word
+                3 | }
+                4 | render fn A(a: HtmlSpanParams) -> Html {
+                  |                ^^^^^^^^^^^^^^
+                -- ast --
+                render fn A() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_duplicate_rest_param() {
         reject(
             indoc! {r#"
-                render fn Foo(...a, ...b) -> Html {
+                render fn Foo(...a: Omit[HtmlDivParams, "children"], ...b: HtmlDivParams) -> Html {
                   <div ...a></div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Rest parameter must be the last parameter
-                1 | render fn Foo(...a, ...b) -> Html {
+                1 | render fn Foo(...a: Omit[HtmlDivParams, "children"], ...b: HtmlDivParams) -> Html {
                   |               ^^^^
 
                 error: At most one rest parameter is allowed
-                1 | render fn Foo(...a, ...b) -> Html {
-                  |                     ^^^^
+                1 | render fn Foo(...a: Omit[HtmlDivParams, "children"], ...b: HtmlDivParams) -> Html {
+                  |                                                      ^^^^
                 -- ast --
-                render fn Foo(...a) -> Html {
+                render fn Foo(...a: Omit[HtmlDivParams, "children"]) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6390,12 +6637,12 @@ mod tests {
     fn accepts_spread_attribute_on_element() {
         accept(
             indoc! {r#"
-                render fn Foo(...rest) -> Html {
+                render fn Foo(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest></button>
                 }
             "#},
             expect![[r#"
-                render fn Foo(...rest) -> Html {
+                render fn Foo(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   element(
                     tag: "button",
                     attrs: [
@@ -6412,12 +6659,25 @@ mod tests {
     fn accepts_spread_attribute_on_function() {
         accept(
             indoc! {r#"
-                render fn Bar(...rest) -> Html {
+                render fn Foo(children: Html) -> Html {
+                  <div>{children}</div>
+                }
+                render fn Bar(...rest: Omit[Params[Foo], "children"]) -> Html {
                   <Foo ...rest></Foo>
                 }
             "#},
             expect![[r#"
-                render fn Bar(...rest) -> Html {
+                render fn Foo(children: Html) -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [
+                      interpolate(children),
+                    ],
+                  )
+                }
+
+                render fn Bar(...rest: Omit[Params[Foo], "children"]) -> Html {
                   Foo(
                     attrs: [
                       ...rest,
@@ -6738,12 +6998,12 @@ mod tests {
     fn accepts_rest_param_on_function() {
         accept(
             indoc! {"
-                render fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest: Omit[HtmlDivParams, \"class\", \"children\"]) -> Html {
                   <div class={class} ...rest></div>
                 }
             "},
             expect![[r#"
-                render fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -6761,7 +7021,7 @@ mod tests {
     fn rejects_rest_param_on_page() {
         reject(
             indoc! {"
-                page Foo(...rest) {
+                page Foo(...rest: HtmlDivParams) {
                   fn body() -> Html {
                     <div></div>
                   }
@@ -6770,7 +7030,7 @@ mod tests {
             expect![[r#"
                 -- errors --
                 error: Rest parameters are not allowed on pages
-                1 | page Foo(...rest) {
+                1 | page Foo(...rest: HtmlDivParams) {
                   |          ^^^^^^^
                 -- ast --
                 page Foo() {
@@ -6790,17 +7050,17 @@ mod tests {
     fn rejects_param_after_rest_param() {
         reject(
             indoc! {r#"
-                render fn Foo(...rest, class: String) -> Html {
+                render fn Foo(...rest: Omit[HtmlDivParams, "class", "children"], class: String) -> Html {
                   <div ...rest></div>
                 }
             "#},
             expect![[r#"
                 -- errors --
                 error: Rest parameter must be the last parameter
-                1 | render fn Foo(...rest, class: String) -> Html {
+                1 | render fn Foo(...rest: Omit[HtmlDivParams, "class", "children"], class: String) -> Html {
                   |               ^^^^^^^
                 -- ast --
-                render fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -7909,7 +8169,7 @@ mod tests {
         reject(
             indoc! {r#"
               impl Counter {
-                render fn show(...rest) -> Html {
+                render fn show(...rest: Omit[HtmlPParams, "children"]) -> Html {
                   <p ...rest></p>
                 }
               }
@@ -7918,7 +8178,7 @@ mod tests {
                 -- errors --
                 error: Rest parameters are not allowed on associated functions
                 1 | impl Counter {
-                2 |   render fn show(...rest) -> Html {
+                2 |   render fn show(...rest: Omit[HtmlPParams, "children"]) -> Html {
                   |                  ^^^^^^^
                 -- ast --
                 impl Counter {
@@ -7960,18 +8220,18 @@ mod tests {
     fn rejects_spread_in_associated_call() {
         reject(
             indoc! {r#"
-              render fn show(...rest) -> Html {
+              render fn show(...rest: HtmlDivParams) -> Html {
                 Counter::show(...rest)
               }
             "#},
             expect![[r#"
                 -- errors --
                 error: Spread is not allowed in a call of an associated function
-                1 | render fn show(...rest) -> Html {
+                1 | render fn show(...rest: HtmlDivParams) -> Html {
                 2 |   Counter::show(...rest)
                   |                 ^^^^^^^
                 -- ast --
-                render fn show(...rest) -> Html {
+                render fn show(...rest: HtmlDivParams) -> Html {
                   Counter::show()
                 }
             "#]],

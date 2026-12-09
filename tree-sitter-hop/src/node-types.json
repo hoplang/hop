@@ -1270,6 +1270,40 @@
     }
   },
   {
+    "type": "omit_row",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "string_literal",
+            "named": true
+          }
+        ]
+      },
+      "row": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "omit_row",
+            "named": true
+          },
+          {
+            "type": "params_row",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "page_declaration",
     "named": true,
     "fields": {
@@ -1372,6 +1406,26 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "params_row",
+    "named": true,
+    "fields": {
+      "function": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -1510,6 +1564,24 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "row": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "omit_row",
+            "named": true
+          },
+          {
+            "type": "params_row",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
             "named": true
           }
         ]
@@ -1898,6 +1970,14 @@
   },
   {
     "type": "?",
+    "named": false
+  },
+  {
+    "type": "Omit",
+    "named": false
+  },
+  {
+    "type": "Params",
     "named": false
   },
   {

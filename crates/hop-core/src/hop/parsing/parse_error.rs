@@ -186,6 +186,24 @@ pub enum ParseErrorKind {
     #[error("Expected type name but got end of file")]
     ExpectedTypeNameButGotEof,
 
+    #[error("Expected a row such as Params[F] or HtmlInputParams but got '{actual}'")]
+    ExpectedRowButGot { actual: LangToken },
+
+    #[error("Expected a row such as Params[F] or HtmlInputParams but got end of file")]
+    ExpectedRowButGotEof,
+
+    #[error("Row {name} is not defined")]
+    UndefinedRow { name: CheapString },
+
+    #[error("Omit[] starts with the row to omit names from")]
+    OmitWithoutRow,
+
+    #[error("Omit[] needs at least one name after the row")]
+    OmitWithoutNames,
+
+    #[error("A name in Omit[] is written as a string, as in \"class\"")]
+    OmitNameNotQuoted,
+
     #[error("{keyword}[] has no result type: the last type in the brackets is the result")]
     FunctionTypeWithoutResult { keyword: LangToken },
 

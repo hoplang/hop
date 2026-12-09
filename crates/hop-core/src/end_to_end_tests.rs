@@ -767,7 +767,7 @@ fn rest_spread_forwards_attribute_to_html() {
             -- main.hop --
             render fn Button(
               label: String,
-              ...rest,
+              ...rest: Omit[HtmlButtonParams, "class", "children"],
             ) -> Html {
               <button class="btn" ...rest>
                 {label}
@@ -798,14 +798,14 @@ fn rest_chains_past_a_call_cycle() {
 
             render fn First(
               n: Int,
-              ...rest,
+              ...rest: Omit[Params[Second], "n"],
             ) -> Html {
               <Second n={n} ...rest/>
             }
 
             render fn Second(
               n: Int,
-              ...rest,
+              ...rest: Params[Leaf],
             ) -> Html {
               <>
                 <Leaf ...rest/>
@@ -832,14 +832,14 @@ fn rest_chains_through_a_function_to_an_element() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Base(...rest) -> Html {
+            render fn Base(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
 
             render fn Card(
               title: String,
-              ...rest,
+              ...rest: Omit[Params[Base], "title"],
             ) -> Html {
               <section>
                 <h1>
@@ -865,13 +865,16 @@ fn rest_named_after_a_parameter_it_forwards() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title: String, ...rest) -> Html {
+            render fn Card(
+              title: String,
+              ...rest: Omit[HtmlDivParams, "children", "title"],
+            ) -> Html {
               <div ...rest>
                 {title}
               </div>
             }
 
-            render fn Panel(...title) -> Html {
+            render fn Panel(...title: Params[Card]) -> Html {
               <Card ...title/>
             }
 
@@ -897,7 +900,7 @@ fn rest_named_after_the_only_parameter_it_forwards() {
               </div>
             }
 
-            render fn Panel(...title) -> Html {
+            render fn Panel(...title: Params[Card]) -> Html {
               <Card ...title/>
             }
 
@@ -921,7 +924,7 @@ fn bool_attribute_is_present_when_true_and_absent_when_false() {
               <input required={required}/>
             }
 
-            render fn Button(...rest) -> Html {
+            render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
               <button ...rest>
               </button>
             }
@@ -949,7 +952,7 @@ fn rest_reaches_a_spread_target_nested_in_match() {
             -- main.hop --
             render fn Wrapper(
               show: Bool,
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "children"],
             ) -> Html {
               match show {
                 true => {
@@ -976,7 +979,7 @@ fn rest_escapes_attribute_values() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Panel(...rest) -> Html {
+            render fn Panel(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
@@ -1016,7 +1019,7 @@ fn rest_escapes_quoted_attribute_values() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Panel(...rest) -> Html {
+            render fn Panel(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
@@ -1037,7 +1040,7 @@ fn rest_reaches_a_void_element() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Icon(...rest) -> Html {
+            render fn Icon(...rest: HtmlImgParams) -> Html {
               <img ...rest/>
             }
 
@@ -1057,7 +1060,7 @@ fn empty_rest_contributes_no_attributes() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(...rest) -> Html {
+            render fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
@@ -1078,7 +1081,7 @@ fn call_expression_passes_empty_rest() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(...rest) -> Html {
+            render fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
@@ -1101,14 +1104,14 @@ fn call_expression_forwards_rest_attributes_and_spread() {
             -- main.hop --
             render fn Button(
               kind: String,
-              ...rest,
+              ...rest: Omit[HtmlButtonParams, "class", "children"],
             ) -> Html {
               <button class={kind} ...rest>
                 {kind}
               </button>
             }
 
-            render fn Secondary(...rest) -> Html {
+            render fn Secondary(...rest: Omit[Params[Button], "kind"]) -> Html {
               Button(kind: "secondary", ...rest)
             }
 
@@ -1131,7 +1134,7 @@ fn accepts_extra_attrs_when_rest_reaches_html() {
             render fn Button(
               class: String,
               children: Html,
-              ...rest,
+              ...rest: Omit[HtmlButtonParams, "class", "children"],
             ) -> Html {
               <button class={class} ...rest>
                 {children}
@@ -1158,7 +1161,7 @@ fn accepts_forwarded_attr_not_set_on_element() {
             -- main.hop --
             render fn Button(
               children: Html,
-              ...rest,
+              ...rest: Omit[HtmlButtonParams, "class", "children"],
             ) -> Html {
               <button class="builtin" ...rest>
                 {children}
@@ -1201,7 +1204,7 @@ fn accepts_svg_attributes_on_forwarded_svg() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Svg(...rest) -> Html {
+            render fn Svg(...rest: Omit[HtmlSvgParams, "children"]) -> Html {
               <svg ...rest>
               </svg>
             }
@@ -1228,7 +1231,7 @@ fn accepts_required_arg_forwarded_through_rest() {
               </div>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Params[Card]) -> Html {
               <Card ...rest/>
             }
 
@@ -1254,7 +1257,7 @@ fn accepts_explicit_arg_supplied_alongside_rest_spread() {
               </div>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
               <Card title="explicit" ...rest/>
             }
 
@@ -1284,7 +1287,7 @@ fn accepts_record_param_forwarded_through_rest() {
               </div>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Params[Card]) -> Html {
               <Card ...rest/>
             }
 
@@ -1343,7 +1346,7 @@ fn accepts_required_args_forwarded_transitively() {
 
             render fn Bar(
               name: String,
-              ...rest,
+              ...rest: Params[Card],
             ) -> Html {
               <div>
                 {name}
@@ -1351,7 +1354,7 @@ fn accepts_required_args_forwarded_transitively() {
               </div>
             }
 
-            render fn Baz(...rest) -> Html {
+            render fn Baz(...rest: Params[Bar]) -> Html {
               <Bar ...rest/>
             }
 
@@ -1382,7 +1385,7 @@ fn accepts_int_param_forwarded_through_rest() {
               }
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Params[Card]) -> Html {
               <Card ...rest/>
             }
 
@@ -1404,7 +1407,7 @@ fn accepts_typed_field_and_open_html_tail_in_one_forward() {
             -- main.hop --
             render fn A(
               count: Int,
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "children"],
             ) -> Html {
               <div ...rest>
                 {match count > 0 {
@@ -1414,7 +1417,7 @@ fn accepts_typed_field_and_open_html_tail_in_one_forward() {
               </div>
             }
 
-            render fn B(...rest) -> Html {
+            render fn B(...rest: Params[A]) -> Html {
               <A ...rest/>
             }
 
@@ -1440,11 +1443,11 @@ fn accepts_children_forwarded_transitively_through_rest() {
               </div>
             }
 
-            render fn Bar(...rest) -> Html {
+            render fn Bar(...rest: Params[Foo]) -> Html {
               <Foo ...rest/>
             }
 
-            render fn Baz(...rest) -> Html {
+            render fn Baz(...rest: Params[Bar]) -> Html {
               <Bar ...rest/>
             }
 
@@ -1468,7 +1471,7 @@ fn accepts_param_reserved_out_of_rest_when_callee_param_is_optional() {
             -- main.hop --
             render fn Inner(
               class?: String = "x",
-              ...rest,
+              ...rest: Omit[HtmlSpanParams, "class", "children"],
             ) -> Html {
               <span class={class} ...rest>
               </span>
@@ -1476,7 +1479,7 @@ fn accepts_param_reserved_out_of_rest_when_callee_param_is_optional() {
 
             render fn Outer(
               class: String,
-              ...rest,
+              ...rest: Omit[Params[Inner], "class"],
             ) -> Html {
               <div class={class}>
                 <Inner ...rest/>
@@ -1502,7 +1505,7 @@ fn accepts_intercept_and_merge_wrapper() {
             render fn Foo(
               children: Html,
               class: String,
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "class", "children"],
             ) -> Html {
               <div class={class} ...rest>
                 {children}
@@ -1512,7 +1515,7 @@ fn accepts_intercept_and_merge_wrapper() {
             render fn Button(
               children: Html,
               class?: String = "",
-              ...rest,
+              ...rest: Omit[Params[Foo], "class", "children"],
             ) -> Html {
               <Foo class={class} ...rest>
                 {children}
@@ -1539,13 +1542,13 @@ fn accepts_optional_param_forwarded_and_overridden_through_rest() {
             -- main.hop --
             render fn Inner(
               class?: String = "x",
-              ...rest,
+              ...rest: Omit[HtmlSpanParams, "class", "children"],
             ) -> Html {
               <span class={class} ...rest>
               </span>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Params[Inner]) -> Html {
               <Inner ...rest/>
             }
 
@@ -1567,7 +1570,7 @@ fn accepts_optional_param_chain_with_caller_value() {
             -- main.hop --
             render fn A(
               class?: String = "",
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "class", "children"],
             ) -> Html {
               <div class={class} ...rest>
               </div>
@@ -1575,7 +1578,7 @@ fn accepts_optional_param_chain_with_caller_value() {
 
             render fn B(
               class?: String = "",
-              ...rest,
+              ...rest: Omit[Params[A], "class"],
             ) -> Html {
               <A class={class} ...rest/>
             }
@@ -1598,7 +1601,7 @@ fn accepts_optional_param_chain_uses_outer_fallback() {
             -- main.hop --
             render fn A(
               class?: String = "a",
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "class", "children"],
             ) -> Html {
               <div class={class} ...rest>
               </div>
@@ -1606,7 +1609,7 @@ fn accepts_optional_param_chain_uses_outer_fallback() {
 
             render fn B(
               class?: String = "b",
-              ...rest,
+              ...rest: Omit[Params[A], "class"],
             ) -> Html {
               <A class={class} ...rest/>
             }
@@ -1629,14 +1632,14 @@ fn accepts_forwarded_optional_param_through_rest() {
             -- main.hop --
             render fn A(
               label?: String = "x",
-              ...rest,
+              ...rest: Omit[HtmlSpanParams, "children"],
             ) -> Html {
               <span ...rest>
                 {label}
               </span>
             }
 
-            render fn B(...rest) -> Html {
+            render fn B(...rest: Params[A]) -> Html {
               <A ...rest/>
             }
 
@@ -1656,12 +1659,12 @@ fn accepts_forwarded_attr_distinct_from_pinned() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Inner(...rest) -> Html {
+            render fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
               <span ...rest>
               </span>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Omit[Params[Inner], "title"]) -> Html {
               <Inner title="a" ...rest/>
             }
 
@@ -1687,7 +1690,7 @@ fn forwarded_param_is_not_captured_by_let() {
               </div>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Params[Card]) -> Html {
               let title = "local";
               <section>
                 {title}
@@ -1717,7 +1720,7 @@ fn forwarded_param_is_not_captured_by_for_variable() {
               </div>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Params[Card]) -> Html {
               for title in ["a", "b"] {
                 <p>
                   {title}
@@ -1748,7 +1751,7 @@ fn forwarded_param_is_not_captured_by_match_binding() {
               </div>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Params[Card]) -> Html {
               match Some("m") {
                 Some(title) => {
                   <p>
@@ -1776,7 +1779,7 @@ fn rest_spread_on_element_is_not_captured_by_let() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               let rest = <b>x</b>;
               <div ...rest>
                 {rest}
@@ -1801,14 +1804,14 @@ fn rest_spread_into_function_is_not_captured_by_let() {
             -- main.hop --
             render fn Card(
               title: String,
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "children", "title"],
             ) -> Html {
               <div ...rest>
                 {title}
               </div>
             }
 
-            render fn Wrapper(...rest) -> Html {
+            render fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
               let rest = "local";
               <section>
                 {rest}
@@ -1834,7 +1837,7 @@ fn accepts_param_named_like_html_attr_alongside_tail_attr() {
             -- main.hop --
             render fn A(
               tabindex: Int,
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "children", "tabindex"],
             ) -> Html {
               <div ...rest>
                 {match tabindex > 0 {
@@ -1844,7 +1847,7 @@ fn accepts_param_named_like_html_attr_alongside_tail_attr() {
               </div>
             }
 
-            render fn B(...rest) -> Html {
+            render fn B(...rest: Params[A]) -> Html {
               <A ...rest/>
             }
 
@@ -1997,7 +2000,7 @@ fn rest_spread_attributes_are_evaluated_in_caller_scope() {
             -- main.hop --
             render fn Rows(
               items: Array[String],
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "children"],
             ) -> Html {
               for item in items {
                 <div ...rest>
@@ -6831,7 +6834,7 @@ fn recursive_function_carries_a_rest() {
             -- main.hop --
             render fn Nest(
               n: Int,
-              ...rest,
+              ...rest: Omit[HtmlDivParams, "children"],
             ) -> Html {
               <div ...rest>
                 {match 0 < n {
@@ -8023,11 +8026,15 @@ fn lambda_through_a_rest_specialization() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Item(label: String, mark: RenderFn[String, Html], ...rest) -> Html {
+            render fn Item(
+              label: String,
+              mark: RenderFn[String, Html],
+              ...rest: Omit[HtmlLiParams, "children"],
+            ) -> Html {
               <li ...rest>{mark(label)}</li>
             }
 
-            render fn Bullet(...rest) -> Html {
+            render fn Bullet(...rest: Params[Item]) -> Html {
               <Item ...rest/>
             }
 

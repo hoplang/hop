@@ -307,7 +307,7 @@ fn f() -> Html {
 call with a rest spread
 ================================================================================
 
-fn F(...rest) -> Html {
+fn F(...rest: Omit[Params[Button], "kind"]) -> Html {
   Button(kind: "k", ...rest)
 }
 
@@ -318,7 +318,12 @@ fn F(...rest) -> Html {
     (type_identifier)
     (parameters
       (rest_parameter
-        (identifier)))
+        (identifier)
+        (omit_row
+          (params_row
+            (type_identifier))
+          (string_literal
+            (string_content)))))
     (type_identifier)
     (block
       (call_expression

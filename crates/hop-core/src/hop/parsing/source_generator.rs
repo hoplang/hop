@@ -281,6 +281,8 @@ fn function_declaration(
         }
         out.push_str("...");
         out.push_str(u.choose(VAR_NAMES)?);
+        out.push_str(": ");
+        row(u, names, 2, out)?;
     }
     if (params > 0 || rest || receiver) && u.arbitrary()? {
         out.push(',');
@@ -292,6 +294,28 @@ fn function_declaration(
     block_body(u, DEPTH, out)?;
     ws(u, out)?;
     out.push('}');
+    Ok(())
+}
+
+fn row(u: &mut Unstructured<'_>, names: &[&str], depth: usize, out: &mut String) -> Result<()> {
+    match u.int_in_range(0..=if depth > 0 { 2 } else { 1 })? {
+        0 => {
+            out.push_str("Params[");
+            out.push_str(u.choose(names)?);
+            out.push(']');
+        }
+        1 => out.push_str(u.choose(&["HtmlDivParams", "HtmlInputParams", "HtmlButtonParams"])?),
+        _ => {
+            out.push_str("Omit[");
+            row(u, names, depth - 1, out)?;
+            for _ in 0..u.int_in_range(1..=2)? {
+                out.push_str(", \"");
+                out.push_str(u.choose(&["class", "children", "data-x", "on:click"])?);
+                out.push('"');
+            }
+            out.push(']');
+        }
+    }
     Ok(())
 }
 

@@ -118,6 +118,11 @@
 (render_modifier) @keyword.storage.modifier
 (test_modifier) @keyword.storage.modifier
 
+[
+  "Params"
+  "Omit"
+] @type.builtin
+
 "match" @keyword.control.conditional
 "for" @keyword.control.repeat
 "in" @keyword.control.repeat

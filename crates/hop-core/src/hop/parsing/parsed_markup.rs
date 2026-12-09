@@ -123,18 +123,6 @@ pub enum ParsedAttribute {
     Spread { name: VarName, range: DocumentRange },
 }
 
-impl ParsedAttribute {
-    /// The attribute name, or `None` for a spread.
-    pub fn name(&self) -> Option<&AttributeName> {
-        match self {
-            ParsedAttribute::KeyOnly { name, .. }
-            | ParsedAttribute::Expression { name, .. }
-            | ParsedAttribute::String { name, .. } => Some(name),
-            ParsedAttribute::Spread { .. } => None,
-        }
-    }
-}
-
 impl ParsedMarkup {
     pub fn range(&self) -> &DocumentRange {
         match self {

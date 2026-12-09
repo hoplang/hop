@@ -2,6 +2,9 @@ use std::fmt::{self, Display};
 
 use crate::display::join;
 use crate::document::DocumentRange;
+use crate::html::HtmlElementKind;
+use crate::symbols::attribute_name::AttributeName;
+use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
 
 #[derive(Debug, Clone)]
@@ -43,6 +46,57 @@ pub enum ParsedType {
         result: Box<ParsedType>,
         range: DocumentRange,
     },
+}
+
+#[derive(Debug, Clone)]
+pub enum ParsedRow {
+    Params {
+        function: FunctionName,
+        function_range: DocumentRange,
+        range: DocumentRange,
+    },
+    Element {
+        element: HtmlElementKind,
+        range: DocumentRange,
+    },
+    Omit {
+        row: Box<ParsedRow>,
+        names: Vec<(AttributeName, DocumentRange)>,
+        range: DocumentRange,
+    },
+}
+
+impl ParsedRow {
+    pub fn range(&self) -> &DocumentRange {
+        match self {
+            ParsedRow::Params { range, .. }
+            | ParsedRow::Element { range, .. }
+            | ParsedRow::Omit { range, .. } => range,
+        }
+    }
+
+    pub fn base(&self) -> &ParsedRow {
+        match self {
+            ParsedRow::Omit { row, .. } => row.base(),
+            ParsedRow::Params { .. } | ParsedRow::Element { .. } => self,
+        }
+    }
+}
+
+impl Display for ParsedRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ParsedRow::Params { function, .. } => write!(f, "Params[{}]", function.as_str()),
+            ParsedRow::Element { element, .. } => f.write_str(&element.params_name()),
+            ParsedRow::Omit { row, names, .. } => {
+                write!(f, "Omit[{row}")?;
+                for (name, _) in names {
+                    write!(f, ", \"{}\"", name.as_str())?;
+                }
+                f.write_str("]")
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

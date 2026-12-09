@@ -4,7 +4,7 @@ use crate::hop::parsing::{
     ParsedEnumDeclarationVariant, ParsedExpr, ParsedFieldDeclaration, ParsedFunctionDeclaration,
     ParsedImplDeclaration, ParsedImportDeclaration, ParsedLetBinding, ParsedMarkup, ParsedMatchArm,
     ParsedModifier, ParsedModule, ParsedNamedArgument, ParsedPageDeclaration, ParsedParameter,
-    ParsedPattern, ParsedRecordDeclaration, ParsedStatement, ParsedType, Precedence,
+    ParsedPattern, ParsedRecordDeclaration, ParsedRow, ParsedStatement, ParsedType, Precedence,
 };
 use crate::symbols::var_name::VarName;
 use pretty::{Arena, DocAllocator, DocBuilder};
@@ -425,10 +425,13 @@ fn format_function_declaration<'a>(
 ) -> DocBuilder<'a, Arena<'a>> {
     let leading_comments = drain_comments_before(arena, comments, function.name_range.start());
 
-    let rest_param_doc = function
-        .rest_param
-        .as_ref()
-        .map(|(name, _)| arena.text("...").append(arena.text(name.as_str())));
+    let rest_param_doc = function.rest_param.as_ref().map(|rest| {
+        arena
+            .text("...")
+            .append(arena.text(rest.name.as_str()))
+            .append(arena.text(": "))
+            .append(format_row(arena, &rest.row))
+    });
     let params_doc =
         if function.params.is_empty() && rest_param_doc.is_none() && function.receiver.is_none() {
             arena.text("()")
@@ -710,10 +713,7 @@ fn format_markup<'a>(
                     .front()
                     .is_none_or(|c| c.start() >= range.end());
 
-            // A void element is always written self-closing. An SVG element
-            // can be written either way, so its authored form is kept.
-            let self_closing =
-                element.is_void() || (element.is_svg() && closing_tag_name.is_none());
+            let self_closing = element.is_void() || closing_tag_name.is_none();
             if self_closing && empty {
                 opening_tag_doc.append(arena.text("/>"))
             } else if empty {
@@ -927,6 +927,37 @@ fn contains_exterior_record_literal(expr: &ParsedExpr) -> bool {
             ..
         } => contains_exterior_record_literal(body),
         _ => false,
+    }
+}
+
+fn format_row<'a>(arena: &'a Arena<'a>, row: &ParsedRow) -> DocBuilder<'a, Arena<'a>> {
+    match row {
+        ParsedRow::Params { function, .. } => arena
+            .text("Params[")
+            .append(arena.text(function.as_str().to_string()))
+            .append(arena.text("]")),
+        ParsedRow::Element { element, .. } => arena.text(element.params_name()),
+        ParsedRow::Omit { row, names, .. } => {
+            let mut items = format_row(arena, row);
+            for (name, _) in names {
+                items = items
+                    .append(arena.text(","))
+                    .append(arena.line())
+                    .append(arena.text(format!("\"{}\"", name.as_str())));
+            }
+            arena
+                .text("Omit[")
+                .append(
+                    arena
+                        .line_()
+                        .append(items)
+                        .append(arena.text(",").flat_alt(arena.nil()))
+                        .nest(2),
+                )
+                .append(arena.line_())
+                .append(arena.text("]"))
+                .group()
+        }
     }
 }
 
@@ -1915,33 +1946,37 @@ mod tests {
     fn spread_call_argument() {
         check(
             indoc! {r#"
-                render fn Button(kind: String, ...rest) -> Html {
+                render fn Button(kind: String, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
                   <button class={kind} ...rest>{kind}</button>
                 }
 
-                render fn Primary(...rest) -> Html {
+                render fn Primary(...rest: Omit[Params[Button], "kind"]) -> Html {
                   Button(kind: "primary", ...rest)
                 }
 
-                render fn Wide(...rest) -> Html {
+                render fn Wide(...rest: Omit[Params[Button], "kind", "aria-label"]) -> Html {
                   Button(...rest, kind: "a very long kind that does not fit", "aria-label": "Wide")
                 }
             "#},
             expect![[r#"
                 render fn Button(
                   kind: String,
-                  ...rest,
+                  ...rest: Omit[HtmlButtonParams, "class", "children"],
                 ) -> Html {
                   <button class={kind} ...rest>
                     {kind}
                   </button>
                 }
 
-                render fn Primary(...rest) -> Html {
+                render fn Primary(
+                  ...rest: Omit[Params[Button], "kind"],
+                ) -> Html {
                   Button(kind: "primary", ...rest)
                 }
 
-                render fn Wide(...rest) -> Html {
+                render fn Wide(
+                  ...rest: Omit[Params[Button], "kind", "aria-label"],
+                ) -> Html {
                   Button(
                     ...rest,
                     kind: "a very long kind that does not fit",
@@ -1956,29 +1991,29 @@ mod tests {
     fn quoted_call_argument_names() {
         check(
             indoc! {r#"
-                render fn Button(kind: String, ...rest) -> Html {
-                  <button class={kind} ...rest>{kind}</button>
+                render fn Label(kind: String, ...rest: Omit[HtmlLabelParams, "class", "children"]) -> Html {
+                  <label class={kind} ...rest>{kind}</label>
                 }
 
                 page Test() {
                   fn body() -> Html {
-                    Button("kind": "k", "aria-label": "Save", "for": "x")
+                    Label("kind": "k", "aria-label": "Save", "for": "x")
                   }
                 }
             "#},
             expect![[r#"
-                render fn Button(
+                render fn Label(
                   kind: String,
-                  ...rest,
+                  ...rest: Omit[HtmlLabelParams, "class", "children"],
                 ) -> Html {
-                  <button class={kind} ...rest>
+                  <label class={kind} ...rest>
                     {kind}
-                  </button>
+                  </label>
                 }
 
                 page Test {
                   fn body() -> Html {
-                    Button(kind: "k", "aria-label": "Save", "for": "x")
+                    Label(kind: "k", "aria-label": "Save", "for": "x")
                   }
                 }
             "#]],
@@ -5887,12 +5922,14 @@ mod tests {
     fn spread_attribute_on_html_element_formats_correctly() {
         check(
             indoc! {"
-                render fn Foo(...rest) -> Html {
+                render fn Foo(...rest: Omit[HtmlButtonParams, \"children\"]) -> Html {
                   <button ...rest></button>
                 }
             "},
             expect![[r#"
-                render fn Foo(...rest) -> Html {
+                render fn Foo(
+                  ...rest: Omit[HtmlButtonParams, "children"],
+                ) -> Html {
                   <button ...rest>
                   </button>
                 }
@@ -5904,12 +5941,23 @@ mod tests {
     fn spread_attribute_on_markup_call_formats_correctly() {
         check(
             indoc! {"
-                render fn Bar(...rest) -> Html {
+                render fn Foo(children: Html) -> Html {
+                  <div>{children}</div>
+                }
+                render fn Bar(...rest: Omit[Params[Foo], \"children\"]) -> Html {
                   <Foo ...rest></Foo>
                 }
             "},
             expect![[r#"
-                render fn Bar(...rest) -> Html {
+                render fn Foo(children: Html) -> Html {
+                  <div>
+                    {children}
+                  </div>
+                }
+
+                render fn Bar(
+                  ...rest: Omit[Params[Foo], "children"],
+                ) -> Html {
                   <Foo ...rest>
                   </Foo>
                 }
@@ -5921,14 +5969,14 @@ mod tests {
     fn formats_rest_param_and_spread() {
         check(
             indoc! {"
-                render fn Foo(class: String, ...rest) -> Html {
+                render fn Foo(class: String, ...rest: Omit[HtmlButtonParams, \"class\", \"children\"]) -> Html {
                   <button ...rest></button>
                 }
             "},
             expect![[r#"
                 render fn Foo(
                   class: String,
-                  ...rest,
+                  ...rest: Omit[HtmlButtonParams, "class", "children"],
                 ) -> Html {
                   <button ...rest>
                   </button>
@@ -5941,14 +5989,86 @@ mod tests {
     fn formats_only_rest_param() {
         check(
             indoc! {"
-                render fn Foo(...rest) -> Html {
+                render fn Foo(...rest: Omit[HtmlButtonParams, \"children\"]) -> Html {
                   <button ...rest></button>
                 }
             "},
             expect![[r#"
-                render fn Foo(...rest) -> Html {
+                render fn Foo(
+                  ...rest: Omit[HtmlButtonParams, "children"],
+                ) -> Html {
                   <button ...rest>
                   </button>
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn formats_rest_rows_and_breaks_a_long_omit() {
+        check(
+            indoc! {r#"
+                render fn A(...rest: Params[B]) -> Html {
+                  <B ...rest/>
+                }
+                render fn B(text: String) -> Html {
+                  <p>{text}</p>
+                }
+                render fn C(...rest: Omit[HtmlDivParams,"id"]) -> Html {
+                  <div ...rest/>
+                }
+                render fn D(kind: String, ...rest: Omit[Omit[HtmlButtonParams, "class"], "children", "aria-label", "on:click", "data-slot"]) -> Html {
+                  <button class={kind} ...rest></button>
+                }
+            "#},
+            expect![[r#"
+                render fn A(...rest: Params[B]) -> Html {
+                  <B ...rest/>
+                }
+
+                render fn B(text: String) -> Html {
+                  <p>
+                    {text}
+                  </p>
+                }
+
+                render fn C(...rest: Omit[HtmlDivParams, "id"]) -> Html {
+                  <div ...rest/>
+                }
+
+                render fn D(
+                  kind: String,
+                  ...rest: Omit[
+                    Omit[HtmlButtonParams, "class"],
+                    "children",
+                    "aria-label",
+                    "on:click",
+                    "data-slot",
+                  ],
+                ) -> Html {
+                  <button class={kind} ...rest>
+                  </button>
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn keeps_self_closing_and_empty_tag_pairs_as_written() {
+        check(
+            indoc! {"
+                render fn A() -> Html {
+                  <section><div/><div></div><br/></section>
+                }
+            "},
+            expect![[r#"
+                render fn A() -> Html {
+                  <section>
+                    <div/>
+                    <div>
+                    </div>
+                    <br/>
+                  </section>
                 }
             "#]],
         );

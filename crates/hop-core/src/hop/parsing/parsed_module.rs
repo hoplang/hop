@@ -1,7 +1,7 @@
 use crate::display::{Indent, join, write_lines, write_variant};
 use crate::document::DocumentRange;
 use crate::hop::parsing::{ParsedBlock, ParsedExpr};
-use crate::hop::parsing::{ParsedModifier, ParsedType};
+use crate::hop::parsing::{ParsedModifier, ParsedRow, ParsedType};
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::module_name::ModuleName;
@@ -42,11 +42,18 @@ pub struct ParsedFunctionDeclaration {
     pub type_params: Vec<(TypeName, DocumentRange)>,
     pub receiver: Option<DocumentRange>,
     pub params: Vec<ParsedParameter>,
-    pub rest_param: Option<(VarName, DocumentRange)>,
+    pub rest_param: Option<ParsedRestParam>,
     pub return_type: ParsedType,
     pub body: Option<ParsedBlock>,
     pub range: DocumentRange,
     pub pub_range: Option<DocumentRange>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedRestParam {
+    pub name: VarName,
+    pub range: DocumentRange,
+    pub row: ParsedRow,
 }
 
 /// A page declaration.
@@ -368,13 +375,13 @@ impl Display for ParsedFunctionDeclaration {
             }
         )?;
         write!(f, "{}", join(&self.params, ", "))?;
-        if let Some((name, _)) = &self.rest_param {
+        if let Some(rest) = &self.rest_param {
             let sep = if self.params.is_empty() && self.receiver.is_none() {
                 ""
             } else {
                 ", "
             };
-            write!(f, "{sep}...{}", name.as_str())?;
+            write!(f, "{sep}...{}: {}", rest.name.as_str(), rest.row)?;
         }
         write!(f, ") -> {}", self.return_type)?;
         let Some(body) = &self.body else {

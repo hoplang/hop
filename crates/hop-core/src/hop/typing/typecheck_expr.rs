@@ -1,3 +1,4 @@
+use super::rest_spread::EnclosingRest;
 use std::collections::{HashMap, HashSet};
 
 use super::resolve_type::{resolve_data_type, resolve_type};
@@ -30,7 +31,6 @@ use crate::hop::typing::{
 use crate::hover_annotation::HoverAnnotation;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
-use crate::symbols::var_name::VarName;
 
 pub fn not_equatable(typ: &Type, registry: &TypeRegistry) -> Option<TypeErrorKind> {
     let reason = match typ {
@@ -62,7 +62,7 @@ pub fn not_equatable(typ: &Type, registry: &TypeRegistry) -> Option<TypeErrorKin
 pub fn typecheck_expr(
     parsed_expr: &ParsedExpr,
     expected_type: Option<&Type>,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -94,7 +94,7 @@ pub fn typecheck_expr(
                 Some(Type::Data(DataType::Function(function))) => Some(function.result.as_ref()),
                 _ => None,
             },
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,
@@ -114,7 +114,7 @@ pub fn typecheck_expr(
             let outer = var_env.set_context(Context::Render);
             let typed = typecheck_markup(
                 markup,
-                forwarded_params,
+                enclosing_rest,
                 registry,
                 errors,
                 var_env,
@@ -202,7 +202,7 @@ pub fn typecheck_expr(
             let typed_base = typecheck_expr(
                 record,
                 None,
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -258,7 +258,7 @@ pub fn typecheck_expr(
             let typed_left = typecheck_expr(
                 left,
                 None,
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -277,7 +277,7 @@ pub fn typecheck_expr(
                     ParsedBinaryOp::Eq | ParsedBinaryOp::NotEq => left_hint.as_ref(),
                     _ => None,
                 },
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -523,7 +523,7 @@ pub fn typecheck_expr(
             let typed_operand = typecheck_expr(
                 operand,
                 None,
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -593,7 +593,7 @@ pub fn typecheck_expr(
                 let first_typed = typecheck_expr(
                     &elements[0],
                     expected_elem_type.as_ref(),
-                    forwarded_params,
+                    enclosing_rest,
                     var_env,
                     type_env,
                     registry,
@@ -611,7 +611,7 @@ pub fn typecheck_expr(
                     let Some(typed_element) = typecheck_expr(
                         element,
                         elem_context,
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -671,7 +671,7 @@ pub fn typecheck_expr(
                 let Some(typed_element) = typecheck_expr(
                     element,
                     expected_element_types.as_ref().map(|types| &types[index]),
-                    forwarded_params,
+                    enclosing_rest,
                     var_env,
                     type_env,
                     registry,
@@ -767,7 +767,7 @@ pub fn typecheck_expr(
                     let typed_subject = typecheck_expr(
                         subject,
                         Some(&record_type),
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -822,7 +822,7 @@ pub fn typecheck_expr(
                 let Some(typed_value) = typecheck_expr(
                     &field.value,
                     Some(field_type),
-                    forwarded_params,
+                    enclosing_rest,
                     var_env,
                     type_env,
                     registry,
@@ -992,7 +992,7 @@ pub fn typecheck_expr(
                             let Some(typed_field_expr) = typecheck_expr(
                                 &field.value,
                                 Some(&expected_type),
-                                forwarded_params,
+                                enclosing_rest,
                                 var_env,
                                 type_env,
                                 registry,
@@ -1074,7 +1074,7 @@ pub fn typecheck_expr(
                 let typed_inner = typecheck_expr(
                     inner_expr,
                     expected_inner_type.as_ref(),
-                    forwarded_params,
+                    enclosing_rest,
                     var_env,
                     type_env,
                     registry,
@@ -1118,7 +1118,7 @@ pub fn typecheck_expr(
         ParsedExpr::Block { block } => typecheck_block(
             block,
             expected_type,
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,
@@ -1131,7 +1131,7 @@ pub fn typecheck_expr(
             subject,
             arms,
             expected_type,
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,
@@ -1151,7 +1151,7 @@ pub fn typecheck_expr(
             let typed_array = typecheck_expr(
                 source,
                 None,
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -1205,7 +1205,7 @@ pub fn typecheck_expr(
                 let typed_key = typecheck_expr(
                     key,
                     None,
-                    forwarded_params,
+                    enclosing_rest,
                     var_env,
                     type_env,
                     registry,
@@ -1237,7 +1237,7 @@ pub fn typecheck_expr(
             let typed_body = typecheck_block(
                 body,
                 Some(&Type::HTML),
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -1296,7 +1296,7 @@ pub fn typecheck_expr(
                     },
                     typecheck_join(
                         args,
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -1313,7 +1313,7 @@ pub fn typecheck_expr(
                     typecheck_format(
                         args,
                         range,
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -1334,7 +1334,7 @@ pub fn typecheck_expr(
                         args,
                         subject_range,
                         range,
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -1349,7 +1349,7 @@ pub fn typecheck_expr(
                         args,
                         subject_range,
                         range,
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -1364,7 +1364,7 @@ pub fn typecheck_expr(
                         args,
                         subject_range,
                         range,
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -1395,7 +1395,7 @@ pub fn typecheck_expr(
             let typed_receiver = typecheck_expr(
                 receiver,
                 None,
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -1439,7 +1439,7 @@ pub fn typecheck_expr(
                     self_argument: Some(Box::new(typed_receiver)),
                 },
                 CallArguments::Positional(args),
-                forwarded_params,
+                enclosing_rest,
                 var_env,
                 type_env,
                 registry,
@@ -1509,12 +1509,14 @@ pub fn typecheck_expr(
                         })
                         .collect(),
                     spread: named.iter().find_map(|arg| match arg {
-                        ParsedNamedArgument::Spread { name, .. } => Some(name.clone()),
+                        ParsedNamedArgument::Spread { name, range } => {
+                            Some((name.clone(), range.clone()))
+                        }
                         ParsedNamedArgument::Value { .. } => None,
                     }),
                 },
             },
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,
@@ -1533,7 +1535,7 @@ pub fn typecheck_expr(
 pub fn typecheck_block(
     block: &ParsedBlock,
     expected_type: Option<&Type>,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -1561,7 +1563,7 @@ pub fn typecheck_block(
                 let typed = typecheck_expr(
                     expr,
                     None,
-                    forwarded_params,
+                    enclosing_rest,
                     var_env,
                     type_env,
                     registry,
@@ -1589,7 +1591,7 @@ pub fn typecheck_block(
         let typed_value = typecheck_expr(
             &binding.value_expr,
             declared_type.as_ref(),
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,
@@ -1703,7 +1705,7 @@ pub fn typecheck_block(
         typecheck_expr(
             &block.tail,
             expected_type,
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,
@@ -1784,6 +1786,7 @@ mod tests {
     use crate::hop::parsing::parse_expr;
     use crate::hop::typing::test_module_builder::TestModuleBuilder;
     use crate::hop::typing::type_registry_builder::{Ty, TypeRegistryBuilder, test_module};
+    use crate::symbols::var_name::VarName;
     use expect_test::{Expect, expect};
     use indoc::indoc;
 
@@ -1821,7 +1824,7 @@ mod tests {
         match typecheck_expr(
             &expr,
             None,
-            &[],
+            None,
             &mut env,
             &type_env,
             module.registry(),

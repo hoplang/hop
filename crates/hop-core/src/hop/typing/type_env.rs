@@ -30,6 +30,27 @@ pub struct Row {
     pub tail: Tail,
 }
 
+impl Row {
+    pub fn of_element(element: &HtmlElementKind) -> Row {
+        let children = ParamEntry {
+            name: VarName::new(CheapString::new("children".to_string()))
+                .expect("children is a variable name"),
+            typ: Type::HTML,
+            fallback: Some(TypedExpr::HtmlConcat { parts: Vec::new() }),
+        };
+        Row {
+            fields: match element.is_void() {
+                true => Vec::new(),
+                false => vec![children],
+            },
+            tail: Tail::Element {
+                element: element.clone(),
+                lacks: Vec::new(),
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ParamEntry {
     pub name: VarName,

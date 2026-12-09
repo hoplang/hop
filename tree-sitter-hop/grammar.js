@@ -149,7 +149,28 @@ module.exports = grammar({
         optional(seq("=", field("fallback", $._expression))),
       ),
 
-    rest_parameter: ($) => seq("...", field("name", $.identifier)),
+    rest_parameter: ($) =>
+      seq("...", field("name", $.identifier), ":", field("row", $._row)),
+
+    _row: ($) => choice($.params_row, $.omit_row, $.type_identifier),
+
+    params_row: ($) =>
+      seq(
+        "Params",
+        "[",
+        field("function", choice($.identifier, $.type_identifier)),
+        "]",
+      ),
+
+    omit_row: ($) =>
+      seq(
+        "Omit",
+        "[",
+        field("row", $._row),
+        repeat1(seq(",", field("name", $.string_literal))),
+        optional(","),
+        "]",
+      ),
 
     _type: ($) =>
       choice(

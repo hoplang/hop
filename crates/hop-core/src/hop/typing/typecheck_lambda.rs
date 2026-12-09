@@ -1,3 +1,4 @@
+use super::rest_spread::EnclosingRest;
 use std::collections::HashSet;
 
 use super::resolve_type::resolve_type;
@@ -29,7 +30,7 @@ pub fn typecheck_lambda(
     range: &DocumentRange,
     expected_params: Option<&[Type]>,
     expected_result: Option<&Type>,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -136,7 +137,7 @@ pub fn typecheck_lambda(
     let typed_body = typecheck_expr(
         body,
         expected_result,
-        forwarded_params,
+        enclosing_rest,
         var_env,
         type_env,
         registry,
@@ -212,7 +213,7 @@ pub fn typecheck_apply(
     function: FunctionType,
     arguments: CallArguments<'_>,
     report_range: &DocumentRange,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -259,7 +260,7 @@ pub fn typecheck_apply(
         let Some(arg) = typecheck_expr(
             value,
             Some(parameter),
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,

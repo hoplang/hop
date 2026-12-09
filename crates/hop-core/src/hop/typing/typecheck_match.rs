@@ -1,3 +1,4 @@
+use super::rest_spread::EnclosingRest;
 use super::r#type::Type;
 use super::type_registry::TypeRegistry;
 use super::typecheck_expr::typecheck_expr;
@@ -11,13 +12,12 @@ use crate::hop::typing::compile_match::{MatchErrorSite, compile_match};
 use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hover_annotation::HoverAnnotation;
-use crate::symbols::var_name::VarName;
 
 pub fn typecheck_match(
     subject: &ParsedExpr,
     arms: &[ParsedMatchArm],
     expected_type: Option<&Type>,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -29,7 +29,7 @@ pub fn typecheck_match(
     let typed_subject = typecheck_expr(
         subject,
         None,
-        forwarded_params,
+        enclosing_rest,
         var_env,
         type_env,
         registry,
@@ -103,7 +103,7 @@ pub fn typecheck_match(
         let typed_body = typecheck_expr(
             &arm.body,
             expected_type.or(result_type.as_ref()),
-            forwarded_params,
+            enclosing_rest,
             var_env,
             type_env,
             registry,

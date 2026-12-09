@@ -1,97 +1,43 @@
-//! Where each function's rest parameter lands.
+//! The rows of rest parameters and the spreads that forward them.
 //!
 //! A function may declare a rest parameter and must forward it with exactly
-//! one `...name` spread. Following that spread to wherever it lands decides
-//! the parameters the rest adds to the function: those of a function it is
-//! spread into, and an optional parameter for each attribute of the element
-//! it reaches. This runs before any body is checked, because a call site
-//! needs the parameters its callee ends up with.
+//! one `...name` spread. The row the rest is annotated with decides the
+//! parameters the rest adds to the function. This runs before any body is
+//! checked, because a call site needs the parameters its callee ends up with.
 
 use std::collections::{BTreeSet, HashMap};
 
-use super::type_env::{FunctionSignature, ParamEntry, Row, Tail};
+use super::type_env::{FunctionSignature, Name, NameKind, Row, Tail};
+use crate::definition_link::DefinitionLink;
 use crate::dependency_graph::DependencyGraph;
 use crate::document::{CheapString, DocumentRange};
 use crate::hop::parsing::{
-    ParsedArguments, ParsedAttribute, ParsedExpr, ParsedMarkup, ParsedNamedArgument,
+    ParsedArguments, ParsedAttribute, ParsedExpr, ParsedFunctionDeclaration, ParsedMarkup,
+    ParsedNamedArgument, ParsedParameter, ParsedRow,
 };
-use crate::hop::typing::type_error::{TypeError, TypeErrorKind};
-use crate::html::HtmlElementKind;
+use crate::hop::typing::type_error::{Target, TypeError, TypeErrorKind};
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::var_name::VarName;
 
-/// Where a function's rest lands, and enough of the site it lands on to
-/// decide the parameters the rest adds.
-#[derive(Debug, Clone)]
-pub enum RestSpreadTarget {
-    Element {
-        element: HtmlElementKind,
-        supplied_attrs: Vec<AttributeName>,
-        spread_range: DocumentRange,
-    },
-    Function {
-        callee: FunctionName,
-        supplied_attrs: Vec<AttributeName>,
-        spread_range: DocumentRange,
-    },
+pub struct EnclosingRest<'a> {
+    pub name: &'a VarName,
+    pub annotation: &'a ParsedRow,
+    pub params: &'a [ParsedParameter],
+    pub base: Target,
+    pub row: Row,
 }
 
-impl RestSpreadTarget {
-    fn spread_range(&self) -> &DocumentRange {
-        match self {
-            RestSpreadTarget::Element { spread_range, .. } => spread_range,
-            RestSpreadTarget::Function { spread_range, .. } => spread_range,
-        }
-    }
-}
-
-/// A `...name` spread attribute found in a body, with the target it lands on.
-pub struct SpreadOccurrence {
-    spread_name: VarName,
-    target: RestSpreadTarget,
-}
-
-/// The named attributes written at a spread's site, which the rest cannot
-/// supply a second time.
-fn named_attrs(attributes: &[ParsedAttribute]) -> Vec<AttributeName> {
-    attributes
-        .iter()
-        .filter_map(|a| a.name().cloned())
-        .collect()
-}
-
-/// Collect every `...name` spread in an expression, in source order.
-pub fn collect_spreads(expr: &ParsedExpr, out: &mut Vec<SpreadOccurrence>) {
+pub fn collect_spreads(expr: &ParsedExpr, out: &mut Vec<(VarName, DocumentRange)>) {
     match expr {
         ParsedExpr::Markup { markup } => collect_spreads_in_markup(markup, out),
         ParsedExpr::Call {
-            name,
             args: ParsedArguments::Named(arguments),
             ..
         } => {
             for argument in arguments {
-                if let ParsedNamedArgument::Spread {
-                    name: spread,
-                    range,
-                } = argument
-                {
-                    out.push(SpreadOccurrence {
-                        spread_name: spread.clone(),
-                        target: RestSpreadTarget::Function {
-                            callee: name.clone(),
-                            // A `children` argument is named like any other,
-                            // so it is among the supplied attributes.
-                            supplied_attrs: arguments
-                                .iter()
-                                .filter_map(|argument| match argument {
-                                    ParsedNamedArgument::Value { name, .. } => Some(name.clone()),
-                                    ParsedNamedArgument::Spread { .. } => None,
-                                })
-                                .collect(),
-                            spread_range: range.clone(),
-                        },
-                    });
+                if let ParsedNamedArgument::Spread { name, range } = argument {
+                    out.push((name.clone(), range.clone()));
                 }
             }
         }
@@ -100,55 +46,14 @@ pub fn collect_spreads(expr: &ParsedExpr, out: &mut Vec<SpreadOccurrence>) {
     expr.for_each_child(&mut |child| collect_spreads(child, out));
 }
 
-fn collect_spreads_in_markup(markup: &ParsedMarkup, out: &mut Vec<SpreadOccurrence>) {
-    match markup {
-        ParsedMarkup::Element {
-            kind: element,
-            attributes,
-            ..
-        } => {
-            for attr in attributes {
-                if let ParsedAttribute::Spread { name, range } = attr {
-                    out.push(SpreadOccurrence {
-                        spread_name: name.clone(),
-                        target: RestSpreadTarget::Element {
-                            element: element.clone(),
-                            supplied_attrs: named_attrs(attributes),
-                            spread_range: range.clone(),
-                        },
-                    });
-                }
+fn collect_spreads_in_markup(markup: &ParsedMarkup, out: &mut Vec<(VarName, DocumentRange)>) {
+    if let ParsedMarkup::Element { attributes, .. } | ParsedMarkup::Call { attributes, .. } = markup
+    {
+        for attr in attributes {
+            if let ParsedAttribute::Spread { name, range } = attr {
+                out.push((name.clone(), range.clone()));
             }
         }
-        ParsedMarkup::Call {
-            function_name,
-            attributes,
-            children,
-            ..
-        } => {
-            for attr in attributes {
-                if let ParsedAttribute::Spread { name, range } = attr {
-                    let mut supplied_attrs = named_attrs(attributes);
-                    // A tag pair passes its content as the argument
-                    // `children`, written like any other.
-                    if children.is_some() {
-                        supplied_attrs.push(
-                            AttributeName::new(CheapString::new("children".to_string()))
-                                .expect("children is an attribute name"),
-                        );
-                    }
-                    out.push(SpreadOccurrence {
-                        spread_name: name.clone(),
-                        target: RestSpreadTarget::Function {
-                            callee: function_name.clone(),
-                            supplied_attrs,
-                            spread_range: range.clone(),
-                        },
-                    });
-                }
-            }
-        }
-        _ => {}
     }
 
     for expr in markup.expressions() {
@@ -160,36 +65,28 @@ fn collect_spreads_in_markup(markup: &ParsedMarkup, out: &mut Vec<SpreadOccurren
     }
 }
 
-/// Pair a functions's rest parameter with the single spread that forwards it.
-///
-/// Every spread must name the declared rest, and a declared rest must be spread
-/// exactly once. The rest comes with the function that declares it, for the
-/// diagnostic when it is never spread. Pages cannot declare one, so
-/// they pass `None` and every spread they contain is rejected.
 pub fn pair_rest_spread(
-    rest_param: Option<(&FunctionName, &(VarName, DocumentRange))>,
-    spreads: Vec<SpreadOccurrence>,
+    rest_param: Option<(&FunctionName, (&VarName, &DocumentRange))>,
+    spreads: Vec<(VarName, DocumentRange)>,
     errors: &mut Vec<TypeError>,
-) -> Option<RestSpreadTarget> {
+) {
     let rest_name = rest_param.map(|(_, (name, _))| name);
-    let mut valid: Vec<SpreadOccurrence> = Vec::new();
-    for occ in spreads {
+    let mut valid: Vec<(VarName, DocumentRange)> = Vec::new();
+    for (spread_name, spread_range) in spreads {
         match rest_name {
-            Some(rn) if occ.spread_name == *rn => valid.push(occ),
+            Some(rn) if spread_name == *rn => valid.push((spread_name, spread_range)),
             _ => errors.push(TypeError::new(
-                TypeErrorKind::SpreadNotDeclaredRest {
-                    name: occ.spread_name.clone(),
-                },
-                occ.target.spread_range().clone(),
+                TypeErrorKind::SpreadNotDeclaredRest { name: spread_name },
+                spread_range,
             )),
         }
     }
-    for occ in valid.iter().skip(1) {
+    for (spread_name, spread_range) in valid.iter().skip(1) {
         errors.push(TypeError::new(
             TypeErrorKind::RestSpreadMoreThanOnce {
-                name: occ.spread_name.clone(),
+                name: spread_name.clone(),
             },
-            occ.target.spread_range().clone(),
+            spread_range.clone(),
         ));
     }
     if let Some((owner, (name, range))) = rest_param {
@@ -203,157 +100,268 @@ pub fn pair_rest_spread(
             ));
         }
     }
-    valid.into_iter().next().map(|occ| occ.target)
 }
 
-/// Follow every function's rest to wherever it lands, and settle the
-/// parameters each function has.
-///
-/// A function spreads its rest exactly once, the typechecker rejects a second
-/// spread, so the spread relation is one-to-one, and following it either
-/// reaches an HTML element, leaves the module for an import, or comes back to a
-/// function already on the path. Only that last case has no tail to assign.
-///
-/// This is deliberately not the call graph. Two functions can call each other
-/// while their rests run down a perfectly straight line to an element, and that
-/// line is what decides the tail.
-///
-/// Returns the settled signature per function, whose row holds the declared
-/// parameters followed by those the rest adds.
-pub fn resolve_rest_targets(
-    rest_targets: &HashMap<CheapString, Option<RestSpreadTarget>>,
-    declared: &HashMap<CheapString, FunctionSignature>,
+fn row_accepts(row: &Row, name: &AttributeName) -> bool {
+    row.fields
+        .iter()
+        .any(|field| field.name.as_str().eq_ignore_ascii_case(name.as_str()))
+        || matches!(&row.tail, Tail::Element { element, lacks }
+            if element.accepts_attribute(name.as_str()) && !lacks.contains(name))
+}
+
+fn omit_suggestion(row: &ParsedRow, extra: &[AttributeName]) -> String {
+    let (base, names): (String, Vec<&str>) = match row {
+        ParsedRow::Omit { row, names, .. } => (
+            row.to_string(),
+            names.iter().map(|(name, _)| name.as_str()).collect(),
+        ),
+        _ => (row.to_string(), Vec::new()),
+    };
+    let names = names
+        .into_iter()
+        .chain(extra.iter().map(|name| name.as_str()))
+        .map(|name| format!(", \"{name}\""))
+        .collect::<String>();
+    match names.is_empty() {
+        true => base,
+        false => format!("Omit[{base}{names}]"),
+    }
+}
+
+fn resolve_row(
+    row: &ParsedRow,
+    names: &HashMap<CheapString, Name>,
+    settled: &HashMap<CheapString, FunctionSignature>,
     errors: &mut Vec<TypeError>,
-) -> HashMap<CheapString, FunctionSignature> {
-    let mut spread_graph: DependencyGraph<CheapString> = DependencyGraph::new();
-    for (name, rest_target) in rest_targets {
-        let mut target = BTreeSet::new();
-        if let Some(RestSpreadTarget::Function { callee, .. }) = rest_target {
-            // A spread into an import is already settled: modules are checked
-            // in import order, and imports cannot form a cycle.
-            if rest_targets.contains_key(callee.as_str()) {
-                target.insert(callee.to_cheap_string());
+    definition_links: &mut Vec<DefinitionLink>,
+) -> Option<(Target, Row)> {
+    match row {
+        ParsedRow::Params {
+            function,
+            function_range,
+            ..
+        } => match names.get(function.as_str()) {
+            Some(Name {
+                kind: NameKind::Function,
+                definition_range,
+                ..
+            }) => {
+                definition_links.push(DefinitionLink {
+                    use_range: function_range.clone(),
+                    definition_range: definition_range.clone(),
+                });
+                let signature = settled.get(function.as_str())?;
+                if !signature.type_params.is_empty() {
+                    errors.push(TypeError::new(
+                        TypeErrorKind::ParamsOfGenericFunction {
+                            name: function.clone(),
+                        },
+                        function_range.clone(),
+                    ));
+                    return None;
+                }
+                Some((Target::Function(function.clone()), signature.row.clone()))
             }
+            Some(_) => {
+                errors.push(TypeError::new(
+                    TypeErrorKind::ParamsOfNonFunction {
+                        name: function.clone(),
+                    },
+                    function_range.clone(),
+                ));
+                None
+            }
+            None => {
+                errors.push(TypeError::new(
+                    TypeErrorKind::UndefinedFunction {
+                        name: function.clone(),
+                    },
+                    function_range.clone(),
+                ));
+                None
+            }
+        },
+        ParsedRow::Element { element, .. } => {
+            Some((Target::Element(element.clone()), Row::of_element(element)))
         }
-        spread_graph.set_dependencies(name.clone(), target);
+        ParsedRow::Omit {
+            row: inner,
+            names: omitted,
+            ..
+        } => {
+            let (base, mut resolved_row) =
+                resolve_row(inner, names, settled, errors, definition_links)?;
+            for (name, range) in omitted {
+                if let Some(index) = resolved_row
+                    .fields
+                    .iter()
+                    .position(|field| field.name.as_str().eq_ignore_ascii_case(name.as_str()))
+                {
+                    resolved_row.fields.remove(index);
+                } else if let Tail::Element { element, lacks } = &mut resolved_row.tail
+                    && element.accepts_attribute(name.as_str())
+                    && !lacks.contains(name)
+                {
+                    lacks.push(name.clone());
+                } else {
+                    errors.push(TypeError::new(
+                        TypeErrorKind::OmitNameNotInRow {
+                            name: name.clone(),
+                            row: inner.to_string(),
+                        },
+                        range.clone(),
+                    ));
+                }
+            }
+            Some((base, resolved_row))
+        }
+    }
+}
+
+pub fn resolve_rest_rows(
+    functions: &[&ParsedFunctionDeclaration],
+    declared: &HashMap<CheapString, FunctionSignature>,
+    names: &HashMap<CheapString, Name>,
+    errors: &mut Vec<TypeError>,
+    definition_links: &mut Vec<DefinitionLink>,
+) -> (
+    HashMap<CheapString, FunctionSignature>,
+    HashMap<CheapString, Target>,
+) {
+    let mut row_graph: DependencyGraph<CheapString> = DependencyGraph::new();
+    for function in functions {
+        let mut references = BTreeSet::new();
+        if let Some(rest) = &function.rest_param
+            && let ParsedRow::Params { function: base, .. } = rest.row.base()
+            && functions
+                .iter()
+                .any(|other| other.name.as_str() == base.as_str() && other.rest_param.is_some())
+        {
+            references.insert(base.to_cheap_string());
+        }
+        row_graph.set_dependencies(function.name.to_cheap_string(), references);
     }
 
     let mut settled = declared.clone();
-    for scc in spread_graph.sorted_sccs() {
-        // With one spread per function an SCC is a cycle outright, whether it
-        // runs through several functions or a function straight back to
-        // itself. Every member spreads into another member, so every member is
-        // where the rest fails to land.
-        let is_cycle = scc.len() > 1 || scc.iter().any(|name| spread_graph.depends_on(name, name));
-
+    let mut rest_bases = HashMap::new();
+    for scc in row_graph.sorted_sccs() {
+        let is_cycle = scc.len() > 1 || scc.iter().any(|name| row_graph.depends_on(name, name));
         for name in &scc {
-            let Some(rest_target) = rest_targets.get(name) else {
+            let Some(function) = functions
+                .iter()
+                .find(|function| function.name.as_str() == name.as_str())
+            else {
                 continue;
             };
-            let Some(provisional) = declared.get(name) else {
+            let (Some(rest), Some(signature)) = (&function.rest_param, declared.get(name)) else {
                 continue;
             };
-            let params = &provisional.row.fields[..provisional.declared];
-
-            let rest = if is_cycle {
-                if let Some(target) = rest_target {
-                    errors.push(TypeError::new(
-                        TypeErrorKind::RestSpreadCycle {
-                            name: FunctionName::new(name.clone())
-                                .expect("function names are validated by the parser"),
-                        },
-                        target.spread_range().clone(),
-                    ));
-                }
-                Row {
-                    fields: Vec::new(),
-                    tail: Tail::Closed,
-                }
-            } else {
-                rest_row(rest_target.as_ref(), params, &settled)
+            if is_cycle {
+                errors.push(TypeError::new(
+                    TypeErrorKind::RestRowCycle {
+                        name: function.name.clone(),
+                    },
+                    rest.row.range().clone(),
+                ));
+                continue;
+            }
+            let Some((base, rest_row)) =
+                resolve_row(&rest.row, names, &settled, errors, definition_links)
+            else {
+                continue;
             };
-
-            let mut fields = params.to_vec();
-            fields.extend(rest.fields);
+            let mut fields = signature.row.fields[..signature.declared].to_vec();
+            let colliding: Vec<_> = function
+                .params
+                .iter()
+                .filter(|param| {
+                    row_accepts(&rest_row, &AttributeName::from(param.var_name.clone()))
+                })
+                .collect();
+            let names: Vec<AttributeName> = colliding
+                .iter()
+                .map(|param| AttributeName::from(param.var_name.clone()))
+                .collect();
+            for param in colliding {
+                errors.push(TypeError::new(
+                    TypeErrorKind::DeclaredParamInRest {
+                        name: param.var_name.clone(),
+                        suggestion: omit_suggestion(&rest.row, &names),
+                    },
+                    param.var_name_range.clone(),
+                ));
+            }
+            fields.extend(rest_row.fields);
             settled.insert(
                 name.clone(),
                 FunctionSignature {
-                    modifier: provisional.modifier,
-                    type_params: provisional.type_params.clone(),
-                    declared: provisional.declared,
                     row: Row {
                         fields,
-                        tail: rest.tail,
+                        tail: rest_row.tail,
                     },
-                    return_type: provisional.return_type.clone(),
-                    rest_param: provisional.rest_param.clone(),
+                    ..signature.clone()
                 },
             );
+            rest_bases.insert(name.clone(), base);
         }
     }
-    settled
+    (settled, rest_bases)
 }
 
-/// The parameters this function's rest adds, one for each name that the
-/// site it is spread into accepts, except the names written at the spread
-/// and the parameters the function declares itself.
-///
-/// Only reads the declaration and the target's settled signature, so it runs
-/// before any body is checked.
-fn rest_row(
-    rest_target: Option<&RestSpreadTarget>,
-    declared: &[ParamEntry],
-    settled: &HashMap<CheapString, FunctionSignature>,
-) -> Row {
-    let (mut row, supplied_attrs) = match rest_target {
-        Some(RestSpreadTarget::Element {
-            element,
-            supplied_attrs,
-            ..
-        }) => (
-            Row {
-                fields: Vec::new(),
-                tail: Tail::Element {
-                    element: element.clone(),
-                    lacks: Vec::new(),
+pub fn check_spread(
+    rest: &EnclosingRest<'_>,
+    target: &Target,
+    target_row: &Row,
+    written: &[AttributeName],
+    spread_range: &DocumentRange,
+    errors: &mut Vec<TypeError>,
+) {
+    if *target != rest.base {
+        let omitted: Vec<AttributeName> = written
+            .iter()
+            .cloned()
+            .chain(
+                rest.params
+                    .iter()
+                    .map(|param| AttributeName::from(param.var_name.clone())),
+            )
+            .filter(|name| row_accepts(target_row, name))
+            .collect();
+        let target_base = match target {
+            Target::Element(element) => element.params_name(),
+            Target::Function(callee) => format!("Params[{}]", callee.as_str()),
+        };
+        let names = omitted
+            .iter()
+            .map(|name| format!(", \"{}\"", name.as_str()))
+            .collect::<String>();
+        errors.push(TypeError::new(
+            TypeErrorKind::RestSpreadIntoOtherBase {
+                rest: rest.base.clone(),
+                target: target.clone(),
+                suggestion: match names.is_empty() {
+                    true => format!("...{}: {target_base}", rest.name.as_str()),
+                    false => format!("...{}: Omit[{target_base}{names}]", rest.name.as_str()),
                 },
             },
-            supplied_attrs,
-        ),
-        Some(RestSpreadTarget::Function {
-            callee,
-            supplied_attrs,
-            ..
-        }) => match settled.get(callee.as_str()) {
-            Some(callee_sig) => (callee_sig.row.clone(), supplied_attrs),
-            None => {
-                return Row {
-                    fields: Vec::new(),
-                    tail: Tail::Closed,
-                };
-            }
-        },
-        None => {
-            return Row {
-                fields: Vec::new(),
-                tail: Tail::Closed,
-            };
-        }
-    };
-    // The rest adds neither a name written at the spread nor a parameter the
-    // function declares itself. Such a name leaves the fields, and the tail
-    // lacks it, whether the rest is spread into an element or a function.
-    let declared_names = declared
-        .iter()
-        .map(|param| AttributeName::from(param.name.clone()));
-    for name in supplied_attrs.iter().cloned().chain(declared_names) {
-        row.fields
-            .retain(|field| !field.name.as_str().eq_ignore_ascii_case(name.as_str()));
-        if let Tail::Element { lacks, .. } = &mut row.tail
-            && !lacks.contains(&name)
-        {
-            lacks.push(name);
-        }
+            spread_range.clone(),
+        ));
+        return;
     }
-    row
+
+    let twice: Vec<AttributeName> = written
+        .iter()
+        .filter(|name| row_accepts(&rest.row, name))
+        .cloned()
+        .collect();
+    for name in &twice {
+        errors.push(TypeError::new(
+            TypeErrorKind::WrittenAndInRest {
+                name: name.clone(),
+                suggestion: omit_suggestion(rest.annotation, &twice),
+            },
+            spread_range.clone(),
+        ));
+    }
 }

@@ -1,3 +1,4 @@
+use super::rest_spread::{EnclosingRest, check_spread};
 use super::r#type::FunctionType;
 use super::type_env::{FunctionSignature, ParamEntry, Row, Tail, TypeEnv};
 use super::type_registry::TypeRegistry;
@@ -35,12 +36,9 @@ pub enum Callee<'a> {
         report_range: &'a DocumentRange,
         self_argument: Option<Box<TypedExpr>>,
     },
-    /// An element, whose row has no fields and an optional parameter for each
-    /// attribute as its tail, which are the parameters a rest adds when it is
-    /// spread into the element. Its content is not an argument.
     Element {
         element: &'a HtmlElementKind,
-        content: TypedExpr,
+        tag_range: &'a DocumentRange,
     },
 }
 
@@ -72,7 +70,7 @@ pub enum CallArguments<'a> {
     Named {
         arguments: Vec<NamedArgument<'a>>,
         /// The caller's own rest, spread into the call.
-        spread: Option<VarName>,
+        spread: Option<(VarName, DocumentRange)>,
     },
 }
 
@@ -101,7 +99,7 @@ enum Receiver<'a> {
 pub fn typecheck_call(
     mut callee: Callee<'_>,
     arguments: CallArguments<'_>,
-    forwarded_params: &[VarName],
+    enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
     type_env: &TypeEnv,
     registry: &TypeRegistry,
@@ -228,7 +226,7 @@ pub fn typecheck_call(
                             function,
                             arguments,
                             report_range,
-                            forwarded_params,
+                            enclosing_rest,
                             var_env,
                             type_env,
                             registry,
@@ -287,13 +285,7 @@ pub fn typecheck_call(
         }
         Callee::Element { element, .. } => {
             function = None;
-            element_row = Row {
-                fields: Vec::new(),
-                tail: Tail::Element {
-                    element: HtmlElementKind::clone(element),
-                    lacks: Vec::new(),
-                },
-            };
+            element_row = Row::of_element(element);
             (
                 &element_row,
                 0,
@@ -400,7 +392,13 @@ pub fn typecheck_call(
                 };
                 supplied.push((receiver, argument));
             }
-            (supplied, spread)
+            if let (Some((spread_name, spread_range)), Some(enclosing_rest)) =
+                (&spread, enclosing_rest)
+                && spread_name == enclosing_rest.name
+            {
+                check_spread(enclosing_rest, &target, row, &written, spread_range, errors);
+            }
+            (supplied, spread.map(|(name, _)| name))
         }
     };
 
@@ -421,14 +419,18 @@ pub fn typecheck_call(
         {
             continue;
         }
-        if rest_spread.is_some() && forwarded_params.contains(&param.name) {
+        if rest_spread.is_some()
+            && enclosing_rest
+                .is_some_and(|rest| rest.row.fields.iter().any(|field| field.name == param.name))
+        {
             // The rest adds the parameter to the enclosing function, outside
             // every loop and lambda of its body.
             if param.typ == Type::HTML
                 && let Some(body) = var_env.outermost_body()
             {
-                let Callee::Function { report_range, .. } = &callee else {
-                    unreachable!("an element has no parameters to forward");
+                let report_range = match &callee {
+                    Callee::Function { report_range, .. } => report_range,
+                    Callee::Element { tag_range, .. } => tag_range,
                 };
                 errors.push(TypeError::new(
                     TypeErrorKind::HtmlUsedOutside {
@@ -538,7 +540,7 @@ pub fn typecheck_call(
                             .collect::<Option<Vec<_>>>()
                             .as_deref(),
                         function.result.substitute(&bindings).as_ref(),
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -550,7 +552,7 @@ pub fn typecheck_call(
                     _ => typecheck_expr(
                         expr,
                         declared.substitute(&bindings).as_ref(),
-                        forwarded_params,
+                        enclosing_rest,
                         var_env,
                         type_env,
                         registry,
@@ -658,10 +660,18 @@ pub fn typecheck_call(
                 typ,
             })
         }
-        Callee::Element { element, content } => Some(TypedExpr::Element {
+        Callee::Element { element, .. } => Some(TypedExpr::Element {
             element: element.clone(),
             attrs,
-            children: Box::new(content),
+            children: Box::new(
+                match typed
+                    .into_iter()
+                    .find(|(name, _)| name.as_str() == "children")
+                {
+                    Some((_, children)) => children,
+                    None => TypedExpr::HtmlConcat { parts: Vec::new() },
+                },
+            ),
         }),
     }
 }

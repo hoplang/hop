@@ -456,6 +456,22 @@ impl HtmlElementKind {
     pub fn parse(name: &str) -> Option<HtmlElementKind> {
         Self::known(name)
     }
+
+    pub fn from_params_name(name: &str) -> Option<HtmlElementKind> {
+        let tag = name.strip_prefix("Html")?.strip_suffix("Params")?;
+        if !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
+            return None;
+        }
+        match Self::known(&format!("{}{}", tag[..1].to_ascii_lowercase(), &tag[1..]))? {
+            HtmlElementKind::Html | HtmlElementKind::Head | HtmlElementKind::Body => None,
+            element => Some(element),
+        }
+    }
+
+    pub fn params_name(&self) -> String {
+        let tag = self.as_str();
+        format!("Html{}{}Params", tag[..1].to_ascii_uppercase(), &tag[1..])
+    }
 }
 
 #[cfg(test)]

@@ -1889,7 +1889,7 @@ mod tests {
     fn should_specialize_a_function_for_each_attribute_list_it_is_called_with() {
         check(
             indoc! {r#"
-                render fn Button(...rest) -> Html {
+                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest>
                     Go
                   </button>
@@ -2009,14 +2009,14 @@ mod tests {
             indoc! {r#"
                 render fn Card(
                   title: String,
-                  ...rest,
+                  ...rest: Omit[HtmlDivParams, "children", "title"],
                 ) -> Html {
                   <div ...rest>
                     {title}
                   </div>
                 }
 
-                render fn Panel(...rest) -> Html {
+                render fn Panel(...rest: Omit[Params[Card], "id"]) -> Html {
                   <Card id="panel" ...rest/>
                 }
 
@@ -2060,7 +2060,7 @@ mod tests {
     fn should_forward_a_click_handler_through_a_rest() {
         check(
             indoc! {r#"
-                render fn Button(...rest) -> Html {
+                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest></button>
                 }
 
@@ -2130,7 +2130,7 @@ mod tests {
             indoc! {r#"
                 render fn Nest(
                   depth: Int,
-                  ...rest,
+                  ...rest: Omit[HtmlDivParams, "children"],
                 ) -> Html {
                   <div ...rest>
                     {match depth > 0 {
@@ -2208,7 +2208,7 @@ mod tests {
     fn should_name_a_parameter_after_the_attribute_it_receives() {
         check(
             indoc! {r#"
-                render fn Button(...rest) -> Html {
+                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest>
                     Go
                   </button>
@@ -2253,7 +2253,7 @@ mod tests {
                   <p>unused</p>
                 }
 
-                render fn Uncalled(...rest) -> Html {
+                render fn Uncalled(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                   <div ...rest>
                   </div>
                 }
@@ -2808,7 +2808,7 @@ mod tests {
                   }
                 }
 
-                render fn Tip(...rest) -> Html {
+                render fn Tip(...rest: Params[Callout]) -> Html {
                   <Callout ...rest/>
                 }
 

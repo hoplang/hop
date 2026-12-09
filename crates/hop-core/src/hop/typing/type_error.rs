@@ -11,6 +11,7 @@ use crate::symbols::function_name::FunctionName;
 use crate::symbols::module_name::ModuleName;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
+use std::fmt::{self, Display};
 use thiserror::Error;
 
 #[derive(Debug, Clone)]
@@ -82,9 +83,6 @@ pub enum TypeErrorKind {
     #[error("<{tag}> is a void element and cannot have an end tag")]
     VoidElementWithEndTag { tag: CheapString },
 
-    #[error("<{tag}> is not a void element and cannot be self-closing")]
-    NonVoidElementSelfClosing { tag: CheapString },
-
     #[error("Unused import '{import_name}'")]
     UnusedImport { import_name: CheapString },
 
@@ -100,8 +98,35 @@ pub enum TypeErrorKind {
     #[error("Function {name} requires arguments: {args}")]
     MissingArguments { name: FunctionName, args: String },
 
-    #[error("Rest spread of {name} forms a cycle and never reaches an element")]
-    RestSpreadCycle { name: FunctionName },
+    #[error("The row of the rest parameter of {name} depends on itself")]
+    RestRowCycle { name: FunctionName },
+
+    #[error("{name} is not a function")]
+    ParamsOfNonFunction { name: FunctionName },
+
+    #[error("Params of the generic function {name} is not supported")]
+    ParamsOfGenericFunction { name: FunctionName },
+
+    #[error("{row} has no parameter '{name}'")]
+    OmitNameNotInRow { name: AttributeName, row: String },
+
+    #[error("Parameter {name} is also a parameter of the rest, omit it: {suggestion}")]
+    DeclaredParamInRest { name: VarName, suggestion: String },
+
+    #[error(
+        "The rest has the parameters of {rest} but is spread into {target}, write {suggestion}"
+    )]
+    RestSpreadIntoOtherBase {
+        rest: Target,
+        target: Target,
+        suggestion: String,
+    },
+
+    #[error("'{name}' is written here and is also in the rest, omit it: {suggestion}")]
+    WrittenAndInRest {
+        name: AttributeName,
+        suggestion: String,
+    },
 
     #[error("Function {function} declares rest parameter '{name}' but never spreads it")]
     RestNeverSpread {
@@ -476,10 +501,19 @@ pub enum TypeErrorKind {
 
 /// What a name is supplied to: an element takes it as an attribute and a
 /// function as an argument.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Target {
     Element(HtmlElementKind),
     Function(FunctionName),
+}
+
+impl Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Target::Element(element) => write!(f, "<{}>", element.as_str()),
+            Target::Function(function) => write!(f, "{function}"),
+        }
+    }
 }
 
 /// Where a [`TypeErrorKind::TypeMismatch`] was found.

@@ -117,11 +117,11 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
 fn a_click_handler_forwarded_through_rests_runs_on_click() {
     check(
         indoc! {r#"
-            render fn Button(...rest) -> Html {
+            render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
               <button ...rest>go</button>
             }
 
-            render fn Primary(...rest) -> Html {
+            render fn Primary(...rest: Omit[Params[Button], "class"]) -> Html {
               <Button class="primary" ...rest/>
             }
 

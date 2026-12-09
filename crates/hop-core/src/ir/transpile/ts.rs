@@ -3735,7 +3735,7 @@ mod tests {
     fn passes_a_parameter_whose_name_is_not_an_identifier_by_position() {
         check(
             indoc! {r#"
-                render fn Button(...rest) -> Html {
+                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest></button>
                 }
 
