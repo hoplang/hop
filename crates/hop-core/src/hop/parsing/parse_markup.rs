@@ -427,14 +427,6 @@ fn parse_opening_tag(
             content,
             closing_tag: raw_closing_tag,
         } = tokenize_markup::next_raw_text_token(iter, &tag_name_range);
-        // A <script> may only reference an external file, so anything but
-        // whitespace between its tags is rejected.
-        if tag_name_range.as_str() == "script"
-            && let Some(content) = content.as_ref().map(DocumentRange::trim)
-            && !content.is_empty()
-        {
-            let _ = errors.emit(ParseErrorKind::InlineScriptNotAllowed, content);
-        }
         children.extend(content.map(|range| ParsedMarkup::Text { range }));
         // Without a closing tag the element stays open, and is reported as
         // unclosed with everything else still open when the markup ends.
@@ -457,19 +449,22 @@ fn parse_opening_tag(
             }
         }
         // A page provides <html>, <head> and <body>, styling goes through the
-        // project stylesheet, a <base> changes how every URL on the page
-        // resolves, and <embed> and <object> load external documents that
-        // <iframe>, <img> and <video> cover, so they are rejected. The content
-        // of a <style> is still read above, as raw text.
-        "html" | "head" | "body" | "style" | "base" | "embed" | "object" => ElementHeader::Html {
-            element: Err(errors.emit(
-                ParseErrorKind::ElementNotAllowed {
-                    tag: tag_name_range.to_cheap_string(),
-                },
-                tag_name_range.clone(),
-            )),
-            attributes,
-        },
+        // project stylesheet, scripting through the project's JS entrypoint,
+        // a <base> changes how every URL on the page resolves, and <embed> and
+        // <object> load external documents that <iframe>, <img> and <video>
+        // cover, so they are rejected. The content of a <script> or <style> is
+        // still read above, as raw text.
+        "html" | "head" | "body" | "script" | "style" | "base" | "embed" | "object" => {
+            ElementHeader::Html {
+                element: Err(errors.emit(
+                    ParseErrorKind::ElementNotAllowed {
+                        tag: tag_name_range.to_cheap_string(),
+                    },
+                    tag_name_range.clone(),
+                )),
+                attributes,
+            }
+        }
         _ => ElementHeader::Html {
             element: HtmlElementKind::parse(tag_name_range.as_str()).ok_or_else(|| {
                 errors.emit(

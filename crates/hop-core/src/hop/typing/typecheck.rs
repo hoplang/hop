@@ -3193,11 +3193,7 @@ mod tests {
                   </button>
                 }
 
-                render fn Script(...rest) -> Html {
-                  <script ...rest></script>
-                }
-
-                render fn Main(url: String) -> Html {
+                render fn Main() -> Html {
                   <div>
                     <Button kind="k" href="/"/>
                     {Button(kind: "k", href: "/")}
@@ -3205,59 +3201,45 @@ mod tests {
                     {Button(kind: "k", class: "c")}
                     <Button kind="k" id={1}/>
                     {Button(kind: "k", id: 1)}
-                    <Script src={url}/>
-                    {Script(src: url)}
                   </div>
                 }
             "#},
             expect![[r#"
                 error: Function Button does not accept argument 'href'
-                  --> main.hop (line 16, col 22)
-                15 |   <div>
-                16 |     <Button kind="k" href="/"/>
+                  --> main.hop (line 12, col 22)
+                11 |   <div>
+                12 |     <Button kind="k" href="/"/>
                    |                      ^^^^
 
                 error: Function Button does not accept argument 'href'
-                  --> main.hop (line 17, col 24)
-                16 |     <Button kind="k" href="/"/>
-                17 |     {Button(kind: "k", href: "/")}
+                  --> main.hop (line 13, col 24)
+                12 |     <Button kind="k" href="/"/>
+                13 |     {Button(kind: "k", href: "/")}
                    |                        ^^^^
 
                 error: Function Button does not accept argument 'class'
-                  --> main.hop (line 18, col 22)
-                17 |     {Button(kind: "k", href: "/")}
-                18 |     <Button kind="k" class="c"/>
+                  --> main.hop (line 14, col 22)
+                13 |     {Button(kind: "k", href: "/")}
+                14 |     <Button kind="k" class="c"/>
                    |                      ^^^^^
 
                 error: Function Button does not accept argument 'class'
-                  --> main.hop (line 19, col 24)
-                18 |     <Button kind="k" class="c"/>
-                19 |     {Button(kind: "k", class: "c")}
+                  --> main.hop (line 15, col 24)
+                14 |     <Button kind="k" class="c"/>
+                15 |     {Button(kind: "k", class: "c")}
                    |                        ^^^^^
 
                 error: Expected String got Int
-                  --> main.hop (line 20, col 26)
-                19 |     {Button(kind: "k", class: "c")}
-                20 |     <Button kind="k" id={1}/>
+                  --> main.hop (line 16, col 26)
+                15 |     {Button(kind: "k", class: "c")}
+                16 |     <Button kind="k" id={1}/>
                    |                          ^
 
                 error: Expected String got Int
-                  --> main.hop (line 21, col 28)
-                20 |     <Button kind="k" id={1}/>
-                21 |     {Button(kind: "k", id: 1)}
+                  --> main.hop (line 17, col 28)
+                16 |     <Button kind="k" id={1}/>
+                17 |     {Button(kind: "k", id: 1)}
                    |                            ^
-
-                error: <script> requires a string literal for attribute 'src'
-                  --> main.hop (line 22, col 18)
-                21 |     {Button(kind: "k", id: 1)}
-                22 |     <Script src={url}/>
-                   |                  ^^^
-
-                error: <script> requires a string literal for attribute 'src'
-                  --> main.hop (line 23, col 18)
-                22 |     <Script src={url}/>
-                23 |     {Script(src: url)}
-                   |                  ^^^
             "#]],
         );
     }
@@ -3570,14 +3552,6 @@ mod tests {
                   Card(...rest)
                 }
 
-                render fn Script(...rest) -> Html {
-                  <script ...rest></script>
-                }
-
-                render fn Loader(...rest) -> Html {
-                  Script(...rest)
-                }
-
                 render fn Twice(...rest) -> Html {
                   <div>
                     {Card(...rest)}
@@ -3585,12 +3559,10 @@ mod tests {
                   </div>
                 }
 
-                render fn Main(url: String) -> Html {
+                render fn Main() -> Html {
                   <div>
                     <Wrapper/>
                     {Wrapper()}
-                    <Loader src={url}/>
-                    {Loader(src: url)}
                   </div>
                 }
 
@@ -3602,45 +3574,33 @@ mod tests {
             "#},
             expect![[r#"
                 error: Rest parameter 'rest' is spread more than once
-                  --> main.hop (line 20, col 11)
-                19 |     {Card(...rest)}
-                20 |     <Card ...rest/>
+                  --> main.hop (line 12, col 11)
+                11 |     {Card(...rest)}
+                12 |     <Card ...rest/>
                    |           ^^^^^^^
 
                 error: Function Wrapper requires arguments: title
-                  --> main.hop (line 26, col 6)
-                25 |   <div>
-                26 |     <Wrapper/>
+                  --> main.hop (line 18, col 6)
+                17 |   <div>
+                18 |     <Wrapper/>
                    |      ^^^^^^^
 
                 error: Function Wrapper requires arguments: title
-                  --> main.hop (line 27, col 6)
-                26 |     <Wrapper/>
-                27 |     {Wrapper()}
+                  --> main.hop (line 19, col 6)
+                18 |     <Wrapper/>
+                19 |     {Wrapper()}
                    |      ^^^^^^^^^
 
-                error: <script> requires a string literal for attribute 'src'
-                  --> main.hop (line 28, col 18)
-                27 |     {Wrapper()}
-                28 |     <Loader src={url}/>
-                   |                  ^^^
-
-                error: <script> requires a string literal for attribute 'src'
-                  --> main.hop (line 29, col 18)
-                28 |     <Loader src={url}/>
-                29 |     {Loader(src: url)}
-                   |                  ^^^
-
                 error: Function Card requires arguments: title
-                  --> main.hop (line 35, col 5)
-                34 |   fn body() -> Html {
-                35 |     Card(...rest)
+                  --> main.hop (line 25, col 5)
+                24 |   fn body() -> Html {
+                25 |     Card(...rest)
                    |     ^^^^^^^^^^^^^
 
                 error: Spread '...rest' does not refer to a declared rest parameter
-                  --> main.hop (line 35, col 10)
-                34 |   fn body() -> Html {
-                35 |     Card(...rest)
+                  --> main.hop (line 25, col 10)
+                24 |   fn body() -> Html {
+                25 |     Card(...rest)
                    |          ^^^^^^^
             "#]],
         );
@@ -9356,119 +9316,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_literals_for_attributes_that_load_content() {
-        reject(
-            indoc! {r#"
-                -- main.hop --
-                render fn Main(u: String) -> Html {
-                  <>
-                    <script SRC={u}></script>
-                    <iframe srcdoc={u}></iframe>
-                    <script src={"/" + "app.js"}></script>
-                  </>
-                }
-            "#},
-            expect![[r#"
-                error: <script> requires a string literal for attribute 'SRC'
-                  --> main.hop (line 3, col 18)
-                2 |   <>
-                3 |     <script SRC={u}></script>
-                  |                  ^
-
-                error: <iframe> requires a string literal for attribute 'srcdoc'
-                  --> main.hop (line 4, col 21)
-                3 |     <script SRC={u}></script>
-                4 |     <iframe srcdoc={u}></iframe>
-                  |                     ^
-
-                error: <script> requires a string literal for attribute 'src'
-                  --> main.hop (line 5, col 18)
-                4 |     <iframe srcdoc={u}></iframe>
-                5 |     <script src={"/" + "app.js"}></script>
-                  |                  ^^^^^^^^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_forwarded_non_literal_for_script_src() {
-        reject(
-            indoc! {r#"
-                -- main.hop --
-                render fn Script(...rest) -> Html {
-                  <script ...rest></script>
-                }
-
-                render fn Main(u: String) -> Html {
-                  <Script src={u}/>
-                }
-            "#},
-            expect![[r#"
-                error: <script> requires a string literal for attribute 'src'
-                  --> main.hop (line 6, col 16)
-                5 | render fn Main(u: String) -> Html {
-                6 |   <Script src={u}/>
-                  |                ^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_string_literals_for_attributes_that_load_content() {
-        accept(
-            indoc! {r#"
-                -- main.hop --
-                render fn Script(...rest) -> Html {
-                  <script ...rest></script>
-                }
-
-                render fn Main(u: String) -> Html {
-                  <>
-                    <Script src="/app.js"/>
-                    <script src={"/app.js"}></script>
-                    <iframe src={u} srcdoc="<p>hi</p>"></iframe>
-                  </>
-                }
-            "#},
-            expect![[r#"
-                -- main.hop --
-                render fn Main(u: String) -> Html {
-                  concat(
-                    Script(rest: [
-                      src: escape("/app.js"),
-                    ]),
-                    element(
-                      tag: "script",
-                      attrs: [
-                        src: escape("/app.js"),
-                      ],
-                      children: concat(),
-                    ),
-                    element(
-                      tag: "iframe",
-                      attrs: [
-                        src: escape(u),
-                        srcdoc: escape("<p>hi</p>"),
-                      ],
-                      children: concat(),
-                    ),
-                  )
-                }
-
-                render fn Script(...rest) -> Html {
-                  element(
-                    tag: "script",
-                    attrs: [
-                      ...rest,
-                    ],
-                    children: concat(),
-                  )
-                }
-            "#]],
-        );
-    }
-
-    #[test]
     fn rejects_attribute_on_wrong_element() {
         reject(
             indoc! {r#"
@@ -10562,7 +10409,7 @@ mod tests {
                 render fn Main() -> Html {
                   <div>
                     <div/>
-                    <script src="/app.js"/>
+                    <p class="a"/>
                   </div>
                 }
             "#},
@@ -10573,11 +10420,11 @@ mod tests {
                 3 |     <div/>
                   |      ^^^
 
-                error: <script> is not a void element and cannot be self-closing
+                error: <p> is not a void element and cannot be self-closing
                   --> main.hop (line 4, col 6)
                 3 |     <div/>
-                4 |     <script src="/app.js"/>
-                  |      ^^^^^^
+                4 |     <p class="a"/>
+                  |      ^
             "#]],
         );
     }

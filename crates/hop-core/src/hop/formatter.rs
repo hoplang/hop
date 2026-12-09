@@ -6,7 +6,6 @@ use crate::hop::parsing::{
     ParsedModifier, ParsedModule, ParsedNamedArgument, ParsedPageDeclaration, ParsedParameter,
     ParsedPattern, ParsedRecordDeclaration, ParsedStatement, ParsedType, Precedence,
 };
-use crate::html::HtmlElementKind;
 use crate::symbols::var_name::VarName;
 use pretty::{Arena, DocAllocator, DocBuilder};
 use std::collections::VecDeque;
@@ -718,30 +717,11 @@ fn format_markup<'a>(
             if self_closing && empty {
                 opening_tag_doc.append(arena.text("/>"))
             } else if empty {
-                // Empty element - put opening and closing tags on separate lines,
-                // except for script/style where whitespace would become content
-                let sep =
-                    if *element == HtmlElementKind::Script || *element == HtmlElementKind::Style {
-                        arena.nil()
-                    } else {
-                        arena.line()
-                    };
+                // Empty element - put opening and closing tags on separate lines
                 opening_tag_doc
                     .append(arena.text(">"))
-                    .append(sep)
+                    .append(arena.line())
                     .append(arena.text("</"))
-                    .append(arena.text(element_str))
-                    .append(arena.text(">"))
-            } else if *element == HtmlElementKind::Script || *element == HtmlElementKind::Style {
-                // For script/style, preserve text content exactly as written
-                // to avoid altering semantically significant whitespace
-                let mut doc = opening_tag_doc.append(arena.text(">"));
-                for child in children {
-                    if let ParsedMarkup::Text { range } = child {
-                        doc = doc.append(arena.text(range.as_str()));
-                    }
-                }
-                doc.append(arena.text("</"))
                     .append(arena.text(element_str))
                     .append(arena.text(">"))
             } else {
@@ -3289,23 +3269,6 @@ mod tests {
                   <>
                     hello
                   </>
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn whitespace_between_script_tags_is_stripped() {
-        check(
-            indoc! {r#"
-                render fn Main() -> Html {
-                  <script src="/app.js">
-                        </script>
-                }
-            "#},
-            expect![[r#"
-                render fn Main() -> Html {
-                  <script src="/app.js"></script>
                 }
             "#]],
         );

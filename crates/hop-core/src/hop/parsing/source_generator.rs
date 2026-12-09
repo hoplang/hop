@@ -62,10 +62,6 @@ const ELEMENT_TAGS: &[&str] = &["div", "span", "p", "a", "ul", "li", "title", "c
 
 const VOID_TAGS: &[&str] = &["br", "hr", "img", "input"];
 
-/// The only content a <script> may hold: <style> is rejected outright, and a
-/// <script> may only reference an external file.
-const RAW_TEXT: &[&str] = &["", " ", "\n", "\n  "];
-
 const ATTRIBUTE_NAMES: &[&str] = &["class", "id", "data-x", "aria:label", "x.y", "on_click"];
 
 const ATTRIBUTE_VALUES: &[&str] = &[
@@ -829,11 +825,10 @@ fn markup(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Result<()
     enum P {
         Void,
         Element,
-        Raw,
         Call,
         Fragment,
     }
-    let kinds = [P::Void, P::Element, P::Raw, P::Call, P::Fragment];
+    let kinds = [P::Void, P::Element, P::Call, P::Fragment];
     let p = u.choose(&kinds)?;
     match p {
         P::Void => {
@@ -867,13 +862,6 @@ fn markup(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Result<()
                 out.push_str(tag);
                 out.push('>');
             }
-        }
-        P::Raw => {
-            out.push_str("<script");
-            attributes(u, depth, out)?;
-            out.push('>');
-            out.push_str(u.choose(RAW_TEXT)?);
-            out.push_str("</script>");
         }
         P::Fragment => {
             out.push_str("<>");

@@ -1063,8 +1063,8 @@ error.
 
 Using `<html>`, `<head>` or `<body>` is a compile error, since a
 [page](#page-declarations) provides them, and so is using `<style>`: styles go
-in the project stylesheet. Using `<base>`, `<embed>` or `<object>`, or a
-`<script>` with content, is a compile error for [XSS safety](#xss-safety).
+in the project stylesheet. Using `<script>`, `<base>`, `<embed>` or `<object>`
+is a compile error for [XSS safety](#xss-safety).
 
 A void element is one of `area`, `br`, `col`, `hr`, `img`, `input`, `link`,
 `meta`, `source`, `track` and `wbr`. A void element with an end tag is a
@@ -1256,8 +1256,7 @@ attribute whose name starts with `data-` or `aria-`, and attributes such as
 `draggable` whose value is the text `true` or `false`.
 
 For [XSS safety](#xss-safety), no element accepts an attribute whose name
-starts with `on`, such as `onclick`. Some attributes, such as the `src` of a
-`<script>`, accept only a string literal, written as `src="…"` or `src={"…"}`.
+starts with `on`, such as `onclick`.
 
 On a [markup call](#markup-call-expressions), an attribute is a named argument,
 and its value has the type of its parameter.
@@ -1768,39 +1767,12 @@ page Show(content: Html) {
 }
 ```
 
-Using `<base>`, `<embed>` or `<object>` is a compile error, and so is a
-`<script>` that has content. A script is written as a reference to a file
-instead:
-
-```hop
-<script src="/app.js"></script> // <script src="/app.js"></script>
-// error: Inline <script> content is not allowed: move the code to a file and reference it with <script src="...">
-<script>alert(1)</script>
-```
+Using `<script>`, `<base>`, `<embed>` or `<object>` is a compile error, and so
+is the `srcdoc` attribute of an `<iframe>`.
 
 No element accepts an attribute whose name starts with `on`, ignoring case,
 such as the event handler `onclick`. This includes SVG elements. So
 `<button onclick="go()">` and `<svg onload="init()">` are compile errors.
-
-The attributes below load a script or a document. Their value is a string
-literal, written as `name="text"` or `name={"text"}`, and any other expression
-is a compile error, whether it is written on the element or passed to a
-parameter that a [rest parameter](#rest-parameters) adds. The names are matched
-ignoring case.
-
-```
-Element  Attributes
-iframe   srcdoc
-script   src
-```
-
-Even a variable bound to a string literal is a compile error:
-
-```hop
-let url = "/app.js";
-// error: <script> requires a string literal for attribute 'src'
-<script src={url}></script>
-```
 
 The attributes below navigate to a URL or load it as a document. A value whose
 scheme is `javascript` renders as `about:invalid#unsafe-url` instead.

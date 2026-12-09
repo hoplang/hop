@@ -117,7 +117,6 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
                 | "referrerpolicy"
                 | "sandbox"
                 | "src"
-                | "srcdoc"
                 | "width"
         ),
         HtmlElementKind::Img => matches!(
@@ -209,19 +208,6 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
         HtmlElementKind::Output => matches!(name, "for" | "form" | "name"),
         HtmlElementKind::Progress => matches!(name, "max" | "value"),
         HtmlElementKind::Q => matches!(name, "cite"),
-        HtmlElementKind::Script => matches!(
-            name,
-            "async"
-                | "blocking"
-                | "crossorigin"
-                | "defer"
-                | "fetchpriority"
-                | "integrity"
-                | "nomodule"
-                | "referrerpolicy"
-                | "src"
-                | "type"
-        ),
         HtmlElementKind::Select => matches!(
             name,
             "autocomplete" | "disabled" | "form" | "multiple" | "name" | "required" | "size"
@@ -231,7 +217,6 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
             name,
             "height" | "media" | "sizes" | "src" | "srcset" | "type" | "width"
         ),
-        HtmlElementKind::Style => matches!(name, "blocking" | "media"),
         HtmlElementKind::Td => matches!(name, "colspan" | "headers" | "rowspan"),
         HtmlElementKind::Textarea => matches!(
             name,
@@ -546,7 +531,6 @@ impl HtmlElementKind {
             ),
             HtmlElementKind::Ol => name == "reversed",
             HtmlElementKind::Option => matches!(name.as_str(), "disabled" | "selected"),
-            HtmlElementKind::Script => matches!(name.as_str(), "async" | "defer" | "nomodule"),
             HtmlElementKind::Select => {
                 matches!(name.as_str(), "disabled" | "multiple" | "required")
             }

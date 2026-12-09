@@ -510,27 +510,6 @@ pub fn typecheck_call(
                 continue;
             }
             Argument::Expression(expr) => {
-                // These attributes load script or documents. Escaping does not
-                // make a value safe there, so their value must be written in
-                // the source.
-                if let Receiver::Attribute { name, element } = &receiver {
-                    let attr = name.as_str().to_ascii_lowercase();
-                    let literal_only = match element {
-                        HtmlElementKind::Script => attr == "src",
-                        HtmlElementKind::Iframe => attr == "srcdoc",
-                        _ => false,
-                    };
-                    if literal_only && !matches!(expr, ParsedExpr::StringLiteral { .. }) {
-                        errors.push(TypeError::new(
-                            TypeErrorKind::AttributeRequiresStringLiteral {
-                                element: element.as_str().to_string(),
-                                attr: name.to_string(),
-                            },
-                            expr.range().clone(),
-                        ));
-                        failed = true;
-                    }
-                }
                 let value = match (expr, &declared) {
                     (
                         ParsedExpr::Lambda {

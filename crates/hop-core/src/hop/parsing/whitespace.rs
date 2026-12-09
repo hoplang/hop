@@ -1,5 +1,4 @@
 use super::parsed_markup::ParsedMarkup;
-use crate::html::HtmlElementKind;
 
 /// Normalize whitespace in a sequence of parsed markup.
 ///
@@ -18,10 +17,6 @@ use crate::html::HtmlElementKind;
 /// - Keep a Newline only between two Texts, and of a run of Newlines
 ///   only the last. A newline beside anything else, a tag or an
 ///   interpolation, emits nothing.
-///
-/// A raw text element (`<script>`, `<style>`) may only hold whitespace, which
-/// carries no meaning and is dropped. Content it is not allowed to hold is
-/// passed through verbatim.
 fn normalize(content: &mut Vec<ParsedMarkup>) {
     trim_text(content);
     drop_newlines(content);
@@ -33,17 +28,6 @@ fn normalize(content: &mut Vec<ParsedMarkup>) {
 /// Normalize whitespace inside a single piece of markup.
 pub fn normalize_markup(markup: &mut ParsedMarkup) {
     match markup {
-        // Whitespace between a raw text element's tags is not content, so it is
-        // dropped. Anything else there has already been rejected by the parser,
-        // and is kept as written so that normalizing never discards code.
-        ParsedMarkup::Element {
-            kind: HtmlElementKind::Script | HtmlElementKind::Style,
-            children,
-            ..
-        } => children.retain(|child| match child {
-            ParsedMarkup::Text { range } => !range.as_str().trim().is_empty(),
-            _ => true,
-        }),
         ParsedMarkup::Element { children, .. } | ParsedMarkup::Fragment { children, .. } => {
             normalize(children);
         }
@@ -299,21 +283,6 @@ mod tests {
     #[test]
     fn trims_text_at_the_end_of_a_body() {
         check("page Test() { fn body() -> Html {<>hello </>} }\n", "hello");
-    }
-
-    #[test]
-    fn strips_whitespace_between_a_script_tags() {
-        check(
-            indoc! {r#"
-                page Test() {
-                  fn body() -> Html {
-                    <script src="/app.js">
-                    </script>
-                  }
-                }
-            "#},
-            "<script src=\"/app.js\"></script>",
-        );
     }
 
     #[test]
@@ -701,20 +670,6 @@ mod tests {
                 }
             "},
             "<div><span>a <b>c</b></span></div>",
-        );
-    }
-
-    #[test]
-    fn strips_whitespace_between_script_tags_in_expression_position() {
-        check(
-            indoc! {r#"
-                page Test() {
-                  fn body() -> Html {
-                    <div>{<script src="/app.js">  </script>}</div>
-                  }
-                }
-            "#},
-            "<div><script src=\"/app.js\"></script></div>",
         );
     }
 

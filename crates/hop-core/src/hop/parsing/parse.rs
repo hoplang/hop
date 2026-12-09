@@ -1704,71 +1704,17 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: Inline <script> content is not allowed: move the code to a file and reference it with <script src="...">
+                error: <script> elements are not allowed
                 1 | render fn Main() -> Html {
                 2 |     <script><></script>
-                  |             ^^
+                  |      ^^^^^^
                 -- ast --
-                render fn Main() -> Html {
-                  element(
-                    tag: "script",
-                    attrs: [],
-                    children: [
-                      text("<>"),
-                    ],
-                  )
-                }
             "#]],
         );
     }
 
     #[test]
-    fn accepts_script_referencing_an_external_file() {
-        accept(
-            indoc! {r#"
-                render fn Main() -> Html {
-                    <script src="/app.js"></script>
-                }
-            "#},
-            expect![[r#"
-                render fn Main() -> Html {
-                  element(
-                    tag: "script",
-                    attrs: [
-                      src: "/app.js",
-                    ],
-                    children: [],
-                  )
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_whitespace_between_script_tags() {
-        accept(
-            indoc! {r#"
-                render fn Main() -> Html {
-                    <script src="/app.js">
-                    </script>
-                }
-            "#},
-            expect![[r#"
-                render fn Main() -> Html {
-                  element(
-                    tag: "script",
-                    attrs: [
-                      src: "/app.js",
-                    ],
-                    children: [],
-                  )
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_inline_script_content() {
+    fn rejects_script_element() {
         reject(
             indoc! {"
                 render fn Main() -> Html {
@@ -1777,20 +1723,11 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: Inline <script> content is not allowed: move the code to a file and reference it with <script src="...">
+                error: <script> elements are not allowed
                 1 | render fn Main() -> Html {
                 2 |     <script>alert(1)</script>
-                  |             ^^^^^^^^
+                  |      ^^^^^^
                 -- ast --
-                render fn Main() -> Html {
-                  element(
-                    tag: "script",
-                    attrs: [],
-                    children: [
-                      text("alert(1)"),
-                    ],
-                  )
-                }
             "#]],
         );
     }
@@ -7417,19 +7354,15 @@ mod tests {
             "#},
             expect![[r#"
                 -- errors --
-                error: Unmatched '{'
+                error: <script> elements are not allowed
                 1 | render fn Main() -> Html {
-                  |                          ^
+                2 |   <script>alert(1)
+                  |    ^^^^^^
 
                 error: Unclosed <script>
                 1 | render fn Main() -> Html {
                 2 |   <script>alert(1)
                   |    ^^^^^^
-
-                error: Inline <script> content is not allowed: move the code to a file and reference it with <script src="...">
-                1 | render fn Main() -> Html {
-                2 |   <script>alert(1)
-                  |           ^^^^^^^^
                 -- ast --
             "#]],
         );

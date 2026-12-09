@@ -103,11 +103,6 @@ pub enum ParseErrorKind {
     #[error("<!doctype> declarations are not allowed: one is inserted automatically")]
     DoctypeNotAllowed,
 
-    #[error(
-        "Inline <script> content is not allowed: move the code to a file and reference it with <script src=\"...\">"
-    )]
-    InlineScriptNotAllowed,
-
     #[error("<{tag}> elements are not allowed")]
     ElementNotAllowed { tag: CheapString },
 

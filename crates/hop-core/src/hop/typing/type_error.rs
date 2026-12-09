@@ -152,9 +152,6 @@ pub enum TypeErrorKind {
     #[error("Pattern does not match type {expected}")]
     PatternTypeMismatch { expected: Type },
 
-    #[error("<{element}> requires a string literal for attribute '{attr}'")]
-    AttributeRequiresStringLiteral { element: String, attr: String },
-
     #[error(
         "Attribute '{attr}' needs a value{}",
         match expected {

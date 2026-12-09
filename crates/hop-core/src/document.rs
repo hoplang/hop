@@ -443,11 +443,6 @@ impl DocumentRange {
         }
     }
 
-    /// Returns a new DocumentRange with leading and trailing whitespace removed.
-    pub(crate) fn trim(&self) -> DocumentRange {
-        self.trim_start().trim_end()
-    }
-
     /// Returns a new DocumentRange with leading whitespace removed.
     pub(crate) fn trim_start(&self) -> DocumentRange {
         let s = self.as_str();
