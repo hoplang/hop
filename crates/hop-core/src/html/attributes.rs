@@ -18,7 +18,6 @@ fn is_global_attribute(name: &str) -> bool {
             | "id"
             | "inert"
             | "inputmode"
-            | "is"
             | "itemid"
             | "itemprop"
             | "itemref"
@@ -345,39 +344,139 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
                 | "shadowrootserializable"
         ),
 
-        HtmlElementKind::Svg
-        | HtmlElementKind::G
-        | HtmlElementKind::Path
-        | HtmlElementKind::Circle
-        | HtmlElementKind::Rect
-        | HtmlElementKind::Line
-        | HtmlElementKind::Polygon
-        | HtmlElementKind::Polyline
-        | HtmlElementKind::Ellipse
+        HtmlElementKind::Svg => matches!(
+            name,
+            "height" | "preserveaspectratio" | "viewbox" | "width" | "x" | "xmlns" | "y"
+        ),
+        HtmlElementKind::Path => matches!(name, "d" | "pathlength"),
+        HtmlElementKind::Circle => matches!(name, "cx" | "cy" | "pathlength" | "r"),
+        HtmlElementKind::Ellipse => matches!(name, "cx" | "cy" | "pathlength" | "rx" | "ry"),
+        HtmlElementKind::Rect => matches!(
+            name,
+            "height" | "pathlength" | "rx" | "ry" | "width" | "x" | "y"
+        ),
+        HtmlElementKind::Line => matches!(name, "pathlength" | "x1" | "x2" | "y1" | "y2"),
+        HtmlElementKind::Polygon | HtmlElementKind::Polyline => {
+            matches!(name, "pathlength" | "points")
+        }
+        HtmlElementKind::Use => matches!(name, "height" | "href" | "width" | "x" | "y"),
+        HtmlElementKind::Symbol => matches!(
+            name,
+            "height" | "preserveaspectratio" | "refx" | "refy" | "viewbox" | "width" | "x" | "y"
+        ),
+        HtmlElementKind::Marker => matches!(
+            name,
+            "markerheight"
+                | "markerunits"
+                | "markerwidth"
+                | "orient"
+                | "preserveaspectratio"
+                | "refx"
+                | "refy"
+                | "viewbox"
+        ),
+        HtmlElementKind::Mask => matches!(
+            name,
+            "height" | "maskcontentunits" | "maskunits" | "width" | "x" | "y"
+        ),
+        HtmlElementKind::Pattern => matches!(
+            name,
+            "height"
+                | "href"
+                | "patterncontentunits"
+                | "patterntransform"
+                | "patternunits"
+                | "preserveaspectratio"
+                | "viewbox"
+                | "width"
+                | "x"
+                | "y"
+        ),
+        HtmlElementKind::Text | HtmlElementKind::Tspan => matches!(
+            name,
+            "dx" | "dy" | "lengthadjust" | "rotate" | "textlength" | "x" | "y"
+        ),
+        HtmlElementKind::Image => matches!(
+            name,
+            "crossorigin" | "height" | "href" | "preserveaspectratio" | "width" | "x" | "y"
+        ),
+        HtmlElementKind::G
         | HtmlElementKind::Defs
-        | HtmlElementKind::Use
-        | HtmlElementKind::Symbol
         | HtmlElementKind::Desc
-        | HtmlElementKind::Marker
-        | HtmlElementKind::Mask
-        | HtmlElementKind::Pattern
-        | HtmlElementKind::Stop
-        | HtmlElementKind::Switch
-        | HtmlElementKind::Text
-        | HtmlElementKind::Tspan
-        | HtmlElementKind::Image
-        | HtmlElementKind::View
-        | HtmlElementKind::Metadata
-        | HtmlElementKind::Filter
-        | HtmlElementKind::Custom(_) => false,
+        | HtmlElementKind::Metadata => false,
     }
+}
+
+fn is_svg_global_attribute(name: &str) -> bool {
+    matches!(
+        name,
+        "alignment-baseline"
+            | "autofocus"
+            | "baseline-shift"
+            | "class"
+            | "clip-path"
+            | "clip-rule"
+            | "color"
+            | "color-interpolation"
+            | "cursor"
+            | "direction"
+            | "display"
+            | "dominant-baseline"
+            | "fill"
+            | "fill-opacity"
+            | "fill-rule"
+            | "filter"
+            | "font-family"
+            | "font-size"
+            | "font-size-adjust"
+            | "font-stretch"
+            | "font-style"
+            | "font-variant"
+            | "font-weight"
+            | "id"
+            | "image-rendering"
+            | "lang"
+            | "letter-spacing"
+            | "marker-end"
+            | "marker-mid"
+            | "marker-start"
+            | "mask"
+            | "mask-type"
+            | "opacity"
+            | "overflow"
+            | "paint-order"
+            | "pointer-events"
+            | "role"
+            | "shape-rendering"
+            | "stroke"
+            | "stroke-dasharray"
+            | "stroke-dashoffset"
+            | "stroke-linecap"
+            | "stroke-linejoin"
+            | "stroke-miterlimit"
+            | "stroke-opacity"
+            | "stroke-width"
+            | "style"
+            | "tabindex"
+            | "text-anchor"
+            | "text-decoration"
+            | "text-overflow"
+            | "text-rendering"
+            | "transform"
+            | "transform-origin"
+            | "unicode-bidi"
+            | "vector-effect"
+            | "visibility"
+            | "white-space"
+            | "word-spacing"
+            | "writing-mode"
+    )
 }
 
 impl HtmlElementKind {
     /// Return true if this element accepts an attribute named `name`
-    /// (case-insensitive). No element accepts an `on*` handler. SVG and custom
-    /// elements accept any other attribute, and every element accepts the
-    /// `data-` and `aria-` prefixes.
+    /// (case-insensitive). No element accepts an `on*` handler, and every
+    /// element accepts the `data-` and `aria-` prefixes.
     pub fn accepts_attribute(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
         // Event handler attributes run their value as script, so no element
@@ -385,11 +484,11 @@ impl HtmlElementKind {
         if name.starts_with("on") {
             return false;
         }
-        if self.is_svg() || matches!(self, HtmlElementKind::Custom(_)) {
-            return true;
-        }
         if name.starts_with("data-") || name.starts_with("aria-") {
             return true;
+        }
+        if self.is_svg() {
+            return is_svg_global_attribute(&name) || element_specific_attribute(self, &name);
         }
         is_global_attribute(&name) || element_specific_attribute(self, &name)
     }
@@ -397,7 +496,7 @@ impl HtmlElementKind {
     pub fn is_url_attribute(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
         match self {
-            _ if self.is_svg() => matches!(name.as_str(), "href" | "xlink:href"),
+            _ if self.is_svg() => name == "href",
             HtmlElementKind::A | HtmlElementKind::Area | HtmlElementKind::Link => name == "href",
             HtmlElementKind::Iframe => name == "src",
             HtmlElementKind::Form => name == "action",
@@ -409,8 +508,8 @@ impl HtmlElementKind {
     /// Return true if the attribute named `name` (case-insensitive) is one of
     /// HTML's boolean attributes on this element, and so takes a `Bool`: the
     /// attribute is present for `true` and absent for `false`. Every other
-    /// attribute takes a `String`, which includes any attribute of a custom or
-    /// SVG element that is not a global boolean attribute.
+    /// attribute takes a `String`, which includes every attribute of an SVG
+    /// element other than `autofocus`.
     pub fn is_boolean_attribute(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
         // HTML defines `autofocus` for SVG elements as well.
@@ -542,23 +641,18 @@ mod tests {
     }
 
     #[test]
-    fn bypasses_svg_and_custom_elements() {
+    fn accepts_only_listed_attributes_on_svg_elements() {
         let circle = HtmlElementKind::parse("circle").unwrap();
-        let widget = HtmlElementKind::parse("my-widget").unwrap();
-        assert!(circle.accepts_attribute("foobar"));
-        assert!(widget.accepts_attribute("foobar"));
+        assert!(!circle.accepts_attribute("foobar"));
+        assert!(circle.accepts_attribute("cx"));
+        assert!(circle.accepts_attribute("fill"));
     }
 
     #[test]
-    fn rejects_event_handlers_on_svg_and_custom_elements() {
+    fn rejects_event_handlers_on_svg_elements() {
         let circle = HtmlElementKind::parse("circle").unwrap();
-        let widget = HtmlElementKind::parse("my-widget").unwrap();
         for name in ["onload", "onclick", "ONCLICK", "onFoo"] {
             assert!(!circle.accepts_attribute(name), "<circle> accepted {name}");
-            assert!(
-                !widget.accepts_attribute(name),
-                "<my-widget> accepted {name}"
-            );
         }
     }
 
@@ -603,7 +697,6 @@ mod tests {
     fn classifies_boolean_attributes_by_element_and_name() {
         let button = HtmlElementKind::parse("button").unwrap();
         let div = HtmlElementKind::parse("div").unwrap();
-        let custom = HtmlElementKind::parse("my-button").unwrap();
         let path = HtmlElementKind::parse("path").unwrap();
         assert!(button.is_boolean_attribute("disabled"));
         assert!(button.is_boolean_attribute("DISABLED"));
@@ -612,8 +705,6 @@ mod tests {
         assert!(!div.is_boolean_attribute("hidden"));
         assert!(!div.is_boolean_attribute("draggable"));
         assert!(!div.is_boolean_attribute("data-active"));
-        assert!(custom.is_boolean_attribute("itemscope"));
-        assert!(!custom.is_boolean_attribute("disabled"));
         assert!(path.is_boolean_attribute("autofocus"));
         assert!(!path.is_boolean_attribute("inert"));
     }

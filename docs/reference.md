@@ -1057,9 +1057,9 @@ ElementExpr ::= "<" ElementName Attribute* ">" MarkupContent "</" ElementName ">
 ElementName ::= [a-z] [A-Za-z0-9-]*
 ```
 
-The name is that of an HTML or SVG element, such as `div` or `path`, or of a
-custom element, which contains `-`, such as `my-widget`. Any other name is a
-compile error.
+The name is that of an HTML or SVG element, such as `div` or `path`. Any other
+name, including that of a custom element such as `my-widget`, is a compile
+error.
 
 Using `<html>`, `<head>` or `<body>` is a compile error, since a
 [page](#page-declarations) provides them, and so is using `<style>`: styles go
@@ -1241,16 +1241,19 @@ other attribute has type `String`, and its value is [escaped](#escaping):
 An element defined by HTML, such as `div`, accepts the global attributes of
 HTML, the attributes HTML defines for that element, and any attribute whose name
 starts with `data-` or `aria-`. Any other attribute, such as `href` on a `div`,
-is a compile error. An SVG element, such as `path`, or a custom element accepts
-any attribute, except as follows.
+is a compile error. An SVG element, such as `path`, accepts the core attributes
+`id`, `class`, `style`, `lang`, `tabindex`, `role` and `autofocus`, the
+presentation attributes of SVG 2, such as `fill`, `stroke` and `transform`, the
+attributes SVG defines for that element, such as `d` on a `path` or `href`
+on a `use`, and any attribute whose name starts with `data-` or `aria-`. Any
+other attribute, such as `xlink:href`, is a compile error.
 
 The boolean attributes are those that HTML defines as boolean attributes, such
 as `checked` and `required` on an `<input>`, and the global boolean attributes
 `autofocus`, `inert` and `itemscope`. Of these, an SVG element has only
-`autofocus`, and a custom element only the global ones. Every other attribute
-has type `String`, including `hidden`, any attribute whose name starts with
-`data-` or `aria-`, and attributes such as `draggable` whose value is the text
-`true` or `false`.
+`autofocus`. Every other attribute has type `String`, including `hidden`, any
+attribute whose name starts with `data-` or `aria-`, and attributes such as
+`draggable` whose value is the text `true` or `false`.
 
 For [XSS safety](#xss-safety), no element accepts an attribute whose name
 starts with `on`, such as `onclick`. Some attributes, such as the `src` of a
@@ -1776,8 +1779,7 @@ instead:
 ```
 
 No element accepts an attribute whose name starts with `on`, ignoring case,
-such as the event handler `onclick`. This includes SVG and custom elements,
-which otherwise accept any attribute. So
+such as the event handler `onclick`. This includes SVG elements. So
 `<button onclick="go()">` and `<svg onload="init()">` are compile errors.
 
 The attributes below load a script or a document. Their value is a string
@@ -1804,12 +1806,12 @@ The attributes below navigate to a URL or load it as a document. A value whose
 scheme is `javascript` renders as `about:invalid#unsafe-url` instead.
 
 ```
-Element          Attributes
-a, area, link    href
-button, input    formaction
-form             action
-iframe           src
-any SVG element  href, xlink:href
+Element              Attributes
+a, area, link        href
+button, input        formaction
+form                 action
+iframe               src
+image, pattern, use  href
 ```
 
 ```hop

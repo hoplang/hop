@@ -1,5 +1,3 @@
-use crate::document::CheapString;
-
 /// Return true if the element's content is text rather than markup.
 pub fn is_raw_content_tag(tag_name: &str) -> bool {
     matches!(tag_name, "script" | "style")
@@ -132,15 +130,10 @@ pub enum HtmlElementKind {
     Marker,
     Mask,
     Pattern,
-    Stop,
-    Switch,
     Text,
     Tspan,
     Image,
-    View,
     Metadata,
-    Filter,
-    Custom(CheapString),
 }
 
 impl HtmlElementKind {
@@ -271,15 +264,10 @@ impl HtmlElementKind {
             HtmlElementKind::Marker => "marker",
             HtmlElementKind::Mask => "mask",
             HtmlElementKind::Pattern => "pattern",
-            HtmlElementKind::Stop => "stop",
-            HtmlElementKind::Switch => "switch",
             HtmlElementKind::Text => "text",
             HtmlElementKind::Tspan => "tspan",
             HtmlElementKind::Image => "image",
-            HtmlElementKind::View => "view",
             HtmlElementKind::Metadata => "metadata",
-            HtmlElementKind::Filter => "filter",
-            HtmlElementKind::Custom(s) => s.as_str(),
         }
     }
 
@@ -410,14 +398,10 @@ impl HtmlElementKind {
             "marker" => HtmlElementKind::Marker,
             "mask" => HtmlElementKind::Mask,
             "pattern" => HtmlElementKind::Pattern,
-            "stop" => HtmlElementKind::Stop,
-            "switch" => HtmlElementKind::Switch,
             "text" => HtmlElementKind::Text,
             "tspan" => HtmlElementKind::Tspan,
             "image" => HtmlElementKind::Image,
-            "view" => HtmlElementKind::View,
             "metadata" => HtmlElementKind::Metadata,
-            "filter" => HtmlElementKind::Filter,
             _ => return None,
         };
         Some(element)
@@ -468,25 +452,15 @@ impl HtmlElementKind {
                 | HtmlElementKind::Marker
                 | HtmlElementKind::Mask
                 | HtmlElementKind::Pattern
-                | HtmlElementKind::Stop
-                | HtmlElementKind::Switch
                 | HtmlElementKind::Text
                 | HtmlElementKind::Tspan
                 | HtmlElementKind::Image
-                | HtmlElementKind::View
                 | HtmlElementKind::Metadata
-                | HtmlElementKind::Filter
         )
     }
 
     pub fn parse(name: &str) -> Option<HtmlElementKind> {
-        if let Some(el) = Self::known(name) {
-            Some(el)
-        } else if name.contains('-') {
-            Some(HtmlElementKind::Custom(CheapString::new(name.to_string())))
-        } else {
-            None
-        }
+        Self::known(name)
     }
 }
 
@@ -507,13 +481,8 @@ mod tests {
     }
 
     #[test]
-    fn classifies_hyphenated_custom_element() {
-        let el = HtmlElementKind::parse("my-widget").unwrap();
-        assert_eq!(
-            el,
-            HtmlElementKind::Custom(CheapString::new("my-widget".to_string()))
-        );
-        assert_eq!(el.as_str(), "my-widget");
+    fn rejects_hyphenated_name() {
+        assert_eq!(HtmlElementKind::parse("my-widget"), None);
     }
 
     #[test]
@@ -530,7 +499,6 @@ mod tests {
     fn is_void_classifies_void_elements() {
         assert!(HtmlElementKind::parse("br").unwrap().is_void());
         assert!(!HtmlElementKind::parse("div").unwrap().is_void());
-        assert!(!HtmlElementKind::parse("my-widget").unwrap().is_void());
     }
 
     #[test]

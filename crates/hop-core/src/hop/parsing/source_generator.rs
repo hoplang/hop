@@ -58,9 +58,7 @@ const MARKUP_TEXT: &[&str] = &[
     "  ",
 ];
 
-const ELEMENT_TAGS: &[&str] = &[
-    "div", "span", "p", "a", "ul", "li", "title", "my-el", "colgroup",
-];
+const ELEMENT_TAGS: &[&str] = &["div", "span", "p", "a", "ul", "li", "title", "colgroup"];
 
 const VOID_TAGS: &[&str] = &["br", "hr", "img", "input"];
 

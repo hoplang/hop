@@ -3338,23 +3338,20 @@ mod tests {
     }
 
     #[test]
-    fn accepts_custom_hyphenated_element() {
-        accept(
+    fn rejects_custom_element() {
+        reject(
             indoc! {r#"
                 render fn Main() -> Html {
                     <my-widget>hi</my-widget>
                 }
             "#},
             expect![[r#"
-                render fn Main() -> Html {
-                  element(
-                    tag: "my-widget",
-                    attrs: [],
-                    children: [
-                      text("hi"),
-                    ],
-                  )
-                }
+                -- errors --
+                error: Unknown element <my-widget>
+                1 | render fn Main() -> Html {
+                2 |     <my-widget>hi</my-widget>
+                  |      ^^^^^^^^^
+                -- ast --
             "#]],
         );
     }

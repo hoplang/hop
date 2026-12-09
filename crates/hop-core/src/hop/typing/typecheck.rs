@@ -9029,7 +9029,6 @@ mod tests {
                 render fn Main(active: Bool) -> Html {
                   <div>
                     <div hidden={true}></div>
-                    <my-button disabled={true}></my-button>
                     <div data-active={active}></div>
                   </div>
                 }
@@ -9042,15 +9041,9 @@ mod tests {
                   |                  ^^^^
 
                 error: Expected String got Bool
-                  --> main.hop (line 4, col 26)
+                  --> main.hop (line 4, col 23)
                 3 |     <div hidden={true}></div>
-                4 |     <my-button disabled={true}></my-button>
-                  |                          ^^^^
-
-                error: Expected String got Bool
-                  --> main.hop (line 5, col 23)
-                4 |     <my-button disabled={true}></my-button>
-                5 |     <div data-active={active}></div>
+                4 |     <div data-active={active}></div>
                   |                       ^^^^^^
             "#]],
         );
@@ -9321,53 +9314,20 @@ mod tests {
     }
 
     #[test]
-    fn accepts_arbitrary_attribute_on_custom_element() {
-        accept(
-            indoc! {r#"
-                -- main.hop --
-                render fn Main() -> Html {
-                  <my-widget foo="x"></my-widget>
-                }
-            "#},
-            expect![[r#"
-                -- main.hop --
-                render fn Main() -> Html {
-                  element(
-                    tag: "my-widget",
-                    attrs: [
-                      foo: escape("x"),
-                    ],
-                    children: concat(),
-                  )
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_event_handler_attributes_on_svg_and_custom_elements() {
+    fn rejects_event_handler_attributes_on_svg() {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(handler: String) -> Html {
-                  <>
-                    <svg onload="alert(1)"></svg>
-                    <my-widget title={handler} onclick={handler}></my-widget>
-                  </>
+                render fn Main() -> Html {
+                  <svg onload="alert(1)"></svg>
                 }
             "#},
             expect![[r#"
                 error: <svg> does not accept attribute 'onload'
-                  --> main.hop (line 3, col 10)
-                2 |   <>
-                3 |     <svg onload="alert(1)"></svg>
-                  |          ^^^^^^
-
-                error: <my-widget> does not accept attribute 'onclick'
-                  --> main.hop (line 4, col 32)
-                3 |     <svg onload="alert(1)"></svg>
-                4 |     <my-widget title={handler} onclick={handler}></my-widget>
-                  |                                ^^^^^^^
+                  --> main.hop (line 2, col 8)
+                1 | render fn Main() -> Html {
+                2 |   <svg onload="alert(1)"></svg>
+                  |        ^^^^^^
             "#]],
         );
     }
@@ -10602,7 +10562,6 @@ mod tests {
                 render fn Main() -> Html {
                   <div>
                     <div/>
-                    <my-widget/>
                     <script src="/app.js"/>
                   </div>
                 }
@@ -10614,16 +10573,10 @@ mod tests {
                 3 |     <div/>
                   |      ^^^
 
-                error: <my-widget> is not a void element and cannot be self-closing
+                error: <script> is not a void element and cannot be self-closing
                   --> main.hop (line 4, col 6)
                 3 |     <div/>
-                4 |     <my-widget/>
-                  |      ^^^^^^^^^
-
-                error: <script> is not a void element and cannot be self-closing
-                  --> main.hop (line 5, col 6)
-                4 |     <my-widget/>
-                5 |     <script src="/app.js"/>
+                4 |     <script src="/app.js"/>
                   |      ^^^^^^
             "#]],
         );
@@ -11975,7 +11928,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 render fn Foo(children: Html, ...rest) -> Html {
-                    <my-el ...rest>{children}</my-el>
+                    <div ...rest>{children}</div>
                 }
                 render fn ByTag(...rest) -> Html {
                     <Foo ...rest>inner</Foo>
@@ -12004,39 +11957,6 @@ mod tests {
                 13 |         <ByTag children="s"/>
                 14 |         <ByCall children="s"/>
                    |                 ^^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_content_for_rest_that_lands_on_custom_element() {
-        reject(
-            indoc! {r#"
-                -- main.hop --
-                render fn Foo(...rest) -> Html {
-                    <my-el ...rest></my-el>
-                }
-                page Main() {
-                  fn body() -> Html {
-                      <>
-                        <Foo>inner</Foo>
-                        {Foo(children: <>inner</>)}
-                      </>
-                  }
-                }
-            "#},
-            expect![[r#"
-                error: Expected String got Html
-                  --> main.hop (line 7, col 14)
-                 6 |       <>
-                 7 |         <Foo>inner</Foo>
-                   |              ^^^^^
-
-                error: Expected String got Html
-                  --> main.hop (line 8, col 24)
-                 7 |         <Foo>inner</Foo>
-                 8 |         {Foo(children: <>inner</>)}
-                   |                        ^^^^^^^^^^
             "#]],
         );
     }
