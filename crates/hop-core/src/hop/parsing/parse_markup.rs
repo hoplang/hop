@@ -416,16 +416,6 @@ fn parse_opening_tag(
         }
     }
 
-    // Styling goes through the project stylesheet, so a <style> element is
-    // rejected whatever it holds. Its content is still read below, to keep the
-    // rest of the markup parsing as it would otherwise.
-    if tag_name_range.as_str() == "style" {
-        let _ = errors.emit(
-            ParseErrorKind::StyleElementNotAllowed,
-            tag_name_range.clone(),
-        );
-    }
-
     // A raw text element holds text rather than markup, so its content and
     // closing tag are read here.
     let raw_text = !self_closing && is_raw_content_tag(tag_name_range.as_str());
@@ -466,11 +456,12 @@ fn parse_opening_tag(
                 attributes,
             }
         }
-        // A page provides <html>, <head> and <body>, a <base> changes how
-        // every URL on the page resolves, and <embed> and <object> load
-        // external documents that <iframe>, <img> and <video> cover, so they
-        // are rejected.
-        "html" | "head" | "body" | "base" | "embed" | "object" => ElementHeader::Html {
+        // A page provides <html>, <head> and <body>, styling goes through the
+        // project stylesheet, a <base> changes how every URL on the page
+        // resolves, and <embed> and <object> load external documents that
+        // <iframe>, <img> and <video> cover, so they are rejected. The content
+        // of a <style> is still read above, as raw text.
+        "html" | "head" | "body" | "style" | "base" | "embed" | "object" => ElementHeader::Html {
             element: Err(errors.emit(
                 ParseErrorKind::ElementNotAllowed {
                     tag: tag_name_range.to_cheap_string(),

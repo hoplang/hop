@@ -1805,20 +1805,11 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: <style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel="stylesheet"/>
+                error: <style> elements are not allowed
                 1 | render fn Main() -> Html {
                 2 |     <style>.a { color: red; }</style>
                   |      ^^^^^
                 -- ast --
-                render fn Main() -> Html {
-                  element(
-                    tag: "style",
-                    attrs: [],
-                    children: [
-                      text(".a { color: red; }"),
-                    ],
-                  )
-                }
             "#]],
         );
     }
@@ -1903,18 +1894,11 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: <style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel="stylesheet"/>
+                error: <style> elements are not allowed
                 1 | render fn Main() -> Html {
                 2 |     <style></style>
                   |      ^^^^^
                 -- ast --
-                render fn Main() -> Html {
-                  element(
-                    tag: "style",
-                    attrs: [],
-                    children: [],
-                  )
-                }
             "#]],
         );
     }
@@ -1929,18 +1913,11 @@ mod tests {
             "},
             expect![[r#"
                 -- errors --
-                error: <style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel="stylesheet"/>
+                error: <style> elements are not allowed
                 1 | render fn Main() -> Html {
                 2 |     <style />
                   |      ^^^^^
                 -- ast --
-                render fn Main() -> Html {
-                  element(
-                    tag: "style",
-                    attrs: [],
-                    children: [],
-                  )
-                }
             "#]],
         );
     }
@@ -7427,15 +7404,11 @@ mod tests {
             "render fn Main() -> Html {<style",
             expect![[r#"
                 -- errors --
-                error: Unmatched '{'
-                1 | render fn Main() -> Html {<style
-                  |                          ^
-
                 error: Unterminated opening tag
                 1 | render fn Main() -> Html {<style
                   |                            ^^^^^
 
-                error: <style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel="stylesheet"/>
+                error: <style> elements are not allowed
                 1 | render fn Main() -> Html {<style
                   |                            ^^^^^
 

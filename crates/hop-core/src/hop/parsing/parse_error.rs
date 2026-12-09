@@ -108,11 +108,6 @@ pub enum ParseErrorKind {
     )]
     InlineScriptNotAllowed,
 
-    #[error(
-        "<style> elements are not allowed: put the CSS in the project stylesheet, or reference it with <link rel=\"stylesheet\"/>"
-    )]
-    StyleElementNotAllowed,
-
     #[error("<{tag}> elements are not allowed")]
     ElementNotAllowed { tag: CheapString },
 
