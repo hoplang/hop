@@ -14,7 +14,6 @@ use crate::hop::typing::typecheck_call::{
 use crate::hop::typing::typecheck_expr::typecheck_expr;
 use crate::hop::typing::variable_scope::{FunctionScopeEntry, ScopeEntry, VariableScope};
 use crate::hover_annotation::HoverAnnotation;
-use crate::html::HtmlElementKind;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::var_name::VarName;
 
@@ -256,19 +255,6 @@ pub fn typecheck_markup(
             children,
             range: _,
         } => {
-            let disallowed_tag = match element {
-                HtmlElementKind::Head => Some("head"),
-                HtmlElementKind::Body => Some("body"),
-                HtmlElementKind::Html => Some("html"),
-                _ => None,
-            };
-            if let Some(tag) = disallowed_tag {
-                errors.push(TypeError::new(
-                    TypeErrorKind::HtmlStructureTagNotAllowed { tag },
-                    tag_name.clone(),
-                ));
-            }
-
             // A void element is written as a single self-closing tag and any
             // other element with a start and an end tag, as HTML reads them.
             // An SVG element is the exception: HTML honors a self-closing tag

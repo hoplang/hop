@@ -79,9 +79,6 @@ pub enum TypeErrorKind {
     #[error("Unused variable {var_name}")]
     UnusedVariable { var_name: VarName },
 
-    #[error("<{tag}> is not allowed here")]
-    HtmlStructureTagNotAllowed { tag: &'static str },
-
     #[error("<{tag}> is a void element and cannot have an end tag")]
     VoidElementWithEndTag { tag: CheapString },
 

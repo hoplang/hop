@@ -10602,64 +10602,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_head_and_body_and_html_tags_inside_page_body() {
-        reject(
-            indoc! {r#"
-                -- main.hop --
-                page Main() {
-                  fn body() -> Html {
-                    <html>
-                      <head></head>
-                      <body>Hello</body>
-                    </html>
-                  }
-                }
-            "#},
-            expect![[r#"
-                error: <html> is not allowed here
-                  --> main.hop (line 3, col 6)
-                2 |   fn body() -> Html {
-                3 |     <html>
-                  |      ^^^^
-
-                error: <head> is not allowed here
-                  --> main.hop (line 4, col 8)
-                3 |     <html>
-                4 |       <head></head>
-                  |        ^^^^
-
-                error: <body> is not allowed here
-                  --> main.hop (line 5, col 8)
-                4 |       <head></head>
-                5 |       <body>Hello</body>
-                  |        ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_head_tag_inside_page_body_block() {
-        reject(
-            indoc! {r#"
-                -- main.hop --
-                page Main() {
-                  fn head() -> Html {<></>}
-                  fn body() -> Html {
-                    <head></head>
-                  }
-                }
-            "#},
-            expect![[r#"
-                error: <head> is not allowed here
-                  --> main.hop (line 4, col 6)
-                3 |   fn body() -> Html {
-                4 |     <head></head>
-                  |      ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
     fn rejects_void_element_with_end_tag() {
         reject(
             indoc! {r#"

@@ -1860,6 +1860,40 @@ mod tests {
     }
 
     #[test]
+    fn rejects_html_head_and_body_elements() {
+        reject(
+            indoc! {"
+                page Main {
+                    fn body() -> Html {
+                        <html>
+                            <head></head>
+                            <body>Hello</body>
+                        </html>
+                    }
+                }
+            "},
+            expect![[r#"
+                -- errors --
+                error: <html> elements are not allowed
+                2 |     fn body() -> Html {
+                3 |         <html>
+                  |          ^^^^
+
+                error: <head> elements are not allowed
+                3 |         <html>
+                4 |             <head></head>
+                  |              ^^^^
+
+                error: <body> elements are not allowed
+                4 |             <head></head>
+                5 |             <body>Hello</body>
+                  |              ^^^^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_empty_style_element() {
         reject(
             indoc! {"

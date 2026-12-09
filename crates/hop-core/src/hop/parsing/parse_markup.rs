@@ -466,10 +466,11 @@ fn parse_opening_tag(
                 attributes,
             }
         }
-        // A <base> changes how every URL on the page resolves, and <embed>
-        // and <object> load external documents that <iframe>, <img> and
-        // <video> cover, so they are rejected.
-        "base" | "embed" | "object" => ElementHeader::Html {
+        // A page provides <html>, <head> and <body>, a <base> changes how
+        // every URL on the page resolves, and <embed> and <object> load
+        // external documents that <iframe>, <img> and <video> cover, so they
+        // are rejected.
+        "html" | "head" | "body" | "base" | "embed" | "object" => ElementHeader::Html {
             element: Err(errors.emit(
                 ParseErrorKind::ElementNotAllowed {
                     tag: tag_name_range.to_cheap_string(),
