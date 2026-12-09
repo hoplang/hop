@@ -510,20 +510,14 @@ pub fn typecheck_call(
                 continue;
             }
             Argument::Expression(expr) => {
-                // These attributes load script or documents, or animate other
-                // attributes. Escaping does not make a value safe there, so
-                // their value must be written in the source.
+                // These attributes load script or documents. Escaping does not
+                // make a value safe there, so their value must be written in
+                // the source.
                 if let Receiver::Attribute { name, element } = &receiver {
                     let attr = name.as_str().to_ascii_lowercase();
                     let literal_only = match element {
                         HtmlElementKind::Script => attr == "src",
                         HtmlElementKind::Iframe => attr == "srcdoc",
-                        HtmlElementKind::Animate | HtmlElementKind::Set => {
-                            matches!(
-                                attr.as_str(),
-                                "attributename" | "by" | "from" | "to" | "values"
-                            )
-                        }
                         _ => false,
                     };
                     if literal_only && !matches!(expr, ParsedExpr::StringLiteral { .. }) {

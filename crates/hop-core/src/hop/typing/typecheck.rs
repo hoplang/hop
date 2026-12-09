@@ -9396,7 +9396,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_literals_for_attributes_that_load_or_animate_content() {
+    fn rejects_non_literals_for_attributes_that_load_content() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -9404,10 +9404,6 @@ mod tests {
                   <>
                     <script SRC={u}></script>
                     <iframe srcdoc={u}></iframe>
-                    <svg>
-                      <animate attributeName={u} from={u} to={u} values={u} by={u}/>
-                      <set attributename={u}/>
-                    </svg>
                     <script src={"/" + "app.js"}></script>
                   </>
                 }
@@ -9415,57 +9411,21 @@ mod tests {
             expect![[r#"
                 error: <script> requires a string literal for attribute 'SRC'
                   --> main.hop (line 3, col 18)
-                 2 |   <>
-                 3 |     <script SRC={u}></script>
-                   |                  ^
+                2 |   <>
+                3 |     <script SRC={u}></script>
+                  |                  ^
 
                 error: <iframe> requires a string literal for attribute 'srcdoc'
                   --> main.hop (line 4, col 21)
-                 3 |     <script SRC={u}></script>
-                 4 |     <iframe srcdoc={u}></iframe>
-                   |                     ^
-
-                error: <animate> requires a string literal for attribute 'attributeName'
-                  --> main.hop (line 6, col 31)
-                 5 |     <svg>
-                 6 |       <animate attributeName={u} from={u} to={u} values={u} by={u}/>
-                   |                               ^
-
-                error: <animate> requires a string literal for attribute 'from'
-                  --> main.hop (line 6, col 40)
-                 5 |     <svg>
-                 6 |       <animate attributeName={u} from={u} to={u} values={u} by={u}/>
-                   |                                        ^
-
-                error: <animate> requires a string literal for attribute 'to'
-                  --> main.hop (line 6, col 47)
-                 5 |     <svg>
-                 6 |       <animate attributeName={u} from={u} to={u} values={u} by={u}/>
-                   |                                               ^
-
-                error: <animate> requires a string literal for attribute 'values'
-                  --> main.hop (line 6, col 58)
-                 5 |     <svg>
-                 6 |       <animate attributeName={u} from={u} to={u} values={u} by={u}/>
-                   |                                                          ^
-
-                error: <animate> requires a string literal for attribute 'by'
-                  --> main.hop (line 6, col 65)
-                 5 |     <svg>
-                 6 |       <animate attributeName={u} from={u} to={u} values={u} by={u}/>
-                   |                                                                 ^
-
-                error: <set> requires a string literal for attribute 'attributename'
-                  --> main.hop (line 7, col 27)
-                 6 |       <animate attributeName={u} from={u} to={u} values={u} by={u}/>
-                 7 |       <set attributename={u}/>
-                   |                           ^
+                3 |     <script SRC={u}></script>
+                4 |     <iframe srcdoc={u}></iframe>
+                  |                     ^
 
                 error: <script> requires a string literal for attribute 'src'
-                  --> main.hop (line 9, col 18)
-                 8 |     </svg>
-                 9 |     <script src={"/" + "app.js"}></script>
-                   |                  ^^^^^^^^^^^^^^
+                  --> main.hop (line 5, col 18)
+                4 |     <iframe srcdoc={u}></iframe>
+                5 |     <script src={"/" + "app.js"}></script>
+                  |                  ^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -9494,7 +9454,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_string_literals_for_attributes_that_load_or_animate_content() {
+    fn accepts_string_literals_for_attributes_that_load_content() {
         accept(
             indoc! {r#"
                 -- main.hop --
@@ -9507,9 +9467,6 @@ mod tests {
                     <Script src="/app.js"/>
                     <script src={"/app.js"}></script>
                     <iframe src={u} srcdoc="<p>hi</p>"></iframe>
-                    <svg>
-                      <set attributeName="fill" to={"red"}/>
-                    </svg>
                   </>
                 }
             "#},
@@ -9534,20 +9491,6 @@ mod tests {
                         srcdoc: escape("<p>hi</p>"),
                       ],
                       children: concat(),
-                    ),
-                    element(
-                      tag: "svg",
-                      attrs: [],
-                      children: concat(
-                        element(
-                          tag: "set",
-                          attrs: [
-                            attributeName: escape("fill"),
-                            to: escape("red"),
-                          ],
-                          children: concat(),
-                        ),
-                      ),
                     ),
                   )
                 }

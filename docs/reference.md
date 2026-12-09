@@ -1780,17 +1780,16 @@ such as the event handler `onclick`. This includes SVG and custom elements,
 which otherwise accept any attribute. So
 `<button onclick="go()">` and `<svg onload="init()">` are compile errors.
 
-The attributes below load a script or a document, or set the value of another
-attribute. Their value is a string literal, written as `name="text"` or
-`name={"text"}`, and any other expression is a compile error, whether it is
-written on the element or passed to a parameter that a
-[rest parameter](#rest-parameters) adds. The names are matched ignoring case.
+The attributes below load a script or a document. Their value is a string
+literal, written as `name="text"` or `name={"text"}`, and any other expression
+is a compile error, whether it is written on the element or passed to a
+parameter that a [rest parameter](#rest-parameters) adds. The names are matched
+ignoring case.
 
 ```
-Element        Attributes
-animate, set   attributeName, by, from, to, values
-iframe         srcdoc
-script         src
+Element  Attributes
+iframe   srcdoc
+script   src
 ```
 
 Even a variable bound to a string literal is a compile error:

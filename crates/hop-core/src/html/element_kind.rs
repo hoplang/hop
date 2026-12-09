@@ -138,9 +138,6 @@ pub enum HtmlElementKind {
     Tspan,
     Image,
     View,
-    Animate,
-    Set,
-    Mpath,
     Metadata,
     Filter,
     Custom(CheapString),
@@ -280,9 +277,6 @@ impl HtmlElementKind {
             HtmlElementKind::Tspan => "tspan",
             HtmlElementKind::Image => "image",
             HtmlElementKind::View => "view",
-            HtmlElementKind::Animate => "animate",
-            HtmlElementKind::Set => "set",
-            HtmlElementKind::Mpath => "mpath",
             HtmlElementKind::Metadata => "metadata",
             HtmlElementKind::Filter => "filter",
             HtmlElementKind::Custom(s) => s.as_str(),
@@ -422,9 +416,6 @@ impl HtmlElementKind {
             "tspan" => HtmlElementKind::Tspan,
             "image" => HtmlElementKind::Image,
             "view" => HtmlElementKind::View,
-            "animate" => HtmlElementKind::Animate,
-            "set" => HtmlElementKind::Set,
-            "mpath" => HtmlElementKind::Mpath,
             "metadata" => HtmlElementKind::Metadata,
             "filter" => HtmlElementKind::Filter,
             _ => return None,
@@ -483,9 +474,6 @@ impl HtmlElementKind {
                 | HtmlElementKind::Tspan
                 | HtmlElementKind::Image
                 | HtmlElementKind::View
-                | HtmlElementKind::Animate
-                | HtmlElementKind::Set
-                | HtmlElementKind::Mpath
                 | HtmlElementKind::Metadata
                 | HtmlElementKind::Filter
         )

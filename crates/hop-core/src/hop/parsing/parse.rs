@@ -1885,6 +1885,46 @@ mod tests {
     }
 
     #[test]
+    fn rejects_svg_animation_elements() {
+        reject(
+            indoc! {"
+                render fn Main() -> Html {
+                    <svg>
+                        <animate attributeName=\"x\" to=\"1\"></animate>
+                        <set attributeName=\"x\" to=\"1\"></set>
+                        <mpath href=\"#p\"></mpath>
+                    </svg>
+                }
+            "},
+            expect![[r##"
+                -- errors --
+                error: Unknown element <animate>
+                2 |     <svg>
+                3 |         <animate attributeName="x" to="1"></animate>
+                  |          ^^^^^^^
+
+                error: Unknown element <set>
+                3 |         <animate attributeName="x" to="1"></animate>
+                4 |         <set attributeName="x" to="1"></set>
+                  |          ^^^
+
+                error: Unknown element <mpath>
+                4 |         <set attributeName="x" to="1"></set>
+                5 |         <mpath href="#p"></mpath>
+                  |          ^^^^^
+                -- ast --
+                render fn Main() -> Html {
+                  element(
+                    tag: "svg",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+            "##]],
+        );
+    }
+
+    #[test]
     fn rejects_empty_style_element() {
         reject(
             indoc! {"

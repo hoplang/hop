@@ -367,9 +367,6 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
         | HtmlElementKind::Tspan
         | HtmlElementKind::Image
         | HtmlElementKind::View
-        | HtmlElementKind::Animate
-        | HtmlElementKind::Set
-        | HtmlElementKind::Mpath
         | HtmlElementKind::Metadata
         | HtmlElementKind::Filter
         | HtmlElementKind::Custom(_) => false,
