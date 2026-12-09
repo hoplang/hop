@@ -473,6 +473,10 @@ impl<'a> FlatBlockBuilder<'a> {
         self.push(FlatType::STRING, FlatOp::Data(IrDataOp::IntToString(value)))
     }
 
+    pub fn url_filter(&self, value: ValueId) -> ValueId {
+        self.push(FlatType::STRING, FlatOp::Data(IrDataOp::UrlFilter(value)))
+    }
+
     pub fn float_to_int(&self, value: ValueId) -> ValueId {
         self.push(FlatType::INT, FlatOp::Data(IrDataOp::FloatToInt(value)))
     }

@@ -610,6 +610,9 @@ impl<'a> Checker<'a> {
             IrDataOp::IntToString(operand) => {
                 all(&[*operand], FlatType::INT)? && *declared == FlatDataType::String
             }
+            IrDataOp::UrlFilter(operand) => {
+                all(&[*operand], FlatType::STRING)? && *declared == FlatDataType::String
+            }
             IrDataOp::FloatToInt(operand) => {
                 all(&[*operand], FlatType::FLOAT)? && *declared == FlatDataType::Int
             }

@@ -397,6 +397,18 @@ impl HtmlElementKind {
         is_global_attribute(&name) || element_specific_attribute(self, &name)
     }
 
+    pub fn is_url_attribute(&self, name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        match self {
+            _ if self.is_svg() => matches!(name.as_str(), "href" | "xlink:href"),
+            HtmlElementKind::A | HtmlElementKind::Area | HtmlElementKind::Link => name == "href",
+            HtmlElementKind::Iframe => name == "src",
+            HtmlElementKind::Form => name == "action",
+            HtmlElementKind::Button | HtmlElementKind::Input => name == "formaction",
+            _ => false,
+        }
+    }
+
     /// Return true if the attribute named `name` (case-insensitive) is one of
     /// HTML's boolean attributes on this element, and so takes a `Bool`: the
     /// attribute is present for `true` and absent for `false`. Every other

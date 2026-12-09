@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::hop::typing::{ComparableType, NumericType};
+use crate::html::{BLOCKED_URL, url_filter};
 use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
@@ -764,6 +765,13 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
             ))
         }
         IrDataOp::IntToString(operand) => Value::String(env[operand].as_int().to_string().into()),
+        IrDataOp::UrlFilter(operand) => {
+            let url = env[operand].as_string();
+            match url_filter(url) {
+                BLOCKED_URL => Value::String(BLOCKED_URL.into()),
+                _ => Value::String(Rc::clone(url)),
+            }
+        }
         IrDataOp::FloatToInt(operand) => Value::Int(env[operand].as_float() as i32),
         IrDataOp::IntToFloat(operand) => Value::Float(env[operand].as_int() as f64),
     })
@@ -940,8 +948,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 3121156 allocations
-            program evaluation: 26812 allocations
+            program generation: 1918849 allocations
+            program evaluation: 15468 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

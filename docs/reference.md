@@ -1801,17 +1801,29 @@ let url = "/app.js";
 <script src={url}></script>
 ```
 
-Any other attribute of type `String` accepts any `String`, escaped but otherwise
-unchecked. In particular, the scheme of a URL is not checked, so an `href`,
-`src`, `action` or `formaction` can hold a `javascript:` URL, and a `style` can
-hold any CSS:
+The attributes below navigate to a URL or load it as a document. A value whose
+scheme is `javascript` renders as `about:invalid#unsafe-url` instead.
 
-```hop
-let url = "javascript:alert(1)";
-<a href={url}>Home</a> // <a href="javascript:alert(1)">Home</a>
+```
+Element          Attributes
+a, area, link    href
+button, input    formaction
+form             action
+iframe           src
+any SVG element  href, xlink:href
 ```
 
-A host that passes such a value to a page is responsible for checking it.
+```hop
+let url = "java\tscript:alert(1)";
+<a href={url}>Home</a>    // <a href="about:invalid#unsafe-url">Home</a>
+<a href="/home">Home</a>  // <a href="/home">Home</a>
+```
+
+Any other attribute of type `String` accepts any `String`, escaped but otherwise
+unchecked. In particular, a `style` can hold any CSS, and the URL of an
+attribute that does not navigate, such as the `src` of an `<img>`, is not
+checked. A host that passes such a value to a page is responsible for checking
+it.
 
 <a id="reserved-words"></a>
 

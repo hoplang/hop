@@ -1024,6 +1024,7 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         ),
         IrDataOp::ArrayEnumerate(a) => format!("{}.map((x, i) => [i, x])", r(a)),
         IrDataOp::IntToString(a) => format!("String({})", r(a)),
+        IrDataOp::UrlFilter(a) => format!("$.urlFilter({})", r(a)),
         IrDataOp::FloatToInt(a) => format!("$.floatToInt({})", r(a)),
         IrDataOp::IntToFloat(a) => r(a),
         IrDataOp::FieldAccess(a, field) => format!("{}[{}]", r(a), js_string(field.as_str())),

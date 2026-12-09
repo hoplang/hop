@@ -870,7 +870,12 @@ impl<'a> Compiler<'a> {
                 for (name, attr) in &attrs.attributes {
                     let attribute = match attr {
                         TypedAttribute::Value(value) => {
-                            FlatAttribute::Value(self.compile_expr(value))
+                            let value = self.compile_expr(value);
+                            FlatAttribute::Value(match element.is_url_attribute(name.as_str()) {
+                                true => self
+                                    .push(Type::STRING, FlatOp::Data(IrDataOp::UrlFilter(value))),
+                                false => value,
+                            })
                         }
                         TypedAttribute::Presence(present) => {
                             FlatAttribute::Presence(self.compile_expr(present))
@@ -887,7 +892,15 @@ impl<'a> Compiler<'a> {
                     for (name, typ, value) in self.rest.clone() {
                         let attribute = match typ {
                             Type::BOOL => FlatAttribute::Presence(value),
-                            _ => FlatAttribute::Value(value),
+                            _ => FlatAttribute::Value(
+                                match element.is_url_attribute(name.as_str()) {
+                                    true => self.push(
+                                        Type::STRING,
+                                        FlatOp::Data(IrDataOp::UrlFilter(value)),
+                                    ),
+                                    false => value,
+                                },
+                            ),
                         };
                         let previous = attributes.insert(name, attribute);
                         assert!(previous.is_none(), "an attribute is set twice");

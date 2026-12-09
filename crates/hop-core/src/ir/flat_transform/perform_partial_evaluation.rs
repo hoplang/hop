@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::document::CheapString;
 use crate::hop::typing::{Constructor, Pattern};
+use crate::html::{BLOCKED_URL, url_filter};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
@@ -682,6 +683,15 @@ impl<'a> Evaluator<'a> {
                         }
                         _ => None,
                     },
+                    IrDataOp::UrlFilter(operand) => match self.values.get(operand) {
+                        Some(IrDataOp::StringLiteral(value)) => {
+                            Some(IrDataOp::StringLiteral(match url_filter(value.as_str()) {
+                                BLOCKED_URL => CheapString::new(BLOCKED_URL.to_string()),
+                                _ => value.clone(),
+                            }))
+                        }
+                        _ => None,
+                    },
                     IrDataOp::FloatToInt(operand) => match self.values.get(operand) {
                         Some(IrDataOp::FloatLiteral(value)) => {
                             Some(IrDataOp::IntLiteral(*value as i32))
@@ -1174,6 +1184,65 @@ mod tests {
                     }
                   }
                   v3
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn should_filter_a_known_url_ahead_of_time() {
+        check_source(
+            indoc! {r#"
+                page Test(u: String) {
+                  fn body() -> Html {
+                    <>
+                      <a href="javascript:alert(1)">A</a>
+                      <a href="/b">B</a>
+                      <a href={u}>C</a>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- before --
+                entrypoint body@e0(
+                  u@v0: String,
+                ) -> Html {
+                  let v1: String = "javascript:alert(1)"
+                  let v2: String = url_filter(v1)
+                  let v3: Html = text("A")
+                  let v4: Html = concat(v3)
+                  let v5: Html = element("a", {href: v2}, v4)
+                  let v6: String = "/b"
+                  let v7: String = url_filter(v6)
+                  let v8: Html = text("B")
+                  let v9: Html = concat(v8)
+                  let v10: Html = element("a", {href: v7}, v9)
+                  let v11: String = url_filter(v0)
+                  let v12: Html = text("C")
+                  let v13: Html = concat(v12)
+                  let v14: Html = element("a", {href: v11}, v13)
+                  let v15: Html = concat(v5, v10, v14)
+                  v15
+                }
+
+                -- after --
+                entrypoint body@e0(
+                  u@v0: String,
+                ) -> Html {
+                  let v1: String = "javascript:alert(1)"
+                  let v2: String = "about:invalid#unsafe-url"
+                  let v3: Html = text("A")
+                  let v5: Html = element("a", {href: "about:invalid#unsafe-url"}, v3)
+                  let v6: String = "/b"
+                  let v7: String = "/b"
+                  let v8: Html = text("B")
+                  let v10: Html = element("a", {href: "/b"}, v8)
+                  let v11: String = url_filter(v0)
+                  let v12: Html = text("C")
+                  let v14: Html = element("a", {href: v11}, v12)
+                  let v15: Html = concat(v5, v10, v14)
+                  v15
                 }
             "#]],
         );

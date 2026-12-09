@@ -54,6 +54,7 @@ pub enum IrDataOp {
     ArrayEnumerate(ValueId),
     /// `Int -> String`.
     IntToString(ValueId),
+    UrlFilter(ValueId),
     /// Saturates at the i32 bounds and maps NaN to 0.
     /// `Float -> Int`.
     FloatToInt(ValueId),
@@ -81,6 +82,7 @@ impl IrDataOp {
             | IrDataOp::ArrayIsEmpty(name)
             | IrDataOp::ArrayEnumerate(name)
             | IrDataOp::IntToString(name)
+            | IrDataOp::UrlFilter(name)
             | IrDataOp::FloatToInt(name)
             | IrDataOp::IntToFloat(name) => f(*name),
 
@@ -137,6 +139,7 @@ impl IrDataOp {
             | IrDataOp::ArrayIsEmpty(name)
             | IrDataOp::ArrayEnumerate(name)
             | IrDataOp::IntToString(name)
+            | IrDataOp::UrlFilter(name)
             | IrDataOp::FloatToInt(name)
             | IrDataOp::IntToFloat(name) => f(name),
 
@@ -260,6 +263,7 @@ mod test_support {
                 }
                 IrDataOp::ArrayEnumerate(operand) => write!(f, "array_enumerate({operand})"),
                 IrDataOp::IntToString(operand) => write!(f, "int_to_string({operand})"),
+                IrDataOp::UrlFilter(operand) => write!(f, "url_filter({operand})"),
                 IrDataOp::FloatToInt(operand) => write!(f, "float_to_int({operand})"),
                 IrDataOp::IntToFloat(operand) => write!(f, "int_to_float({operand})"),
             }

@@ -59,6 +59,7 @@ pub struct TsTranspiler {
     needs_float_to_int: bool,
     needs_equals: bool,
     needs_array_find: bool,
+    needs_url_filter: bool,
     /// The type of every name bound so far. A match binds its subject to
     /// a fresh constant of the subject's declared type, so a nested match
     /// on the same name is not narrowed by the arm it sits in.
@@ -75,6 +76,7 @@ impl TsTranspiler {
             needs_float_to_int: false,
             needs_equals: false,
             needs_array_find: false,
+            needs_url_filter: false,
             name_types: HashMap::new(),
             subjects: 0,
         }
@@ -415,6 +417,7 @@ impl Transpiler for TsTranspiler {
         self.needs_float_to_int = false;
         self.needs_equals = false;
         self.needs_array_find = false;
+        self.needs_url_filter = false;
         self.name_types.clear();
         self.subjects = 0;
 
@@ -643,6 +646,23 @@ impl Transpiler for TsTranspiler {
                 arena.hardline(),
             );
             result = escape_fn
+                .append(arena.hardline())
+                .append(arena.hardline())
+                .append(result);
+        }
+
+        if self.needs_url_filter {
+            let url_filter_fn = arena.intersperse(
+                [
+                    arena.text("function urlFilter(url: string): string {"),
+                    arena.text(
+                        r#"    return /^[\u0000-\u001F ]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i.test(url) ? "about:invalid#unsafe-url" : url;"#,
+                    ),
+                    arena.text("}"),
+                ],
+                arena.hardline(),
+            );
+            result = url_filter_fn
                 .append(arena.hardline())
                 .append(arena.hardline())
                 .append(result);
@@ -1619,6 +1639,14 @@ impl Transpiler for TsTranspiler {
         arena
             .text(name_ident(value))
             .append(arena.text(".toString()"))
+    }
+
+    fn transpile_url_filter<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a> {
+        self.needs_url_filter = true;
+        arena
+            .text("urlFilter(")
+            .append(arena.text(name_ident(value)))
+            .append(arena.text(")"))
     }
 
     fn transpile_float_to_int<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a> {

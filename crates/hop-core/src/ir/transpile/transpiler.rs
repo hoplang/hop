@@ -386,6 +386,7 @@ pub trait Transpiler {
         typ: &'a WriterType,
     ) -> Doc<'a>;
     fn transpile_int_to_string<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
+    fn transpile_url_filter<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_float_to_int<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_int_to_float<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     /// The expression for an op, given the type of the let that holds it.
@@ -528,6 +529,9 @@ pub trait Transpiler {
             },
             WriterOp::Data(IrDataOp::IntToString(operand)) => {
                 self.transpile_int_to_string(arena, *operand)
+            }
+            WriterOp::Data(IrDataOp::UrlFilter(operand)) => {
+                self.transpile_url_filter(arena, *operand)
             }
             WriterOp::Data(IrDataOp::FloatToInt(operand)) => {
                 self.transpile_float_to_int(arena, *operand)

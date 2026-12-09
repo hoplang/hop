@@ -390,6 +390,12 @@ export function floatToInt(value /*: number */) /*: number */ {
   return Math.max(-2147483648, Math.min(2147483647, Math.trunc(value)));
 }
 
+export function urlFilter(url /*: string */) /*: string */ {
+  return /^[\u0000-\u001F ]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i.test(url)
+    ? "about:invalid#unsafe-url"
+    : url;
+}
+
 export function intDivide(left /*: number */, right /*: number */) /*: number */ {
   return right === 0 ? 0 : Math.floor(left / right) | 0;
 }
