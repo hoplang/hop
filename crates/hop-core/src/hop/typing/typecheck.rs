@@ -15814,13 +15814,14 @@ mod tests {
                   } in concat(
                     element(
                       tag: "button",
-                      attrs: [],
+                      attrs: [
+                        on:click: mut || -> Tuple[] {
+                          both(first: bump, second: flip)
+                        },
+                      ],
                       children: concat(
                         escape(count.to_string()),
                       ),
-                      on_click: mut || -> Tuple[] {
-                        both(first: bump, second: flip)
-                      },
                     ),
                     for id in ids key id {
                       element(
@@ -15905,15 +15906,16 @@ mod tests {
                   let row = let (open, set_open) = state!(false) in render |label: String| -> Html {
                     element(
                       tag: "li",
-                      attrs: [],
+                      attrs: [
+                        on:click: mut || -> Tuple[] {
+                          set_open(|_: Bool| -> Bool {
+                            not(open)
+                          })
+                        },
+                      ],
                       children: concat(
                         escape(label),
                       ),
-                      on_click: mut || -> Tuple[] {
-                        set_open(|_: Bool| -> Bool {
-                          not(open)
-                        })
-                      },
                     )
                   } in element(
                     tag: "ul",
@@ -15949,15 +15951,16 @@ mod tests {
                   match open {
                     true => let (count, set_count) = state!(0) in element(
                       tag: "button",
-                      attrs: [],
+                      attrs: [
+                        on:click: mut || -> Tuple[] {
+                          set_count(|old: Int| -> Int {
+                            add(old, 1)
+                          })
+                        },
+                      ],
                       children: concat(
                         escape(count.to_string()),
                       ),
-                      on_click: mut || -> Tuple[] {
-                        set_count(|old: Int| -> Int {
-                          add(old, 1)
-                        })
-                      },
                     ),
                     false => element(
                       tag: "i",
@@ -15991,15 +15994,16 @@ mod tests {
                   let row = render |label: String| -> Html {
                     let (open, set_open) = state!(false) in element(
                       tag: "li",
-                      attrs: [],
+                      attrs: [
+                        on:click: mut || -> Tuple[] {
+                          set_open(|_: Bool| -> Bool {
+                            not(open)
+                          })
+                        },
+                      ],
                       children: concat(
                         escape(label),
                       ),
-                      on_click: mut || -> Tuple[] {
-                        set_open(|_: Bool| -> Bool {
-                          not(open)
-                        })
-                      },
                     )
                   } in element(
                     tag: "ul",
@@ -16098,6 +16102,48 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_click_handler_of_another_type_or_already_written_through_a_rest() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                render fn Button(...rest) -> Html {
+                  <button ...rest></button>
+                }
+                render fn Tracked(...rest) -> Html {
+                  let (count, set_count) = state!(0);
+                  <button on:click={mut || set_count(|n| n + 1)} ...rest>{count.to_string()}</button>
+                }
+                render fn Main() -> Html {
+                  <>
+                    <Button on:click="go()"/>
+                    <Button on:click={|| 1}/>
+                    <Tracked on:click={mut || ()}/>
+                  </>
+                }
+            "#},
+            expect![[r#"
+                error: Expected MutFn[Tuple[]] got String
+                  --> main.hop (line 10, col 22)
+                 9 |   <>
+                10 |     <Button on:click="go()"/>
+                   |                      ^^^^^^
+
+                error: Expected MutFn[Tuple[]] got Fn[Int]
+                  --> main.hop (line 11, col 23)
+                10 |     <Button on:click="go()"/>
+                11 |     <Button on:click={|| 1}/>
+                   |                       ^^^^
+
+                error: Function Tracked does not accept argument 'on:click'
+                  --> main.hop (line 12, col 14)
+                11 |     <Button on:click={|| 1}/>
+                12 |     <Tracked on:click={mut || ()}/>
+                   |              ^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_a_second_click_handler_and_a_click_handler_on_a_markup_call() {
         reject(
             indoc! {r#"
@@ -16163,9 +16209,10 @@ mod tests {
                     for write in writes {
                       element(
                         tag: "button",
-                        attrs: [],
+                        attrs: [
+                          on:click: write,
+                        ],
                         children: concat(),
-                        on_click: write,
                       )
                     },
                     element(
@@ -16208,18 +16255,19 @@ mod tests {
                     })
                   } in element(
                     tag: "button",
-                    attrs: [],
+                    attrs: [
+                      on:click: mut || -> Tuple[] {
+                        twice(press: bump); match gt(count, 2) {
+                          true => set_count(|_: Int| -> Int {
+                            0
+                          }),
+                          false => (),
+                        }
+                      },
+                    ],
                     children: concat(
                       escape(count.to_string()),
                     ),
-                    on_click: mut || -> Tuple[] {
-                      twice(press: bump); match gt(count, 2) {
-                        true => set_count(|_: Int| -> Int {
-                          0
-                        }),
-                        false => (),
-                      }
-                    },
                   )
                 }
 
@@ -16496,15 +16544,16 @@ mod tests {
                 render fn Counter() -> Html {
                   let (count, set_count) = state!(0) in element(
                     tag: "button",
-                    attrs: [],
+                    attrs: [
+                      on:click: mut || -> Tuple[] {
+                        set_count(|curr: Int| -> Int {
+                          add(curr, 1)
+                        })
+                      },
+                    ],
                     children: concat(
                       escape(count.to_string()),
                     ),
-                    on_click: mut || -> Tuple[] {
-                      set_count(|curr: Int| -> Int {
-                        add(curr, 1)
-                      })
-                    },
                   )
                 }
             "#]],
@@ -16887,15 +16936,16 @@ mod tests {
                 render fn Counter() -> Html {
                   let pair = state!(0) in let (count, set_count) = pair in element(
                     tag: "button",
-                    attrs: [],
+                    attrs: [
+                      on:click: mut || -> Tuple[] {
+                        set_count(|n: Int| -> Int {
+                          add(n, 1)
+                        })
+                      },
+                    ],
                     children: concat(
                       escape(count.to_string()),
                     ),
-                    on_click: mut || -> Tuple[] {
-                      set_count(|n: Int| -> Int {
-                        add(n, 1)
-                      })
-                    },
                   )
                 }
 

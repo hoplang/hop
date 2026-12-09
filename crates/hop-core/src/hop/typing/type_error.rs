@@ -517,8 +517,6 @@ pub enum TypeMismatchContext {
     MacroArgument,
     /// An argument of a function call.
     FunctionArgument,
-    /// The handler of a click.
-    ClickHandler,
 }
 
 impl TypeErrorKind {

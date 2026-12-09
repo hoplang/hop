@@ -460,10 +460,13 @@ fn is_svg_global_attribute(name: &str) -> bool {
 
 impl HtmlElementKind {
     /// Return true if this element accepts an attribute named `name`
-    /// (case-insensitive). No element accepts an `on*` handler, and every
-    /// element accepts the `data-` and `aria-` prefixes.
+    /// (case-insensitive). Every element accepts `on:click`, the `data-` and
+    /// `aria-` prefixes, and no other `on*` handler.
     pub fn accepts_attribute(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
+        if name == "on:click" {
+            return true;
+        }
         // Event handler attributes run their value as script, so no element
         // accepts them.
         if name.starts_with("on") {
@@ -600,6 +603,8 @@ mod tests {
         assert!(div.accepts_attribute("data-x"));
         assert!(div.accepts_attribute("aria-label"));
         assert!(!div.accepts_attribute("onclick"));
+        assert!(div.accepts_attribute("on:click"));
+        assert!(!div.accepts_attribute("on:keydown"));
     }
 
     #[test]

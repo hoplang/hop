@@ -114,6 +114,47 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
 }
 
 #[test]
+fn a_click_handler_forwarded_through_rests_runs_on_click() {
+    check(
+        indoc! {r#"
+            render fn Button(...rest) -> Html {
+              <button ...rest>go</button>
+            }
+
+            render fn Primary(...rest) -> Html {
+              <Button class="primary" ...rest/>
+            }
+
+            page Test {
+              fn body() -> Html {
+                let (count, set_count) = state!(0);
+                <>
+                  <Primary on:click={mut || set_count(|curr| curr + 1)}/>
+                  <Primary/>
+                  <b>{count.to_string()}</b>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1 class="primary">go</button>
+            <button@e2 class="primary">go</button>
+            <b@e3>0</b>
+            -- click button@e1 --
+            <button@e1 class="primary">go</button>
+            <button@e2 class="primary">go</button>
+            <b@e3>1</b>
+            -- click button@e1 --
+            <button@e1 class="primary">go</button>
+            <button@e2 class="primary">go</button>
+            <b@e3>2</b>
+        "#]],
+    );
+}
+
+#[test]
 fn the_state_of_a_loop_without_a_key_follows_the_index() {
     check(
         indoc! {r#"

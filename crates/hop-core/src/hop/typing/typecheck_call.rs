@@ -1,3 +1,4 @@
+use super::r#type::FunctionType;
 use super::type_env::{FunctionSignature, ParamEntry, Row, Tail, TypeEnv};
 use super::type_registry::TypeRegistry;
 use super::typecheck_expr::typecheck_expr;
@@ -36,12 +37,10 @@ pub enum Callee<'a> {
     },
     /// An element, whose row has no fields and an optional parameter for each
     /// attribute as its tail, which are the parameters a rest adds when it is
-    /// spread into the element. Its content and the handler of a click on
-    /// it are not arguments.
+    /// spread into the element. Its content is not an argument.
     Element {
         element: &'a HtmlElementKind,
         content: TypedExpr,
-        on_click: Option<Box<TypedExpr>>,
     },
 }
 
@@ -470,10 +469,18 @@ pub fn typecheck_call(
 
     let mut attributes: IndexMap<AttributeName, TypedAttribute> = IndexMap::new();
     for (receiver, argument) in supplied {
-        // An attribute is a `Bool` when it is a boolean attribute of its
-        // element and a `String` otherwise.
+        // An attribute is a `MutFn[Tuple[]]` when it is `on:click`, a `Bool`
+        // when it is a boolean attribute of its element and a `String`
+        // otherwise.
         let declared = match &receiver {
             Receiver::Parameter(param) => param.typ.clone(),
+            Receiver::Attribute { name, .. } if name.as_str().eq_ignore_ascii_case("on:click") => {
+                Type::Data(DataType::Function(FunctionType {
+                    modifier: Modifier::Mut,
+                    parameters: Vec::new(),
+                    result: Box::new(Type::UNIT),
+                }))
+            }
             Receiver::Attribute { name, element } => {
                 if element.is_boolean_attribute(name.as_str()) {
                     Type::BOOL
@@ -578,12 +585,13 @@ pub fn typecheck_call(
         }
         match receiver {
             Receiver::Parameter(param) => typed.push((param.name.clone(), value)),
-            // The expected type was chosen from whether the attribute is
-            // boolean, and the value has that type. A name written twice was
-            // reported above, so every name is new.
+            // The expected type was chosen from what the attribute is, and
+            // the value has that type. A name written twice was reported
+            // above, so every name is new.
             Receiver::Attribute { name, .. } => {
                 let attribute = match declared {
                     Type::BOOL => TypedAttribute::Presence(value),
+                    Type::Data(DataType::Function(_)) => TypedAttribute::Handler(value),
                     _ => TypedAttribute::Value(value),
                 };
                 let previous = attributes.insert(name, attribute);
@@ -650,15 +658,10 @@ pub fn typecheck_call(
                 typ,
             })
         }
-        Callee::Element {
-            element,
-            content,
-            on_click,
-        } => Some(TypedExpr::Element {
+        Callee::Element { element, content } => Some(TypedExpr::Element {
             element: element.clone(),
             attrs,
             children: Box::new(content),
-            on_click,
         }),
     }
 }

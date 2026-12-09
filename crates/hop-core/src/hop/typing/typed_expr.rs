@@ -350,8 +350,6 @@ pub enum TypedExpr {
         element: HtmlElementKind,
         attrs: TypedAttrs,
         children: Box<Self>,
-        /// The handler of a click on the element, of type `MutFn[Tuple[]]`.
-        on_click: Option<Box<Self>>,
     },
 
     /// An asset reference, e.g. asset!("/logo.svg"), resolved to a path
@@ -433,6 +431,9 @@ pub enum TypedAttribute {
     /// attribute, without a value, when the condition is true, and does not
     /// have it otherwise. The condition is a `Bool`.
     Presence(TypedExpr),
+    /// The handler of a click, as in `on:click={e}`. The handler is a
+    /// `MutFn[Tuple[]]`.
+    Handler(TypedExpr),
 }
 
 /// The attributes an element or a rest parameter receives: those written at
@@ -550,7 +551,9 @@ impl Display for TypedAttrs {
                 let name = name.as_str();
                 match attribute {
                     TypedAttribute::Value(value) => write!(lines, "\n{name}: escape({value}),")?,
-                    TypedAttribute::Presence(present) => write!(lines, "\n{name}: {present},")?,
+                    TypedAttribute::Presence(value) | TypedAttribute::Handler(value) => {
+                        write!(lines, "\n{name}: {value},")?;
+                    }
                 }
             }
             if let Some(spread) = &self.spread {
@@ -706,7 +709,6 @@ impl Display for TypedExpr {
                 element,
                 attrs,
                 children,
-                on_click,
             } => {
                 f.write_str("element(")?;
                 {
@@ -715,9 +717,6 @@ impl Display for TypedExpr {
                     write!(args, "\nattrs: {attrs},")?;
                     if !element.is_void() {
                         write!(args, "\nchildren: {children},")?;
-                    }
-                    if let Some(on_click) = on_click {
-                        write!(args, "\non_click: {on_click},")?;
                     }
                 }
                 f.write_str("\n)")

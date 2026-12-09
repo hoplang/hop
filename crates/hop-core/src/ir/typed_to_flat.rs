@@ -863,12 +863,16 @@ impl<'a> Compiler<'a> {
                 element,
                 attrs,
                 children,
-                on_click,
             } => {
                 let mut attributes =
                     IndexMap::with_capacity(attrs.attributes.len() + self.rest.len());
+                let mut on_click = None;
                 for (name, attr) in &attrs.attributes {
                     let attribute = match attr {
+                        TypedAttribute::Handler(handler) => {
+                            on_click = Some(self.compile_expr(handler));
+                            continue;
+                        }
                         TypedAttribute::Value(value) => {
                             let value = self.compile_expr(value);
                             FlatAttribute::Value(match element.is_url_attribute(name.as_str()) {
@@ -885,12 +889,17 @@ impl<'a> Compiler<'a> {
                 }
                 // The spread places the attributes the rest receives after
                 // those written on the element. A Bool is a boolean
-                // attribute, any other type a value. The typechecker rejects
-                // a forwarded attribute the element also writes, so every
-                // name is new.
+                // attribute, a function the handler of a click, any other
+                // type a value. The typechecker rejects a forwarded attribute
+                // the element also writes, so every name is new.
                 if attrs.spread.is_some() {
                     for (name, typ, value) in self.rest.clone() {
                         let attribute = match typ {
+                            Type::Data(DataType::Function(_)) => {
+                                assert!(on_click.is_none(), "a click handler is set twice");
+                                on_click = Some(value);
+                                continue;
+                            }
                             Type::BOOL => FlatAttribute::Presence(value),
                             _ => FlatAttribute::Value(
                                 match element.is_url_attribute(name.as_str()) {
@@ -906,7 +915,6 @@ impl<'a> Compiler<'a> {
                         assert!(previous.is_none(), "an attribute is set twice");
                     }
                 }
-                let on_click = on_click.as_ref().map(|handler| self.compile_expr(handler));
                 let children = if element.is_void() {
                     None
                 } else {
@@ -957,6 +965,9 @@ impl<'a> Compiler<'a> {
                             }
                             TypedAttribute::Presence(present) => {
                                 (Type::BOOL, self.compile_expr(present))
+                            }
+                            TypedAttribute::Handler(handler) => {
+                                (handler.typ(), self.compile_expr(handler))
                             }
                         };
                         compiled_args.push(value);
@@ -2039,6 +2050,74 @@ mod tests {
                   let v1: String = "wide"
                   let v2: Html = f0(v0, v1)
                   v2
+                }
+                page Test: e0
+            "#]],
+        );
+    }
+
+    #[test]
+    fn should_forward_a_click_handler_through_a_rest() {
+        check(
+            indoc! {r#"
+                render fn Button(...rest) -> Html {
+                  <button ...rest></button>
+                }
+
+                page Test() {
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    <>
+                      <Button on:click={mut || set_count(|n| n + 1)} class="a"/>
+                      <Button class={count.to_string()}/>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                render fn Button@f0(
+                  on:click@v16: MutFn[Tuple[]],
+                  class@v17: String,
+                ) -> Html {
+                  let v18: Html = concat()
+                  let v19: Html = element("button", {class: v17}, v18) on_click v16
+                  v19
+                }
+                render fn Button@f1(
+                  class@v20: String,
+                ) -> Html {
+                  let v21: Html = concat()
+                  let v22: Html = element("button", {class: v20}, v21)
+                  v22
+                }
+                lambda l0[](
+                  v4: Int,
+                ) -> Int {
+                  let v5: Int = 1
+                  let v6: Int = int_add(v4, v5)
+                  v6
+                }
+                mut lambda l1[
+                  v9: MutFn[Fn[Int, Int], Tuple[]],
+                ]() -> Tuple[] {
+                  let v7: Fn[Int, Int] = l0[]
+                  let v8: Tuple[] = v9(v7)
+                  v8
+                }
+                entrypoint body@e0() -> Html {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v0: Int = 0
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
+                  let v10: MutFn[Tuple[]] = l1[v3]
+                  let v11: String = "a"
+                  let v12: Html = f0(v10, v11)
+                  let v13: String = int_to_string(v2)
+                  let v14: Html = f1(v13)
+                  let v15: Html = concat(v12, v14)
+                  v15
                 }
                 page Test: e0
             "#]],
