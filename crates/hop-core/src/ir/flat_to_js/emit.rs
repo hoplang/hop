@@ -1056,11 +1056,12 @@ mod tests {
 
     use crate::ir::browser::worker::Worker;
     use crate::ir::flat_program_generator::random_program_with_test_view;
+    use crate::ir::flat_to_js::should_inline;
+    use crate::ir::inline_function_calls;
     use crate::ir::optimize_flat;
     use crate::ir::quick_browser::{QuickBrowser, Usage};
     use crate::ir::runtime::EvalError;
     use crate::ir::runtime::page_runtime::PageRuntime;
-    use crate::ir::{InliningStrategy, inline_function_calls};
     use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use crate::symbols::type_name::TypeName;
@@ -1224,7 +1225,7 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
         let (program, pages) = session.compile_flat(Some(&page), None);
-        let program = inline_function_calls(program, InliningStrategy::SingleOp);
+        let program = inline_function_calls(program, should_inline);
         let body = (pages.iter())
             .find(|ir_page| ir_page.name == page)
             .expect("the program compiles the page")
@@ -3428,7 +3429,7 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
         let (program, pages) = session.compile_flat(Some(&page), None);
-        let program = inline_function_calls(program, InliningStrategy::SingleOp);
+        let program = inline_function_calls(program, should_inline);
         let body = (pages.iter())
             .find(|ir_page| ir_page.name == page)
             .expect("the program compiles the page")

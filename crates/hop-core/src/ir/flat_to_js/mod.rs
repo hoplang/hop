@@ -6,6 +6,16 @@ mod types;
 
 pub use emit::{args_json, emit};
 
+use crate::ir::InlineCandidate;
+use crate::ir::flat_type::{FlatType, IrModifier};
+
+pub fn should_inline(candidate: &InlineCandidate<'_>) -> bool {
+    let function = candidate.function;
+    function.modifier == IrModifier::Pure
+        && matches!(function.return_type, FlatType::Data(_))
+        && (candidate.call_sites <= 1 || candidate.size <= 1)
+}
+
 const RUNTIME_IMPORT: &str = "import * as $ from \"./runtime.js\";";
 
 pub const RUNTIME_MODULES: [(&str, &str); 4] = [

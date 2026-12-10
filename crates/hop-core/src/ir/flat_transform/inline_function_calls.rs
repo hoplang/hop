@@ -7,61 +7,22 @@ use crate::ir::flat_program::{
 };
 use crate::ir::flat_transform::callees::collect_callees;
 use crate::ir::flat_transform::freshener::Freshener;
-use crate::ir::flat_type::{FlatType, IrModifier};
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
 use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
 
-#[derive(Clone, Copy)]
-pub enum InliningStrategy {
-    All,
-    SingleOp,
+pub struct InlineCandidate<'a> {
+    pub function: &'a FlatFunction,
+    pub call_sites: usize,
+    pub size: usize,
 }
 
-impl InliningStrategy {
-    fn inlines(self, function: &FlatFunction) -> bool {
-        match self {
-            InliningStrategy::All => true,
-            InliningStrategy::SingleOp => {
-                function.modifier == IrModifier::Pure
-                    && matches!(function.return_type, FlatType::Data(_))
-                    && ops(&function.body).is_some_and(|ops| ops <= 1)
-            }
-        }
-    }
-}
-
-fn ops(block: &FlatBlock) -> Option<usize> {
-    (block.bindings.iter()).try_fold(0, |count, binding| match &binding.op {
-        FlatOp::Data(
-            IrDataOp::StringLiteral(_)
-            | IrDataOp::IntLiteral(_)
-            | IrDataOp::FloatLiteral(_)
-            | IrDataOp::BoolLiteral(_),
-        ) => Some(count),
-        FlatOp::Data(_) => Some(count + 1),
-        FlatOp::Match(match_) => {
-            (match_.arms.iter()).try_fold(count + 1, |count, arm| Some(count + ops(&arm.body)?))
-        }
-        _ => None,
-    })
-}
-
-/// A pass that replaces a call to a non-recursive function the strategy
-/// inlines with the callee's body, and drops the function once no call to it
-/// is left. When the strategy inlines all, only the functions in a call cycle
-/// and the entrypoints remain.
-///
-/// A call's arguments are names, computed before the call, so a parameter
-/// is bound by reading the argument's name in its place. The body is copied
-/// with fresh names, its bindings join the block the call sits in, and
-/// every read of the call's name becomes a read of the body's result. A
-/// call is transparent for state, and each copy has names of its own, so a
-/// cell or an element of the copy is identified from one invocation to the
-/// next exactly as the one of the callee at the call was.
-pub fn inline_function_calls(program: FlatProgram, strategy: InliningStrategy) -> FlatProgram {
+pub fn inline_function_calls(
+    program: FlatProgram,
+    mut should_inline: impl FnMut(&InlineCandidate<'_>) -> bool,
+) -> FlatProgram {
     let FlatProgram {
         types,
         functions,
@@ -84,26 +45,28 @@ pub fn inline_function_calls(program: FlatProgram, strategy: InliningStrategy) -
         .flatten()
         .cloned()
         .collect();
-    kept.extend(
-        (functions.iter())
-            .filter(|function| !strategy.inlines(function))
-            .map(|function| function.function.id),
-    );
 
-    // Declaration order is part of the program's identity, so keep it.
+    let mut call_sites: HashMap<FunctionId, usize> = HashMap::new();
+    let bodies = (functions.iter().map(|function| &function.body))
+        .chain(lambdas.iter().map(|lambda| &lambda.body))
+        .chain(entrypoints.iter().map(|entrypoint| &entrypoint.body));
+    for body in bodies {
+        body.for_each_block(&mut |block| {
+            for binding in &block.bindings {
+                if let FlatOp::Call(function, _) = &binding.op {
+                    *call_sites.entry(*function).or_default() += 1;
+                }
+            }
+        });
+    }
+
     let order: Vec<FunctionId> = functions.iter().map(|f| f.function.id).collect();
     let mut decls: HashMap<FunctionId, FlatFunction> =
         functions.into_iter().map(|f| (f.function.id, f)).collect();
 
-    // The name each inlined call's result is read through. One map serves
-    // every body, since names are unique in the program.
     let mut renames = HashMap::new();
 
-    // sorted_sccs puts dependencies before dependents, which for a call graph
-    // means every callee is inlined before the callers that copy it.
     for id in sccs.into_iter().flatten() {
-        // Taking the declaration out while its own body is inlined keeps the
-        // map borrow-free, and means a self-call finds nothing to inline.
         let Some(decl) = decls.remove(&id) else {
             continue;
         };
@@ -117,6 +80,32 @@ pub fn inline_function_calls(program: FlatProgram, strategy: InliningStrategy) -
             body: inliner.block(decl.body),
             ..decl
         };
+        if !kept.contains(&id) {
+            let mut size = 0;
+            decl.body.for_each_block(&mut |block| {
+                size += (block.bindings.iter())
+                    .filter(|binding| {
+                        !matches!(
+                            binding.op,
+                            FlatOp::Data(
+                                IrDataOp::StringLiteral(_)
+                                    | IrDataOp::IntLiteral(_)
+                                    | IrDataOp::FloatLiteral(_)
+                                    | IrDataOp::BoolLiteral(_)
+                            )
+                        )
+                    })
+                    .count();
+            });
+            let candidate = InlineCandidate {
+                function: &decl,
+                call_sites: call_sites.get(&id).copied().unwrap_or(0),
+                size,
+            };
+            if !should_inline(&candidate) {
+                kept.insert(id);
+            }
+        }
         decls.insert(id, decl);
     }
 
@@ -152,8 +141,6 @@ pub fn inline_function_calls(program: FlatProgram, strategy: InliningStrategy) -
         })
         .collect();
 
-    // Every call to a function outside a cycle was replaced by its body, so
-    // nothing calls such a function any more. Entrypoints are kept separately.
     let functions = order
         .into_iter()
         .map(|id| decls.remove(&id).expect("each function is declared once"))
@@ -169,8 +156,6 @@ pub fn inline_function_calls(program: FlatProgram, strategy: InliningStrategy) -
     }
 }
 
-/// Inlines the calls of the blocks of one body, and rewrites their reads
-/// through `renames`, extended with the result of every call it inlines.
 struct Inliner<'a> {
     decls: &'a HashMap<FunctionId, FlatFunction>,
     kept: &'a HashSet<FunctionId>,
@@ -183,8 +168,6 @@ impl<'a> Inliner<'a> {
         self.renames.get(&name).copied().unwrap_or(name)
     }
 
-    /// The declaration of the callee when the call is inlined, which it is
-    /// unless the callee is recursive or is the function being inlined.
     fn inlined(&self, function: FunctionId) -> Option<&'a FlatFunction> {
         let decls = self.decls;
         decls
@@ -192,8 +175,6 @@ impl<'a> Inliner<'a> {
             .filter(|_| !self.kept.contains(&function))
     }
 
-    /// A freshener that reads each argument of the call for the parameter
-    /// it is passed to.
     fn freshener(&mut self, decl: &FlatFunction, args: Vec<ValueId>) -> Freshener<'_> {
         assert_eq!(
             args.len(),
@@ -210,7 +191,6 @@ impl<'a> Inliner<'a> {
         Freshener::new(self.value_ids, arguments)
     }
 
-    /// The bindings of an inlined call take its place in the block.
     fn block(&mut self, block: FlatBlock) -> FlatBlock {
         let mut bindings = Vec::with_capacity(block.bindings.len());
         for binding in block.bindings {
@@ -230,8 +210,6 @@ impl<'a> Inliner<'a> {
                 Some(decl) => {
                     let body = self.freshener(decl, args).freshen_block(&decl.body);
                     out.extend(body.bindings);
-                    // The result is a fresh name or an argument, and neither
-                    // is ever renamed, so no read goes through two renames.
                     self.renames.insert(binder.var, body.result);
                     return;
                 }
@@ -322,8 +300,11 @@ mod tests {
                 })
                 .collect();
 
-            for strategy in [InliningStrategy::All, InliningStrategy::SingleOp] {
-                let program = inline_function_calls(before_program.clone(), strategy);
+            let all = inline_function_calls(before_program.clone(), |_| true);
+            let some = inline_function_calls(before_program.clone(), |_| {
+                u.arbitrary().unwrap_or_default()
+            });
+            for program in [all, some] {
                 flat_typecheck::typecheck(&program).unwrap();
 
                 for ((entrypoint, args), before) in entrypoint_args.iter().zip(&before) {
@@ -342,14 +323,18 @@ mod tests {
         });
     }
 
-    fn check(program: FlatProgram, strategy: InliningStrategy, expected: Expect) {
+    fn check(
+        program: FlatProgram,
+        inlines: impl FnMut(&InlineCandidate<'_>) -> bool,
+        expected: Expect,
+    ) {
         let before = program.to_string();
-        let after = inline_function_calls(program, strategy).to_string();
+        let after = inline_function_calls(program, inlines).to_string();
         expected.assert_eq(&format!("-- before --\n{before}\n-- after --\n{after}"));
     }
 
     #[test]
-    fn should_inline_only_the_functions_of_a_single_op_with_the_single_op_strategy() {
+    fn should_inline_only_the_functions_the_callback_accepts() {
         check(
             FlatProgramBuilder::new()
                 .function("AddOne", [("x", Ty::Int)], Ty::Int, |t| {
@@ -370,7 +355,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
-            InliningStrategy::SingleOp,
+            |candidate| candidate.size <= 1,
             expect![[r#"
                 -- before --
                 fn AddOne@f0(
@@ -426,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn should_keep_a_function_that_gives_html_with_the_single_op_strategy() {
+    fn should_keep_a_function_that_gives_html_with_the_js_policy() {
         check(
             FlatProgramBuilder::new()
                 .function(
@@ -445,7 +430,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
-            InliningStrategy::SingleOp,
+            crate::ir::flat_to_js::should_inline,
             expect![[r#"
                 -- before --
                 fn Choose@f0(
@@ -524,7 +509,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 fn Twice@f0(
@@ -608,7 +593,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 fn double@f0(
@@ -654,7 +639,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 fn inner@f0(
@@ -718,7 +703,7 @@ mod tests {
                 )
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 render fn list@f0(
@@ -783,7 +768,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 render fn counter@f0() -> Html {
@@ -903,7 +888,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 mut fn both@f0(
@@ -1048,7 +1033,7 @@ mod tests {
                 .entrypoint("Test", [], |t| t.call("count", [t.int(3)]))
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 render fn count@f0(
@@ -1124,7 +1109,7 @@ mod tests {
                 })
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 fn count@f0(
@@ -1217,7 +1202,7 @@ mod tests {
                 .entrypoint("Test", [], |t| t.call("ping", [t.int(2)]))
                 .build()
                 .unwrap(),
-            InliningStrategy::All,
+            |_| true,
             expect![[r#"
                 -- before --
                 render fn ping@f0(
