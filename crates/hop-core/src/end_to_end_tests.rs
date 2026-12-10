@@ -8549,3 +8549,81 @@ fn closure_in_a_field_of_a_recursive_enum() {
         "<ul><li><b>root</b><ul><li><i>a</i></li><li><b>b</b><ul><li><i>c</i></li></ul></li></ul></li></ul>",
     );
 }
+
+#[test]
+#[ignore]
+fn bool_compared_with_its_negation_in_an_arm_of_a_match_on_it() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn differs(flag: Bool) -> Bool {
+              match flag {
+                true => flag == !flag,
+                false => true,
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                for flag in [true, false] {
+                  <>{match differs(flag) {true => "yes", false => "no"}}</>
+                }
+              }
+            }
+        "#},
+        "noyes",
+    );
+}
+
+#[test]
+#[ignore]
+fn two_bools_compared_in_arms_of_nested_matches_on_them() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn same(a: Bool, b: Bool) -> Bool {
+              match a {
+                true => match b {
+                  true => true,
+                  false => a == b,
+                },
+                false => true,
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                for a in [true, false] {
+                  for b in [true, false] {
+                    <>{match same(a, b) {true => "yes", false => "no"}}</>
+                  }
+                }
+              }
+            }
+        "#},
+        "yesnoyesyes",
+    );
+}
+
+#[test]
+#[ignore]
+fn bool_compared_with_its_negation_in_an_html_arm_of_a_match_on_it() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                for flag in [true, false] {
+                  <>
+                    {match flag {
+                      true => <b>{match flag == !flag {true => "yes", false => "no"}}</b>,
+                      false => <i>x</i>,
+                    }}
+                  </>
+                }
+              }
+            }
+        "#},
+        "<b>no</b><i>x</i>",
+    );
+}

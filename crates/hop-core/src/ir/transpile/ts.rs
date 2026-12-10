@@ -809,7 +809,7 @@ impl Transpiler for TsTranspiler {
                 let if_doc = arena
                     .text("if (")
                     .append(arena.text(name_ident(*subject)))
-                    .append(arena.text(") {"))
+                    .append(arena.text(" as boolean) {"))
                     .append(self.transpile_block(arena, true_body))
                     .append(arena.text("}"));
                 if false_body.is_empty() {
@@ -1297,7 +1297,7 @@ impl Transpiler for TsTranspiler {
                 let body = arena
                     .text("if (")
                     .append(arena.text(name_ident(*subject)))
-                    .append(arena.text(") {"))
+                    .append(arena.text(" as boolean) {"))
                     .append(
                         arena
                             .hardline()
@@ -1712,7 +1712,7 @@ mod tests {
                     let output: string = "";
                     const v_9: number = 0;
                     const v_10: boolean = v_9 < v_7;
-                    if (v_10) {
+                    if (v_10 as boolean) {
                         const v_11: number = 1;
                         const v_12: number = (v_7 - v_11) | 0;
                         output += "<div>";
@@ -1790,7 +1790,7 @@ mod tests {
                     let output: string = "";
                     const v_2: number = 0;
                     const v_3: boolean = v_0 <= v_2;
-                    if (v_3) {} else {
+                    if (v_3 as boolean) {} else {
                         const v_6: number = 1;
                         const v_7: number = (v_0 - v_6) | 0;
                         output += v_1(v_0);
@@ -1870,7 +1870,7 @@ mod tests {
                     const v_2: number = 0;
                     const v_3: boolean = v_0 <= v_2;
                     const v_23: number = (() => {
-                        if (v_3) {
+                        if (v_3 as boolean) {
                             const v_4: number = 0;
                             return v_4;
                         } else {
@@ -1889,7 +1889,7 @@ mod tests {
                     let output: string = "";
                     const v_17: (a0: number) => number = (v_12: number): number => {
                         const v_22: number = (() => {
-                            if (v_11) {
+                            if (v_11 as boolean) {
                                 const v_13: number = 2;
                                 const v_14: number = globalThis.Math.imul(v_12, v_13);
                                 return v_14;
@@ -1946,7 +1946,7 @@ mod tests {
                     let output: string = "";
                     const v_2: number = 0;
                     const v_3: boolean = v_0 <= v_2;
-                    if (v_3) {
+                    if (v_3 as boolean) {
                         output += "x";
                     } else {
                         const v_5: number = 1;
@@ -2021,7 +2021,7 @@ mod tests {
                     const v_2: number = 0;
                     const v_3: boolean = v_1 <= v_2;
                     const v_21: number = (() => {
-                        if (v_3) {
+                        if (v_3 as boolean) {
                             const v_4: number = 0;
                             return v_4;
                         } else {
@@ -2107,7 +2107,7 @@ mod tests {
                     const v_2: number = 0;
                     const v_3: boolean = v_0 <= v_2;
                     const v_23: number = (() => {
-                        if (v_3) {
+                        if (v_3 as boolean) {
                             const v_4: number = 0;
                             return v_4;
                         } else {
@@ -2125,7 +2125,7 @@ mod tests {
                 export function Test({show: v_11}: {show: boolean}): string {
                     let output: string = "";
                     const v_22: number = (() => {
-                        if (v_11) {
+                        if (v_11 as boolean) {
                             const v_15: (a0: number) => string = (v_12: number): string => {
                                 let output: string = "";
                                 const v_13: string = v_12.toString();
@@ -2293,7 +2293,7 @@ mod tests {
                     show: boolean
                 }): string {
                     let output: string = "";
-                    if (v_1) {
+                    if (v_1 as boolean) {
                         output += "<h1>";
                         output += escapeHtml(v_0);
                         output += "</h1>";
@@ -2948,7 +2948,7 @@ mod tests {
                 export function IsActive({active: v_0}: {active: boolean}): string {
                     let output: string = "";
                     const v_6: string = (() => {
-                        if (v_0) {
+                        if (v_0 as boolean) {
                             const v_1: string = "yes";
                             return v_1;
                         } else {
@@ -3059,7 +3059,7 @@ mod tests {
                                         case "Some": {
                                             const v_9 = s_1.value;
                                             const v_10: string = (() => {
-                                                if (v_9) {
+                                                if (v_9 as boolean) {
                                                     const v_1: string = "some-some-true";
                                                     return v_1;
                                                 } else {
@@ -3358,7 +3358,7 @@ mod tests {
                     let output: string = "";
                     const v_1: boolean = !v_0;
                     const v_7: string = (() => {
-                        if (v_1) {
+                        if (v_1 as boolean) {
                             const v_2: string = "yes";
                             return v_2;
                         } else {
