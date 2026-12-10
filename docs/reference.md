@@ -1673,7 +1673,9 @@ page Show(content: Html) {
 ```
 
 Using `<script>`, `<base>`, `<embed>` or `<object>` is a compile error, and so
-is the `srcdoc` attribute of an `<iframe>`.
+is the `srcdoc` attribute of an `<iframe>`. The `http-equiv` attribute of a
+`<meta>` is a compile error too, since a `refresh` navigates to the URL in its
+`content`.
 
 No element accepts an attribute whose name starts with `on`, ignoring case,
 such as the event handler `onclick`. This includes SVG elements. So

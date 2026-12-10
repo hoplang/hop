@@ -195,10 +195,7 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
                 | "type"
         ),
         HtmlElementKind::Map => matches!(name, "name"),
-        HtmlElementKind::Meta => matches!(
-            name,
-            "charset" | "content" | "http-equiv" | "media" | "name"
-        ),
+        HtmlElementKind::Meta => matches!(name, "charset" | "content" | "media" | "name"),
         HtmlElementKind::Meter => {
             matches!(name, "high" | "low" | "max" | "min" | "optimum" | "value")
         }

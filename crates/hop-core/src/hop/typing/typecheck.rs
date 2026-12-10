@@ -9371,6 +9371,25 @@ mod tests {
     }
 
     #[test]
+    fn rejects_http_equiv_attribute_on_meta() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                render fn Main(url: String) -> Html {
+                  <meta http-equiv="refresh" content={url}/>
+                }
+            "#},
+            expect![[r#"
+                error: <meta> does not accept attribute 'http-equiv'
+                  --> main.hop (line 2, col 9)
+                1 | render fn Main(url: String) -> Html {
+                2 |   <meta http-equiv="refresh" content={url}/>
+                  |         ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_attribute_on_correct_element() {
         accept(
             indoc! {r#"
