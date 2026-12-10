@@ -20,18 +20,10 @@ use crate::ir::writer_type::{WriterEnum, WriterRecord, WriterResult, WriterSigna
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
 
-/// Names every variable in the generated code after the name that binds it
-/// in the IR rather than the source name.
-///
-/// Names are unique across the program, so no hop identifier can shadow
-/// another, and no name can collide with a TypeScript reserved word or with
-/// the `output` buffer.
 fn name_ident(name: ValueId) -> String {
     format!("v_{}", name.index())
 }
 
-/// Destructuring entry for a parameter: `name: v_0`. The property name stays
-/// the source name, since it is the caller-facing argument name.
 fn transpile_param_binding<'a>(
     arena: &'a Arena<'a>,
     param: &'a IrParameter<WriterType>,
@@ -51,20 +43,13 @@ fn function_ident(function: &IrFunction) -> String {
 }
 
 pub struct TsTranspiler {
-    /// Tracks whether Option type is used during transpilation
     needs_option: bool,
-    /// Tracks whether escapeHtml function is used during transpilation
     needs_escape_html: bool,
-    /// Tracks whether the floatToInt helper is used during transpilation
     needs_float_to_int: bool,
     needs_equals: bool,
     needs_array_find: bool,
     needs_url_filter: bool,
-    /// The type of every name bound so far. A match binds its subject to
-    /// a fresh constant of the subject's declared type, so a nested match
-    /// on the same name is not narrowed by the arm it sits in.
     name_types: HashMap<ValueId, WriterType>,
-    /// Numbers the subject constants.
     subjects: usize,
 }
 
@@ -82,8 +67,6 @@ impl TsTranspiler {
         }
     }
 
-    /// Bind the subject of a match to a fresh constant of its declared
-    /// type, and return the constant's name with the binding statement.
     fn bind_subject<'a>(&mut self, arena: &'a Arena<'a>, subject: ValueId) -> (String, Doc<'a>) {
         let name = format!("s_{}", self.subjects);
         self.subjects += 1;
@@ -112,9 +95,6 @@ impl TsTranspiler {
         format!("\"{}\"", self.escape_string(s))
     }
 
-    /// The destructuring parameter of a page: the binding pattern and the
-    /// type literal that annotates it, as in `{a: v_0}: {a: string}`. The
-    /// parameters' types are recorded.
     fn transpile_parameter_list<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -153,27 +133,26 @@ impl TsTranspiler {
             .group()
     }
 
-    /// The argument of a record or enum constructor call: `({a: e_1, b: e_2})`,
-    /// or `()` when the type has no fields.
     fn transpile_field_object<'a>(
         &mut self,
         arena: &'a Arena<'a>,
-        base: Doc<'a>,
+        variant_name: Option<&'a str>,
         fields: &'a [(FieldName, ValueId)],
     ) -> Doc<'a> {
-        if fields.is_empty() {
-            return base.append(arena.text(")"));
-        }
-        let field_docs: Vec<_> = fields
-            .iter()
-            .map(|(name, value)| {
+        let tag_doc = variant_name.map(|name| arena.text(format!("_tag: \"{name}\"")));
+        let field_docs: Vec<_> = (tag_doc.into_iter())
+            .chain(fields.iter().map(|(name, value)| {
                 arena
                     .text(name.as_str())
                     .append(arena.text(": "))
                     .append(arena.text(name_ident(*value)))
-            })
+            }))
             .collect();
-        base.append(arena.text("{"))
+        if field_docs.is_empty() {
+            return arena.text("{}");
+        }
+        arena
+            .text("{")
             .append(
                 arena
                     .line_()
@@ -181,12 +160,10 @@ impl TsTranspiler {
                     .nest(4),
             )
             .append(arena.line_())
-            .append(arena.text("})"))
+            .append(arena.text("}"))
             .group()
     }
 
-    /// The arguments of a call, in the order of the callee's parameters:
-    /// `(v_1, v_2)`.
     fn transpile_arguments<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -201,8 +178,6 @@ impl TsTranspiler {
             .append(arena.text(")"))
     }
 
-    // TypeScript names the parameters of a function type, so each is named
-    // after its position.
     fn transpile_function_type<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -223,13 +198,11 @@ impl TsTranspiler {
             .append(result)
     }
 
-    /// A statement block, indented, between the braces the caller writes.
     fn transpile_block<'a>(
         &mut self,
         arena: &'a Arena<'a>,
         statements: &'a [WriterStmt],
     ) -> Doc<'a> {
-        // An empty block would leave a line of only indentation.
         if statements.is_empty() {
             return arena.nil();
         }
@@ -241,8 +214,6 @@ impl TsTranspiler {
             .nest(4)
     }
 
-    /// The arms of an enum match as switch cases, each ending in `tail`,
-    /// with the arm's bindings destructured from `subject` first.
     fn transpile_enum_cases<'a, Body>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -315,8 +286,6 @@ impl TsTranspiler {
             .append(arena.text("}"))
     }
 
-    /// The arms of an option match as switch cases, each ending in `tail`,
-    /// with the some arm's binding read from `subject` first.
     fn transpile_option_cases<'a, Body>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -373,7 +342,7 @@ impl TsTranspiler {
         subject_binding
             .append(arena.text("switch ("))
             .append(arena.text(subject_name))
-            .append(arena.text(".tag) {"))
+            .append(arena.text("._tag) {"))
             .append(
                 arena
                     .hardline()
@@ -386,9 +355,6 @@ impl TsTranspiler {
             .append(arena.text("}"))
     }
 
-    /// Wrap statements that return a value in an immediately invoked arrow
-    /// function, which is how a value is computed by statements in
-    /// expression position.
     fn transpile_iife<'a>(&mut self, arena: &'a Arena<'a>, body: Doc<'a>) -> Doc<'a> {
         arena
             .text("(() => {")
@@ -430,110 +396,41 @@ impl Transpiler for TsTranspiler {
             variants,
         } in &program.types.enums
         {
-            result = result
-                .append(arena.text("export namespace "))
+            let declaration = arena
+                .text("export type ")
                 .append(arena.text(enum_name.as_str()))
-                .append(arena.text(" {"))
-                .append(arena.line())
-                .append(arena.text("    export type "))
-                .append(arena.text(enum_name.as_str()))
-                .append(arena.text(" = "))
-                .append(if variants.is_empty() {
-                    arena.text("never")
-                } else {
-                    let docs: Vec<_> = variants
-                        .iter()
-                        .map(|variant| {
-                            let base = arena
-                                .text("{ readonly _tag: \"")
-                                .append(arena.text(variant.name.as_str()))
-                                .append(arena.text("\""));
-                            if variant.fields.is_empty() {
-                                base.append(arena.text(" }"))
-                            } else {
-                                let field_docs: Vec<_> = variant
-                                    .fields
-                                    .iter()
-                                    .map(|field| {
-                                        arena
-                                            .text(", readonly ")
-                                            .append(arena.text(field.name.as_str()))
-                                            .append(arena.text(": "))
-                                            .append(self.transpile_type(arena, &field.typ))
-                                    })
-                                    .collect();
-                                base.append(arena.intersperse(field_docs, arena.nil()))
-                                    .append(arena.text(" }"))
-                            }
-                        })
-                        .collect();
-                    arena.intersperse(docs, arena.text(" | "))
-                })
-                .append(arena.text(";"))
-                .append(arena.line());
-
-            for variant in variants {
-                result = result.append(arena.line());
-
-                if variant.fields.is_empty() {
-                    result = result
-                        .append(arena.text("    export function "))
-                        .append(arena.text(variant.name.as_str()))
-                        .append(arena.text("(): "))
-                        .append(arena.text(enum_name.as_str()))
-                        .append(arena.text(" {"))
-                        .append(arena.line())
-                        .append(arena.text("        return { _tag: \""))
-                        .append(arena.text(variant.name.as_str()))
-                        .append(arena.text("\" };"))
-                        .append(arena.line())
-                        .append(arena.text("    }"));
-                } else {
-                    let param_with_type_docs: Vec<_> = variant
-                        .fields
-                        .iter()
-                        .map(|field| {
-                            arena
-                                .text(field.name.as_str())
-                                .append(arena.text(": "))
-                                .append(self.transpile_type(arena, &field.typ))
-                        })
-                        .collect();
-                    let field_name_docs: Vec<_> = variant
-                        .fields
-                        .iter()
-                        .map(|field| {
-                            arena
-                                .text(", ")
-                                .append(arena.text(field.name.as_str()))
-                                .append(arena.text(": init."))
-                                .append(arena.text(field.name.as_str()))
-                        })
-                        .collect();
-                    result = result
-                        .append(arena.text("    export function "))
-                        .append(arena.text(variant.name.as_str()))
-                        .append(arena.text("(init: {"))
-                        .append(arena.intersperse(param_with_type_docs, arena.text(", ")))
-                        .append(arena.text("}): "))
-                        .append(arena.text(enum_name.as_str()))
-                        .append(arena.text(" {"))
-                        .append(arena.line())
-                        .append(arena.text("        return { _tag: \""))
-                        .append(arena.text(variant.name.as_str()))
-                        .append(arena.text("\""))
-                        .append(arena.intersperse(field_name_docs, arena.nil()))
-                        .append(arena.text(" };"))
-                        .append(arena.line())
-                        .append(arena.text("    }"));
-                }
-            }
-
-            result = result
-                .append(arena.line())
-                .append(arena.text("}"))
-                .append(arena.line())
-                .append(arena.line());
+                .append(arena.text(" ="));
+            result = result.append(if variants.is_empty() {
+                declaration.append(arena.text(" never;"))
+            } else {
+                let variant_docs: Vec<_> = variants
+                    .iter()
+                    .map(|variant| {
+                        let field_docs: Vec<_> = variant
+                            .fields
+                            .iter()
+                            .map(|field| {
+                                arena
+                                    .text(", readonly ")
+                                    .append(arena.text(field.name.as_str()))
+                                    .append(arena.text(": "))
+                                    .append(self.transpile_type(arena, &field.typ))
+                            })
+                            .collect();
+                        arena
+                            .hardline()
+                            .append(arena.text("| { readonly _tag: \""))
+                            .append(arena.text(variant.name.as_str()))
+                            .append(arena.text("\""))
+                            .append(arena.concat(field_docs))
+                            .append(arena.text(" }"))
+                    })
+                    .collect();
+                declaration
+                    .append(arena.concat(variant_docs).nest(4))
+                    .append(arena.text(";"))
+            });
+            result = result.append(arena.hardline()).append(arena.hardline());
         }
 
         for WriterRecord {
@@ -541,80 +438,32 @@ impl Transpiler for TsTranspiler {
             fields,
         } in &program.types.records
         {
-            if fields.is_empty() {
-                result = result
-                    .append(arena.text("export class "))
-                    .append(arena.text(record_name.as_str()))
-                    .append(arena.text(" {}"))
-                    .append(arena.line())
-                    .append(arena.line());
+            let declaration = arena
+                .text("export type ")
+                .append(arena.text(record_name.as_str()))
+                .append(arena.text(" = "));
+            result = result.append(if fields.is_empty() {
+                declaration.append(arena.text("{ readonly [key: string]: never };"))
             } else {
                 let field_docs: Vec<_> = fields
                     .iter()
                     .map(|field| {
                         arena
-                            .text("public readonly ")
+                            .hardline()
+                            .append(arena.text("readonly "))
                             .append(arena.text(field.name.as_str()))
                             .append(arena.text(": "))
                             .append(self.transpile_type(arena, &field.typ))
-                            .append(arena.text(";"))
+                            .append(arena.text(","))
                     })
                     .collect();
-                let param_with_type_docs: Vec<_> = fields
-                    .iter()
-                    .map(|field| {
-                        arena
-                            .text(field.name.as_str())
-                            .append(arena.text(": "))
-                            .append(self.transpile_type(arena, &field.typ))
-                    })
-                    .collect();
-                let assignment_docs: Vec<_> = fields
-                    .iter()
-                    .map(|field| {
-                        arena
-                            .text("this.")
-                            .append(arena.text(field.name.as_str()))
-                            .append(arena.text(" = init."))
-                            .append(arena.text(field.name.as_str()))
-                            .append(arena.text(";"))
-                    })
-                    .collect();
-                result = result
-                    .append(arena.text("export class "))
-                    .append(arena.text(record_name.as_str()))
-                    .append(arena.text(" {"))
-                    .append(
-                        arena
-                            .nil()
-                            .append(arena.line())
-                            .append(arena.intersperse(field_docs.clone(), arena.line()))
-                            .append(arena.line())
-                            .nest(4),
-                    )
-                    .append(
-                        arena
-                            .nil()
-                            .append(arena.line())
-                            .append(arena.text("constructor(init: {"))
-                            .append(arena.intersperse(param_with_type_docs, arena.text(", ")))
-                            .append(arena.text("}) {"))
-                            .append(
-                                arena
-                                    .nil()
-                                    .append(arena.line())
-                                    .append(arena.intersperse(assignment_docs, arena.line()))
-                                    .append(arena.line())
-                                    .nest(4),
-                            )
-                            .append(arena.text("}"))
-                            .append(arena.line())
-                            .nest(4),
-                    )
-                    .append(arena.text("}"))
-                    .append(arena.line())
-                    .append(arena.line());
-            }
+                declaration
+                    .append(arena.text("{"))
+                    .append(arena.concat(field_docs).nest(4))
+                    .append(arena.hardline())
+                    .append(arena.text("};"))
+            });
+            result = result.append(arena.hardline()).append(arena.hardline());
         }
 
         for function in &program.functions {
@@ -719,12 +568,12 @@ impl Transpiler for TsTranspiler {
             let array_find_fn = arena.intersperse(
                 [
                     arena.text(
-                        "function arrayFind<T>(array: readonly T[], test: (item: T) => boolean): Option.Option<T> {",
+                        "function arrayFind<T>(array: readonly T[], test: (item: T) => boolean): Option<T> {",
                     ),
                     arena.text("    for (const item of array) {"),
-                    arena.text("        if (test(item)) return Option.some<T>(item);"),
+                    arena.text("        if (test(item)) return { _tag: \"Some\", value: item };"),
                     arena.text("    }"),
-                    arena.text("    return Option.none<T>();"),
+                    arena.text("    return { _tag: \"None\" };"),
                     arena.text("}"),
                 ],
                 arena.hardline(),
@@ -736,24 +585,15 @@ impl Transpiler for TsTranspiler {
         }
 
         if self.needs_option {
-            let option_ns = arena.intersperse(
+            let option_type = arena.intersperse(
                 [
-                    arena.text("export namespace Option {"),
-                    arena.text(
-                        "    export type Option<T> = { readonly tag: \"None\" } | { readonly tag: \"Some\", value: T };",
-                    ),
-                    arena.text(""),
-                    arena.text("    export function some<T>(value: T): Option<T> {"),
-                    arena.text("        return { tag: \"Some\", value };"),
-                    arena.text("    }"),
-                    arena.text("    export function none<T = never>(): Option<T> {"),
-                    arena.text("        return { tag: \"None\" };"),
-                    arena.text("    }"),
-                    arena.text("}"),
+                    arena.text("export type Option<T> ="),
+                    arena.text("    | { readonly _tag: \"Some\", readonly value: T }"),
+                    arena.text("    | { readonly _tag: \"None\" };"),
                 ],
                 arena.hardline(),
             );
-            result = option_ns
+            result = option_type
                 .append(arena.hardline())
                 .append(arena.hardline())
                 .append(result);
@@ -1017,7 +857,6 @@ impl Transpiler for TsTranspiler {
         arena.intersperse(docs, arena.hardline())
     }
 
-    /// The lets as `const` declarations, then a `return` of the result.
     fn transpile_value_block<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -1053,9 +892,6 @@ impl Transpiler for TsTranspiler {
         arena.text(self.quote_string(value))
     }
 
-    /// The cast keeps the `const` at `boolean`. A union declared type is
-    /// narrowed to the type of what is assigned, so without it a later
-    /// comparison against the other literal would not typecheck.
     fn transpile_bool_literal<'a>(&mut self, arena: &'a Arena<'a>, value: bool) -> Doc<'a> {
         match value {
             true => arena.text("true as boolean"),
@@ -1097,8 +933,6 @@ impl Transpiler for TsTranspiler {
             .append(arena.text("]"))
     }
 
-    /// A length below zero is taken as zero, so a range whose start is
-    /// greater than its end is empty.
     fn transpile_array_from_range<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -1157,14 +991,10 @@ impl Transpiler for TsTranspiler {
     fn transpile_record_literal<'a>(
         &mut self,
         arena: &'a Arena<'a>,
-        record_name: &'a str,
+        _record_name: &'a str,
         fields: &'a [(FieldName, ValueId)],
     ) -> Doc<'a> {
-        let base = arena
-            .text("new ")
-            .append(arena.text(record_name))
-            .append(arena.text("("));
-        self.transpile_field_object(arena, base, fields)
+        self.transpile_field_object(arena, None, fields)
     }
 
     fn transpile_enum_literal<'a>(
@@ -1174,12 +1004,9 @@ impl Transpiler for TsTranspiler {
         variant_name: &'a str,
         fields: &'a [(FieldName, ValueId)],
     ) -> Doc<'a> {
-        let base = arena
-            .text(enum_name)
-            .append(arena.text("."))
-            .append(arena.text(variant_name))
-            .append(arena.text("("));
-        self.transpile_field_object(arena, base, fields)
+        self.transpile_field_object(arena, Some(variant_name), fields)
+            .append(arena.text(" as "))
+            .append(arena.text(enum_name))
     }
 
     fn transpile_string_equals<'a>(
@@ -1435,22 +1262,19 @@ impl Transpiler for TsTranspiler {
         self.needs_option = true;
         match value {
             Some(inner) => arena
-                .text("Option.some<")
+                .text(format!(
+                    "{{_tag: \"Some\", value: {}}} as Option<",
+                    name_ident(inner)
+                ))
                 .append(self.transpile_type(arena, inner_type))
-                .append(arena.text(">("))
-                .append(arena.text(name_ident(inner)))
-                .append(arena.text(")")),
+                .append(arena.text(">")),
             None => arena
-                .text("Option.none<")
+                .text("{_tag: \"None\"} as Option<")
                 .append(self.transpile_type(arena, inner_type))
-                .append(arena.text(">()")),
+                .append(arena.text(">")),
         }
     }
 
-    /// A match in value position. The arms compute their value by
-    /// statements, so unless both arms of a bool match are bare results
-    /// the match becomes an immediately invoked arrow function whose arms
-    /// return.
     fn transpile_match_value<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -1543,17 +1367,14 @@ impl Transpiler for TsTranspiler {
         let array = name_ident(array);
         let index = name_ident(index);
         let element_type = self.transpile_type(arena, element_type);
-        // The element is asserted present, since the bounds check guards it but
-        // `noUncheckedIndexedAccess` would otherwise type it as possibly
-        // undefined.
         arena
             .text(format!(
-                "0 <= {index} && {index} < {array}.length ? Option.some<"
+                "0 <= {index} && {index} < {array}.length ? {{_tag: \"Some\", value: {array}[{index}]!}} as Option<"
             ))
             .append(element_type.clone())
-            .append(arena.text(format!(">({array}[{index}]!) : Option.none<")))
+            .append(arena.text("> : {_tag: \"None\"} as Option<"))
             .append(element_type)
-            .append(arena.text(">()"))
+            .append(arena.text(">"))
     }
 
     fn transpile_array_concat<'a>(
@@ -1658,7 +1479,6 @@ impl Transpiler for TsTranspiler {
     }
 
     fn transpile_int_to_float<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a> {
-        // In JavaScript, all numbers are floats, so no conversion needed
         arena.text(name_ident(value))
     }
 
@@ -1670,8 +1490,6 @@ impl Transpiler for TsTranspiler {
         arena.text("string")
     }
 
-    // A closure that renders Html returns its markup, as an Html function
-    // does.
     fn transpile_closure_type<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -1810,7 +1628,7 @@ impl Transpiler for TsTranspiler {
     ) -> Doc<'a> {
         self.needs_option = true;
         arena
-            .text("Option.Option<")
+            .text("Option<")
             .append(self.transpile_type(arena, inner_type))
             .append(arena.text(">"))
     }
@@ -1820,10 +1638,7 @@ impl Transpiler for TsTranspiler {
     }
 
     fn transpile_enum_type<'a>(&mut self, arena: &'a Arena<'a>, name: &str) -> Doc<'a> {
-        arena
-            .text(name.to_string())
-            .append(arena.text("."))
-            .append(arena.text(name.to_string()))
+        arena.text(name.to_string())
     }
 }
 
@@ -1855,7 +1670,6 @@ mod tests {
         expected.assert_eq(&output);
     }
 
-    // Builder programs reach closures that hop source cannot write yet.
     fn check_program(program: FlatProgram, expected: Expect) {
         let pages = IrPage::for_entrypoints(&program);
         let writer = flat_to_writer(optimize_flat(program), &pages, None);
@@ -1929,7 +1743,6 @@ mod tests {
 
     #[test]
     fn closure_that_a_recursive_function_writes_for_each_number() {
-        // The function is recursive, so the inliner keeps the closure.
         check_program(
             FlatProgramBuilder::new()
                 .render_function(
@@ -2384,18 +2197,14 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export class Holder {
-                    public readonly nothing: readonly [];
-
-                    constructor(init: {nothing: readonly []}) {
-                        this.nothing = init.nothing;
-                    }
-                }
+                export type Holder = {
+                    readonly nothing: readonly [],
+                };
 
                 export function Test({unit: v_0}: {unit: readonly []}): string {
                     let output: string = "";
                     const v_1: readonly [] = [];
-                    const v_2: Holder = new Holder({nothing: v_1});
+                    const v_2: Holder = {nothing: v_1};
                     const v_3: readonly [] = v_2.nothing;
                     const v_4: readonly (readonly [])[] = [v_0, v_3];
                     const v_5: number = v_4.length;
@@ -2683,27 +2492,16 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export class Address {
-                    public readonly street: string;
-                    public readonly city: string;
+                export type Address = {
+                    readonly street: string,
+                    readonly city: string,
+                };
 
-                    constructor(init: {street: string, city: string}) {
-                        this.street = init.street;
-                        this.city = init.city;
-                    }
-                }
-
-                export class User {
-                    public readonly name: string;
-                    public readonly age: number;
-                    public readonly active: boolean;
-
-                    constructor(init: {name: string, age: number, active: boolean}) {
-                        this.name = init.name;
-                        this.age = init.age;
-                        this.active = init.active;
-                    }
-                }
+                export type User = {
+                    readonly name: string,
+                    readonly age: number,
+                    readonly active: boolean,
+                };
 
                 export function UserProfile({
                     user: v_0,
@@ -2753,21 +2551,16 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export class User {
-                    public readonly name: string;
-                    public readonly age: number;
-
-                    constructor(init: {name: string, age: number}) {
-                        this.name = init.name;
-                        this.age = init.age;
-                    }
-                }
+                export type User = {
+                    readonly name: string,
+                    readonly age: number,
+                };
 
                 export function CreateUser(): string {
                     let output: string = "";
                     const v_0: string = "John";
                     const v_1: number = 30;
-                    const v_2: User = new User({name: v_0, age: v_1});
+                    const v_2: User = {name: v_0, age: v_1};
                     const v_3: string = v_2.name;
                     output += "<div>";
                     output += escapeHtml(v_3);
@@ -2796,16 +2589,9 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
-
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
                 function escapeHtml(str: string): string {
                     return str
@@ -2816,15 +2602,10 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export class Node {
-                    public readonly value: number;
-                    public readonly next: Option.Option<Node>;
-
-                    constructor(init: {value: number, next: Option.Option<Node>}) {
-                        this.value = init.value;
-                        this.next = init.next;
-                    }
-                }
+                export type Node = {
+                    readonly value: number,
+                    readonly next: Option<Node>,
+                };
 
                 export function Test({node: v_0}: {node: Node}): string {
                     let output: string = "";
@@ -2861,20 +2642,13 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace IntList {
-                    export type IntList = { readonly _tag: "Cons", readonly head: number, readonly tail: IntList.IntList } | { readonly _tag: "Nil" };
+                export type IntList =
+                    | { readonly _tag: "Cons", readonly head: number, readonly tail: IntList }
+                    | { readonly _tag: "Nil" };
 
-                    export function Cons(init: {head: number, tail: IntList.IntList}): IntList {
-                        return { _tag: "Cons", head: init.head, tail: init.tail };
-                    }
-                    export function Nil(): IntList {
-                        return { _tag: "Nil" };
-                    }
-                }
-
-                export function Test({list: v_0}: {list: IntList.IntList}): string {
+                export function Test({list: v_0}: {list: IntList}): string {
                     let output: string = "";
-                    const s_0: IntList.IntList = v_0;
+                    const s_0: IntList = v_0;
                     switch (s_0._tag) {
                         case "Cons": {
                             output += "hello";
@@ -2885,6 +2659,104 @@ mod tests {
                             break;
                         }
                     }
+                    return output;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn enum_and_empty_record_literals() {
+        check(
+            indoc! {r#"
+                record Marker {}
+
+                enum Shape {
+                  Circle {radius: Int},
+                  Point,
+                }
+
+                page Test(items: Array[Shape]) {
+                  fn body() -> Html {
+                    let marker = Marker {};
+                    let shapes = [Shape::Circle {radius: 1}, Shape::Point];
+                    let first = shapes.get(0);
+                    <>
+                      {match Shape::Point {
+                        Shape::Circle {radius: _} => <>circle</>,
+                        Shape::Point => <>point</>,
+                      }}
+                      {match first {
+                        Some(_) => <>some</>,
+                        None => <>none</>,
+                      }}
+                      {[marker].len().to_string()}
+                      {items.len().to_string()}
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                // Code generated by the hop compiler. DO NOT EDIT.
+
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
+
+                function escapeHtml(str: string): string {
+                    return str
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;')
+                        .replace(/\r/g, '&#13;');
+                }
+
+                export type Shape =
+                    | { readonly _tag: "Circle", readonly radius: number }
+                    | { readonly _tag: "Point" };
+
+                export type Marker = { readonly [key: string]: never };
+
+                export function Test({items: v_0}: {items: readonly Shape[]}): string {
+                    let output: string = "";
+                    const v_1: Marker = {};
+                    const v_2: number = 1;
+                    const v_3: Shape = {_tag: "Circle", radius: v_2} as Shape;
+                    const v_4: Shape = {_tag: "Point"} as Shape;
+                    const v_5: readonly Shape[] = [v_3, v_4];
+                    const v_6: number = 0;
+                    const v_7: Option<Shape> = 0 <= v_6 && v_6 < v_5.length ? {_tag: "Some", value: v_5[v_6]!} as Option<Shape> : {_tag: "None"} as Option<Shape>;
+                    const v_8: Shape = {_tag: "Point"} as Shape;
+                    const v_19: readonly Marker[] = [v_1];
+                    const v_20: number = v_19.length;
+                    const v_21: string = v_20.toString();
+                    const v_23: number = v_0.length;
+                    const v_24: string = v_23.toString();
+                    const s_0: Shape = v_8;
+                    switch (s_0._tag) {
+                        case "Circle": {
+                            output += "circle";
+                            break;
+                        }
+                        case "Point": {
+                            output += "point";
+                            break;
+                        }
+                    }
+                    const s_1: Option<Shape> = v_7;
+                    switch (s_1._tag) {
+                        case "Some": {
+                            output += "some";
+                            break;
+                        }
+                        case "None": {
+                            output += "none";
+                            break;
+                        }
+                    }
+                    output += escapeHtml(v_21);
+                    output += escapeHtml(v_24);
                     return output;
                 }
             "#]],
@@ -2910,16 +2782,9 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
-
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
                 function escapeHtml(str: string): string {
                     return str
@@ -2930,24 +2795,19 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export class Node {
-                    public readonly value: number;
-                    public readonly next: Option.Option<Node>;
-
-                    constructor(init: {value: number, next: Option.Option<Node>}) {
-                        this.value = init.value;
-                        this.next = init.next;
-                    }
-                }
+                export type Node = {
+                    readonly value: number,
+                    readonly next: Option<Node>,
+                };
 
                 export function Test(): string {
                     let output: string = "";
                     const v_0: number = 2;
                     const v_1: number = 1;
-                    const v_2: Option.Option<Node> = Option.none<Node>();
-                    const v_3: Node = new Node({value: v_1, next: v_2});
-                    const v_4: Option.Option<Node> = Option.some<Node>(v_3);
-                    const v_5: Node = new Node({value: v_0, next: v_4});
+                    const v_2: Option<Node> = {_tag: "None"} as Option<Node>;
+                    const v_3: Node = {value: v_1, next: v_2};
+                    const v_4: Option<Node> = {_tag: "Some", value: v_3} as Option<Node>;
+                    const v_5: Node = {value: v_0, next: v_4};
                     const v_6: number = v_5.value;
                     const v_7: string = v_6.toString();
                     output += escapeHtml(v_7);
@@ -2975,30 +2835,16 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Color = never;
 
-                export namespace Color {
-                    export type Color = never;
-
-                }
-
-                export function Test({
-                    color: v_0
-                }: {
-                    color: Option.Option<Color.Color>
-                }): string {
+                export function Test({color: v_0}: {color: Option<Color>}): string {
                     let output: string = "";
-                    const s_0: Option.Option<Color.Color> = v_0;
-                    switch (s_0.tag) {
+                    const s_0: Option<Color> = v_0;
+                    switch (s_0._tag) {
                         case "Some": {
                             output += "hi";
                             break;
@@ -3046,24 +2892,15 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export namespace Color {
-                    export type Color = { readonly _tag: "Red" } | { readonly _tag: "Green" } | { readonly _tag: "Blue" };
+                export type Color =
+                    | { readonly _tag: "Red" }
+                    | { readonly _tag: "Green" }
+                    | { readonly _tag: "Blue" };
 
-                    export function Red(): Color {
-                        return { _tag: "Red" };
-                    }
-                    export function Green(): Color {
-                        return { _tag: "Green" };
-                    }
-                    export function Blue(): Color {
-                        return { _tag: "Blue" };
-                    }
-                }
-
-                export function ColorName({color: v_0}: {color: Color.Color}): string {
+                export function ColorName({color: v_0}: {color: Color}): string {
                     let output: string = "";
                     const v_7: string = (() => {
-                        const s_0: Color.Color = v_0;
+                        const s_0: Color = v_0;
                         switch (s_0._tag) {
                             case "Red": {
                                 const v_1: string = "red";
@@ -3139,16 +2976,9 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
-
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
                 function escapeHtml(str: string): string {
                     return str
@@ -3159,11 +2989,11 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export function CheckOption({opt: v_0}: {opt: Option.Option<number>}): string {
+                export function CheckOption({opt: v_0}: {opt: Option<number>}): string {
                     let output: string = "";
                     const v_6: string = (() => {
-                        const s_0: Option.Option<number> = v_0;
-                        switch (s_0.tag) {
+                        const s_0: Option<number> = v_0;
+                        switch (s_0._tag) {
                             case "Some": {
                                 const v_1: string = "has value";
                                 return v_1;
@@ -3199,16 +3029,9 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
-
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
                 function escapeHtml(str: string): string {
                     return str
@@ -3222,17 +3045,17 @@ mod tests {
                 export function CheckNestedOption({
                     opt: v_0
                 }: {
-                    opt: Option.Option<Option.Option<boolean>>
+                    opt: Option<Option<boolean>>
                 }): string {
                     let output: string = "";
                     const v_12: string = (() => {
-                        const s_0: Option.Option<Option.Option<boolean>> = v_0;
-                        switch (s_0.tag) {
+                        const s_0: Option<Option<boolean>> = v_0;
+                        switch (s_0._tag) {
                             case "Some": {
                                 const v_8 = s_0.value;
                                 const v_11: string = (() => {
-                                    const s_1: Option.Option<boolean> = v_8;
-                                    switch (s_1.tag) {
+                                    const s_1: Option<boolean> = v_8;
+                                    switch (s_1._tag) {
                                         case "Some": {
                                             const v_9 = s_1.value;
                                             const v_10: string = (() => {
@@ -3283,16 +3106,9 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
-
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
                 function escapeHtml(str: string): string {
                     return str
@@ -3303,14 +3119,10 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export function DisplayOption({
-                    opt: v_0
-                }: {
-                    opt: Option.Option<string>
-                }): string {
+                export function DisplayOption({opt: v_0}: {opt: Option<string>}): string {
                     let output: string = "";
-                    const s_0: Option.Option<string> = v_0;
-                    switch (s_0.tag) {
+                    const s_0: Option<string> = v_0;
+                    switch (s_0._tag) {
                         case "Some": {
                             const v_10 = s_0.value;
                             output += "<span>Found: ";
@@ -3347,16 +3159,9 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
-
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
                 function escapeHtml(str: string): string {
                     return str
@@ -3370,11 +3175,11 @@ mod tests {
                 export function TestOptionLiteral(): string {
                     let output: string = "";
                     const v_0: string = "hello";
-                    const v_1: Option.Option<string> = Option.some<string>(v_0);
-                    const v_2: Option.Option<string> = Option.none<string>();
+                    const v_1: Option<string> = {_tag: "Some", value: v_0} as Option<string>;
+                    const v_2: Option<string> = {_tag: "None"} as Option<string>;
                     const v_12: string = (() => {
-                        const s_0: Option.Option<string> = v_1;
-                        switch (s_0.tag) {
+                        const s_0: Option<string> = v_1;
+                        switch (s_0._tag) {
                             case "Some": {
                                 const v_3: string = "has value";
                                 return v_3;
@@ -3386,8 +3191,8 @@ mod tests {
                         }
                     })();
                     const v_13: string = (() => {
-                        const s_1: Option.Option<string> = v_2;
-                        switch (s_1.tag) {
+                        const s_1: Option<string> = v_2;
+                        switch (s_1._tag) {
                             case "Some": {
                                 const v_7: string = "HAS";
                                 return v_7;
@@ -3423,16 +3228,9 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
-
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
                 function escapeHtml(str: string): string {
                     return str
@@ -3446,9 +3244,9 @@ mod tests {
                 export function TestInlineMatch(): string {
                     let output: string = "";
                     const v_0: string = "world";
-                    const v_1: Option.Option<string> = Option.some<string>(v_0);
-                    const s_0: Option.Option<string> = v_1;
-                    switch (s_0.tag) {
+                    const v_1: Option<string> = {_tag: "Some", value: v_0} as Option<string>;
+                    const s_0: Option<string> = v_1;
+                    switch (s_0._tag) {
                         case "Some": {
                             const v_9 = s_0.value;
                             output += "Got:";
@@ -3487,16 +3285,9 @@ mod tests {
             expect![[r#"
                 // Code generated by the hop compiler. DO NOT EDIT.
 
-                export namespace Option {
-                    export type Option<T> = { readonly tag: "None" } | { readonly tag: "Some", value: T };
-
-                    export function some<T>(value: T): Option<T> {
-                        return { tag: "Some", value };
-                    }
-                    export function none<T = never>(): Option<T> {
-                        return { tag: "None" };
-                    }
-                }
+                export type Option<T> =
+                    | { readonly _tag: "Some", readonly value: T }
+                    | { readonly _tag: "None" };
 
                 function escapeHtml(str: string): string {
                     return str
@@ -3510,14 +3301,14 @@ mod tests {
                 export function Test(): string {
                     let output: string = "";
                     const v_0: string = "x";
-                    const v_1: Option.Option<string> = Option.some<string>(v_0);
-                    const s_0: Option.Option<string> = v_1;
-                    switch (s_0.tag) {
+                    const v_1: Option<string> = {_tag: "Some", value: v_0} as Option<string>;
+                    const s_0: Option<string> = v_1;
+                    switch (s_0._tag) {
                         case "Some": {
                             const v_13 = s_0.value;
-                            const v_3: Option.Option<string> = Option.some<string>(v_13);
-                            const s_1: Option.Option<string> = v_3;
-                            switch (s_1.tag) {
+                            const v_3: Option<string> = {_tag: "Some", value: v_13} as Option<string>;
+                            const s_1: Option<string> = v_3;
+                            switch (s_1._tag) {
                                 case "Some": {
                                     const v_14 = s_1.value;
                                     output += escapeHtml(v_14);
@@ -3619,23 +3410,16 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export namespace Outcome {
-                    export type Outcome = { readonly _tag: "Success", readonly value: number } | { readonly _tag: "Failure", readonly message: string };
-
-                    export function Success(init: {value: number}): Outcome {
-                        return { _tag: "Success", value: init.value };
-                    }
-                    export function Failure(init: {message: string}): Outcome {
-                        return { _tag: "Failure", message: init.message };
-                    }
-                }
+                export type Outcome =
+                    | { readonly _tag: "Success", readonly value: number }
+                    | { readonly _tag: "Failure", readonly message: string };
 
                 export function ShowOutcome(): string {
                     let output: string = "";
                     const v_0: number = 42;
-                    const v_1: Outcome.Outcome = Outcome.Success({value: v_0});
+                    const v_1: Outcome = {_tag: "Success", value: v_0} as Outcome;
                     const v_11: string = (() => {
-                        const s_0: Outcome.Outcome = v_1;
+                        const s_0: Outcome = v_1;
                         switch (s_0._tag) {
                             case "Success": {
                                 const { value: v_9 } = s_0;
@@ -3691,20 +3475,13 @@ mod tests {
                         .replace(/\r/g, '&#13;');
                 }
 
-                export namespace Outcome {
-                    export type Outcome = { readonly _tag: "Success", readonly value: string } | { readonly _tag: "Failure", readonly message: string };
+                export type Outcome =
+                    | { readonly _tag: "Success", readonly value: string }
+                    | { readonly _tag: "Failure", readonly message: string };
 
-                    export function Success(init: {value: string}): Outcome {
-                        return { _tag: "Success", value: init.value };
-                    }
-                    export function Failure(init: {message: string}): Outcome {
-                        return { _tag: "Failure", message: init.message };
-                    }
-                }
-
-                export function ShowOutcome({r: v_0}: {r: Outcome.Outcome}): string {
+                export function ShowOutcome({r: v_0}: {r: Outcome}): string {
                     let output: string = "";
-                    const s_0: Outcome.Outcome = v_0;
+                    const s_0: Outcome = v_0;
                     switch (s_0._tag) {
                         case "Success": {
                             const { value: v_10 } = s_0;
