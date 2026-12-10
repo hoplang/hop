@@ -306,7 +306,6 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
         | HtmlElementKind::Var
         | HtmlElementKind::Wbr
         | HtmlElementKind::Picture
-        | HtmlElementKind::Noscript
         | HtmlElementKind::Caption
         | HtmlElementKind::Table
         | HtmlElementKind::Tbody
