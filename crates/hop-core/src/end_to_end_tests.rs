@@ -2366,6 +2366,30 @@ fn float_to_int() {
 
 #[test]
 #[ignore]
+fn float_to_int_gives_no_negative_zero() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let small = -0.3;
+                let zero = 0.0 * -1.0;
+                match (
+                  1.0 / small.to_int().to_float() > 0.0,
+                  1.0 / zero.to_int().to_float() > 0.0,
+                ) {
+                  (true, true) => <>ok</>,
+                  _ => <>wrong</>,
+                }
+              }
+            }
+        "#},
+        "ok",
+    );
+}
+
+#[test]
+#[ignore]
 fn special_numeric_literals() {
     check(
         indoc! {r#"

@@ -4010,7 +4010,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12049      723786     3195       +7799    +513928     +2691      +621
+                mount        12050      723832     3195       +7800    +513984     +2691      +621
                 forward 1      763       43797      153         +15       +880        +7        +0
                 forward 10    1216       72573      411          +0         +0        +0        +0
                 forward 100   5872      366701     2969          +0      +1024        +0        +0

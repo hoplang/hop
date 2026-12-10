@@ -958,6 +958,34 @@ fn a_negative_zero_reaches_what_divides_by_it_after_a_click() {
 }
 
 #[test]
+fn float_to_int_gives_no_negative_zero_after_a_click() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (scale, set_scale) = state!(1);
+                let grow = mut |_: ClickEvent| set_scale(|curr| curr + 1);
+                let small = -0.3 * scale.to_float();
+                <>
+                  <button on:click={grow}>grow</button>
+                  <p>{(1.0 / small.to_int().to_float()).to_int().to_string()}</p>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>grow</button>
+            <p@e2>2147483647</p>
+            -- click button@e1 --
+            <button@e1>grow</button>
+            <p@e2>2147483647</p>
+        "#]],
+    );
+}
+
+#[test]
 fn a_record_cell_compared_to_a_saved_record_follows_clicks() {
     check(
         indoc! {r#"

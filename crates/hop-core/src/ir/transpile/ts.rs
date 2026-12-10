@@ -521,10 +521,9 @@ impl Transpiler for TsTranspiler {
             let float_to_int_fn = arena.intersperse(
                 [
                     arena.text("function floatToInt(f: number): number {"),
-                    arena.text("    if (globalThis.Number.isNaN(f)) return 0;"),
-                    arena.text("    if (f >= 2147483647) return 2147483647;"),
-                    arena.text("    if (f <= -2147483648) return -2147483648;"),
-                    arena.text("    return globalThis.Math.trunc(f);"),
+                    arena.text(
+                        "    return globalThis.Math.max(-2147483648, globalThis.Math.min(2147483647, f)) | 0;",
+                    ),
                     arena.text("}"),
                 ],
                 arena.hardline(),

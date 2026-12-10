@@ -403,8 +403,7 @@ export function equals(a /*: StorableValue */, b /*: StorableValue */) /*: boole
 }
 
 export function floatToInt(value /*: number */) /*: number */ {
-  if (Number.isNaN(value)) return 0;
-  return Math.max(-2147483648, Math.min(2147483647, Math.trunc(value)));
+  return Math.max(-2147483648, Math.min(2147483647, value)) | 0;
 }
 
 export function urlFilter(url /*: string */) /*: string */ {
