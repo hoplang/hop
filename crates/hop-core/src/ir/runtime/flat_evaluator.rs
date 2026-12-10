@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
@@ -11,6 +12,7 @@ use crate::ir::flat_program::{
     FlatOptionMap, FlatProgram,
 };
 use crate::ir::flat_type::IrModifier;
+use crate::ir::flat_type_declarations::FlatRecord;
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::ir_page::IrPage;
@@ -241,6 +243,10 @@ fn evaluate_apply<'a>(
             mutations.write(*cell, value);
             Ok(Value::Tuple(Rc::new([])))
         }
+        Closure::PreventDefault(flag) | Closure::StopPropagation(flag) => {
+            flag.set(true);
+            Ok(Value::Tuple(Rc::new([])))
+        }
     }
 }
 
@@ -249,19 +255,40 @@ pub(super) fn run_handlers<'a>(
     handlers: &[Rc<Closure<'a>>],
     mutations: &mut MutationTransaction<'a>,
     program: &'a FlatProgram,
-) -> Result<(), EvalError> {
+) -> Result<bool, EvalError> {
+    let prevented = Rc::new(Cell::new(false));
+    let stopped = Rc::new(Cell::new(false));
+    let event = Value::Record(
+        (FlatRecord::click_event().fields.into_iter())
+            .map(|field| {
+                let value = match field.name.as_str() {
+                    "prevent_default" => {
+                        Value::Closure(Rc::new(Closure::PreventDefault(prevented.clone())))
+                    }
+                    "stop_propagation" => {
+                        Value::Closure(Rc::new(Closure::StopPropagation(stopped.clone())))
+                    }
+                    _ => Value::Bool(false),
+                };
+                (field.name, value)
+            })
+            .collect(),
+    );
     let mut op_count = 0;
     for handler in handlers {
         evaluate_apply(
             handler,
-            Vec::new(),
+            vec![event.clone()],
             program,
             Context::Mut(mutations),
             0,
             &mut op_count,
         )?;
+        if stopped.get() {
+            break;
+        }
     }
-    Ok(())
+    Ok(prevented.get())
 }
 
 fn enter_arm<'a>(match_: &'a FlatMatch, env: &mut Env<'a>) -> (usize, &'a FlatBlock, Env<'a>) {
@@ -555,7 +582,10 @@ fn evaluate_op<'a>(
                 Closure::Lambda { lambda, .. } if lambda.modifier == IrModifier::Pure => {
                     evaluate_apply(closure, args, program, Context::Pure, depth, op_count)?
                 }
-                Closure::Lambda { .. } | Closure::Setter(_) => {
+                Closure::Lambda { .. }
+                | Closure::Setter(_)
+                | Closure::PreventDefault(_)
+                | Closure::StopPropagation(_) => {
                     evaluate_apply(closure, args, program, context, depth, op_count)?
                 }
             }
@@ -948,8 +978,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 1642815 allocations
-            program evaluation: 33554 allocations
+            program generation: 2783703 allocations
+            program evaluation: 27639 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"
@@ -2167,8 +2197,8 @@ mod tests {
                     // performs nothing to compare.
                     let handlers = &u.choose(&targets)?.1;
                     let mut mutations = state.begin_mutations();
-                    let ran = run_handlers(handlers, &mut mutations, program)
-                        .map(|()| mutations.commit());
+                    let ran =
+                        run_handlers(handlers, &mut mutations, program).map(|_| mutations.commit());
                     match ran {
                         Ok(clicked) => *state = clicked,
                         Err(

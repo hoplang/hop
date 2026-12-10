@@ -298,7 +298,10 @@ impl Display for EnumVariant {
 /// The definitions in order, separated by blank lines.
 impl Display for TypeRegistry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, (_, name, def)) in self.iter().enumerate() {
+        let defs = self
+            .iter()
+            .filter(|(module, _, _)| **module != DocumentId::Prelude);
+        for (i, (_, name, def)) in defs.enumerate() {
             if i > 0 {
                 writeln!(f)?;
             }

@@ -70,3 +70,23 @@ impl[T] Option[T] {
   /// the option is `None`.
   pub fn map[U](self, f: Fn[T, U]) -> Option[U]
 }
+
+pub record ClickEvent {
+  shift: Bool,
+  ctrl: Bool,
+  alt: Bool,
+  meta: Bool,
+  prevent_default: MutFn[Tuple[]],
+  stop_propagation: MutFn[Tuple[]],
+}
+
+impl ClickEvent {
+  pub mut fn prevent_default(self) -> Tuple[] {
+    let prevent_default = self.prevent_default;
+    prevent_default()
+  }
+  pub mut fn stop_propagation(self) -> Tuple[] {
+    let stop_propagation = self.stop_propagation;
+    stop_propagation()
+  }
+}

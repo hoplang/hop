@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::fmt;
 use std::ops::Index;
 use std::rc::Rc;
@@ -52,6 +53,8 @@ pub enum Closure<'a> {
     /// The setter of a cell, which updates it to what a closure gives for
     /// the value the cell has.
     Setter(CellId),
+    PreventDefault(Rc<Cell<bool>>),
+    StopPropagation(Rc<Cell<bool>>),
 }
 
 #[derive(Debug, Clone)]

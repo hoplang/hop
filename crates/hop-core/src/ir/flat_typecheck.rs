@@ -5,7 +5,7 @@ use crate::ir::flat_program::{
     FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
-use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
+use crate::ir::flat_type_declarations::{FlatField, FlatRecord, FlatTypeDeclarations};
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::value_id::ValueId;
@@ -46,9 +46,10 @@ pub enum FlatTypeError {
     BinderMismatch,
     /// A loop has a key that is neither an Int nor a String.
     KeyNotIntOrString,
-    /// A click names a value that is not a closure that mutates, from no
-    /// parameters to the empty tuple.
+    /// A click names a value that is not a closure that mutates, from a
+    /// ClickEvent to the empty tuple.
     ClickNotHandler,
+    ClickEventNotDeclared,
     /// A void element has children.
     VoidElementWithChildren,
     /// An element that is not void has no children.
@@ -330,11 +331,18 @@ impl<'a> Checker<'a> {
                     else {
                         return Err(FlatTypeError::ClickNotHandler);
                     };
+                    let click_event = FlatRecord::click_event();
                     if signature.modifier != IrModifier::Mut
-                        || !signature.parameters.is_empty()
+                        || signature.parameters
+                            != [FlatType::Data(FlatDataType::Record(
+                                click_event.name.clone(),
+                            ))]
                         || *signature.result != FlatType::Data(FlatDataType::UNIT)
                     {
                         return Err(FlatTypeError::ClickNotHandler);
+                    }
+                    if self.declarations.record(&click_event.name) != Some(&click_event) {
+                        return Err(FlatTypeError::ClickEventNotDeclared);
                     }
                 }
                 let children = match (element.element.is_void(), element.children) {
@@ -1739,7 +1747,7 @@ mod tests {
     fn should_accept_a_function_that_mutates_and_returns_a_closure() {
         FlatProgramBuilder::new()
             .mut_function("nothing", [], Ty::mut_function([], Ty::tuple([])), |t| {
-                t.event_handler(|t| t.tuple([]))
+                t.mut_lambda([], |t, _| t.tuple([]))
             })
             .entrypoint("Test", [], |t| t.text("x"))
             .build()

@@ -2015,7 +2015,7 @@ mod tests {
                     {for item in items {
                       <li>{item}</li>
                     }}
-                    <button on:click={mut || ()}>go</button>
+                    <button on:click={mut |_| ()}>go</button>
                   </details>
                 }
 
@@ -2049,17 +2049,19 @@ mod tests {
                     let v22: Html = element("li", {}, v21)
                     v22
                   }
-                  let v25: MutFn[Tuple[]] = l0[]
-                  let v26: Html = text("go")
-                  let v27: Html = concat(v26)
-                  let v28: Html = element("button", {}, v27) on_click v25
-                  let v29: Html = concat(v11, v18, v23, v28)
-                  let v30: Html = element("details", {title: v5, open: v6}, v29)
-                  v30
+                  let v26: MutFn[ClickEvent, Tuple[]] = l0[]
+                  let v27: Html = text("go")
+                  let v28: Html = concat(v27)
+                  let v29: Html = element("button", {}, v28) on_click v26
+                  let v30: Html = concat(v11, v18, v23, v29)
+                  let v31: Html = element("details", {title: v5, open: v6}, v30)
+                  v31
                 }
-                mut lambda l0[]() -> Tuple[] {
-                  let v24: Tuple[] = ()
-                  v24
+                mut lambda l0[](
+                  v24: ClickEvent,
+                ) -> Tuple[] {
+                  let v25: Tuple[] = ()
+                  v25
                 }
                 entrypoint body@e0(
                   title@v0: String,
@@ -2077,6 +2079,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["details", [], [["h1", [], ["Items"]], ["p", [], ["", " of ", ""]], null, null, ["button", [], ["go"]]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 function f0(s /*: Scope */, v5 /*: Tracked<string> */, v6 /*: Tracked<boolean> */, v7 /*: Tracked<string> */, v8 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
@@ -2087,12 +2090,12 @@ mod tests {
                     $.effect(v23scope, [v19], () => { $.setText(v22, $.read(v19)); });
                     return v22;
                   });
-                  const v25 /*: Fn<[], Readonly<[]>> */ = () /*: Readonly<[]> */ => {
-                    const v24 /*: Readonly<[]> */ = [];
-                    return v24;
+                  const v26 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = (v24 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v25 /*: Readonly<[]> */ = [];
+                    return v25;
                   };
-                  const v30 /*: DomElement */ = t0();
-                  const v11 = v30.firstChild;
+                  const v31 /*: DomElement */ = t0();
+                  const v11 = v31.firstChild;
                   ASSERT(v11 instanceof Element, "a clone has the shape of its template");
                   const v18 = v11.nextSibling;
                   ASSERT(v18 instanceof Element, "a clone has the shape of its template");
@@ -2102,19 +2105,19 @@ mod tests {
                   ASSERT(v15 instanceof Text, "a clone has the shape of its template");
                   const v16 = v15.nextSibling;
                   ASSERT(v16 instanceof Text, "a clone has the shape of its template");
-                  const v30n7 = v18.nextSibling;
-                  ASSERT(v30n7 instanceof Comment, "a clone has the shape of its template");
-                  const v30n8 = v30n7.nextSibling;
-                  ASSERT(v30n8 instanceof Comment, "a clone has the shape of its template");
-                  const v28 = v30n8.nextSibling;
-                  ASSERT(v28 instanceof Element, "a clone has the shape of its template");
-                  $.effect(s, [v5], () => { v30.setAttribute("title", $.read(v5)); });
-                  $.effect(s, [v6], () => { v30.toggleAttribute("open", $.read(v6)); });
+                  const v31n7 = v18.nextSibling;
+                  ASSERT(v31n7 instanceof Comment, "a clone has the shape of its template");
+                  const v31n8 = v31n7.nextSibling;
+                  ASSERT(v31n8 instanceof Comment, "a clone has the shape of its template");
+                  const v29 = v31n8.nextSibling;
+                  ASSERT(v29 instanceof Element, "a clone has the shape of its template");
+                  $.effect(s, [v5], () => { v31.setAttribute("title", $.read(v5)); });
+                  $.effect(s, [v6], () => { v31.toggleAttribute("open", $.read(v6)); });
                   v14.data = v13;
                   $.effect(s, [v7], () => { v16.data = $.read(v7); });
-                  $.insert(v30, v30n7, v30n8, v23);
-                  $.onClick(v28, v25);
-                  return v30;
+                  $.insert(v31, v31n7, v31n8, v23);
+                  $.onClick(v29, v26);
+                  return v31;
                 }
                 export function body(s /*: Scope */, args /*: { "title": string, "open": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: string */ = args["title"];
@@ -2249,7 +2252,7 @@ mod tests {
                   fn body() -> Html {
                     let counter = state!(0);
                     let (count, _) = counter;
-                    <button on:click={mut || {
+                    <button on:click={mut |_| {
                       let (_, set_count) = counter;
                       set_count(|n| n + 1)
                     }}>
@@ -2261,19 +2264,21 @@ mod tests {
             expect![[r#"
                 -- flat --
                 lambda l0[](
-                  v4: Int,
+                  v5: Int,
                 ) -> Int {
-                  let v5: Int = 1
-                  let v6: Int = int_add(v4, v5)
-                  v6
+                  let v6: Int = 1
+                  let v7: Int = int_add(v5, v6)
+                  v7
                 }
                 mut lambda l1[
-                  v9: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
-                ]() -> Tuple[] {
-                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v9, 1)
-                  let v7: Fn[Int, Int] = l0[]
-                  let v8: Tuple[] = v3(v7)
-                  v8
+                  v10: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
+                ](
+                  v3: ClickEvent,
+                ) -> Tuple[] {
+                  let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v10, 1)
+                  let v8: Fn[Int, Int] = l0[]
+                  let v9: Tuple[] = v4(v8)
+                  v9
                 }
                 entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -2281,12 +2286,12 @@ mod tests {
                     v0
                   }
                   let v2: Int = tuple_index(v1, 0)
-                  let v10: MutFn[Tuple[]] = l1[v1]
-                  let v11: String = int_to_string(v2)
-                  let v12: Html = escape(v11)
-                  let v13: Html = concat(v12)
-                  let v14: Html = element("button", {}, v13) on_click v10
-                  v14
+                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v1]
+                  let v12: String = int_to_string(v2)
+                  let v13: Html = escape(v12)
+                  let v14: Html = concat(v13)
+                  let v15: Html = element("button", {}, v14) on_click v11
+                  v15
                 }
 
                 -- js --
@@ -2295,6 +2300,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
@@ -2302,25 +2308,25 @@ mod tests {
                     return v0;
                   });
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
-                  const v10 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(s, [v1], () => ((v9 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => () /*: Readonly<[]> */ => {
-                    const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v9[1];
-                    const v7 /*: Fn<[number], number> */ = (v4 /*: number */) /*: number */ => {
-                      const v5 /*: number */ = 1;
-                      const v6 /*: number */ = ((v4 + v5) | 0);
-                      return v6;
+                  const v11 /*: Tracked<Fn<[T_ClickEvent], Readonly<[]>>> */ = $.memo(s, [v1], () => ((v10 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => (v3 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v10[1];
+                    const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
+                      const v6 /*: number */ = 1;
+                      const v7 /*: number */ = ((v5 + v6) | 0);
+                      return v7;
                     };
-                    const v8 /*: Readonly<[]> */ = v3(v7);
-                    return v8;
+                    const v9 /*: Readonly<[]> */ = v4(v8);
+                    return v9;
                   })($.read(v1)));
-                  const v11 /*: () => string */ = () => String($.read(v2));
-                  const v14 /*: DomElement */ = t0();
-                  $.onClick(v14, v10);
+                  const v12 /*: () => string */ = () => String($.read(v2));
+                  const v15 /*: DomElement */ = t0();
+                  $.onClick(v15, v11);
                   $.effect(s, [v2], (last /*: string | void */) => {
-                    const next = v11();
-                    if (next !== last) $.setText(v14, next);
+                    const next = v12();
+                    if (next !== last) $.setText(v15, next);
                     return next;
                   });
-                  return v14;
+                  return v15;
                 }
             "#]],
         );
@@ -2333,25 +2339,27 @@ mod tests {
                 page Test() {
                   fn body() -> Html {
                     let (count, set_count) = state!(0);
-                    <button on:click={mut || set_count(|n| n + 1)}>{count.to_string()}</button>
+                    <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                   }
                 }
             "#},
             expect![[r#"
                 -- flat --
                 lambda l0[](
-                  v4: Int,
+                  v5: Int,
                 ) -> Int {
-                  let v5: Int = 1
-                  let v6: Int = int_add(v4, v5)
-                  v6
+                  let v6: Int = 1
+                  let v7: Int = int_add(v5, v6)
+                  v7
                 }
                 mut lambda l1[
-                  v9: MutFn[Fn[Int, Int], Tuple[]],
-                ]() -> Tuple[] {
-                  let v7: Fn[Int, Int] = l0[]
-                  let v8: Tuple[] = v9(v7)
-                  v8
+                  v10: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v4: ClickEvent,
+                ) -> Tuple[] {
+                  let v8: Fn[Int, Int] = l0[]
+                  let v9: Tuple[] = v10(v8)
+                  v9
                 }
                 entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -2360,12 +2368,12 @@ mod tests {
                   }
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v10: MutFn[Tuple[]] = l1[v3]
-                  let v11: String = int_to_string(v2)
-                  let v12: Html = escape(v11)
-                  let v13: Html = concat(v12)
-                  let v14: Html = element("button", {}, v13) on_click v10
-                  v14
+                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
+                  let v12: String = int_to_string(v2)
+                  let v13: Html = escape(v12)
+                  let v14: Html = concat(v13)
+                  let v15: Html = element("button", {}, v14) on_click v11
+                  v15
                 }
 
                 -- js --
@@ -2374,6 +2382,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
@@ -2382,24 +2391,24 @@ mod tests {
                   });
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
                   const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
-                  const v10 /*: Fn<[], Readonly<[]>> */ = ((v9 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
-                    const v7 /*: Fn<[number], number> */ = (v4 /*: number */) /*: number */ => {
-                      const v5 /*: number */ = 1;
-                      const v6 /*: number */ = ((v4 + v5) | 0);
-                      return v6;
+                  const v11 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v4 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
+                      const v6 /*: number */ = 1;
+                      const v7 /*: number */ = ((v5 + v6) | 0);
+                      return v7;
                     };
-                    const v8 /*: Readonly<[]> */ = v9(v7);
-                    return v8;
+                    const v9 /*: Readonly<[]> */ = v10(v8);
+                    return v9;
                   })(v3);
-                  const v11 /*: () => string */ = () => String($.read(v2));
-                  const v14 /*: DomElement */ = t0();
-                  $.onClick(v14, v10);
+                  const v12 /*: () => string */ = () => String($.read(v2));
+                  const v15 /*: DomElement */ = t0();
+                  $.onClick(v15, v11);
                   $.effect(s, [v2], (last /*: string | void */) => {
-                    const next = v11();
-                    if (next !== last) $.setText(v14, next);
+                    const next = v12();
+                    if (next !== last) $.setText(v15, next);
                     return next;
                   });
-                  return v14;
+                  return v15;
                 }
             "#]],
         );
@@ -2996,183 +3005,11 @@ mod tests {
                     let (count, set_count) = state!(0);
                     let picked = items.get(count);
                     <>
-                      <button on:click={mut || set_count(|n| n + 1)}>next</button>
+                      <button on:click={mut |_| set_count(|n| n + 1)}>next</button>
                       <input disabled={items.slice(count, 3).is_empty()}/>
                       <input disabled={picked.is_some()}/>
                       <input disabled={picked.is_none()}/>
                       <p>{picked.unwrap_or("none")}</p>
-                    </>
-                  }
-                }
-            "#},
-            expect![[r#"
-                -- flat --
-                lambda l0[](
-                  v6: Int,
-                ) -> Int {
-                  let v7: Int = 1
-                  let v8: Int = int_add(v6, v7)
-                  v8
-                }
-                mut lambda l1[
-                  v11: MutFn[Fn[Int, Int], Tuple[]],
-                ]() -> Tuple[] {
-                  let v9: Fn[Int, Int] = l0[]
-                  let v10: Tuple[] = v11(v9)
-                  v10
-                }
-                entrypoint body@e0(
-                  items@v0: Array[String],
-                ) -> Html {
-                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v1: Int = 0
-                    v1
-                  }
-                  let v3: Int = tuple_index(v2, 0)
-                  let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
-                  let v5: Option[String] = array_get(v0, v3)
-                  let v12: MutFn[Tuple[]] = l1[v4]
-                  let v13: Html = text("next")
-                  let v14: Html = concat(v13)
-                  let v15: Html = element("button", {}, v14) on_click v12
-                  let v16: Int = 3
-                  let v17: Array[String] = array_slice(v0, v3, v16)
-                  let v18: Bool = array_is_empty(v17)
-                  let v19: Html = element("input", {disabled: v18})
-                  let v44: Bool = match v5 {
-                    Some(_) => {
-                      let v42: Bool = true
-                      v42
-                    }
-                    None => {
-                      let v43: Bool = false
-                      v43
-                    }
-                  }
-                  let v21: Html = element("input", {disabled: v44})
-                  let v47: Bool = match v5 {
-                    Some(_) => {
-                      let v45: Bool = false
-                      v45
-                    }
-                    None => {
-                      let v46: Bool = true
-                      v46
-                    }
-                  }
-                  let v23: Html = element("input", {disabled: v47})
-                  let v24: String = "none"
-                  let v49: String = match v5 {
-                    Some(v48: String) => {
-                      v48
-                    }
-                    None => {
-                      v24
-                    }
-                  }
-                  let v26: Html = escape(v49)
-                  let v27: Html = concat(v26)
-                  let v28: Html = element("p", {}, v27)
-                  let v29: Html = concat(v15, v19, v21, v23, v28)
-                  v29
-                }
-
-                -- js --
-                // @flow strict
-                import * as $ from "./runtime.js";
-                import { ASSERT } from "./probes.js";
-                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
-                const t1 /*: () => DomElement */ = $.template(["input", [], []]);
-                const t2 /*: () => DomElement */ = $.template(["input", [], []]);
-                const t3 /*: () => DomElement */ = $.template(["input", [], []]);
-                const t4 /*: () => DomElement */ = $.template(["p", [], []]);
-                export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v0 /*: ReadonlyArray<string> */ = args["items"];
-                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
-                    const v1 /*: number */ = 0;
-                    return v1;
-                  });
-                  const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
-                  const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
-                  const v5 /*: Tracked<Option<string>> */ = $.memo(s, [v3], () => $.arrayGet(v0, $.read(v3)));
-                  const v12 /*: Fn<[], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
-                    const v9 /*: Fn<[number], number> */ = (v6 /*: number */) /*: number */ => {
-                      const v7 /*: number */ = 1;
-                      const v8 /*: number */ = ((v6 + v7) | 0);
-                      return v8;
-                    };
-                    const v10 /*: Readonly<[]> */ = v11(v9);
-                    return v10;
-                  })(v4);
-                  const v15 /*: DomElement */ = t0();
-                  $.onClick(v15, v12);
-                  const v16 /*: number */ = 3;
-                  const v17 /*: Tracked<ReadonlyArray<string>> */ = $.memo(s, [v3], () => v0.slice(Math.max($.read(v3), 0), Math.max(v16, 0)));
-                  const v18 /*: () => boolean */ = () => ($.read(v17).length === 0);
-                  const v19 /*: DomElement */ = t1();
-                  $.effect(s, [v17], (last /*: boolean | void */) => {
-                    const next = v18();
-                    if (next !== last) v19.toggleAttribute("disabled", next);
-                    return next;
-                  });
-                  const v44 /*: () => boolean */ = () => {
-                    const v44s /*: Option<string> */ = $.read(v5);
-                    const v44 /*: boolean */ = v44s._tag === "Some";
-                    return v44;
-                  };
-                  const v21 /*: DomElement */ = t2();
-                  $.effect(s, [v5], (last /*: boolean | void */) => {
-                    const next = v44();
-                    if (next !== last) v21.toggleAttribute("disabled", next);
-                    return next;
-                  });
-                  const v47 /*: () => boolean */ = () => {
-                    const v47s /*: Option<string> */ = $.read(v5);
-                    const v47 /*: boolean */ = v47s._tag === "None";
-                    return v47;
-                  };
-                  const v23 /*: DomElement */ = t3();
-                  $.effect(s, [v5], (last /*: boolean | void */) => {
-                    const next = v47();
-                    if (next !== last) v23.toggleAttribute("disabled", next);
-                    return next;
-                  });
-                  const v24 /*: string */ = "none";
-                  const v49 /*: () => string */ = () => {
-                    const v49s /*: Option<string> */ = $.read(v5);
-                    const v49 /*: string */ = (
-                      v49s._tag === "None" ? v24 :
-                      v49s.value
-                    );
-                    return v49;
-                  };
-                  const v28 /*: DomElement */ = t4();
-                  $.effect(s, [v5], (last /*: string | void */) => {
-                    const next = v49();
-                    if (next !== last) $.setText(v28, next);
-                    return next;
-                  });
-                  const v29 /*: Html */ = [v15, v19, v21, v23, v28];
-                  return v29;
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn match_with_literal_arms_in_render_code() {
-        check(
-            indoc! {r#"
-                page Test(a: Option[String], items: Array[String]) {
-                  fn body() -> Html {
-                    let (count, set_count) = state!(0);
-                    let picked = items.get(count);
-                    <>
-                      <button on:click={mut || set_count(|n| n + 1)}>next</button>
-                      <input disabled={match a {Some(_) => false, None => true}}/>
-                      <input disabled={match picked {Some(_) => false, None => true}}/>
                     </>
                   }
                 }
@@ -3188,10 +3025,187 @@ mod tests {
                 }
                 mut lambda l1[
                   v12: MutFn[Fn[Int, Int], Tuple[]],
-                ]() -> Tuple[] {
+                ](
+                  v6: ClickEvent,
+                ) -> Tuple[] {
                   let v10: Fn[Int, Int] = l0[]
                   let v11: Tuple[] = v12(v10)
                   v11
+                }
+                entrypoint body@e0(
+                  items@v0: Array[String],
+                ) -> Html {
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v1: Int = 0
+                    v1
+                  }
+                  let v3: Int = tuple_index(v2, 0)
+                  let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
+                  let v5: Option[String] = array_get(v0, v3)
+                  let v13: MutFn[ClickEvent, Tuple[]] = l1[v4]
+                  let v14: Html = text("next")
+                  let v15: Html = concat(v14)
+                  let v16: Html = element("button", {}, v15) on_click v13
+                  let v17: Int = 3
+                  let v18: Array[String] = array_slice(v0, v3, v17)
+                  let v19: Bool = array_is_empty(v18)
+                  let v20: Html = element("input", {disabled: v19})
+                  let v45: Bool = match v5 {
+                    Some(_) => {
+                      let v43: Bool = true
+                      v43
+                    }
+                    None => {
+                      let v44: Bool = false
+                      v44
+                    }
+                  }
+                  let v22: Html = element("input", {disabled: v45})
+                  let v48: Bool = match v5 {
+                    Some(_) => {
+                      let v46: Bool = false
+                      v46
+                    }
+                    None => {
+                      let v47: Bool = true
+                      v47
+                    }
+                  }
+                  let v24: Html = element("input", {disabled: v48})
+                  let v25: String = "none"
+                  let v50: String = match v5 {
+                    Some(v49: String) => {
+                      v49
+                    }
+                    None => {
+                      v25
+                    }
+                  }
+                  let v27: Html = escape(v50)
+                  let v28: Html = concat(v27)
+                  let v29: Html = element("p", {}, v28)
+                  let v30: Html = concat(v16, v20, v22, v24, v29)
+                  v30
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
+                const t1 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t2 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t3 /*: () => DomElement */ = $.template(["input", [], []]);
+                const t4 /*: () => DomElement */ = $.template(["p", [], []]);
+                export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
+                  const v0 /*: ReadonlyArray<string> */ = args["items"];
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
+                    const v1 /*: number */ = 0;
+                    return v1;
+                  });
+                  const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
+                  const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
+                  const v5 /*: Tracked<Option<string>> */ = $.memo(s, [v3], () => $.arrayGet(v0, $.read(v3)));
+                  const v13 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v12 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v6 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v10 /*: Fn<[number], number> */ = (v7 /*: number */) /*: number */ => {
+                      const v8 /*: number */ = 1;
+                      const v9 /*: number */ = ((v7 + v8) | 0);
+                      return v9;
+                    };
+                    const v11 /*: Readonly<[]> */ = v12(v10);
+                    return v11;
+                  })(v4);
+                  const v16 /*: DomElement */ = t0();
+                  $.onClick(v16, v13);
+                  const v17 /*: number */ = 3;
+                  const v18 /*: Tracked<ReadonlyArray<string>> */ = $.memo(s, [v3], () => v0.slice(Math.max($.read(v3), 0), Math.max(v17, 0)));
+                  const v19 /*: () => boolean */ = () => ($.read(v18).length === 0);
+                  const v20 /*: DomElement */ = t1();
+                  $.effect(s, [v18], (last /*: boolean | void */) => {
+                    const next = v19();
+                    if (next !== last) v20.toggleAttribute("disabled", next);
+                    return next;
+                  });
+                  const v45 /*: () => boolean */ = () => {
+                    const v45s /*: Option<string> */ = $.read(v5);
+                    const v45 /*: boolean */ = v45s._tag === "Some";
+                    return v45;
+                  };
+                  const v22 /*: DomElement */ = t2();
+                  $.effect(s, [v5], (last /*: boolean | void */) => {
+                    const next = v45();
+                    if (next !== last) v22.toggleAttribute("disabled", next);
+                    return next;
+                  });
+                  const v48 /*: () => boolean */ = () => {
+                    const v48s /*: Option<string> */ = $.read(v5);
+                    const v48 /*: boolean */ = v48s._tag === "None";
+                    return v48;
+                  };
+                  const v24 /*: DomElement */ = t3();
+                  $.effect(s, [v5], (last /*: boolean | void */) => {
+                    const next = v48();
+                    if (next !== last) v24.toggleAttribute("disabled", next);
+                    return next;
+                  });
+                  const v25 /*: string */ = "none";
+                  const v50 /*: () => string */ = () => {
+                    const v50s /*: Option<string> */ = $.read(v5);
+                    const v50 /*: string */ = (
+                      v50s._tag === "None" ? v25 :
+                      v50s.value
+                    );
+                    return v50;
+                  };
+                  const v29 /*: DomElement */ = t4();
+                  $.effect(s, [v5], (last /*: string | void */) => {
+                    const next = v50();
+                    if (next !== last) $.setText(v29, next);
+                    return next;
+                  });
+                  const v30 /*: Html */ = [v16, v20, v22, v24, v29];
+                  return v30;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn match_with_literal_arms_in_render_code() {
+        check(
+            indoc! {r#"
+                page Test(a: Option[String], items: Array[String]) {
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    let picked = items.get(count);
+                    <>
+                      <button on:click={mut |_| set_count(|n| n + 1)}>next</button>
+                      <input disabled={match a {Some(_) => false, None => true}}/>
+                      <input disabled={match picked {Some(_) => false, None => true}}/>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                lambda l0[](
+                  v8: Int,
+                ) -> Int {
+                  let v9: Int = 1
+                  let v10: Int = int_add(v8, v9)
+                  v10
+                }
+                mut lambda l1[
+                  v13: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v7: ClickEvent,
+                ) -> Tuple[] {
+                  let v11: Fn[Int, Int] = l0[]
+                  let v12: Tuple[] = v13(v11)
+                  v12
                 }
                 entrypoint body@e0(
                   a@v0: Option[String],
@@ -3204,34 +3218,34 @@ mod tests {
                   let v4: Int = tuple_index(v3, 0)
                   let v5: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v3, 1)
                   let v6: Option[String] = array_get(v1, v4)
-                  let v13: MutFn[Tuple[]] = l1[v5]
-                  let v14: Html = text("next")
-                  let v15: Html = concat(v14)
-                  let v16: Html = element("button", {}, v15) on_click v13
-                  let v19: Bool = match v0 {
+                  let v14: MutFn[ClickEvent, Tuple[]] = l1[v5]
+                  let v15: Html = text("next")
+                  let v16: Html = concat(v15)
+                  let v17: Html = element("button", {}, v16) on_click v14
+                  let v20: Bool = match v0 {
                     Some(_) => {
-                      let v17: Bool = false
-                      v17
-                    }
-                    None => {
-                      let v18: Bool = true
+                      let v18: Bool = false
                       v18
                     }
-                  }
-                  let v20: Html = element("input", {disabled: v19})
-                  let v23: Bool = match v6 {
-                    Some(_) => {
-                      let v21: Bool = false
-                      v21
-                    }
                     None => {
-                      let v22: Bool = true
+                      let v19: Bool = true
+                      v19
+                    }
+                  }
+                  let v21: Html = element("input", {disabled: v20})
+                  let v24: Bool = match v6 {
+                    Some(_) => {
+                      let v22: Bool = false
                       v22
                     }
+                    None => {
+                      let v23: Bool = true
+                      v23
+                    }
                   }
-                  let v24: Html = element("input", {disabled: v23})
-                  let v25: Html = concat(v16, v20, v24)
-                  v25
+                  let v25: Html = element("input", {disabled: v24})
+                  let v26: Html = concat(v17, v21, v25)
+                  v26
                 }
 
                 -- js --
@@ -3240,6 +3254,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
@@ -3253,33 +3268,33 @@ mod tests {
                   const v4 /*: Tracked<number> */ = $.memo(s, [v3], () => $.read(v3)[0]);
                   const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v3)[1];
                   const v6 /*: Tracked<Option<string>> */ = $.memo(s, [v4], () => $.arrayGet(v1, $.read(v4)));
-                  const v13 /*: Fn<[], Readonly<[]>> */ = ((v12 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
-                    const v10 /*: Fn<[number], number> */ = (v7 /*: number */) /*: number */ => {
-                      const v8 /*: number */ = 1;
-                      const v9 /*: number */ = ((v7 + v8) | 0);
-                      return v9;
+                  const v14 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v13 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v7 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v11 /*: Fn<[number], number> */ = (v8 /*: number */) /*: number */ => {
+                      const v9 /*: number */ = 1;
+                      const v10 /*: number */ = ((v8 + v9) | 0);
+                      return v10;
                     };
-                    const v11 /*: Readonly<[]> */ = v12(v10);
-                    return v11;
+                    const v12 /*: Readonly<[]> */ = v13(v11);
+                    return v12;
                   })(v5);
-                  const v16 /*: DomElement */ = t0();
-                  $.onClick(v16, v13);
-                  const v19 /*: boolean */ = v0._tag === "None";
-                  const v20 /*: DomElement */ = t1();
-                  v20.toggleAttribute("disabled", v19);
-                  const v23 /*: () => boolean */ = () => {
-                    const v23s /*: Option<string> */ = $.read(v6);
-                    const v23 /*: boolean */ = v23s._tag === "None";
-                    return v23;
+                  const v17 /*: DomElement */ = t0();
+                  $.onClick(v17, v14);
+                  const v20 /*: boolean */ = v0._tag === "None";
+                  const v21 /*: DomElement */ = t1();
+                  v21.toggleAttribute("disabled", v20);
+                  const v24 /*: () => boolean */ = () => {
+                    const v24s /*: Option<string> */ = $.read(v6);
+                    const v24 /*: boolean */ = v24s._tag === "None";
+                    return v24;
                   };
-                  const v24 /*: DomElement */ = t2();
+                  const v25 /*: DomElement */ = t2();
                   $.effect(s, [v6], (last /*: boolean | void */) => {
-                    const next = v23();
-                    if (next !== last) v24.toggleAttribute("disabled", next);
+                    const next = v24();
+                    if (next !== last) v25.toggleAttribute("disabled", next);
                     return next;
                   });
-                  const v25 /*: Html */ = [v16, v20, v24];
-                  return v25;
+                  const v26 /*: Html */ = [v17, v21, v25];
+                  return v26;
                 }
             "#]],
         );
@@ -3297,7 +3312,7 @@ mod tests {
                   fn body() -> Html {
                     let (count, set_count) = state!(0);
                     <>
-                      <button on:click={mut || set_count(|n| n + 1)}>next</button>
+                      <button on:click={mut |_| set_count(|n| n + 1)}>next</button>
                       <input disabled={is_even(a)}/>
                       <input disabled={is_even(count)}/>
                     </>
@@ -3307,27 +3322,29 @@ mod tests {
             expect![[r#"
                 -- flat --
                 fn is_even@f0(
-                  n@v20: Int,
+                  n@v21: Int,
                 ) -> Bool {
-                  let v21: Int = 2
-                  let v22: Int = int_rem(v20, v21)
-                  let v23: Int = 0
-                  let v24: Bool = int_eq(v22, v23)
-                  v24
+                  let v22: Int = 2
+                  let v23: Int = int_rem(v21, v22)
+                  let v24: Int = 0
+                  let v25: Bool = int_eq(v23, v24)
+                  v25
                 }
                 lambda l0[](
-                  v5: Int,
+                  v6: Int,
                 ) -> Int {
-                  let v6: Int = 1
-                  let v7: Int = int_add(v5, v6)
-                  v7
+                  let v7: Int = 1
+                  let v8: Int = int_add(v6, v7)
+                  v8
                 }
                 mut lambda l1[
-                  v10: MutFn[Fn[Int, Int], Tuple[]],
-                ]() -> Tuple[] {
-                  let v8: Fn[Int, Int] = l0[]
-                  let v9: Tuple[] = v10(v8)
-                  v9
+                  v11: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v5: ClickEvent,
+                ) -> Tuple[] {
+                  let v9: Fn[Int, Int] = l0[]
+                  let v10: Tuple[] = v11(v9)
+                  v10
                 }
                 entrypoint body@e0(
                   a@v0: Int,
@@ -3338,16 +3355,16 @@ mod tests {
                   }
                   let v3: Int = tuple_index(v2, 0)
                   let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
-                  let v11: MutFn[Tuple[]] = l1[v4]
-                  let v12: Html = text("next")
-                  let v13: Html = concat(v12)
-                  let v14: Html = element("button", {}, v13) on_click v11
-                  let v15: Bool = f0(v0)
-                  let v16: Html = element("input", {disabled: v15})
-                  let v17: Bool = f0(v3)
-                  let v18: Html = element("input", {disabled: v17})
-                  let v19: Html = concat(v14, v16, v18)
-                  v19
+                  let v12: MutFn[ClickEvent, Tuple[]] = l1[v4]
+                  let v13: Html = text("next")
+                  let v14: Html = concat(v13)
+                  let v15: Html = element("button", {}, v14) on_click v12
+                  let v16: Bool = f0(v0)
+                  let v17: Html = element("input", {disabled: v16})
+                  let v18: Bool = f0(v3)
+                  let v19: Html = element("input", {disabled: v18})
+                  let v20: Html = concat(v15, v17, v19)
+                  v20
                 }
 
                 -- js --
@@ -3356,15 +3373,16 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
-                function f0(v20 /*: number */) /*: boolean */ {
-                  const v21 /*: number */ = 2;
-                  const v22 /*: number */ = $.intRemainder(v20, v21);
-                  const v23 /*: number */ = 0;
-                  const v24 /*: boolean */ = (v22 === v23);
-                  return v24;
+                function f0(v21 /*: number */) /*: boolean */ {
+                  const v22 /*: number */ = 2;
+                  const v23 /*: number */ = $.intRemainder(v21, v22);
+                  const v24 /*: number */ = 0;
+                  const v25 /*: boolean */ = (v23 === v24);
+                  return v25;
                 }
                 export function body(s /*: Scope */, args /*: { "a": number } */) /*: Html */ {
                   const v0 /*: number */ = args["a"];
@@ -3374,29 +3392,29 @@ mod tests {
                   });
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
                   const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
-                  const v11 /*: Fn<[], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
-                    const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
-                      const v6 /*: number */ = 1;
-                      const v7 /*: number */ = ((v5 + v6) | 0);
-                      return v7;
+                  const v12 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v5 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v9 /*: Fn<[number], number> */ = (v6 /*: number */) /*: number */ => {
+                      const v7 /*: number */ = 1;
+                      const v8 /*: number */ = ((v6 + v7) | 0);
+                      return v8;
                     };
-                    const v9 /*: Readonly<[]> */ = v10(v8);
-                    return v9;
+                    const v10 /*: Readonly<[]> */ = v11(v9);
+                    return v10;
                   })(v4);
-                  const v14 /*: DomElement */ = t0();
-                  $.onClick(v14, v11);
-                  const v15 /*: boolean */ = f0(v0);
-                  const v16 /*: DomElement */ = t1();
-                  v16.toggleAttribute("disabled", v15);
-                  const v17 /*: () => boolean */ = () => f0($.read(v3));
-                  const v18 /*: DomElement */ = t2();
+                  const v15 /*: DomElement */ = t0();
+                  $.onClick(v15, v12);
+                  const v16 /*: boolean */ = f0(v0);
+                  const v17 /*: DomElement */ = t1();
+                  v17.toggleAttribute("disabled", v16);
+                  const v18 /*: () => boolean */ = () => f0($.read(v3));
+                  const v19 /*: DomElement */ = t2();
                   $.effect(s, [v3], (last /*: boolean | void */) => {
-                    const next = v17();
-                    if (next !== last) v18.toggleAttribute("disabled", next);
+                    const next = v18();
+                    if (next !== last) v19.toggleAttribute("disabled", next);
                     return next;
                   });
-                  const v19 /*: Html */ = [v14, v16, v18];
-                  return v19;
+                  const v20 /*: Html */ = [v15, v17, v19];
+                  return v20;
                 }
             "#]],
         );
@@ -3520,10 +3538,10 @@ mod tests {
                   fn body() -> Html {
                     let (store, set_store) = state!(Store {rows: [], next_id: 1});
                     let (selected, set_selected) = state!(0);
-                    let create_10 = mut || set_store(|s| Store {rows: build(s.next_id, 10), next_id: s.next_id + 10});
-                    let create_1000 = mut || set_store(|s| Store {rows: build(s.next_id, 1000), next_id: s.next_id + 1000});
-                    let append_10 = mut || set_store(|s| Store {rows: s.rows.concat(build(s.next_id, 10)), next_id: s.next_id + 10});
-                    let update = mut || set_store(|s| Store {
+                    let create_10 = mut |_: ClickEvent| set_store(|s| Store {rows: build(s.next_id, 10), next_id: s.next_id + 10});
+                    let create_1000 = mut |_: ClickEvent| set_store(|s| Store {rows: build(s.next_id, 1000), next_id: s.next_id + 1000});
+                    let append_10 = mut |_: ClickEvent| set_store(|s| Store {rows: s.rows.concat(build(s.next_id, 10)), next_id: s.next_id + 10});
+                    let update = mut |_: ClickEvent| set_store(|s| Store {
                       ...s,
                       rows: s.rows.enumerate().map(|p| match p {
                         (i, row) => match i == 0 {
@@ -3532,9 +3550,9 @@ mod tests {
                         },
                       }),
                     });
-                    let keep = mut || set_store(|s| s);
-                    let clear = mut || set_store(|s| Store {...s, rows: []});
-                    let swap_rows = mut || set_store(|s| Store {...s, rows: swap(s.rows, 1, s.rows.len() - 2)});
+                    let keep = mut |_: ClickEvent| set_store(|s| s);
+                    let clear = mut |_: ClickEvent| set_store(|s| Store {...s, rows: []});
+                    let swap_rows = mut |_: ClickEvent| set_store(|s| Store {...s, rows: swap(s.rows, 1, s.rows.len() - 2)});
 
                     <div>
                       <button on:click={create_10}>create 10</button>
@@ -3550,12 +3568,12 @@ mod tests {
                             <tr class={match selected == row.id {true => "danger", false => ""}}>
                               <td class="col-md-1">{row.id.to_string()}</td>
                               <td class="col-md-4">
-                                <a on:click={mut || set_selected(|_| row.id)}>
+                                <a on:click={mut |_| set_selected(|_| row.id)}>
                                   {row.label}
                                 </a>
                               </td>
                               <td class="col-md-1">
-                                <a on:click={mut || set_store(|s| Store {...s, rows: s.rows.filter(|r| r.id != row.id)})}>
+                                <a on:click={mut |_| set_store(|s| Store {...s, rows: s.rows.filter(|r| r.id != row.id)})}>
                                   <span class="glyphicon glyphicon-remove" aria-hidden="true"></span>
                                 </a>
                               </td>
@@ -3590,25 +3608,25 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     472       33448      283        +290     +20936      +104       +24
-                create 10 rows           2940      192595     1374       +1883    +124992      +630      +200
-                replace 10 rows          2864      186493     1318        +326     +20088      +113       +50
-                select 2nd row             44        2829       21          +5       +432        +1        +0
-                update 1st row            194       10921       74          +2       +128        +1        +0
-                set same store             27        1613       16          +0         +0        +0        +0
-                swap 2nd and 2nd-last     195       10485       73          +0         +0        +0        +0
-                remove 4th row            156        8629       60        -500     -31320      -170       -70
-                append 10 rows           2942      190669     1355       +1822    +120088      +611      +200
-                clear                      58        3605       16       -3468    -228552     -1160      -380
-                create 1000 rows       279999    18271555   127117     +182005  +12026632    +61000    +20000
-                replace 1000 rows      280068    18277981   127104      +32000   +1973504    +11000     +5000
-                select 2nd row             44        2829       35          +5     +17104        +1        +0
-                update 1st row           9101      470127      180          +0         +0        +0        +0
-                set same store             27        1613       16          +0         +0        +0        +0
-                swap 2nd and 2nd-last    9105      469845      180          +0         +0        +0        +0
-                remove 4th row           6094      349085      162      -32182   -1955408    -11061     -5020
-                append 10 rows           8890      531665     1445       +1820    +119600      +610      +200
-                clear                      58        3605       16     -183648  -12110536    -61550    -20180
+                mount                     472       33440      283        +290     +20928      +104       +24
+                create 10 rows           2953      193331     1379       +1883    +124992      +630      +200
+                replace 10 rows          2877      187229     1323        +326     +20088      +113       +50
+                select 2nd row             57        3565       26          +5       +432        +1        +0
+                update 1st row            207       11657       79          +2       +128        +1        +0
+                set same store             40        2349       21          +0         +0        +0        +0
+                swap 2nd and 2nd-last     208       11221       78          +0         +0        +0        +0
+                remove 4th row            169        9365       65        -500     -31320      -170       -70
+                append 10 rows           2955      191405     1360       +1822    +120088      +611      +200
+                clear                      71        4341       21       -3468    -228552     -1160      -380
+                create 1000 rows       280012    18272291   127122     +182005  +12026632    +61000    +20000
+                replace 1000 rows      280081    18278717   127109      +32000   +1973504    +11000     +5000
+                select 2nd row             57        3565       40          +5     +17104        +1        +0
+                update 1st row           9114      470863      185          +0         +0        +0        +0
+                set same store             40        2349       21          +0         +0        +0        +0
+                swap 2nd and 2nd-last    9118      470581      185          +0         +0        +0        +0
+                remove 4th row           6107      349821      167      -32182   -1955408    -11061     -5020
+                append 10 rows           8903      532401     1450       +1820    +119600      +610      +200
+                clear                      71        4341       21     -183648  -12110536    -61550    -20180
 
                 computation            created  disposed  marked  queued   run
                 mount                        7         0       0       0     6
@@ -3756,12 +3774,12 @@ mod tests {
                 page Test {
                   fn body() -> Html {
                     let (store, set_store) = state!(Store {items: [], count: 0});
-                    let create = mut || set_store(|s| Store {
+                    let create = mut |_: ClickEvent| set_store(|s| Store {
                       ...s,
                       items: (1..=1000).map(|id| Item {id: id, label: "item " + id.to_string()}),
                     });
-                    let bump = mut || set_store(|s| Store {...s, count: s.count + 1});
-                    let copy = mut || set_store(|s| Store {...s, items: s.items.filter(|item| item.id > 0)});
+                    let bump = mut |_: ClickEvent| set_store(|s| Store {...s, count: s.count + 1});
+                    let copy = mut |_: ClickEvent| set_store(|s| Store {...s, items: s.items.filter(|item| item.id > 0)});
                     <div>
                       <button on:click={create}>create</button>
                       <button on:click={bump}>bump</button>
@@ -3784,11 +3802,11 @@ mod tests {
             ],
             expect![[r#"
                 step               alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                361       24714      197        +232     +16304       +81       +22
-                create 1000 items  63989     3963312    29119      +48022   +3067152    +17008     +6000
-                bump count            37        2591       16          +0         +0        +0        +0
-                bump count            37        2591       16          +0         +0        +0        +0
-                copy items          6094      349253      162          +6       +360        +3        +0
+                mount                361       24706      197        +232     +16296       +81       +22
+                create 1000 items  64002     3964048    29124      +48022   +3067152    +17008     +6000
+                bump count            50        3327       21          +0         +0        +0        +0
+                bump count            50        3327       21          +0         +0        +0        +0
+                copy items          6107      349989      167          +6       +360        +3        +0
 
                 computation        created  marked  queued   run
                 mount                    7       0       0     7
@@ -3842,7 +3860,7 @@ mod tests {
                 page Test {
                   fn body() -> Html {
                     let (count, set_count) = state!(0);
-                    let bump = mut || set_count(|c| c + 1);
+                    let bump = mut |_: ClickEvent| set_count(|c| c + 1);
                     <div>
                       <button on:click={bump}>bump</button>
                       <ul>
@@ -3860,8 +3878,8 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   7512      519659     4363       +3302    +243536     +1137      +207
-                bump     138        6773       31          +5      +2504        +2        +0
+                mount   7512      519651     4363       +3302    +243528     +1137      +207
+                bump     151        7509       36          +5      +2504        +2        +0
 
                 computation  created  marked  queued  run
                 mount            102       0       0  102
@@ -3894,11 +3912,11 @@ mod tests {
                     let (pair, set_pair) = state!(Some((0, 0)));
                     let (label, _) = state!("a");
                     let (count, set_count) = state!(0);
-                    let bump_first = mut || set_pair(|p| match p {
+                    let bump_first = mut |_: ClickEvent| set_pair(|p| match p {
                       Some((a, b)) => Some((a + 1, b)),
                       None => None,
                     });
-                    let bump_count = mut || set_count(|c| c + 1);
+                    let bump_count = mut |_: ClickEvent| set_count(|c| c + 1);
                     let show = render || -> Html {
                       <p>{label}{count.to_string()}</p>
                     };
@@ -3917,9 +3935,9 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    661       41796      343        +467     +30752      +161       +53
-                first     54        3807       17          +5       +280        +2        +0
-                count     43        3263       16          +0         +0        +0        +0
+                mount    661       41788      343        +467     +30744      +161       +53
+                first     67        4543       22          +5       +280        +2        +0
+                count     56        3999       21          +0         +0        +0        +0
 
                 computation  created  marked  queued  run
                 mount             15       0       0   15
@@ -3962,11 +3980,11 @@ mod tests {
                   fn body() -> Html {
                     let rows = (1..=1000).map(|id| Row {id: id, label: "item " + id.to_string()});
                     let (start, set_start) = state!(0);
-                    let forward_1 = mut || set_start(|s| s + 1);
-                    let forward_10 = mut || set_start(|s| s + 10);
-                    let forward_100 = mut || set_start(|s| s + 100);
-                    let backward_10 = mut || set_start(|s| s - 10);
-                    let backward_1 = mut || set_start(|s| s - 1);
+                    let forward_1 = mut |_: ClickEvent| set_start(|s| s + 1);
+                    let forward_10 = mut |_: ClickEvent| set_start(|s| s + 10);
+                    let forward_100 = mut |_: ClickEvent| set_start(|s| s + 100);
+                    let backward_10 = mut |_: ClickEvent| set_start(|s| s - 10);
+                    let backward_1 = mut |_: ClickEvent| set_start(|s| s - 1);
                     <div>
                       <button on:click={forward_1}>forward 1</button>
                       <button on:click={forward_10}>forward 10</button>
@@ -3991,12 +4009,12 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12048      719698     3195       +7799    +511888     +2691      +621
-                forward 1      750       43061      148         +15       +880        +7        +0
-                forward 10    1203       71837      406          +0         +0        +0        +0
-                forward 100   5859      365965     2964          +0      +1024        +0        +0
-                backward 10   1208       74581      412          +0         +0        +0        +0
-                backward 1     741       47277      153          +0         +0        +0        +0
+                mount        12049      723786     3195       +7799    +513928     +2691      +621
+                forward 1      763       43797      153         +15       +880        +7        +0
+                forward 10    1216       72573      411          +0         +0        +0        +0
+                forward 100   5872      366701     2969          +0      +1024        +0        +0
+                backward 10   1221       75317      417          +0         +0        +0        +0
+                backward 1     754       48013      158          +0         +0        +0        +0
 
                 computation  created  disposed  marked  queued  run
                 mount            106         0       0       0  106
@@ -4068,12 +4086,12 @@ mod tests {
                 page Test {
                   fn body() -> Html {
                     let (rows, set_rows) = state!((1..=100).map(|id| Row {id: id, level: None}));
-                    let raise_first = mut || set_rows(|rs| rs.map(|row| match row.id == 1 {
+                    let raise_first = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| match row.id == 1 {
                       true => Row {...row, level: raise(row.level)},
                       false => row,
                     }));
-                    let raise_all = mut || set_rows(|rs| rs.map(|row| Row {...row, level: raise(row.level)}));
-                    let reset_all = mut || set_rows(|rs| rs.map(|row| Row {...row, level: None}));
+                    let raise_all = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| Row {...row, level: raise(row.level)}));
+                    let reset_all = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| Row {...row, level: None}));
                     let badge = render |id: Int| -> Html {
                       <em>{id.to_string()}</em>
                     };
@@ -4104,11 +4122,11 @@ mod tests {
             ],
             expect![[r#"
                 step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount            29649     1785740    12850      +21823   +1374864     +7578     +2618
-                raise first        794       45999      156         +42      +2624       +15        +3
-                raise all         9121      530725     3010       +2573    +152992      +792      +297
-                raise all again   2290      169573      517          +0         +0        +0        +0
-                reset all         5888      347757     1623       -2600    -149600      -800      -300
+                mount            29649     1785732    12850      +21823   +1374856     +7578     +2618
+                raise first        807       46735      161         +42      +2624       +15        +3
+                raise all         9134      531461     3015       +2573    +152992      +792      +297
+                raise all again   2303      170309      522          +0         +0        +0        +0
+                reset all         5901      348493     1628       -2600    -149600      -800      -300
 
                 computation      created  disposed  marked  queued  run
                 mount                704         0       0       0  704

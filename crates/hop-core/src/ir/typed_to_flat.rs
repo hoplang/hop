@@ -2069,7 +2069,7 @@ mod tests {
                   fn body() -> Html {
                     let (count, set_count) = state!(0);
                     <>
-                      <Button on:click={mut || set_count(|n| n + 1)} class="a"/>
+                      <Button on:click={mut |_| set_count(|n| n + 1)} class="a"/>
                       <Button class={count.to_string()}/>
                     </>
                   }
@@ -2077,33 +2077,35 @@ mod tests {
             "#},
             expect![[r#"
                 render fn Button@f0(
-                  on:click@v16: MutFn[Tuple[]],
-                  class@v17: String,
+                  on:click@v17: MutFn[ClickEvent, Tuple[]],
+                  class@v18: String,
                 ) -> Html {
-                  let v18: Html = concat()
-                  let v19: Html = element("button", {class: v17}, v18) on_click v16
-                  v19
+                  let v19: Html = concat()
+                  let v20: Html = element("button", {class: v18}, v19) on_click v17
+                  v20
                 }
                 render fn Button@f1(
-                  class@v20: String,
+                  class@v21: String,
                 ) -> Html {
-                  let v21: Html = concat()
-                  let v22: Html = element("button", {class: v20}, v21)
-                  v22
+                  let v22: Html = concat()
+                  let v23: Html = element("button", {class: v21}, v22)
+                  v23
                 }
                 lambda l0[](
-                  v4: Int,
+                  v5: Int,
                 ) -> Int {
-                  let v5: Int = 1
-                  let v6: Int = int_add(v4, v5)
-                  v6
+                  let v6: Int = 1
+                  let v7: Int = int_add(v5, v6)
+                  v7
                 }
                 mut lambda l1[
-                  v9: MutFn[Fn[Int, Int], Tuple[]],
-                ]() -> Tuple[] {
-                  let v7: Fn[Int, Int] = l0[]
-                  let v8: Tuple[] = v9(v7)
-                  v8
+                  v10: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v4: ClickEvent,
+                ) -> Tuple[] {
+                  let v8: Fn[Int, Int] = l0[]
+                  let v9: Tuple[] = v10(v8)
+                  v9
                 }
                 entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -2112,13 +2114,13 @@ mod tests {
                   }
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v10: MutFn[Tuple[]] = l1[v3]
-                  let v11: String = "a"
-                  let v12: Html = f0(v10, v11)
-                  let v13: String = int_to_string(v2)
-                  let v14: Html = f1(v13)
-                  let v15: Html = concat(v12, v14)
-                  v15
+                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
+                  let v12: String = "a"
+                  let v13: Html = f0(v11, v12)
+                  let v14: String = int_to_string(v2)
+                  let v15: Html = f1(v14)
+                  let v16: Html = concat(v13, v15)
+                  v16
                 }
                 page Test: e0
             "#]],
@@ -2872,7 +2874,7 @@ mod tests {
                 }
                 render fn Counter(label: String) -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut || set_count(|old| old + 1)}>
+                  <button on:click={mut |_| set_count(|old| old + 1)}>
                     {label} {count.to_string()}
                   </button>
                 }
@@ -2897,14 +2899,14 @@ mod tests {
                   }
                   let v21: Int = tuple_index(v20, 0)
                   let v22: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v20, 1)
-                  let v29: MutFn[Tuple[]] = l2[v22]
-                  let v30: Html = escape(v18)
-                  let v31: Html = text(" ")
-                  let v32: String = int_to_string(v21)
-                  let v33: Html = escape(v32)
-                  let v34: Html = concat(v30, v31, v33)
-                  let v35: Html = element("button", {}, v34) on_click v29
-                  v35
+                  let v30: MutFn[ClickEvent, Tuple[]] = l2[v22]
+                  let v31: Html = escape(v18)
+                  let v32: Html = text(" ")
+                  let v33: String = int_to_string(v21)
+                  let v34: Html = escape(v33)
+                  let v35: Html = concat(v31, v32, v34)
+                  let v36: Html = element("button", {}, v35) on_click v30
+                  v36
                 }
                 lambda l0[](
                   v7: Item,
@@ -2913,18 +2915,20 @@ mod tests {
                   v8
                 }
                 lambda l1[](
-                  v23: Int,
+                  v24: Int,
                 ) -> Int {
-                  let v24: Int = 1
-                  let v25: Int = int_add(v23, v24)
-                  v25
+                  let v25: Int = 1
+                  let v26: Int = int_add(v24, v25)
+                  v26
                 }
                 mut lambda l2[
-                  v28: MutFn[Fn[Int, Int], Tuple[]],
-                ]() -> Tuple[] {
-                  let v26: Fn[Int, Int] = l1[]
-                  let v27: Tuple[] = v28(v26)
-                  v27
+                  v29: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v23: ClickEvent,
+                ) -> Tuple[] {
+                  let v27: Fn[Int, Int] = l1[]
+                  let v28: Tuple[] = v29(v27)
+                  v28
                 }
                 entrypoint body@e0() -> Html {
                   let v0: Int = 1
@@ -2955,13 +2959,13 @@ mod tests {
     fn should_pass_a_handler_to_an_element_through_a_parameter() {
         check(
             indoc! {r#"
-                render fn Button(on_press: MutFn[Tuple[]], children: Html) -> Html {
+                render fn Button(on_press: MutFn[ClickEvent, Tuple[]], children: Html) -> Html {
                   <button on:click={on_press}>{children}</button>
                 }
                 page Test() {
                   fn body() -> Html {
                     let (on, set_on) = state!(false);
-                    <Button on_press={mut || set_on(|old| !old)}>
+                    <Button on_press={mut |_| set_on(|old| !old)}>
                       {match on {true => "on", false => "off"}}
                     </Button>
                   }
@@ -2969,25 +2973,27 @@ mod tests {
             "#},
             expect![[r#"
                 render fn Button@f0(
-                  on_press@v16: MutFn[Tuple[]],
-                  children@v17: Html,
+                  on_press@v17: MutFn[ClickEvent, Tuple[]],
+                  children@v18: Html,
                 ) -> Html {
-                  let v18: Html = concat(v17)
-                  let v19: Html = element("button", {}, v18) on_click v16
-                  v19
+                  let v19: Html = concat(v18)
+                  let v20: Html = element("button", {}, v19) on_click v17
+                  v20
                 }
                 lambda l0[](
-                  v4: Bool,
+                  v5: Bool,
                 ) -> Bool {
-                  let v5: Bool = bool_not(v4)
-                  v5
+                  let v6: Bool = bool_not(v5)
+                  v6
                 }
                 mut lambda l1[
-                  v8: MutFn[Fn[Bool, Bool], Tuple[]],
-                ]() -> Tuple[] {
-                  let v6: Fn[Bool, Bool] = l0[]
-                  let v7: Tuple[] = v8(v6)
-                  v7
+                  v9: MutFn[Fn[Bool, Bool], Tuple[]],
+                ](
+                  v4: ClickEvent,
+                ) -> Tuple[] {
+                  let v7: Fn[Bool, Bool] = l0[]
+                  let v8: Tuple[] = v9(v7)
+                  v8
                 }
                 entrypoint body@e0() -> Html {
                   let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
@@ -2996,21 +3002,21 @@ mod tests {
                   }
                   let v2: Bool = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
-                  let v9: MutFn[Tuple[]] = l1[v3]
-                  let v12: String = match v2 {
+                  let v10: MutFn[ClickEvent, Tuple[]] = l1[v3]
+                  let v13: String = match v2 {
                     true => {
-                      let v10: String = "on"
-                      v10
-                    }
-                    false => {
-                      let v11: String = "off"
+                      let v11: String = "on"
                       v11
                     }
+                    false => {
+                      let v12: String = "off"
+                      v12
+                    }
                   }
-                  let v13: Html = escape(v12)
-                  let v14: Html = concat(v13)
-                  let v15: Html = f0(v9, v14)
-                  v15
+                  let v14: Html = escape(v13)
+                  let v15: Html = concat(v14)
+                  let v16: Html = f0(v10, v15)
+                  v16
                 }
                 page Test: e0
             "#]],
@@ -3067,7 +3073,7 @@ mod tests {
                   fn body() -> Html {
                     let row = {
                       let (shown, set_shown) = state!(false);
-                      render |label: String| <li on:click={mut || set_shown(|_| !shown)}>{label}</li>
+                      render |label: String| <li on:click={mut |_| set_shown(|_| !shown)}>{label}</li>
                     };
                     <ul>{row("a")}{row("b")}</ul>
                   }
@@ -3075,32 +3081,34 @@ mod tests {
             "#},
             expect![[r#"
                 lambda l0[
-                  v7: Bool,
+                  v8: Bool,
                 ](
-                  v5: Bool,
+                  v6: Bool,
                 ) -> Bool {
-                  let v6: Bool = bool_not(v7)
-                  v6
+                  let v7: Bool = bool_not(v8)
+                  v7
                 }
                 mut lambda l1[
-                  v10: Bool,
-                  v11: MutFn[Fn[Bool, Bool], Tuple[]],
-                ]() -> Tuple[] {
-                  let v8: Fn[Bool, Bool] = l0[v10]
-                  let v9: Tuple[] = v11(v8)
-                  v9
+                  v11: Bool,
+                  v12: MutFn[Fn[Bool, Bool], Tuple[]],
+                ](
+                  v5: ClickEvent,
+                ) -> Tuple[] {
+                  let v9: Fn[Bool, Bool] = l0[v11]
+                  let v10: Tuple[] = v12(v9)
+                  v10
                 }
                 render lambda l2[
-                  v16: Bool,
-                  v17: MutFn[Fn[Bool, Bool], Tuple[]],
+                  v17: Bool,
+                  v18: MutFn[Fn[Bool, Bool], Tuple[]],
                 ](
                   v4: String,
                 ) -> Html {
-                  let v12: MutFn[Tuple[]] = l1[v16, v17]
-                  let v13: Html = escape(v4)
-                  let v14: Html = concat(v13)
-                  let v15: Html = element("li", {}, v14) on_click v12
-                  v15
+                  let v13: MutFn[ClickEvent, Tuple[]] = l1[v17, v18]
+                  let v14: Html = escape(v4)
+                  let v15: Html = concat(v14)
+                  let v16: Html = element("li", {}, v15) on_click v13
+                  v16
                 }
                 entrypoint body@e0() -> Html {
                   let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
@@ -3109,14 +3117,14 @@ mod tests {
                   }
                   let v2: Bool = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
-                  let v18: RenderFn[String, Html] = l2[v2, v3]
-                  let v19: String = "a"
-                  let v20: Html = v18(v19)
-                  let v21: String = "b"
-                  let v22: Html = v18(v21)
-                  let v23: Html = concat(v20, v22)
-                  let v24: Html = element("ul", {}, v23)
-                  v24
+                  let v19: RenderFn[String, Html] = l2[v2, v3]
+                  let v20: String = "a"
+                  let v21: Html = v19(v20)
+                  let v22: String = "b"
+                  let v23: Html = v19(v22)
+                  let v24: Html = concat(v21, v23)
+                  let v25: Html = element("ul", {}, v24)
+                  v25
                 }
                 page Test: e0
             "#]],
@@ -3135,7 +3143,7 @@ mod tests {
                   fn body() -> Html {
                     let (count, set_count) = state!(0);
                     let rendered = count;
-                    <button on:click={mut || {
+                    <button on:click={mut |_| {
                       twice(mut || set_count(|old| old + rendered));
                       match count > 9 {true => set_count(|_| 0), false => ()}
                     }}>{count.to_string()}</button>
@@ -3144,54 +3152,56 @@ mod tests {
             "#},
             expect![[r#"
                 mut fn twice@f0(
-                  press@v28: MutFn[Tuple[]],
+                  press@v29: MutFn[Tuple[]],
                 ) -> Tuple[] {
-                  let v29: Tuple[] = v28()
-                  let v30: Tuple[] = v28()
-                  v30
+                  let v30: Tuple[] = v29()
+                  let v31: Tuple[] = v29()
+                  v31
                 }
                 lambda l0[
-                  v6: Int,
+                  v7: Int,
                 ](
-                  v4: Int,
+                  v5: Int,
                 ) -> Int {
-                  let v5: Int = int_add(v4, v6)
-                  v5
+                  let v6: Int = int_add(v5, v7)
+                  v6
                 }
                 mut lambda l1[
-                  v9: Int,
-                  v10: MutFn[Fn[Int, Int], Tuple[]],
+                  v10: Int,
+                  v11: MutFn[Fn[Int, Int], Tuple[]],
                 ]() -> Tuple[] {
-                  let v7: Fn[Int, Int] = l0[v9]
-                  let v8: Tuple[] = v10(v7)
-                  v8
+                  let v8: Fn[Int, Int] = l0[v10]
+                  let v9: Tuple[] = v11(v8)
+                  v9
                 }
                 lambda l2[](
-                  v15: Int,
+                  v16: Int,
                 ) -> Int {
-                  let v16: Int = 0
-                  v16
+                  let v17: Int = 0
+                  v17
                 }
                 mut lambda l3[
-                  v21: Int,
-                  v22: MutFn[Fn[Int, Int], Tuple[]],
-                ]() -> Tuple[] {
-                  let v11: MutFn[Tuple[]] = l1[v21, v22]
-                  let v12: Tuple[] = f0(v11)
-                  let v13: Int = 9
-                  let v14: Bool = int_lt(v13, v21)
-                  let v20: Tuple[] = match v14 {
+                  v22: Int,
+                  v23: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v4: ClickEvent,
+                ) -> Tuple[] {
+                  let v12: MutFn[Tuple[]] = l1[v22, v23]
+                  let v13: Tuple[] = f0(v12)
+                  let v14: Int = 9
+                  let v15: Bool = int_lt(v14, v22)
+                  let v21: Tuple[] = match v15 {
                     true => {
-                      let v17: Fn[Int, Int] = l2[]
-                      let v18: Tuple[] = v22(v17)
-                      v18
-                    }
-                    false => {
-                      let v19: Tuple[] = ()
+                      let v18: Fn[Int, Int] = l2[]
+                      let v19: Tuple[] = v23(v18)
                       v19
                     }
+                    false => {
+                      let v20: Tuple[] = ()
+                      v20
+                    }
                   }
-                  v20
+                  v21
                 }
                 entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -3200,12 +3210,12 @@ mod tests {
                   }
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v23: MutFn[Tuple[]] = l3[v2, v3]
-                  let v24: String = int_to_string(v2)
-                  let v25: Html = escape(v24)
-                  let v26: Html = concat(v25)
-                  let v27: Html = element("button", {}, v26) on_click v23
-                  v27
+                  let v24: MutFn[ClickEvent, Tuple[]] = l3[v2, v3]
+                  let v25: String = int_to_string(v2)
+                  let v26: Html = escape(v25)
+                  let v27: Html = concat(v26)
+                  let v28: Html = element("button", {}, v27) on_click v24
+                  v28
                 }
                 page Test: e0
             "#]],

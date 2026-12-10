@@ -9,6 +9,7 @@ use super::variable_scope::{FunctionScopeEntry, ScopeEntry, VariableScope};
 use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
 use crate::document::{CheapString, DocumentRange};
+use crate::document_id::DocumentId;
 use crate::hop::parsing::ParsedExpr;
 use crate::hop::typing::type_error::{Target, TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hop::typing::{DataType, Modifier, Type, TypeHead, TypedAttribute, TypedAttrs};
@@ -18,6 +19,7 @@ use crate::html::HtmlElementKind;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
+use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 use indexmap::IndexMap;
 use std::collections::HashMap;
@@ -471,15 +473,16 @@ pub fn typecheck_call(
 
     let mut attributes: IndexMap<AttributeName, TypedAttribute> = IndexMap::new();
     for (receiver, argument) in supplied {
-        // An attribute is a `MutFn[Tuple[]]` when it is `on:click`, a `Bool`
-        // when it is a boolean attribute of its element and a `String`
-        // otherwise.
         let declared = match &receiver {
             Receiver::Parameter(param) => param.typ.clone(),
             Receiver::Attribute { name, .. } if name.as_str().eq_ignore_ascii_case("on:click") => {
                 Type::Data(DataType::Function(FunctionType {
                     modifier: Modifier::Mut,
-                    parameters: Vec::new(),
+                    parameters: vec![Type::Data(DataType::Named {
+                        module: DocumentId::Prelude,
+                        name: TypeName::new(CheapString::new("ClickEvent".to_string()))
+                            .expect("ClickEvent is a type name"),
+                    })],
                     result: Box::new(Type::UNIT),
                 }))
             }

@@ -105,6 +105,28 @@ fn typecheck_module(
     // a type, a page and a function cannot share a name. Duplicates are
     // reported at the second occurrence.
     let mut names: HashMap<CheapString, Name> = HashMap::new();
+    if *document_id != DocumentId::Prelude {
+        for (name, export) in exports.get(&DocumentId::Prelude).into_iter().flatten() {
+            if let Export::Type {
+                definition_range,
+                is_pub: true,
+            } = export
+            {
+                names.insert(
+                    name.clone(),
+                    Name {
+                        kind: NameKind::Type(DataType::Named {
+                            module: DocumentId::Prelude,
+                            name: TypeName::new(name.clone())
+                                .expect("an exported type has a valid type name"),
+                        }),
+                        definition_range: definition_range.clone(),
+                        import_range: None,
+                    },
+                );
+            }
+        }
+    }
     let mut imported_functions: HashMap<CheapString, FunctionSignature> = HashMap::new();
     for decl in parsed_module.declarations() {
         let (name, name_range, kind, export) = match decl {
@@ -16081,7 +16103,7 @@ mod tests {
                   let bump = mut || set_count(|old| old + 1);
                   let flip = mut || -> Tuple[] { set_on(|_| !on) };
                   <>
-                    <button on:click={mut || both(bump, flip)}>
+                    <button on:click={mut |_| both(bump, flip)}>
                       {count.to_string()}
                     </button>
                     {for id in ids key id {
@@ -16105,7 +16127,7 @@ mod tests {
                     element(
                       tag: "button",
                       attrs: [
-                        on:click: mut || -> Tuple[] {
+                        on:click: mut |_: ClickEvent| -> Tuple[] {
                           both(first: bump, second: flip)
                         },
                       ],
@@ -16143,7 +16165,7 @@ mod tests {
                 }
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut || {
+                  <button on:click={mut |_| {
                     let (last, set_last) = state!(count);
                     set_count(|_| last + 1)
                   }}>{count.to_string()}</button>
@@ -16164,13 +16186,13 @@ mod tests {
 
                 warning: Unused variable set_last
                   --> main.hop (line 8, col 16)
-                 7 |   <button on:click={mut || {
+                 7 |   <button on:click={mut |_| {
                  8 |     let (last, set_last) = state!(count);
                    |                ^^^^^^^^
 
                 error: state! in a mut fn
                   --> main.hop (line 8, col 28)
-                 7 |   <button on:click={mut || {
+                 7 |   <button on:click={mut |_| {
                  8 |     let (last, set_last) = state!(count);
                    |                            ^^^^^^
             "#]],
@@ -16185,7 +16207,7 @@ mod tests {
                 render fn Main() -> Html {
                   let row = {
                     let (open, set_open) = state!(false);
-                    render |label: String| <li on:click={mut || set_open(|_| !open)}>{label}</li>
+                    render |label: String| <li on:click={mut |_| set_open(|_| !open)}>{label}</li>
                   };
                   <ul>{row("a")}{row("b")}</ul>
                 }
@@ -16197,7 +16219,7 @@ mod tests {
                     element(
                       tag: "li",
                       attrs: [
-                        on:click: mut || -> Tuple[] {
+                        on:click: mut |_: ClickEvent| -> Tuple[] {
                           set_open(|_: Bool| -> Bool {
                             not(open)
                           })
@@ -16229,7 +16251,7 @@ mod tests {
                   match open {
                     true => {
                       let (count, set_count) = state!(0);
-                      <button on:click={mut || set_count(|old| old + 1)}>{count.to_string()}</button>
+                      <button on:click={mut |_| set_count(|old| old + 1)}>{count.to_string()}</button>
                     },
                     false => <i>closed</i>,
                   }
@@ -16242,7 +16264,7 @@ mod tests {
                     true => let (count, set_count) = state!(0) in element(
                       tag: "button",
                       attrs: [
-                        on:click: mut || -> Tuple[] {
+                        on:click: mut |_: ClickEvent| -> Tuple[] {
                           set_count(|old: Int| -> Int {
                             add(old, 1)
                           })
@@ -16273,7 +16295,7 @@ mod tests {
                 render fn Main() -> Html {
                   let row = render |label: String| {
                     let (open, set_open) = state!(false);
-                    <li on:click={mut || set_open(|_| !open)}>{label}</li>
+                    <li on:click={mut |_| set_open(|_| !open)}>{label}</li>
                   };
                   <ul>{row("a")}{row("b")}</ul>
                 }
@@ -16285,7 +16307,7 @@ mod tests {
                     let (open, set_open) = state!(false) in element(
                       tag: "li",
                       attrs: [
-                        on:click: mut || -> Tuple[] {
+                        on:click: mut |_: ClickEvent| -> Tuple[] {
                           set_open(|_: Bool| -> Bool {
                             not(open)
                           })
@@ -16370,13 +16392,13 @@ mod tests {
                 2 |   let (count, set_count) = state!(0);
                   |               ^^^^^^^^^
 
-                error: Expected MutFn[Tuple[]] got Fn[Int]
+                error: Expected MutFn[ClickEvent, Tuple[]] got Fn[Int]
                   --> main.hop (line 4, col 23)
                 3 |   <>
                 4 |     <button on:click={|| count + 1}>{count.to_string()}</button>
                   |                       ^^^^^^^^^^^^
 
-                error: Expected MutFn[Tuple[]] got String
+                error: Expected MutFn[ClickEvent, Tuple[]] got String
                   --> main.hop (line 5, col 22)
                 4 |     <button on:click={|| count + 1}>{count.to_string()}</button>
                 5 |     <button on:click="go()">x</button>
@@ -16401,24 +16423,24 @@ mod tests {
                 }
                 render fn Tracked(...rest: Omit[HtmlButtonParams, "on:click", "children"]) -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut || set_count(|n| n + 1)} ...rest>{count.to_string()}</button>
+                  <button on:click={mut |_| set_count(|n| n + 1)} ...rest>{count.to_string()}</button>
                 }
                 render fn Main() -> Html {
                   <>
                     <Button on:click="go()"/>
                     <Button on:click={|| 1}/>
-                    <Tracked on:click={mut || ()}/>
+                    <Tracked on:click={mut |_| ()}/>
                   </>
                 }
             "#},
             expect![[r#"
-                error: Expected MutFn[Tuple[]] got String
+                error: Expected MutFn[ClickEvent, Tuple[]] got String
                   --> main.hop (line 10, col 22)
                  9 |   <>
                 10 |     <Button on:click="go()"/>
                    |                      ^^^^^^
 
-                error: Expected MutFn[Tuple[]] got Fn[Int]
+                error: Expected MutFn[ClickEvent, Tuple[]] got Fn[Int]
                   --> main.hop (line 11, col 23)
                 10 |     <Button on:click="go()"/>
                 11 |     <Button on:click={|| 1}/>
@@ -16427,7 +16449,7 @@ mod tests {
                 error: Function Tracked does not accept argument 'on:click'
                   --> main.hop (line 12, col 14)
                 11 |     <Button on:click={|| 1}/>
-                12 |     <Tracked on:click={mut || ()}/>
+                12 |     <Tracked on:click={mut |_| ()}/>
                    |              ^^^^^^^^
             "#]],
         );
@@ -16443,21 +16465,21 @@ mod tests {
                 }
                 render fn Twice() -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut || set_count(|_| 1)} on:click={mut || set_count(|_| 2)}>
+                  <button on:click={mut |_| set_count(|_| 1)} on:click={mut |_| set_count(|_| 2)}>
                     {count.to_string()}
                   </button>
                 }
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
-                  <Button on:click={mut || set_count(|old| old + 1)}>{count.to_string()}</Button>
+                  <Button on:click={mut |_| set_count(|old| old + 1)}>{count.to_string()}</Button>
                 }
             "#},
             expect![[r#"
                 error: Duplicate attribute 'on:click'
-                  --> main.hop (line 6, col 46)
+                  --> main.hop (line 6, col 47)
                  5 |   let (count, set_count) = state!(0);
-                 6 |   <button on:click={mut || set_count(|_| 1)} on:click={mut || set_count(|_| 2)}>
-                   |                                              ^^^^^^^^
+                 6 |   <button on:click={mut |_| set_count(|_| 1)} on:click={mut |_| set_count(|_| 2)}>
+                   |                                               ^^^^^^^^
 
                 warning: Unused variable set_count
                   --> main.hop (line 11, col 15)
@@ -16468,7 +16490,7 @@ mod tests {
                 error: Function Button does not accept argument 'on:click'
                   --> main.hop (line 12, col 11)
                 11 |   let (count, set_count) = state!(0);
-                12 |   <Button on:click={mut || set_count(|old| old + 1)}>{count.to_string()}</Button>
+                12 |   <Button on:click={mut |_| set_count(|old| old + 1)}>{count.to_string()}</Button>
                    |           ^^^^^^^^
             "#]],
         );
@@ -16481,7 +16503,7 @@ mod tests {
                 -- main.hop --
                 render fn Listed() -> Html {
                   let (count, set_count) = state!(0);
-                  let writes = [mut || set_count(|_| 1)];
+                  let writes = [mut |_: ClickEvent| set_count(|_| 1)];
                   <>
                     {for write in writes { <button on:click={write}></button> }}
                     <b>{count.to_string()}</b>
@@ -16491,7 +16513,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 render fn Listed() -> Html {
-                  let (count, set_count) = state!(0) in let writes = [mut || -> Tuple[] {
+                  let (count, set_count) = state!(0) in let writes = [mut |_: ClickEvent| -> Tuple[] {
                     set_count(|_: Int| -> Int {
                       1
                     })
@@ -16530,7 +16552,7 @@ mod tests {
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let bump = mut || set_count(|old| old + 1);
-                  <button on:click={mut || {
+                  <button on:click={mut |_| {
                     twice(bump);
                     match count > 2 {true => set_count(|_| 0), false => ()}
                   }}>{count.to_string()}</button>
@@ -16546,7 +16568,7 @@ mod tests {
                   } in element(
                     tag: "button",
                     attrs: [
-                      on:click: mut || -> Tuple[] {
+                      on:click: mut |_: ClickEvent| -> Tuple[] {
                         twice(press: bump); match gt(count, 2) {
                           true => set_count(|_: Int| -> Int {
                             0
@@ -16642,7 +16664,7 @@ mod tests {
                     {for item in items key first(item) {
                       <i>{a.to_string()}</i>
                     }}
-                    <b on:click={mut || { let next = first(4); set_a(|_| next) }}>x</b>
+                    <b on:click={mut |_| { let next = first(4); set_a(|_| next) }}>x</b>
                   </>
                 }
             "#},
@@ -16684,10 +16706,10 @@ mod tests {
                    |                            ^^^^^^^^^^^
 
                 error: Render fn called from a mut fn
-                  --> main.hop (line 18, col 38)
+                  --> main.hop (line 18, col 39)
                 17 |     }}
-                18 |     <b on:click={mut || { let next = first(4); set_a(|_| next) }}>x</b>
-                   |                                      ^^^^^^^^
+                18 |     <b on:click={mut |_| { let next = first(4); set_a(|_| next) }}>x</b>
+                   |                                       ^^^^^^^^
             "#]],
         );
     }
@@ -16824,7 +16846,7 @@ mod tests {
                 -- main.hop --
                 render fn Counter() -> Html {
                   let (count, set_count) = state!(0);
-                  <button on:click={mut || set_count(|curr| curr + 1)}>
+                  <button on:click={mut |_| set_count(|curr| curr + 1)}>
                     {count.to_string()}
                   </button>
                 }
@@ -16835,7 +16857,7 @@ mod tests {
                   let (count, set_count) = state!(0) in element(
                     tag: "button",
                     attrs: [
-                      on:click: mut || -> Tuple[] {
+                      on:click: mut |_: ClickEvent| -> Tuple[] {
                         set_count(|curr: Int| -> Int {
                           add(curr, 1)
                         })
@@ -17215,7 +17237,7 @@ mod tests {
                 render fn Counter() -> Html {
                   let pair = state!(0);
                   let (count, set_count) = pair;
-                  <button on:click={mut || set_count(|n| n + 1)}>{count.to_string()}</button>
+                  <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                 }
                 render fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
                   state!(start)
@@ -17227,7 +17249,7 @@ mod tests {
                   let pair = state!(0) in let (count, set_count) = pair in element(
                     tag: "button",
                     attrs: [
-                      on:click: mut || -> Tuple[] {
+                      on:click: mut |_: ClickEvent| -> Tuple[] {
                         set_count(|n: Int| -> Int {
                           add(n, 1)
                         })
@@ -17516,7 +17538,7 @@ mod tests {
                 -- main.hop --
                 render fn Counter() -> Html {
                   let (shown, set_shown) = state!(<p>x</p>);
-                  <button on:click={mut || set_shown(|old| old)}>{shown}</button>
+                  <button on:click={mut |_| set_shown(|old| old)}>{shown}</button>
                 }
             "#},
             expect![[r#"
@@ -19033,6 +19055,68 @@ mod tests {
                 11 | fn f(counter: Counter) -> Counter {
                 12 |   counter.saved()
                    |   ^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_a_click_event_without_an_import() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                mut fn pressed(event: ClickEvent) -> Tuple[] {
+                  match event.shift {
+                    true => event.prevent_default(),
+                    false => event.stop_propagation(),
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                mut fn pressed(event: ClickEvent) -> Tuple[] {
+                  match event.shift {
+                    true => ClickEvent::prevent_default(self: event),
+                    false => ClickEvent::stop_propagation(self: event),
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_record_with_the_name_of_a_prelude_type() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record ClickEvent {
+                  shift: Bool,
+                }
+            "#},
+            expect![[r#"
+                error: ClickEvent is already defined
+                  --> main.hop (line 1, col 8)
+                1 | record ClickEvent {
+                  |        ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_click_event_in_a_cell() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                render fn Main(event: ClickEvent) -> Html {
+                  let (latest, set_latest) = state!(event);
+                  <p>{latest.shift}</p>
+                }
+            "#},
+            expect![[r#"
+                error: state! cannot hold ClickEvent
+                  --> main.hop (line 2, col 37)
+                1 | render fn Main(event: ClickEvent) -> Html {
+                2 |   let (latest, set_latest) = state!(event);
+                  |                                     ^^^^^
             "#]],
         );
     }

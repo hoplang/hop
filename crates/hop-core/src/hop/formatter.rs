@@ -2401,7 +2401,7 @@ mod tests {
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let reset = mut || set_count(0);
-                  <button on:click={mut || { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
+                  <button on:click={mut |_| { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
                     {count.to_string()}
                   </button>
                 }
@@ -2415,7 +2415,7 @@ mod tests {
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let reset = mut || set_count(0);
-                  <button on:click={mut || {
+                  <button on:click={mut |_| {
                     set_count(count + 1);
                     match count > 2 {true => set_count(0), false => ()}
                   }}>
@@ -2434,7 +2434,7 @@ mod tests {
                   let (count,set_count)=state!(0);
                   // the label
                   let ( label , set_label ) = state!("none");
-                  <button on:click={mut || set_count(count + 1)}>{label}</button>
+                  <button on:click={mut |_| set_count(count + 1)}>{label}</button>
                 }
             "#},
             expect![[r#"
@@ -2442,7 +2442,7 @@ mod tests {
                   let (count, set_count) = state!(0);
                   // the label
                   let (label, set_label) = state!("none");
-                  <button on:click={mut || set_count(count + 1)}>
+                  <button on:click={mut |_| set_count(count + 1)}>
                     {label}
                   </button>
                 }
@@ -6517,7 +6517,7 @@ mod tests {
                 render fn Counter(ids: Array[Int]) -> Html {
                   let   (count,set_count)=state!(0);
                   let (on, set_on) = state!(false);
-                  <ul on:click={mut || -> Tuple[] {set_count(count+1);set_on(!on)}}>
+                  <ul on:click={mut |_| -> Tuple[] {set_count(count+1);set_on(!on)}}>
                     {for id in ids key id*2 {
                       <li>{id.to_string()}</li>
                     }}
@@ -6531,7 +6531,7 @@ mod tests {
                 render fn Counter(ids: Array[Int]) -> Html {
                   let (count, set_count) = state!(0);
                   let (on, set_on) = state!(false);
-                  <ul on:click={mut || -> Tuple[] {
+                  <ul on:click={mut |_| -> Tuple[] {
                     set_count(count + 1);
                     set_on(!on)
                   }}>

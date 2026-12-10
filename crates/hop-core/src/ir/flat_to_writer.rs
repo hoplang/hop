@@ -1480,7 +1480,10 @@ mod tests {
                     "Buttons",
                     [
                         ("n", Ty::Int),
-                        ("on_press", Ty::mut_function([], Ty::tuple([]))),
+                        (
+                            "on_press",
+                            Ty::mut_function([Ty::named("ClickEvent")], Ty::tuple([])),
+                        ),
                     ],
                     Ty::Html,
                     |t| {
@@ -1520,7 +1523,7 @@ mod tests {
                 -- flat --
                 render fn Buttons@f0(
                   n@v0: Int,
-                  on_press@v1: MutFn[Tuple[]],
+                  on_press@v1: MutFn[ClickEvent, Tuple[]],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1543,19 +1546,21 @@ mod tests {
                   v12
                 }
                 lambda l0[](
-                  v16: Int,
+                  v17: Int,
                 ) -> Int {
-                  let v17: Int = 1
-                  let v18: Int = int_add(v16, v17)
-                  v18
+                  let v18: Int = 1
+                  let v19: Int = int_add(v17, v18)
+                  v19
                 }
                 mut lambda l1[
-                  v22: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
-                ]() -> Tuple[] {
-                  let v19: Fn[Int, Int] = l0[]
-                  let v20: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v22, 1)
-                  let v21: Tuple[] = v20(v19)
-                  v21
+                  v23: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
+                ](
+                  v16: ClickEvent,
+                ) -> Tuple[] {
+                  let v20: Fn[Int, Int] = l0[]
+                  let v21: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v23, 1)
+                  let v22: Tuple[] = v21(v20)
+                  v22
                 }
                 entrypoint Test@e0() -> Html {
                   let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -1563,13 +1568,13 @@ mod tests {
                     v13
                   }
                   let v15: Int = tuple_index(v14, 0)
-                  let v23: MutFn[Tuple[]] = l1[v14]
-                  let v24: Int = 2
-                  let v25: Html = f0(v24, v23)
-                  let v26: String = int_to_string(v15)
-                  let v27: Html = escape(v26)
-                  let v28: Html = concat(v27, v25)
-                  v28
+                  let v24: MutFn[ClickEvent, Tuple[]] = l1[v14]
+                  let v25: Int = 2
+                  let v26: Html = f0(v25, v24)
+                  let v27: String = int_to_string(v15)
+                  let v28: Html = escape(v27)
+                  let v29: Html = concat(v28, v26)
+                  v29
                 }
 
                 -- writer --
@@ -1595,14 +1600,14 @@ mod tests {
                 }
                 page Test() {
                   let v13: Int = 0
-                  let v29: Tuple[] = ()
-                  let v14: Tuple[Int, Tuple[]] = (v13, v29)
+                  let v30: Tuple[] = ()
+                  let v14: Tuple[Int, Tuple[]] = (v13, v30)
                   let v15: Int = tuple_index(v14, 0)
-                  let v23: Tuple[] = ()
-                  let v24: Int = 2
-                  let v26: String = int_to_string(v15)
-                  write_string(v26)
-                  write_function f0(v24, v23)
+                  let v24: Tuple[] = ()
+                  let v25: Int = 2
+                  let v27: String = int_to_string(v15)
+                  write_string(v27)
+                  write_function f0(v25, v24)
                 }
             "#]],
         );

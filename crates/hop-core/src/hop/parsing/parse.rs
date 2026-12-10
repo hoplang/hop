@@ -3659,7 +3659,7 @@ mod tests {
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let reset = mut || set_count(0);
-                  <button on:click={mut || { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
+                  <button on:click={mut |_| { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
                     {count.to_string()}
                   </button>
                 }
@@ -3676,7 +3676,7 @@ mod tests {
                   element(
                     tag: "button",
                     attrs: [
-                      on:click: mut || {
+                      on:click: mut |_| {
                         set_count(add(count, 1));
                         match gt(count, 2) {
                           true => set_count(0),
@@ -3700,7 +3700,7 @@ mod tests {
                 render fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let (label,set_label)=state!(\"none\");
-                  <button on:click={mut || set_count(count + 1)}>{label}</button>
+                  <button on:click={mut |_| set_count(count + 1)}>{label}</button>
                 }
             "},
             expect![[r#"
@@ -3710,7 +3710,7 @@ mod tests {
                   element(
                     tag: "button",
                     attrs: [
-                      on:click: mut || set_count(add(count, 1)),
+                      on:click: mut |_| set_count(add(count, 1)),
                     ],
                     children: [
                       interpolate(label),

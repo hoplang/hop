@@ -1,5 +1,6 @@
+use crate::document::CheapString;
 use crate::hop::typing::{MatchTypes, TypeShape};
-use crate::ir::flat_type::FlatDataType;
+use crate::ir::flat_type::{FlatDataType, FlatSignature, FlatType, IrModifier};
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
 
@@ -9,10 +10,39 @@ pub struct FlatTypeDeclarations {
     pub enums: Vec<FlatEnum>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FlatRecord {
     pub name: TypeName,
     pub fields: Vec<FlatField>,
+}
+
+impl FlatRecord {
+    pub fn click_event() -> FlatRecord {
+        let callback = FlatDataType::Function(FlatSignature {
+            modifier: IrModifier::Mut,
+            parameters: Vec::new(),
+            result: Box::new(FlatType::Data(FlatDataType::UNIT)),
+        });
+        let fields = [
+            ("shift", FlatDataType::Bool),
+            ("ctrl", FlatDataType::Bool),
+            ("alt", FlatDataType::Bool),
+            ("meta", FlatDataType::Bool),
+            ("prevent_default", callback.clone()),
+            ("stop_propagation", callback),
+        ];
+        FlatRecord {
+            name: TypeName::new(CheapString::new("ClickEvent".to_string()))
+                .expect("ClickEvent is a type name"),
+            fields: (fields.into_iter())
+                .map(|(name, typ)| FlatField {
+                    name: FieldName::new(CheapString::new(name.to_string()))
+                        .expect("the fields of ClickEvent have field names"),
+                    typ,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -27,7 +57,7 @@ pub struct FlatVariant {
     pub fields: Vec<FlatField>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FlatField {
     pub name: FieldName,
     pub typ: FlatDataType,

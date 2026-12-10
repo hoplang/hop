@@ -7,7 +7,7 @@ use crate::ir::flat_program::{
     FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
-use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
+use crate::ir::flat_type_declarations::{FlatField, FlatRecord, FlatTypeDeclarations};
 use crate::ir::flat_typecheck::{self, FlatTypeError};
 use crate::ir::function_id::FunctionIdCounter;
 use crate::ir::ir_binder::IrBinder;
@@ -46,7 +46,11 @@ impl FlatProgramBuilder {
         Self::with_types(FlatTypeDeclarations::default())
     }
 
-    pub fn with_types(types: FlatTypeDeclarations) -> Self {
+    pub fn with_types(mut types: FlatTypeDeclarations) -> Self {
+        let click_event = FlatRecord::click_event();
+        if types.record(&click_event.name).is_none() {
+            types.records.push(click_event);
+        }
         FlatProgramBuilder {
             types,
             function_ids: FunctionIdCounter::new(),
@@ -1027,7 +1031,8 @@ impl<'a> FlatBlockBuilder<'a> {
     }
 
     pub fn event_handler(&self, body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId) -> ValueId {
-        self.mut_lambda([], |t, _| body_fn(t))
+        let event = FlatType::Data(FlatDataType::Record(FlatRecord::click_event().name));
+        self.mut_lambda([event], |t, _| body_fn(t))
     }
 
     pub fn apply(&self, closure: ValueId, args: impl IntoIterator<Item = ValueId>) -> ValueId {

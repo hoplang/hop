@@ -18,6 +18,12 @@ export type { Scope } from "./scopes.js";
 declare class DomEventTarget {}
 declare class DomEvent {
   readonly target: DomEventTarget | null;
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
 }
 declare class DomNode extends DomEventTarget {
   readonly parentNode: DomNode | null;
@@ -26,7 +32,7 @@ declare class DomNode extends DomEventTarget {
   cloneNode(deep: boolean): DomNode;
   insertBefore(node: DomNode, before: DomNode | null): DomNode;
   removeChild(child: DomNode): DomNode;
-  [key: symbol]: Tracked<Fn<[], Unit>> | Fn<[], Unit> | void;
+  [key: symbol]: Tracked<Fn<[ClickEvent], Unit>> | Fn<[ClickEvent], Unit> | void;
 }
 declare class DomText extends DomNode {
   data: string;
@@ -55,6 +61,14 @@ declare var document: {
 
 /*::
 type Unit = Readonly<[]>;
+type ClickEvent = {
+  readonly shift: boolean,
+  readonly ctrl: boolean,
+  readonly alt: boolean,
+  readonly meta: boolean,
+  readonly prevent_default: Fn<[], Unit>,
+  readonly stop_propagation: Fn<[], Unit>,
+};
 export type Option<out T> = { readonly _tag: "Some", readonly value: T } | { readonly _tag: "None" };
 type Value =
   | string
@@ -232,7 +246,10 @@ export function setText(node /*: DomElement */, data /*: string */) /*: void */ 
   else node.textContent = data;
 }
 
-export function onClick(node /*: DomElement */, handler /*: Tracked<Fn<[], Unit>> | Fn<[], Unit> */) /*: void */ {
+export function onClick(
+  node /*: DomElement */,
+  handler /*: Tracked<Fn<[ClickEvent], Unit>> | Fn<[ClickEvent], Unit> */,
+) /*: void */ {
   node[clickHandler] = handler;
 }
 
@@ -413,10 +430,7 @@ export function createRoot(container /*: DomElement */) /*: Root */ {
   const end = document.createComment("");
   container.appendChild(start);
   container.appendChild(end);
-  container.addEventListener("click", (event /*: DomEvent */) => {
-    ASSERT(event.target instanceof Node, "a click has no target node");
-    dispatchClick(container, event.target);
-  });
+  container.addEventListener("click", (event /*: DomEvent */) => dispatchClick(container, event));
   let loaded /*: { readonly scope: Scope, dispose(): void, ... } | null */ = null;
   return {
     load(program) {
@@ -435,15 +449,36 @@ export function createRoot(container /*: DomElement */) /*: Root */ {
   };
 }
 
-function dispatchClick(container /*: DomElement */, target /*: DomNode */) /*: void */ {
-  const handlers /*: Array<Fn<[], Unit>> */ = [];
+function dispatchClick(container /*: DomElement */, event /*: DomEvent */) /*: void */ {
+  const target = event.target;
+  ASSERT(target instanceof Node, "a click has no target node");
+  const handlers /*: Array<Fn<[ClickEvent], Unit>> */ = [];
   for (let node /*: DomNode | null */ = target; node !== container; node = node.parentNode) {
     ASSERT(node !== null, "a click target is outside the container");
     const click = node[clickHandler];
     if (typeof click === "function") handlers.push(click);
     else if (click) handlers.push(read(click));
   }
+  let stopped = false;
+  const clickEvent /*: ClickEvent */ = {
+    shift: event.shiftKey,
+    ctrl: event.ctrlKey,
+    alt: event.altKey,
+    meta: event.metaKey,
+    prevent_default: () => {
+      event.preventDefault();
+      return [];
+    },
+    stop_propagation: () => {
+      stopped = true;
+      event.stopPropagation();
+      return [];
+    },
+  };
   transaction(() => {
-    for (let i = 0; i < handlers.length; i++) handlers[i]();
+    for (let i = 0; i < handlers.length; i++) {
+      handlers[i](clickEvent);
+      if (stopped) break;
+    }
   });
 }
