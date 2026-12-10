@@ -3199,9 +3199,12 @@ mod tests {
                   Nil,
                 }
 
-                page Test() {
+                page Test(list: IntList) {
                   fn body() -> Html {
-                    <>hello</>
+                    match list {
+                      IntList::Cons {head: _, tail: _} => <>hello</>,
+                      IntList::Nil => <>hello</>,
+                    }
                   }
                 }
             "#},
@@ -3227,9 +3230,11 @@ mod tests {
                     Nil,
                 }
 
-                pub struct Test {}
+                pub struct Test<'a> {
+                    pub list: IntList<'a>,
+                }
 
-                impl<'a> View<'a> for Test {
+                impl<'a> View<'a> for Test<'a> {
                     fn render(self, arena: &'a impl Arena) -> String {
                         let mut output: String = String::new();
                         self.write(arena, &mut output);
@@ -3237,7 +3242,15 @@ mod tests {
                     }
 
                     fn write(self, arena: &'a impl Arena, output: &mut String) {
-                        output.push_str("hello");
+                        let Test { list: v_0 } = self;
+                        match v_0 {
+                            IntList::Cons { .. } => {
+                                output.push_str("hello");
+                            }
+                            IntList::Nil => {
+                                output.push_str("hello");
+                            }
+                        }
                     }
                 }
             "#]],

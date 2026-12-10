@@ -7,6 +7,7 @@ pub fn optimize_flat(program: FlatProgram) -> FlatProgram {
     let program = flat_transform::perform_partial_evaluation(program);
     let program = flat_transform::eliminate_dead_bindings(program);
     let program = flat_transform::eliminate_unreachable_functions(program);
+    let program = flat_transform::eliminate_unused_types(program);
     program
 }
 

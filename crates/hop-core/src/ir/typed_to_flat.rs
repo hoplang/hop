@@ -16,6 +16,7 @@ use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
     FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
 };
+use crate::ir::flat_transform;
 use crate::ir::flat_type::{FlatDataType, FlatSignature, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{
     FlatEnum, FlatField, FlatRecord, FlatTypeDeclarations, FlatVariant,
@@ -155,13 +156,13 @@ pub fn typed_to_flat(
         tests,
         assertions: compiler.assertions,
     };
-    let program = FlatProgram {
+    let program = flat_transform::eliminate_unused_types(FlatProgram {
         types: lower_type_declarations(registry),
         functions,
         lambdas: compiler.lambdas,
         entrypoints,
         value_ids,
-    };
+    });
     if let Err(error) = flat_typecheck::typecheck(&program) {
         panic!("typed_to_flat produced an ill-typed program: {error:?}");
     }
