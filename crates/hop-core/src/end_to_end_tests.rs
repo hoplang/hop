@@ -4018,6 +4018,71 @@ fn option_map() {
 
 #[test]
 #[ignore]
+fn option_and_then() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn spin() -> Option[Int] {
+              spin()
+            }
+
+            record Item {
+              id: Int,
+              next: Int,
+            }
+
+            record Chain {
+              items: Array[Item],
+            }
+
+            impl Chain {
+              fn after(self, id: Int) -> Option[Int] {
+                self.items.find(|item| item.id == id).and_then(|item| {
+                  self.items.find(|other| other.id == item.next)
+                }).map(|item| item.id)
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let chain = Chain {
+                  items: [
+                    Item {id: 1, next: 2},
+                    Item {id: 2, next: 3},
+                    Item {id: 3, next: 4},
+                  ],
+                };
+                let none: Option[Int] = None;
+                let half = |n: Int| match n % 2 == 0 {
+                  true => Some(n / 2),
+                  false => None,
+                };
+                let show = |found: Option[Int]| match found {
+                  Some(n) => n.to_string(),
+                  None => "none",
+                };
+                <>
+                  {show(chain.after(1))},
+                  {show(chain.after(3))},
+                  {show(chain.after(5))}
+                  |
+                  {show(Some(8).and_then(half))},
+                  {show(Some(3).and_then(half))},
+                  {show(none.and_then(half))},
+                  {show(Some(8).and_then(half).and_then(half).and_then(half))},
+                  {show(Some(6).and_then(half).and_then(half))},
+                  {show(Some(1).and_then(|_| none))},
+                  {show(none.and_then(|_| spin()))}
+                </>
+              }
+            }
+        "#},
+        "2,none,none|4,none,none,1,none,none,none",
+    );
+}
+
+#[test]
+#[ignore]
 fn structural_equality() {
     check(
         indoc! {r#"

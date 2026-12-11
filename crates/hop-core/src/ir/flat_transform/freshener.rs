@@ -117,10 +117,16 @@ impl<'a> Freshener<'a> {
                     body: self.freshen_block(body),
                 })
             }
-            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+            FlatOp::OptionMap(FlatOptionMap {
+                kind,
+                var,
+                option,
+                body,
+            }) => {
                 let option = self.name(*option);
                 let var = self.fresh_binder(var);
                 FlatOp::OptionMap(FlatOptionMap {
+                    kind: *kind,
                     var,
                     option,
                     body: self.freshen_block(body),

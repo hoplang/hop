@@ -98,6 +98,9 @@ impl[T] Option[T] {
   /// Returns `Some` of what `f` returns for the contained value, or `None` if
   /// the option is `None`.
   pub fn map[U](self, f: Fn[T, U]) -> Option[U]
+  /// Returns what `f` returns for the contained value, or `None` if the
+  /// option is `None`.
+  pub fn and_then[U](self, f: Fn[T, Option[U]]) -> Option[U]
 }
 
 pub record ClickEvent {

@@ -118,8 +118,15 @@ pub struct FlatArrayLoop {
     pub body: FlatBlock,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionMapKind {
+    Map,
+    AndThen,
+}
+
 #[derive(Debug, Clone)]
 pub struct FlatOptionMap {
+    pub kind: OptionMapKind,
     pub var: IrBinder<FlatDataType>,
     pub option: ValueId,
     pub body: FlatBlock,
@@ -379,6 +386,7 @@ mod test_support {
     use super::FlatOptionMap;
     use super::FlatPattern;
     use super::FlatProgram;
+    use super::OptionMapKind;
     use crate::display::{Indent, join, write_tuple};
     use crate::hop::typing::{Constructor, Pattern, PatternField};
     use crate::ir::flat_html_element::FlatAttribute;
@@ -514,8 +522,17 @@ mod test_support {
                     write!(Indent::new(f), "\n{body}")?;
                     f.write_str("\n}")
                 }
-                FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
-                    write!(f, "option_map {var} in {option} {{")?;
+                FlatOp::OptionMap(FlatOptionMap {
+                    kind,
+                    var,
+                    option,
+                    body,
+                }) => {
+                    let name = match kind {
+                        OptionMapKind::Map => "option_map",
+                        OptionMapKind::AndThen => "option_and_then",
+                    };
+                    write!(f, "{name} {var} in {option} {{")?;
                     write!(Indent::new(f), "\n{body}")?;
                     f.write_str("\n}")
                 }

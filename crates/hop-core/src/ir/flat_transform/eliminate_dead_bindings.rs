@@ -113,9 +113,19 @@ fn eliminate_binding(
                 body,
             })
         }
-        FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+        FlatOp::OptionMap(FlatOptionMap {
+            kind,
+            var,
+            option,
+            body,
+        }) => {
             let body = eliminate_block(body, live, keep);
-            FlatOp::OptionMap(FlatOptionMap { var, option, body })
+            FlatOp::OptionMap(FlatOptionMap {
+                kind,
+                var,
+                option,
+                body,
+            })
         }
         FlatOp::Cell(initial) => FlatOp::Cell(eliminate_block(initial, live, keep)),
         op => op,

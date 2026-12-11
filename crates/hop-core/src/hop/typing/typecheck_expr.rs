@@ -5953,6 +5953,43 @@ mod tests {
     }
 
     #[test]
+    fn accepts_option_and_then_with_lambda() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.get(0).and_then(|n| items.get(n))",
+            expect!["Option[Int]"],
+        );
+    }
+
+    #[test]
+    fn accepts_option_and_then_with_function_value() {
+        accept(
+            TypeRegistryBuilder::new(),
+            &[
+                ("found", Ty::option(Ty::Int)),
+                ("label", Ty::function([Ty::Int], Ty::option(Ty::String))),
+            ],
+            "found.and_then(label)",
+            expect!["Option[String]"],
+        );
+    }
+
+    #[test]
+    fn rejects_option_and_then_with_function_that_gives_no_option() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("found", Ty::option(Ty::Int))],
+            "found.and_then(|n| n + 1)",
+            expect![[r#"
+                error: Expected Fn[T, Option[U]] got Fn[Int, Int]
+                found.and_then(|n| n + 1)
+                               ^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_enumerate_on_string() {
         reject(
             TypeRegistryBuilder::new(),

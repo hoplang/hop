@@ -412,6 +412,11 @@ export function optionMap/*:: <T extends Value, U extends Value> */(option /*: O
   return { _tag: "Some", value: f(option.value) };
 }
 
+export function optionAndThen/*:: <T extends Value, U extends Value> */(option /*: Option<T> */, f /*: (value: T) => Option<U> */) /*: Option<U> */ {
+  if (option._tag === "None") return option;
+  return f(option.value);
+}
+
 export function equals(a /*: StorableValue */, b /*: StorableValue */) /*: boolean */ {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object") return false;

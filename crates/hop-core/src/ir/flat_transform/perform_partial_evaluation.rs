@@ -6,7 +6,7 @@ use crate::html::{BLOCKED_URL, encode_uri_component, url_filter};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
+    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram, OptionMapKind,
 };
 use crate::ir::flat_transform::freshener::Freshener;
 use crate::ir::flat_type::FlatType;
@@ -381,26 +381,39 @@ impl<'a> Evaluator<'a> {
                 array,
                 body: self.block(body),
             }),
-            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
-                match self.values.get(&option).cloned() {
-                    Some(IrDataOp::OptionNone) => {
-                        self.values.insert(name, IrDataOp::OptionNone);
-                        FlatOp::Data(IrDataOp::OptionNone)
-                    }
-                    Some(IrDataOp::OptionSome(inner)) => {
-                        self.renames.insert(var.var, inner);
-                        self.bindings(body.bindings, out);
-                        let op = IrDataOp::OptionSome(self.resolve(body.result));
-                        self.values.insert(name, op.clone());
-                        FlatOp::Data(op)
-                    }
-                    _ => FlatOp::OptionMap(FlatOptionMap {
-                        var,
-                        option,
-                        body: self.block(body),
-                    }),
+            FlatOp::OptionMap(FlatOptionMap {
+                kind,
+                var,
+                option,
+                body,
+            }) => match self.values.get(&option).cloned() {
+                Some(IrDataOp::OptionNone) => {
+                    self.values.insert(name, IrDataOp::OptionNone);
+                    FlatOp::Data(IrDataOp::OptionNone)
                 }
-            }
+                Some(IrDataOp::OptionSome(inner)) => {
+                    self.renames.insert(var.var, inner);
+                    self.bindings(body.bindings, out);
+                    let result = self.resolve(body.result);
+                    match kind {
+                        OptionMapKind::Map => {
+                            let op = IrDataOp::OptionSome(result);
+                            self.values.insert(name, op.clone());
+                            FlatOp::Data(op)
+                        }
+                        OptionMapKind::AndThen => {
+                            self.renames.insert(name, result);
+                            return;
+                        }
+                    }
+                }
+                _ => FlatOp::OptionMap(FlatOptionMap {
+                    kind,
+                    var,
+                    option,
+                    body: self.block(body),
+                }),
+            },
             FlatOp::Lambda(id, captures) => {
                 let lambdas = self.lambdas;
                 let lambda = lambdas.iter().find(|lambda| lambda.id == id).unwrap();

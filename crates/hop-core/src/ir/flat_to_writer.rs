@@ -9,7 +9,7 @@ use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
+    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram, OptionMapKind,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
@@ -414,7 +414,9 @@ impl<'a> Lowerer<'a> {
                 self.read(*array, Reader::Value);
                 self.analyze_block(body);
             }
-            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+            FlatOp::OptionMap(FlatOptionMap {
+                var, option, body, ..
+            }) => {
                 self.analyze_binder(var);
                 self.read(*option, Reader::Value);
                 self.analyze_block(body);
@@ -758,7 +760,12 @@ impl<'a> Lowerer<'a> {
                     },
                 })
             }
-            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
+            FlatOp::OptionMap(FlatOptionMap {
+                kind,
+                var,
+                option,
+                body,
+            }) => {
                 let subject = self.name(*option);
                 let binder = IrBinder {
                     var: self.bind(var.var),
@@ -766,14 +773,20 @@ impl<'a> Lowerer<'a> {
                 };
                 let mut some_lets = Vec::new();
                 self.lower_value_bindings(&body.bindings, &mut some_lets);
-                let some = self.value_ids.next();
-                some_lets.push(IrBinding {
-                    binder: IrBinder {
-                        var: some,
-                        typ: value_type(binder_type),
-                    },
-                    op: WriterOp::Data(IrDataOp::OptionSome(self.name(body.result))),
-                });
+                let some = match kind {
+                    OptionMapKind::Map => {
+                        let some = self.value_ids.next();
+                        some_lets.push(IrBinding {
+                            binder: IrBinder {
+                                var: some,
+                                typ: value_type(binder_type),
+                            },
+                            op: WriterOp::Data(IrDataOp::OptionSome(self.name(body.result))),
+                        });
+                        some
+                    }
+                    OptionMapKind::AndThen => self.name(body.result),
+                };
                 let none = self.value_ids.next();
                 WriterOp::Match(WriterSwitch::Option {
                     subject,

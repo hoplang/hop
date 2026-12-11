@@ -3,7 +3,7 @@ use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatBinding, FlatBlock, FlatFunction, FlatLambda, FlatMatch, FlatOp,
-    FlatPattern, FlatProgram,
+    FlatPattern, FlatProgram, OptionMapKind,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatRecord, FlatTypeDeclarations};
@@ -473,8 +473,12 @@ impl<'a> Checker<'a> {
                 if map.var.typ != **inner {
                     return Err(FlatTypeError::IllTypedBinding);
                 }
-                let BoundType::Data(FlatDataType::Option(result)) = declared else {
+                let BoundType::Data(option @ FlatDataType::Option(inner)) = declared else {
                     return Err(FlatTypeError::IllTypedBinding);
+                };
+                let result = match map.kind {
+                    OptionMapKind::Map => inner.as_ref(),
+                    OptionMapKind::AndThen => option,
                 };
                 let outer = std::mem::take(&mut self.live);
                 self.scoped(|checker| {

@@ -248,13 +248,17 @@ impl<'a> Inliner<'a> {
                 array,
                 body: self.block(body),
             }),
-            FlatOp::OptionMap(FlatOptionMap { var, option, body }) => {
-                FlatOp::OptionMap(FlatOptionMap {
-                    var,
-                    option,
-                    body: self.block(body),
-                })
-            }
+            FlatOp::OptionMap(FlatOptionMap {
+                kind,
+                var,
+                option,
+                body,
+            }) => FlatOp::OptionMap(FlatOptionMap {
+                kind,
+                var,
+                option,
+                body: self.block(body),
+            }),
             FlatOp::Cell(initial) => FlatOp::Cell(self.block(initial)),
             op => op,
         };

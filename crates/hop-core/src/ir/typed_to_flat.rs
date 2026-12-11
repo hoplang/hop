@@ -15,6 +15,7 @@ use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
     FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
+    OptionMapKind,
 };
 use crate::ir::flat_transform;
 use crate::ir::flat_type::{FlatDataType, FlatSignature, FlatType, IrModifier};
@@ -1299,14 +1300,19 @@ impl<'a> Compiler<'a> {
                     body,
                 })
             }
-            TypedExpr::OptionMap { option, f, .. } => {
+            TypedExpr::OptionMap { option, f, .. } | TypedExpr::OptionAndThen { option, f, .. } => {
                 let (Type::Data(DataType::Option(inner)), Type::Data(DataType::Option(result))) =
                     (option.typ(), &typ)
                 else {
                     unreachable!("a map of an Option gives an Option");
                 };
                 let inner = FlatType::Data(lower_data_type(self.registry, &self.type_args, &inner));
-                let result = Type::Data((**result).clone());
+                let (kind, result) = match expr {
+                    TypedExpr::OptionMap { .. } => {
+                        (OptionMapKind::Map, Type::Data((**result).clone()))
+                    }
+                    _ => (OptionMapKind::AndThen, typ.clone()),
+                };
                 let option = self.compile_expr(option);
                 let (var, body) = match f.as_ref() {
                     TypedExpr::Lambda { params, body, .. } => {
@@ -1337,6 +1343,7 @@ impl<'a> Compiler<'a> {
                     unreachable!("the value of an Option is data");
                 };
                 FlatOp::OptionMap(FlatOptionMap {
+                    kind,
                     var: IrBinder { var, typ: inner },
                     option,
                     body,

@@ -21,6 +21,7 @@ pub enum Primitive {
     ArrayAny,
     ArrayFind,
     OptionMap,
+    OptionAndThen,
 }
 
 impl Primitive {
@@ -43,6 +44,7 @@ impl Primitive {
             (TypeHead::Array, "any") => Some(Primitive::ArrayAny),
             (TypeHead::Array, "find") => Some(Primitive::ArrayFind),
             (TypeHead::Option, "map") => Some(Primitive::OptionMap),
+            (TypeHead::Option, "and_then") => Some(Primitive::OptionAndThen),
             _ => None,
         }
     }
@@ -101,6 +103,11 @@ impl Primitive {
                 typ,
             },
             Primitive::OptionMap => TypedExpr::OptionMap {
+                option: arg(),
+                f: arg(),
+                typ,
+            },
+            Primitive::OptionAndThen => TypedExpr::OptionAndThen {
                 option: arg(),
                 f: arg(),
                 typ,

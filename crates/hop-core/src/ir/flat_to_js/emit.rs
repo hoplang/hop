@@ -5,7 +5,7 @@ use crate::hop::typing::{CaseVar, Decision, NumericType, compile_decision_tree};
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatOptionMap,
-    FlatProgram,
+    FlatProgram, OptionMapKind,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
@@ -339,10 +339,17 @@ fn write_binding(
             ..
         }) => {
             let (call, result) = match (&binding.op, &binding.binder.typ) {
-                (FlatOp::OptionMap(map), FlatType::Data(FlatDataType::Option(result))) => (
-                    format!("$.optionMap({}, ", read(analysis, map.option)),
-                    types::data(result),
-                ),
+                (FlatOp::OptionMap(map), FlatType::Data(option @ FlatDataType::Option(inner))) => {
+                    let subject = read(analysis, map.option);
+                    match map.kind {
+                        OptionMapKind::Map => {
+                            (format!("$.optionMap({subject}, "), types::data(inner))
+                        }
+                        OptionMapKind::AndThen => {
+                            (format!("$.optionAndThen({subject}, "), types::data(option))
+                        }
+                    }
+                }
                 (FlatOp::OptionMap(_), typ) => {
                     unreachable!("an option map gives an Option, not {typ:?}")
                 }
