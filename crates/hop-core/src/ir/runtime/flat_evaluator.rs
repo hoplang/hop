@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::hop::typing::{ComparableType, NumericType};
-use crate::html::{BLOCKED_URL, HtmlElementKind, url_filter};
+use crate::html::{BLOCKED_URL, HtmlElementKind, encode_uri_component, url_filter};
 use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
@@ -807,6 +807,13 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
         IrDataOp::StringContains(string, other) => {
             Value::Bool(env[string].as_string().contains(&**env[other].as_string()))
         }
+        IrDataOp::StringEncodeUriComponent(operand) => {
+            let encoded = encode_uri_component(env[operand].as_string());
+            if encoded.len() > MAX_STRING_LENGTH {
+                return Err(STRING_LENGTH_LIMIT_ERROR);
+            }
+            Value::String(encoded.into())
+        }
         IrDataOp::ArrayIsEmpty(operand) => Value::Bool(env[operand].as_array().is_empty()),
         IrDataOp::ArrayGet(array, index) => Value::Option(
             usize::try_from(env[index].as_int())
@@ -1035,8 +1042,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 3139024 allocations
-            program evaluation: 17274 allocations
+            program generation: 2909374 allocations
+            program evaluation: 15416 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

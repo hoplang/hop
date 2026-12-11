@@ -45,6 +45,7 @@ pub struct RustTranspiler {
     /// Tracks whether escape_html function is used during transpilation
     needs_escape_html: bool,
     needs_url_filter: bool,
+    needs_encode_uri_component: bool,
     /// Field positions carrying `&'a` indirection.
     /// Both directions carry it for mutually recursive types.
     indirect_edges: HashSet<(TypeName, TypeName)>,
@@ -61,6 +62,7 @@ impl RustTranspiler {
         Self {
             needs_escape_html: false,
             needs_url_filter: false,
+            needs_encode_uri_component: false,
             indirect_edges: HashSet::new(),
             borrowing_types: HashSet::new(),
             types: WriterTypeDeclarations::default(),
@@ -488,6 +490,7 @@ impl Transpiler for RustTranspiler {
     fn transpile_program(&mut self, program: &WriterProgram) -> String {
         self.needs_escape_html = false;
         self.needs_url_filter = false;
+        self.needs_encode_uri_component = false;
         self.indirect_edges = Self::compute_indirect_edges(&program.types);
         self.types = program.types.clone();
         self.names.clear();
@@ -655,6 +658,38 @@ impl Transpiler for RustTranspiler {
                 arena.hardline(),
             );
             result = url_filter_fn
+                .append(arena.hardline())
+                .append(arena.hardline())
+                .append(result);
+        }
+
+        if self.needs_encode_uri_component {
+            let encode_fn = arena.intersperse(
+                [
+                    arena.text("fn encode_uri_component(s: &str) -> String {"),
+                    arena.text("    let mut encoded = String::with_capacity(s.len());"),
+                    arena.text("    for byte in s.bytes() {"),
+                    arena.text("        match byte {"),
+                    arena.text(
+                        "            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => encoded.push(char::from(byte)),",
+                    ),
+                    arena.text("            _ => {"),
+                    arena.text("                encoded.push('%');"),
+                    arena.text(
+                        "                encoded.push(char::from(b\"0123456789ABCDEF\"[usize::from(byte >> 4)]));",
+                    ),
+                    arena.text(
+                        "                encoded.push(char::from(b\"0123456789ABCDEF\"[usize::from(byte & 0xF)]));",
+                    ),
+                    arena.text("            }"),
+                    arena.text("        }"),
+                    arena.text("    }"),
+                    arena.text("    encoded"),
+                    arena.text("}"),
+                ],
+                arena.hardline(),
+            );
+            result = encode_fn
                 .append(arena.hardline())
                 .append(arena.hardline())
                 .append(result);
@@ -1923,6 +1958,18 @@ impl Transpiler for RustTranspiler {
             .text("url_filter(")
             .append(arena.text(name_ident(value)))
             .append(arena.text(")"))
+    }
+
+    fn transpile_encode_uri_component<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        value: ValueId,
+    ) -> Doc<'a> {
+        self.needs_encode_uri_component = true;
+        arena
+            .text("arena.alloc_str(&encode_uri_component(")
+            .append(arena.text(name_ident(value)))
+            .append(arena.text("))"))
     }
 
     fn transpile_float_to_int<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a> {

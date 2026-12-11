@@ -669,6 +669,9 @@ impl<'a> Checker<'a> {
             IrDataOp::IntToString(operand) => {
                 all(&[*operand], FlatType::INT)? && *declared == FlatDataType::String
             }
+            IrDataOp::StringEncodeUriComponent(operand) => {
+                all(&[*operand], FlatType::STRING)? && *declared == FlatDataType::String
+            }
             IrDataOp::UrlFilter(operand) => {
                 all(&[*operand], FlatType::STRING)? && *declared == FlatDataType::String
             }

@@ -588,31 +588,32 @@ The built-in methods are listed below. Any other method name, or a different
 number of arguments, is a compile error.
 
 ```
-Receiver    Method             Result                Semantics
-Array[T]    len()              Int                   number of elements
-Array[T]    is_empty()         Bool                  true if the array has no elements
-Array[T]    get(i)             Option[T]             Some(x) for the element x at index i, None if i < 0 or i >= len()
-Array[T]    enumerate()        Array[Tuple[Int, T]]  each element x at index i as the pair (i, x), in order
-Array[T]    concat(a)          Array[T]              the elements followed by the elements of a
-Array[T]    append(x)          Array[T]              the elements followed by x
-Array[T]    slice(i, j)        Array[T]              the elements at indices i up to but not including j, with i and j clamped to 0..=len()
-Array[T]    filter(f)          Array[T]              the elements x for which f(x) is true, in order
-Array[T]    map(f)             Array[U]              f(x) for each element x, in order
-Array[T]    all(f)             Bool                  true if f(x) is true for every element x
-Array[T]    any(f)             Bool                  true if f(x) is true for some element x
-Array[T]    find(f)            Option[T]             Some(x) for the first element x for which f(x) is true, None if there is none
-String      is_empty()         Bool                  true if the string is ""
-String      contains(s)        Bool                  true if the substring occur consecutively in the string, true if s is ""
-Int         to_string()        String                decimal representation, such as -42
-Int         to_float()         Float                 the same value as a float (exact, since Int is 32-bit)
-Int         max(n)             Int                   the larger of the integer and n
-Int         min(n)             Int                   the smaller of the integer and n
-Int         clamp(lo, hi)      Int                   hi if the integer is greater than hi, lo if it is less than lo, the integer otherwise, hi if lo > hi
-Float       to_int()           Int                   truncates toward zero, saturates at the Int bounds, NaN becomes 0
-Option[T]   is_some()          Bool                  true if the option is Some(_)
-Option[T]   is_none()          Bool                  true if the option is None
-Option[T]   unwrap_or(d)       T                     x if the option is Some(x), otherwise d
-Option[T]   map(f)             Option[U]             Some(f(x)) if the option is Some(x), otherwise None
+Receiver    Method                  Result                Semantics
+Array[T]    len()                   Int                   number of elements
+Array[T]    is_empty()              Bool                  true if the array has no elements
+Array[T]    get(i)                  Option[T]             Some(x) for the element x at index i, None if i < 0 or i >= len()
+Array[T]    enumerate()             Array[Tuple[Int, T]]  each element x at index i as the pair (i, x), in order
+Array[T]    concat(a)               Array[T]              the elements followed by the elements of a
+Array[T]    append(x)               Array[T]              the elements followed by x
+Array[T]    slice(i, j)             Array[T]              the elements at indices i up to but not including j, with i and j clamped to 0..=len()
+Array[T]    filter(f)               Array[T]              the elements x for which f(x) is true, in order
+Array[T]    map(f)                  Array[U]              f(x) for each element x, in order
+Array[T]    all(f)                  Bool                  true if f(x) is true for every element x
+Array[T]    any(f)                  Bool                  true if f(x) is true for some element x
+Array[T]    find(f)                 Option[T]             Some(x) for the first element x for which f(x) is true, None if there is none
+String      is_empty()              Bool                  true if the string is ""
+String      contains(s)             Bool                  true if the substring occur consecutively in the string, true if s is ""
+String      encode_uri_component()  String                each UTF-8 byte other than A-Z, a-z, 0-9, -, ., _ and ~ replaced with % and two uppercase hex digits
+Int         to_string()             String                decimal representation, such as -42
+Int         to_float()              Float                 the same value as a float (exact, since Int is 32-bit)
+Int         max(n)                  Int                   the larger of the integer and n
+Int         min(n)                  Int                   the smaller of the integer and n
+Int         clamp(lo, hi)           Int                   hi if the integer is greater than hi, lo if it is less than lo, the integer otherwise, hi if lo > hi
+Float       to_int()                Int                   truncates toward zero, saturates at the Int bounds, NaN becomes 0
+Option[T]   is_some()               Bool                  true if the option is Some(_)
+Option[T]   is_none()               Bool                  true if the option is None
+Option[T]   unwrap_or(d)            T                     x if the option is Some(x), otherwise d
+Option[T]   map(f)                  Option[U]             Some(f(x)) if the option is Some(x), otherwise None
 ```
 
 <a id="operator-expressions"></a>

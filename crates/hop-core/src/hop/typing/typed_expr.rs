@@ -235,6 +235,10 @@ pub enum TypedExpr {
         other: Box<Self>,
     },
 
+    StringEncodeUriComponent {
+        string: Box<Self>,
+    },
+
     /// Array length expression, e.g. items.len()
     ArrayLength {
         array: Box<Self>,
@@ -505,6 +509,7 @@ impl TypedExpr {
             TypedExpr::StringConcat { .. }
             | TypedExpr::StringLiteral { .. }
             | TypedExpr::IntToString { .. }
+            | TypedExpr::StringEncodeUriComponent { .. }
             | TypedExpr::Asset { .. } => Type::STRING,
 
             TypedExpr::NumericAdd { operand_types, .. }
@@ -673,6 +678,9 @@ impl Display for TypedExpr {
             TypedExpr::ArrayLength { array } => write!(f, "{array}.len()"),
             TypedExpr::StringContains { string, other } => {
                 write!(f, "{string}.contains({other})")
+            }
+            TypedExpr::StringEncodeUriComponent { string } => {
+                write!(f, "{string}.encode_uri_component()")
             }
             TypedExpr::ArrayIsEmpty { array } => write!(f, "{array}.is_empty()"),
             TypedExpr::ArrayGet { array, index, .. } => write!(f, "{array}.get({index})"),

@@ -435,6 +435,13 @@ export function urlFilter(url /*: string */) /*: string */ {
     : url;
 }
 
+export function encodeUriComponent(string /*: string */) /*: string */ {
+  return encodeURIComponent(string).replace(
+    /[!'()*]/g,
+    (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
+  );
+}
+
 export function intDivide(left /*: number */, right /*: number */) /*: number */ {
   return right === 0 ? 0 : Math.floor(left / right) | 0;
 }

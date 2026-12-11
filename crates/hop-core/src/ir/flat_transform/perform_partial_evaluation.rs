@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::document::CheapString;
 use crate::hop::typing::{Constructor, Pattern};
-use crate::html::{BLOCKED_URL, url_filter};
+use crate::html::{BLOCKED_URL, encode_uri_component, url_filter};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
@@ -690,6 +690,12 @@ impl<'a> Evaluator<'a> {
                                 _ => value.clone(),
                             }))
                         }
+                        _ => None,
+                    },
+                    IrDataOp::StringEncodeUriComponent(operand) => match self.values.get(operand) {
+                        Some(IrDataOp::StringLiteral(value)) => Some(IrDataOp::StringLiteral(
+                            CheapString::new(encode_uri_component(value.as_str())),
+                        )),
                         _ => None,
                     },
                     IrDataOp::FloatToInt(operand) => match self.values.get(operand) {

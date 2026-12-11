@@ -19,6 +19,7 @@ pub enum IrDataOp {
     OptionNone,
     StringConcat(Vec<ValueId>),
     StringContains(ValueId, ValueId),
+    StringEncodeUriComponent(ValueId),
     /// `(T, T) -> T` for the `T` it stores.
     NumericAdd(NumericType, ValueId, ValueId),
     /// `(T, T) -> T` for the `T` it stores.
@@ -84,6 +85,7 @@ impl IrDataOp {
             | IrDataOp::ArrayEnumerate(name)
             | IrDataOp::IntToString(name)
             | IrDataOp::UrlFilter(name)
+            | IrDataOp::StringEncodeUriComponent(name)
             | IrDataOp::FloatToInt(name)
             | IrDataOp::IntToFloat(name) => f(*name),
 
@@ -142,6 +144,7 @@ impl IrDataOp {
             | IrDataOp::ArrayEnumerate(name)
             | IrDataOp::IntToString(name)
             | IrDataOp::UrlFilter(name)
+            | IrDataOp::StringEncodeUriComponent(name)
             | IrDataOp::FloatToInt(name)
             | IrDataOp::IntToFloat(name) => f(name),
 
@@ -220,6 +223,9 @@ mod test_support {
                 IrDataOp::OptionNone => f.write_str("None"),
                 IrDataOp::StringConcat(parts) => write!(f, "string_concat({})", join(parts, ", ")),
                 IrDataOp::StringContains(l, r) => write!(f, "string_contains({l}, {r})"),
+                IrDataOp::StringEncodeUriComponent(operand) => {
+                    write!(f, "encode_uri_component({operand})")
+                }
                 IrDataOp::NumericAdd(NumericType::Int, l, r) => write!(f, "int_add({l}, {r})"),
                 IrDataOp::NumericAdd(NumericType::Float, l, r) => write!(f, "float_add({l}, {r})"),
                 IrDataOp::NumericSubtract(NumericType::Int, l, r) => write!(f, "int_sub({l}, {r})"),

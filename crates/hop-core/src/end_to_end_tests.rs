@@ -3767,6 +3767,36 @@ fn string_contains() {
 
 #[test]
 #[ignore]
+fn string_encode_uri_component() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let symbols = "!'()*";
+                let results = [
+                  "".encode_uri_component(),
+                  "AZaz09-._~".encode_uri_component(),
+                  "A B".encode_uri_component(),
+                  symbols.encode_uri_component(),
+                  "a=1&b=2/?#%".encode_uri_component(),
+                  "é😀".encode_uri_component(),
+                  "%41".encode_uri_component().encode_uri_component(),
+                ];
+                <>
+                  {for encoded in results {
+                    <>{encoded}|</>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "|AZaz09-._~|A%20B|%21%27%28%29%2A|a%3D1%26b%3D2%2F%3F%23%25|%C3%A9%F0%9F%98%80|%252541|",
+    );
+}
+
+#[test]
+#[ignore]
 fn int_max_min_clamp() {
     check(
         indoc! {r#"

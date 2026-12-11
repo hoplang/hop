@@ -1216,6 +1216,9 @@ impl<'a> Compiler<'a> {
                 let string = self.compile_expr(string);
                 FlatOp::Data(IrDataOp::StringContains(string, self.compile_expr(other)))
             }
+            TypedExpr::StringEncodeUriComponent { string } => FlatOp::Data(
+                IrDataOp::StringEncodeUriComponent(self.compile_expr(string)),
+            ),
             TypedExpr::ArrayIsEmpty { array } => {
                 FlatOp::Data(IrDataOp::ArrayIsEmpty(self.compile_expr(array)))
             }

@@ -1026,6 +1026,7 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         IrDataOp::ArrayEnumerate(a) => format!("{}.map((x, i) => [i, x])", r(a)),
         IrDataOp::IntToString(a) => format!("String({})", r(a)),
         IrDataOp::UrlFilter(a) => format!("$.urlFilter({})", r(a)),
+        IrDataOp::StringEncodeUriComponent(a) => format!("$.encodeUriComponent({})", r(a)),
         IrDataOp::FloatToInt(a) => format!("$.floatToInt({})", r(a)),
         IrDataOp::IntToFloat(a) => r(a),
         IrDataOp::FieldAccess(a, field) => format!("{}[{}]", r(a), js_string(field.as_str())),
@@ -4432,7 +4433,7 @@ mod tests {
             ],
             expect![[r#"
                 step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount            29652     1785844    12851      +21826   +1375008     +7579     +2618
+                mount            29653     1789940    12851      +21826   +1377056     +7579     +2618
                 raise first        812       47039      161         +44      +2744       +16        +3
                 raise all         9137      531661     3015       +2573    +152992      +792      +297
                 raise all again   2306      170509      522          +0         +0        +0        +0

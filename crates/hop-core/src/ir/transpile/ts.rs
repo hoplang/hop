@@ -49,6 +49,7 @@ pub struct TsTranspiler {
     needs_equals: bool,
     needs_array_find: bool,
     needs_url_filter: bool,
+    needs_encode_uri_component: bool,
     name_types: HashMap<ValueId, WriterType>,
     subjects: usize,
 }
@@ -62,6 +63,7 @@ impl TsTranspiler {
             needs_equals: false,
             needs_array_find: false,
             needs_url_filter: false,
+            needs_encode_uri_component: false,
             name_types: HashMap::new(),
             subjects: 0,
         }
@@ -384,6 +386,7 @@ impl Transpiler for TsTranspiler {
         self.needs_equals = false;
         self.needs_array_find = false;
         self.needs_url_filter = false;
+        self.needs_encode_uri_component = false;
         self.name_types.clear();
         self.subjects = 0;
 
@@ -512,6 +515,23 @@ impl Transpiler for TsTranspiler {
                 arena.hardline(),
             );
             result = url_filter_fn
+                .append(arena.hardline())
+                .append(arena.hardline())
+                .append(result);
+        }
+
+        if self.needs_encode_uri_component {
+            let encode_fn = arena.intersperse(
+                [
+                    arena.text("function encodeUriComponent(s: string): string {"),
+                    arena.text(
+                        r#"    return encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());"#,
+                    ),
+                    arena.text("}"),
+                ],
+                arena.hardline(),
+            );
+            result = encode_fn
                 .append(arena.hardline())
                 .append(arena.hardline())
                 .append(result);
@@ -1478,6 +1498,18 @@ impl Transpiler for TsTranspiler {
         self.needs_url_filter = true;
         arena
             .text("urlFilter(")
+            .append(arena.text(name_ident(value)))
+            .append(arena.text(")"))
+    }
+
+    fn transpile_encode_uri_component<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        value: ValueId,
+    ) -> Doc<'a> {
+        self.needs_encode_uri_component = true;
+        arena
+            .text("encodeUriComponent(")
             .append(arena.text(name_ident(value)))
             .append(arena.text(")"))
     }

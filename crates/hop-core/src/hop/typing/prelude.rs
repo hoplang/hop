@@ -8,6 +8,7 @@ pub enum Primitive {
     IntToFloat,
     FloatToInt,
     StringContains,
+    StringEncodeUriComponent,
     ArrayLength,
     ArrayIsEmpty,
     ArrayGet,
@@ -29,6 +30,7 @@ impl Primitive {
             (TypeHead::Int, "to_float") => Some(Primitive::IntToFloat),
             (TypeHead::Float, "to_int") => Some(Primitive::FloatToInt),
             (TypeHead::String, "contains") => Some(Primitive::StringContains),
+            (TypeHead::String, "encode_uri_component") => Some(Primitive::StringEncodeUriComponent),
             (TypeHead::Array, "len") => Some(Primitive::ArrayLength),
             (TypeHead::Array, "is_empty") => Some(Primitive::ArrayIsEmpty),
             (TypeHead::Array, "get") => Some(Primitive::ArrayGet),
@@ -56,6 +58,9 @@ impl Primitive {
                 string: arg(),
                 other: arg(),
             },
+            Primitive::StringEncodeUriComponent => {
+                TypedExpr::StringEncodeUriComponent { string: arg() }
+            }
             Primitive::ArrayLength => TypedExpr::ArrayLength { array: arg() },
             Primitive::ArrayIsEmpty => TypedExpr::ArrayIsEmpty { array: arg() },
             Primitive::ArrayGet => TypedExpr::ArrayGet {

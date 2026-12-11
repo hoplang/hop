@@ -4631,6 +4631,50 @@ fn a_contains_on_the_text_of_an_input_follows_what_is_typed() {
 }
 
 #[test]
+fn an_encode_uri_component_on_the_text_of_an_input_follows_what_is_typed() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A B");
+                <div>
+                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <a href={"/search?q=" + text.encode_uri_component()}>{text}</a>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "A&B=😀"),
+            Event::Input(2, "!'()*~"),
+            Event::Input(2, ""),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A B"}>
+              <a@e3 href="/search?q=A%20B">A B</a>
+            </div>
+            -- type "A&B=😀" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "A&amp;B=😀"}>
+              <a@e3 href="/search?q=A%26B%3D%F0%9F%98%80">A&amp;B=😀</a>
+            </div>
+            -- type "!'()*~" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "!'()*~"}>
+              <a@e3 href="/search?q=%21%27%28%29%2A~">!'()*~</a>
+            </div>
+            -- type "" into input@e2 --
+            <div@e1>
+              <input@e2 {value: ""}>
+              <a@e3 href="/search?q="></a>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
 fn a_text_input_takes_its_value_and_its_handlers_from_a_rest() {
     check(
         indoc! {r#"

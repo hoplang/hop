@@ -37,6 +37,10 @@ impl String {
   /// Returns `true` if `other` occurs in the string. Returns `true` if
   /// `other` is empty.
   pub fn contains(self, other: String) -> Bool
+  /// Replaces each UTF-8 byte of the string other than `A`-`Z`, `a`-`z`,
+  /// `0`-`9`, `-`, `.`, `_` and `~` with `%` and two uppercase hexadecimal
+  /// digits.
+  pub fn encode_uri_component(self) -> String
 }
 
 impl[T] Array[T] {

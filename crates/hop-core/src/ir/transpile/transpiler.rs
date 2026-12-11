@@ -393,6 +393,11 @@ pub trait Transpiler {
     ) -> Doc<'a>;
     fn transpile_int_to_string<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_url_filter<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
+    fn transpile_encode_uri_component<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        value: ValueId,
+    ) -> Doc<'a>;
     fn transpile_float_to_int<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_int_to_float<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     /// The expression for an op, given the type of the let that holds it.
@@ -541,6 +546,9 @@ pub trait Transpiler {
             }
             WriterOp::Data(IrDataOp::UrlFilter(operand)) => {
                 self.transpile_url_filter(arena, *operand)
+            }
+            WriterOp::Data(IrDataOp::StringEncodeUriComponent(operand)) => {
+                self.transpile_encode_uri_component(arena, *operand)
             }
             WriterOp::Data(IrDataOp::FloatToInt(operand)) => {
                 self.transpile_float_to_int(arena, *operand)
