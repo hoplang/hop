@@ -21,7 +21,6 @@ use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
-use indexmap::IndexMap;
 use std::collections::HashMap;
 
 /// What a call supplies its arguments to.
@@ -471,7 +470,7 @@ pub fn typecheck_call(
         failed = true;
     }
 
-    let mut attributes: IndexMap<AttributeName, TypedAttribute> = IndexMap::new();
+    let mut attributes: Vec<(AttributeName, TypedAttribute)> = Vec::new();
     for (receiver, argument) in supplied {
         let declared = match &receiver {
             Receiver::Parameter(param) => param.typ.clone(),
@@ -601,8 +600,11 @@ pub fn typecheck_call(
                     Type::Data(DataType::Function(_)) => TypedAttribute::Handler(value),
                     _ => TypedAttribute::Value(value),
                 };
-                let previous = attributes.insert(name, attribute);
-                assert!(previous.is_none(), "an attribute is written twice");
+                assert!(
+                    !attributes.iter().any(|(written, _)| *written == name),
+                    "an attribute is written twice"
+                );
+                attributes.push((name, attribute));
             }
         }
     }

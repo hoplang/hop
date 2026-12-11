@@ -11,7 +11,6 @@ use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
-use indexmap::IndexMap;
 
 use super::r#type::{ComparableType, DataType, NumericType, Type, TypeHead};
 
@@ -458,7 +457,7 @@ pub enum TypedStatement {
 
 #[derive(Debug, Clone)]
 pub struct TypedAttrs {
-    pub attributes: IndexMap<AttributeName, TypedAttribute>,
+    pub attributes: Vec<(AttributeName, TypedAttribute)>,
     pub spread: Option<VarName>,
 }
 

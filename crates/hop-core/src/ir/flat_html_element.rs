@@ -1,5 +1,3 @@
-use indexmap::IndexMap;
-
 use crate::document::CheapString;
 use crate::html::HtmlElementKind;
 use crate::ir::value_id::ValueId;
@@ -8,7 +6,7 @@ use crate::symbols::attribute_name::AttributeName;
 #[derive(Debug, Clone)]
 pub struct FlatHtmlElement {
     pub element: HtmlElementKind,
-    pub attributes: IndexMap<AttributeName, FlatAttribute>,
+    pub attributes: Vec<(AttributeName, FlatAttribute)>,
     pub children: Option<ValueId>,
     pub value: Option<ValueId>,
     pub checked: Option<ValueId>,
@@ -29,7 +27,7 @@ pub enum FlatAttribute {
 
 impl FlatHtmlElement {
     pub fn for_each_attribute_operand(&self, f: &mut impl FnMut(ValueId)) {
-        for attribute in self.attributes.values() {
+        for (_, attribute) in &self.attributes {
             match attribute {
                 FlatAttribute::Value(name) | FlatAttribute::Presence(name) => f(*name),
                 FlatAttribute::Constant(_) => {}
@@ -44,7 +42,7 @@ impl FlatHtmlElement {
     }
 
     pub fn for_each_attribute_operand_mut(&mut self, f: &mut impl FnMut(&mut ValueId)) {
-        for attribute in self.attributes.values_mut() {
+        for (_, attribute) in &mut self.attributes {
             match attribute {
                 FlatAttribute::Value(name) | FlatAttribute::Presence(name) => f(name),
                 FlatAttribute::Constant(_) => {}

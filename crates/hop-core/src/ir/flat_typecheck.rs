@@ -327,7 +327,7 @@ impl<'a> Checker<'a> {
                 html && try_all(parts, |part| Ok(self.read(*part)?.is(&FlatType::HTML)))?
             }
             FlatOp::HtmlElement(element) => {
-                let attributes = try_all(element.attributes.values(), |attribute| {
+                let attributes = try_all(&element.attributes, |(_, attribute)| {
                     Ok(match attribute {
                         FlatAttribute::Value(name) => self.read(*name)?.is(&FlatType::STRING),
                         FlatAttribute::Presence(name) => self.read(*name)?.is(&FlatType::BOOL),
@@ -336,14 +336,14 @@ impl<'a> Checker<'a> {
                 })?;
                 let input = matches!(element.element, HtmlElementKind::Input);
                 if input
-                    && (element.attributes.keys())
-                        .any(|name| name.as_str().eq_ignore_ascii_case("value"))
+                    && (element.attributes.iter())
+                        .any(|(name, _)| name.as_str().eq_ignore_ascii_case("value"))
                 {
                     return Err(FlatTypeError::InputWithValueAttribute);
                 }
                 if input
-                    && (element.attributes.keys())
-                        .any(|name| name.as_str().eq_ignore_ascii_case("checked"))
+                    && (element.attributes.iter())
+                        .any(|(name, _)| name.as_str().eq_ignore_ascii_case("checked"))
                 {
                     return Err(FlatTypeError::InputWithCheckedAttribute);
                 }

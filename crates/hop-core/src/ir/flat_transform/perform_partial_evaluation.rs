@@ -454,11 +454,11 @@ impl<'a> Evaluator<'a> {
             },
             FlatOp::HtmlElement(mut element) => {
                 let values = &self.values;
-                element.attributes.retain(|_, attribute| {
+                element.attributes.retain(|(_, attribute)| {
                     !matches!(attribute, FlatAttribute::Presence(present)
                         if matches!(values.get(present), Some(IrDataOp::BoolLiteral(false))))
                 });
-                for attribute in element.attributes.values_mut() {
+                for (_, attribute) in &mut element.attributes {
                     let constant = match attribute {
                         FlatAttribute::Value(value) => match values.get(value) {
                             Some(IrDataOp::StringLiteral(value)) => Some(Some(value.clone())),

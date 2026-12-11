@@ -446,7 +446,7 @@ impl<'a> Lowerer<'a> {
                     checked,
                     ..
                 }) => {
-                    for attribute in attributes.values() {
+                    for (_, attribute) in attributes {
                         match attribute {
                             FlatAttribute::Value(value) => {
                                 self.read(*value, Reader::Escaped);

@@ -550,7 +550,6 @@ dependencies = [
  "chromium-runner",
  "expect-test",
  "html5ever",
- "indexmap",
  "indoc",
  "markup5ever_rcdom",
  "pretty",

@@ -1,4 +1,3 @@
-use indexmap::IndexMap;
 use std::sync::Arc;
 
 use crate::asset_path_rewriter::AssetPathRewriter;
@@ -866,8 +865,7 @@ impl<'a> Compiler<'a> {
                 attrs,
                 children,
             } => {
-                let mut attributes =
-                    IndexMap::with_capacity(attrs.attributes.len() + self.rest.len());
+                let mut attributes = Vec::with_capacity(attrs.attributes.len() + self.rest.len());
                 let mut on_click = None;
                 let mut on_input = None;
                 let mut shown = None;
@@ -908,7 +906,7 @@ impl<'a> Compiler<'a> {
                             FlatAttribute::Presence(self.compile_expr(present))
                         }
                     };
-                    attributes.insert(name.clone(), attribute);
+                    attributes.push((name.clone(), attribute));
                 }
                 // The spread places the attributes the rest receives after
                 // those written on the element. A Bool is a boolean
@@ -951,8 +949,11 @@ impl<'a> Compiler<'a> {
                                 },
                             ),
                         };
-                        let previous = attributes.insert(name, attribute);
-                        assert!(previous.is_none(), "an attribute is set twice");
+                        assert!(
+                            !attributes.iter().any(|(set, _)| *set == name),
+                            "an attribute is set twice"
+                        );
+                        attributes.push((name, attribute));
                     }
                 }
                 let children = if element.is_void() {
