@@ -4855,3 +4855,462 @@ fn an_input_that_is_not_a_text_field_takes_its_value_as_its_type_does() {
         "#]],
     );
 }
+
+#[test]
+fn a_text_input_keeps_what_is_typed_when_a_handler_sets_its_value_and_sets_it_back() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input value={text}/>
+                  <button on:click={mut |_| {
+                    set_text(|_| "B");
+                    set_text(|_| "A")
+                  }}>there and back</button>
+                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "AB"),
+            Event::Click(3),
+            Event::Reload,
+            Event::Input(2, "AB"),
+            Event::Click(3),
+            Event::Click(4),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <button@e3>there and back</button>
+              <button@e4>set B</button>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>there and back</button>
+              <button@e4>set B</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>there and back</button>
+              <button@e4>set B</button>
+            </div>
+            -- reload --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <button@e3>there and back</button>
+              <button@e4>set B</button>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>there and back</button>
+              <button@e4>set B</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>there and back</button>
+              <button@e4>set B</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 {value: "B"}>
+              <button@e3>there and back</button>
+              <button@e4>set B</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
+    check(
+        indoc! {r#"
+            render fn Field(note: String, ...rest: HtmlInputParams) -> Html {
+              <div>
+                <input ...rest/>
+                <p>{note}</p>
+              </div>
+            }
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                let (count, set_count) = state!(0);
+                <>
+                  <button on:click={mut |_| set_count(|curr| curr + 1)}>bump</button>
+                  <button on:click={mut |_| set_text(|curr| curr)}>same</button>
+                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
+                  <Field value={text} note={count.to_string()}/>
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Input(5, "AB"),
+            Event::Click(1),
+            Event::Click(2),
+            Event::Click(3),
+        ],
+        expect![[r#"
+            -- render --
+            <button@e1>bump</button>
+            <button@e2>same</button>
+            <button@e3>set B</button>
+            <div@e4>
+              <input@e5 {value: "A"}>
+              <p@e6>0</p>
+            </div>
+            -- type "AB" into input@e5 --
+            <button@e1>bump</button>
+            <button@e2>same</button>
+            <button@e3>set B</button>
+            <div@e4>
+              <input@e5 {value: "AB"}>
+              <p@e6>0</p>
+            </div>
+            -- click button@e1 --
+            <button@e1>bump</button>
+            <button@e2>same</button>
+            <button@e3>set B</button>
+            <div@e4>
+              <input@e5 {value: "AB"}>
+              <p@e6>1</p>
+            </div>
+            -- click button@e2 --
+            <button@e1>bump</button>
+            <button@e2>same</button>
+            <button@e3>set B</button>
+            <div@e4>
+              <input@e5 {value: "AB"}>
+              <p@e6>1</p>
+            </div>
+            -- click button@e3 --
+            <button@e1>bump</button>
+            <button@e2>same</button>
+            <button@e3>set B</button>
+            <div@e4>
+              <input@e5 {value: "B"}>
+              <p@e6>1</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_keeps_what_is_typed_when_another_field_of_its_record_changes() {
+    check(
+        indoc! {r#"
+            record Item {
+              name: String,
+              count: Int,
+            }
+            page Test {
+              fn body() -> Html {
+                let (item, set_item) = state!(Item {name: "A", count: 0});
+                <div>
+                  <input value={item.name}/>
+                  <button on:click={mut |_| set_item(|curr| Item {name: curr.name, count: curr.count + 1})}>bump</button>
+                  <button on:click={mut |_| set_item(|curr| Item {name: "B", count: curr.count})}>set B</button>
+                  <p>{item.count.to_string()}</p>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Input(2, "AB"), Event::Click(3), Event::Click(4)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>0</p>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>0</p>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>1</p>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 {value: "B"}>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>1</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_in_a_keyed_loop_keeps_what_is_typed_when_its_item_moves() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (items, set_items) = state!(["A", "B"]);
+                <div>
+                  <button on:click={mut |_| set_items(|_| ["B", "A"])}>swap</button>
+                  <button on:click={mut |_| set_items(|_| ["A", "B", "C"])}>grow</button>
+                  {for item in items key item {
+                    <input value={item}/>
+                  }}
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(4, "AB"),
+            Event::Click(2),
+            Event::Click(3),
+            Event::Click(3),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <button@e2>swap</button>
+              <button@e3>grow</button>
+              <input@e4 {value: "A"}>
+              <input@e5 {value: "B"}>
+            </div>
+            -- type "AB" into input@e4 --
+            <div@e1>
+              <button@e2>swap</button>
+              <button@e3>grow</button>
+              <input@e4 {value: "AB"}>
+              <input@e5 {value: "B"}>
+            </div>
+            -- click button@e2 --
+            <div@e1>
+              <button@e2>swap</button>
+              <button@e3>grow</button>
+              <input@e5 {value: "B"}>
+              <input@e4 {value: "AB"}>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <button@e2>swap</button>
+              <button@e3>grow</button>
+              <input@e4 {value: "AB"}>
+              <input@e5 {value: "B"}>
+              <input@e6 {value: "C"}>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <button@e2>swap</button>
+              <button@e3>grow</button>
+              <input@e4 {value: "AB"}>
+              <input@e5 {value: "B"}>
+              <input@e6 {value: "C"}>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (shown, set_shown) = state!(Some("A"));
+                let (count, set_count) = state!(0);
+                <div>
+                  <button on:click={mut |_| set_shown(|_| Some("A"))}>again</button>
+                  <button on:click={mut |_| set_count(|curr| curr + 1)}>bump</button>
+                  <button on:click={mut |_| set_shown(|_| Some("B"))}>set B</button>
+                  {match shown {
+                    Some(text) => <p>
+                      <input value={text}/>
+                      <input value="C"/>
+                      {count.to_string()}
+                    </p>,
+                    None => <p>none</p>,
+                  }}
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(6, "AB"),
+            Event::Input(7, "CD"),
+            Event::Click(2),
+            Event::Click(3),
+            Event::Click(4),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <button@e2>again</button>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>
+                <input@e6 {value: "A"}>
+                <input@e7 {value: "C"}>
+                0
+              </p>
+            </div>
+            -- type "AB" into input@e6 --
+            <div@e1>
+              <button@e2>again</button>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>
+                <input@e6 {value: "AB"}>
+                <input@e7 {value: "C"}>
+                0
+              </p>
+            </div>
+            -- type "CD" into input@e7 --
+            <div@e1>
+              <button@e2>again</button>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>
+                <input@e6 {value: "AB"}>
+                <input@e7 {value: "CD"}>
+                0
+              </p>
+            </div>
+            -- click button@e2 --
+            <div@e1>
+              <button@e2>again</button>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>
+                <input@e6 {value: "AB"}>
+                <input@e7 {value: "CD"}>
+                0
+              </p>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <button@e2>again</button>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>
+                <input@e6 {value: "AB"}>
+                <input@e7 {value: "CD"}>
+                1
+              </p>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <button@e2>again</button>
+              <button@e3>bump</button>
+              <button@e4>set B</button>
+              <p@e5>
+                <input@e6 {value: "B"}>
+                <input@e7 {value: "CD"}>
+                1
+              </p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_keeps_what_is_typed_when_another_arm_gives_an_equal_value() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (first, set_first) = state!(true);
+                let (a, set_a) = state!("A");
+                let (b, set_b) = state!("A");
+                <div>
+                  <input value={match first {
+                    true => a,
+                    false => b,
+                  }}/>
+                  <button on:click={mut |_| set_first(|curr| !curr)}>toggle</button>
+                  <button on:click={mut |_| set_a(|_| "B")}>set a</button>
+                  <button on:click={mut |_| set_b(|_| "B")}>set b</button>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "AB"),
+            Event::Click(3),
+            Event::Click(4),
+            Event::Click(3),
+            Event::Input(2, "AB"),
+            Event::Click(5),
+            Event::Click(3),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <button@e3>toggle</button>
+              <button@e4>set a</button>
+              <button@e5>set b</button>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>toggle</button>
+              <button@e4>set a</button>
+              <button@e5>set b</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>toggle</button>
+              <button@e4>set a</button>
+              <button@e5>set b</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>toggle</button>
+              <button@e4>set a</button>
+              <button@e5>set b</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 {value: "B"}>
+              <button@e3>toggle</button>
+              <button@e4>set a</button>
+              <button@e5>set b</button>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>toggle</button>
+              <button@e4>set a</button>
+              <button@e5>set b</button>
+            </div>
+            -- click button@e5 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>toggle</button>
+              <button@e4>set a</button>
+              <button@e5>set b</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>toggle</button>
+              <button@e4>set a</button>
+              <button@e5>set b</button>
+            </div>
+        "#]],
+    );
+}

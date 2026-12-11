@@ -111,8 +111,6 @@ const OWNER = 1;
 
 const clickHandler /*: symbol */ = Symbol();
 
-const pushedValues /*: WeakMap<DomElement, string> */ = new WeakMap();
-
 const inputHandlers /*: WeakMap<DomElement, Tracked<Fn<[InputEvent], Unit>> | Fn<[InputEvent], Unit>> */ =
   new WeakMap();
 
@@ -254,8 +252,6 @@ export function setText(node /*: DomElement */, data /*: string */) /*: void */ 
 }
 
 export function setValue(node /*: DomElement */, value /*: string */) /*: void */ {
-  if (pushedValues.get(node) === value) return;
-  pushedValues.set(node, value);
   if (node.value !== value) node.value = value;
 }
 
