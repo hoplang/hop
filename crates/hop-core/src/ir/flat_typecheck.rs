@@ -633,6 +633,9 @@ impl<'a> Checker<'a> {
                         _ => false,
                     }
             }
+            IrDataOp::StringContains(left, right) => {
+                all(&[*left, *right], FlatType::STRING)? && *declared == FlatDataType::Bool
+            }
             IrDataOp::ArrayConcat(left, right) => {
                 matches!(declared, FlatDataType::Array(_))
                     && self.data(*left)? == declared_data

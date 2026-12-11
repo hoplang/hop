@@ -352,6 +352,12 @@ pub trait Transpiler {
         args: &'a [ValueId],
     ) -> Doc<'a>;
     fn transpile_array_length<'a>(&mut self, arena: &'a Arena<'a>, array: ValueId) -> Doc<'a>;
+    fn transpile_string_contains<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        other: ValueId,
+    ) -> Doc<'a>;
     fn transpile_array_is_empty<'a>(&mut self, arena: &'a Arena<'a>, array: ValueId) -> Doc<'a>;
     fn transpile_array_get<'a>(
         &mut self,
@@ -502,6 +508,9 @@ pub trait Transpiler {
             WriterOp::Data(IrDataOp::BoolNegation(operand)) => self.transpile_not(arena, *operand),
             WriterOp::Data(IrDataOp::ArrayLength(operand)) => {
                 self.transpile_array_length(arena, *operand)
+            }
+            WriterOp::Data(IrDataOp::StringContains(string, other)) => {
+                self.transpile_string_contains(arena, *string, *other)
             }
             WriterOp::Data(IrDataOp::ArrayIsEmpty(operand)) => {
                 self.transpile_array_is_empty(arena, *operand)

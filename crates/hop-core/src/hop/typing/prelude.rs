@@ -7,6 +7,7 @@ pub enum Primitive {
     IntToString,
     IntToFloat,
     FloatToInt,
+    StringContains,
     ArrayLength,
     ArrayIsEmpty,
     ArrayGet,
@@ -27,6 +28,7 @@ impl Primitive {
             (TypeHead::Int, "to_string") => Some(Primitive::IntToString),
             (TypeHead::Int, "to_float") => Some(Primitive::IntToFloat),
             (TypeHead::Float, "to_int") => Some(Primitive::FloatToInt),
+            (TypeHead::String, "contains") => Some(Primitive::StringContains),
             (TypeHead::Array, "len") => Some(Primitive::ArrayLength),
             (TypeHead::Array, "is_empty") => Some(Primitive::ArrayIsEmpty),
             (TypeHead::Array, "get") => Some(Primitive::ArrayGet),
@@ -50,6 +52,10 @@ impl Primitive {
             Primitive::IntToString => TypedExpr::IntToString { value: arg() },
             Primitive::IntToFloat => TypedExpr::IntToFloat { value: arg() },
             Primitive::FloatToInt => TypedExpr::FloatToInt { value: arg() },
+            Primitive::StringContains => TypedExpr::StringContains {
+                string: arg(),
+                other: arg(),
+            },
             Primitive::ArrayLength => TypedExpr::ArrayLength { array: arg() },
             Primitive::ArrayIsEmpty => TypedExpr::ArrayIsEmpty { array: arg() },
             Primitive::ArrayGet => TypedExpr::ArrayGet {

@@ -18,6 +18,7 @@ pub enum IrDataOp {
     OptionSome(ValueId),
     OptionNone,
     StringConcat(Vec<ValueId>),
+    StringContains(ValueId, ValueId),
     /// `(T, T) -> T` for the `T` it stores.
     NumericAdd(NumericType, ValueId, ValueId),
     /// `(T, T) -> T` for the `T` it stores.
@@ -109,7 +110,8 @@ impl IrDataOp {
             | IrDataOp::ArrayFromRange(left, right)
             | IrDataOp::ArrayFromRangeInclusive(left, right)
             | IrDataOp::ArrayGet(left, right)
-            | IrDataOp::ArrayConcat(left, right) => {
+            | IrDataOp::ArrayConcat(left, right)
+            | IrDataOp::StringContains(left, right) => {
                 f(*left);
                 f(*right);
             }
@@ -166,7 +168,8 @@ impl IrDataOp {
             | IrDataOp::ArrayFromRange(left, right)
             | IrDataOp::ArrayFromRangeInclusive(left, right)
             | IrDataOp::ArrayGet(left, right)
-            | IrDataOp::ArrayConcat(left, right) => {
+            | IrDataOp::ArrayConcat(left, right)
+            | IrDataOp::StringContains(left, right) => {
                 f(left);
                 f(right);
             }
@@ -216,6 +219,7 @@ mod test_support {
                 IrDataOp::OptionSome(value) => write!(f, "Some({value})"),
                 IrDataOp::OptionNone => f.write_str("None"),
                 IrDataOp::StringConcat(parts) => write!(f, "string_concat({})", join(parts, ", ")),
+                IrDataOp::StringContains(l, r) => write!(f, "string_contains({l}, {r})"),
                 IrDataOp::NumericAdd(NumericType::Int, l, r) => write!(f, "int_add({l}, {r})"),
                 IrDataOp::NumericAdd(NumericType::Float, l, r) => write!(f, "float_add({l}, {r})"),
                 IrDataOp::NumericSubtract(NumericType::Int, l, r) => write!(f, "int_sub({l}, {r})"),

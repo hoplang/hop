@@ -602,6 +602,7 @@ Array[T]    all(f)             Bool                  true if f(x) is true for ev
 Array[T]    any(f)             Bool                  true if f(x) is true for some element x
 Array[T]    find(f)            Option[T]             Some(x) for the first element x for which f(x) is true, None if there is none
 String      is_empty()         Bool                  true if the string is ""
+String      contains(s)        Bool                  true if the substring occur consecutively in the string, true if s is ""
 Int         to_string()        String                decimal representation, such as -42
 Int         to_float()         Float                 the same value as a float (exact, since Int is 32-bit)
 Float       to_int()           Int                   truncates toward zero, saturates at the Int bounds, NaN becomes 0

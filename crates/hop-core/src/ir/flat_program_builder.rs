@@ -691,6 +691,13 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
+    pub fn string_contains(&self, string: ValueId, other: ValueId) -> ValueId {
+        self.push(
+            FlatType::BOOL,
+            FlatOp::Data(IrDataOp::StringContains(string, other)),
+        )
+    }
+
     pub fn array_length(&self, operand: ValueId) -> ValueId {
         self.push(FlatType::INT, FlatOp::Data(IrDataOp::ArrayLength(operand)))
     }

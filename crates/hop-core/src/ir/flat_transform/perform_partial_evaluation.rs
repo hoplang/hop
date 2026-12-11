@@ -704,6 +704,17 @@ impl<'a> Evaluator<'a> {
                         }
                         _ => None,
                     },
+                    IrDataOp::StringContains(string, other) => {
+                        match (self.values.get(string), self.values.get(other)) {
+                            (
+                                Some(IrDataOp::StringLiteral(string)),
+                                Some(IrDataOp::StringLiteral(other)),
+                            ) => Some(IrDataOp::BoolLiteral(
+                                string.as_str().contains(other.as_str()),
+                            )),
+                            _ => None,
+                        }
+                    }
                     IrDataOp::ArrayIsEmpty(operand) => match self.values.get(operand) {
                         Some(IrDataOp::Array(elements)) => {
                             Some(IrDataOp::BoolLiteral(elements.is_empty()))

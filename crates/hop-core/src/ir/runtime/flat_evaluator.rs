@@ -799,6 +799,9 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
         }
         IrDataOp::BoolNegation(operand) => Value::Bool(!env[operand].as_bool()),
         IrDataOp::ArrayLength(operand) => Value::Int(env[operand].as_array().len() as i32),
+        IrDataOp::StringContains(string, other) => {
+            Value::Bool(env[string].as_string().contains(&**env[other].as_string()))
+        }
         IrDataOp::ArrayIsEmpty(operand) => Value::Bool(env[operand].as_array().is_empty()),
         IrDataOp::ArrayGet(array, index) => Value::Option(
             usize::try_from(env[index].as_int())
@@ -1024,8 +1027,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 3360443 allocations
-            program evaluation: 19267 allocations
+            program generation: 2886501 allocations
+            program evaluation: 21560 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

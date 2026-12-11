@@ -231,6 +231,11 @@ pub enum TypedExpr {
         typ: Type,
     },
 
+    StringContains {
+        string: Box<Self>,
+        other: Box<Self>,
+    },
+
     /// Array length expression, e.g. items.len()
     ArrayLength {
         array: Box<Self>,
@@ -525,6 +530,7 @@ impl TypedExpr {
             | TypedExpr::GreaterThanOrEqual { .. }
             | TypedExpr::BoolLogicalAnd { .. }
             | TypedExpr::BoolLogicalOr { .. }
+            | TypedExpr::StringContains { .. }
             | TypedExpr::ArrayIsEmpty { .. }
             | TypedExpr::ArrayAll { .. }
             | TypedExpr::ArrayAny { .. } => Type::BOOL,
@@ -666,6 +672,9 @@ impl Display for TypedExpr {
                 write!(f, "{tail}")
             }
             TypedExpr::ArrayLength { array } => write!(f, "{array}.len()"),
+            TypedExpr::StringContains { string, other } => {
+                write!(f, "{string}.contains({other})")
+            }
             TypedExpr::ArrayIsEmpty { array } => write!(f, "{array}.is_empty()"),
             TypedExpr::ArrayGet { array, index, .. } => write!(f, "{array}.get({index})"),
             TypedExpr::ArrayEnumerate { array, .. } => write!(f, "{array}.enumerate()"),

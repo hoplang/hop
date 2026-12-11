@@ -4415,6 +4415,72 @@ fn an_input_handler_that_changes_the_text_shows_the_changed_text() {
 }
 
 #[test]
+fn a_contains_on_the_text_of_an_input_follows_what_is_typed() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <p>
+                    {match text.contains("😀B") {
+                      true => "has",
+                      false => "lacks",
+                    }}
+                  </p>
+                  <p>
+                    {match "A😀B".contains(text) {
+                      true => "part",
+                      false => "other",
+                    }}
+                  </p>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "A😀B"),
+            Event::Input(2, "😀BA"),
+            Event::Input(2, ""),
+            Event::Input(2, "B"),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <p@e3>lacks</p>
+              <p@e4>part</p>
+            </div>
+            -- type "A😀B" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "A😀B"}>
+              <p@e3>has</p>
+              <p@e4>part</p>
+            </div>
+            -- type "😀BA" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "😀BA"}>
+              <p@e3>has</p>
+              <p@e4>other</p>
+            </div>
+            -- type "" into input@e2 --
+            <div@e1>
+              <input@e2 {value: ""}>
+              <p@e3>lacks</p>
+              <p@e4>part</p>
+            </div>
+            -- type "B" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "B"}>
+              <p@e3>lacks</p>
+              <p@e4>part</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
 fn a_text_input_takes_its_value_and_its_handlers_from_a_rest() {
     check(
         indoc! {r#"

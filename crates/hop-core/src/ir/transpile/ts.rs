@@ -1349,6 +1349,19 @@ impl Transpiler for TsTranspiler {
         arena.text(name_ident(array)).append(arena.text(".length"))
     }
 
+    fn transpile_string_contains<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        other: ValueId,
+    ) -> Doc<'a> {
+        arena.text(format!(
+            "{}.includes({})",
+            name_ident(string),
+            name_ident(other)
+        ))
+    }
+
     fn transpile_array_is_empty<'a>(&mut self, arena: &'a Arena<'a>, array: ValueId) -> Doc<'a> {
         arena
             .text(name_ident(array))

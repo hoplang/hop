@@ -1012,6 +1012,7 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         IrDataOp::NumericNegation(NumericType::Int, a) => format!("((-{}) | 0)", r(a)),
         IrDataOp::NumericNegation(NumericType::Float, a) => format!("(-{})", r(a)),
         IrDataOp::BoolNegation(a) => format!("(!{})", r(a)),
+        IrDataOp::StringContains(a, b) => format!("{}.includes({})", r(a), r(b)),
         IrDataOp::ArrayLength(a) => format!("{}.length", r(a)),
         IrDataOp::ArrayIsEmpty(a) => format!("({}.length === 0)", r(a)),
         IrDataOp::ArrayGet(a, b) => format!("$.arrayGet({}, {})", r(a), r(b)),

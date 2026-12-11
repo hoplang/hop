@@ -1196,6 +1196,10 @@ impl<'a> Compiler<'a> {
             TypedExpr::ArrayLength { array } => {
                 FlatOp::Data(IrDataOp::ArrayLength(self.compile_expr(array)))
             }
+            TypedExpr::StringContains { string, other } => {
+                let string = self.compile_expr(string);
+                FlatOp::Data(IrDataOp::StringContains(string, self.compile_expr(other)))
+            }
             TypedExpr::ArrayIsEmpty { array } => {
                 FlatOp::Data(IrDataOp::ArrayIsEmpty(self.compile_expr(array)))
             }

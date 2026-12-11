@@ -3638,6 +3638,42 @@ fn array_append() {
 
 #[test]
 #[ignore]
+fn string_contains() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let text = "A😀B";
+                let empty = "";
+                let results = [
+                  text.contains("A"),
+                  text.contains("😀B"),
+                  text.contains(text),
+                  text.contains(empty),
+                  empty.contains(empty),
+                  text.contains("a"),
+                  text.contains("AB"),
+                  text.contains("A😀BA"),
+                  empty.contains("A"),
+                ];
+                <>
+                  {for found in results {
+                    match found {
+                      true => <>T</>,
+                      false => <>F</>,
+                    }
+                  }}
+                </>
+              }
+            }
+        "#},
+        "TTTTTFFFF",
+    );
+}
+
+#[test]
+#[ignore]
 fn array_filter() {
     check(
         indoc! {r#"
