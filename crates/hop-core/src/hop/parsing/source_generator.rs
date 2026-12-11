@@ -252,6 +252,14 @@ fn function_declaration(
     out.push_str("fn");
     ws(u, out)?;
     out.push_str(u.choose(names)?);
+    if u.int_in_range(0..=3)? == 0 {
+        out.push('[');
+        list(u, 1..=2, out, |u, _, out| {
+            out.push_str(u.choose(TYPE_NAMES)?);
+            Ok(())
+        })?;
+        out.push(']');
+    }
     out.push('(');
     let receiver = in_impl && u.arbitrary()?;
     if receiver {

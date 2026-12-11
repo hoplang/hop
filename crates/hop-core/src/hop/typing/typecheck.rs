@@ -308,7 +308,6 @@ fn typecheck_module(
             function,
             None,
             &[],
-            in_prelude,
             &names,
             registry,
             errors,
@@ -411,7 +410,6 @@ fn typecheck_module(
                 function,
                 Some((owner.clone(), self_type.clone())),
                 type_params,
-                in_prelude,
                 &names,
                 registry,
                 errors,
@@ -533,7 +531,9 @@ fn typecheck_module(
         }
     }
     let mut typed_function_declarations = Vec::new();
+    let mut calls_passing_type_params = Vec::new();
     for pending in pending_functions.into_iter().chain(pending_associated) {
+        let caller = (pending.owner.clone(), pending.function.name.clone());
         typed_function_declarations.extend(typecheck_function_body(
             pending,
             &mut var_env,
@@ -544,6 +544,57 @@ fn typecheck_module(
             definition_links,
             asset_references,
         ));
+        for call in std::mem::take(&mut var_env.generic_calls) {
+            if call.module != *document_id {
+                continue;
+            }
+            let mut passes_type_params = false;
+            let mut grown = None;
+            for (param, argument) in call.type_args {
+                let mut params_of_argument = Vec::new();
+                argument.collect_params(&mut params_of_argument);
+                if params_of_argument.is_empty() {
+                    continue;
+                }
+                passes_type_params = true;
+                if grown.is_none() && !matches!(argument, DataType::Param(_)) {
+                    grown = Some((param, argument));
+                }
+            }
+            if passes_type_params {
+                calls_passing_type_params.push((
+                    caller.clone(),
+                    (call.owner, call.name),
+                    grown,
+                    call.range,
+                ));
+            }
+        }
+    }
+    for (caller, callee, grown, range) in &calls_passing_type_params {
+        let Some((param, argument)) = grown else {
+            continue;
+        };
+        let mut reached = vec![callee];
+        let mut next = 0;
+        while let Some(function) = reached.get(next).copied() {
+            for (from, to, _, _) in &calls_passing_type_params {
+                if from == function && !reached.contains(&to) {
+                    reached.push(to);
+                }
+            }
+            next += 1;
+        }
+        if reached.contains(&caller) {
+            errors.push(TypeError::new(
+                TypeErrorKind::RecursionGrowsTypeArgument {
+                    callee: callee.1.clone(),
+                    param: param.clone(),
+                    argument: argument.clone(),
+                },
+                range.clone(),
+            ));
+        }
     }
     typed_function_declarations
         .sort_by(|a, b| (a.owner.cmp(&b.owner)).then_with(|| a.name.as_str().cmp(b.name.as_str())));
@@ -885,6 +936,7 @@ fn typecheck_page_declaration(
 struct PendingFunction<'a> {
     function: &'a ParsedFunctionDeclaration,
     owner: Option<TypeHead>,
+    type_params: Vec<(TypeName, DocumentRange)>,
     resolved_params: Vec<(VarName, DocumentRange, Type)>,
     typed_params: Vec<TypedParameter>,
     signature: FunctionSignature,
@@ -895,7 +947,6 @@ fn create_function_signature<'a>(
     function: &'a ParsedFunctionDeclaration,
     owner: Option<(TypeHead, DataType)>,
     impl_type_params: &[(TypeName, DocumentRange)],
-    in_prelude: bool,
     names: &HashMap<CheapString, Name>,
     registry: &TypeRegistry,
     errors: &mut Vec<TypeError>,
@@ -903,17 +954,6 @@ fn create_function_signature<'a>(
     definition_links: &mut Vec<DefinitionLink>,
     asset_references: &mut Vec<AssetReference>,
 ) -> Option<PendingFunction<'a>> {
-    if let ([(_, first), ..], [.., (_, last)], false) = (
-        function.type_params.as_slice(),
-        function.type_params.as_slice(),
-        in_prelude,
-    ) {
-        errors.push(TypeError::new(
-            TypeErrorKind::FunctionWithTypeParameters,
-            first.clone().to(last.clone()),
-        ));
-        return None;
-    }
     let mut resolved_params = Vec::new();
     let mut declared_params = Vec::new();
     let mut typed_params = Vec::new();
@@ -922,7 +962,18 @@ fn create_function_signature<'a>(
     let mut type_env = TypeEnv {
         names: names.clone(),
     };
+    let mut type_params_are_usable = true;
     for (name, range) in &function.type_params {
+        if type_env.names.contains_key(name.as_str()) {
+            errors.push(TypeError::new(
+                TypeErrorKind::NameIsAlreadyDefined {
+                    name: name.to_cheap_string(),
+                },
+                range.clone(),
+            ));
+            type_params_are_usable = false;
+            continue;
+        }
         type_env.names.insert(
             name.to_cheap_string(),
             Name {
@@ -933,12 +984,15 @@ fn create_function_signature<'a>(
         );
     }
     let names = &type_env.names;
+    let mut every_param_resolved = true;
+    let mut params_of_required: Vec<TypeName> = Vec::new();
 
     if let Some(receiver_range) = &function.receiver {
         let Some((_, self_type)) = &owner else {
             unreachable!("a receiver belongs to a function of an impl");
         };
         let self_type = Type::Data(self_type.clone());
+        self_type.collect_params(&mut params_of_required);
         annotations.push(HoverAnnotation::VarName {
             range: receiver_range.clone(),
             typ: self_type.clone(),
@@ -973,8 +1027,26 @@ fn create_function_signature<'a>(
 
         let Some(param_type) = resolve_type(&param.var_type, names, definition_links, errors)
         else {
+            every_param_resolved = false;
             continue;
         };
+
+        let mut params_of_param = Vec::new();
+        param_type.collect_params(&mut params_of_param);
+        match &param.fallback_value {
+            Some(fallback) if !params_of_param.is_empty() => {
+                errors.push(TypeError::new(
+                    TypeErrorKind::FallbackOfGenericParameter {
+                        name: param.var_name.clone(),
+                    },
+                    fallback.range().clone(),
+                ));
+                type_params_are_usable = false;
+                continue;
+            }
+            Some(_) => {}
+            None => params_of_required.extend(params_of_param),
+        }
 
         let typed_fallback_value = typecheck_fallback_value(
             param,
@@ -1009,7 +1081,29 @@ fn create_function_signature<'a>(
         });
     }
 
+    for (name, range) in impl_type_params.iter().chain(&function.type_params) {
+        let is_declared = matches!(
+            names.get(name.as_str()),
+            Some(Name {
+                kind: NameKind::Type(DataType::Param(_)),
+                ..
+            })
+        );
+        if !every_param_resolved {
+            type_params_are_usable = false;
+        } else if is_declared && !params_of_required.contains(name) {
+            errors.push(TypeError::new(
+                TypeErrorKind::TypeParameterNotInRequiredParameter { name: name.clone() },
+                range.clone(),
+            ));
+            type_params_are_usable = false;
+        }
+    }
+
     let return_type = resolve_type(&function.return_type, names, definition_links, errors)?;
+    if !type_params_are_usable {
+        return None;
+    }
     let modifier = Modifier::of(function.modifier.as_ref().map(|(m, _)| *m));
     if modifier == Modifier::Mut
         && !matches!(&return_type, Type::Data(result) if registry.is_data(result))
@@ -1033,6 +1127,10 @@ fn create_function_signature<'a>(
     Some(PendingFunction {
         function,
         owner: owner.map(|(owner, _)| owner),
+        type_params: (impl_type_params.iter())
+            .chain(&function.type_params)
+            .cloned()
+            .collect(),
         resolved_params,
         typed_params,
         rest_base: None,
@@ -1066,6 +1164,7 @@ fn typecheck_function_body(
     let PendingFunction {
         function,
         owner,
+        type_params,
         resolved_params,
         typed_params,
         signature,
@@ -1125,6 +1224,18 @@ fn typecheck_function_body(
         }
     }
 
+    let mut body_type_env = type_env.clone();
+    for (name, range) in type_params {
+        body_type_env.names.insert(
+            name.to_cheap_string(),
+            Name {
+                kind: NameKind::Type(DataType::Param(name)),
+                definition_range: range,
+                import_range: None,
+            },
+        );
+    }
+
     let outer = var_env.set_context(match modifier {
         Modifier::Pure => Context::Outside(Position::PureFn),
         Modifier::Render => Context::Render,
@@ -1136,7 +1247,7 @@ fn typecheck_function_body(
         Some(&return_type),
         enclosing_rest.as_ref(),
         var_env,
-        type_env,
+        &body_type_env,
         registry,
         annotations,
         definition_links,
@@ -18427,8 +18538,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_type_parameters_of_a_function_outside_the_prelude() {
-        reject(
+    fn accepts_functions_and_methods_with_type_parameters() {
+        accept(
             indoc! {r#"
                 -- main.hop --
                 record Item {
@@ -18441,22 +18552,622 @@ mod tests {
                   }
                 }
 
-                fn first[A, B](a: A, b: B) -> A {
-                  a
+                fn swap[A, B](a: A, b: B) -> Tuple[B, A] {
+                  (b, a)
+                }
+
+                fn twice[T](x: T, f: Fn[T, T]) -> T {
+                  f(f(x))
+                }
+
+                fn run(item: Item) -> Tuple[Tuple[Int, Item], String, Tuple[Item, Bool]] {
+                  (swap(item, 1), twice("A", |s| s), item.pair(true))
                 }
             "#},
             expect![[r#"
-                error: A function cannot declare type parameters
+                -- main.hop --
+                fn run(item: Item) -> Tuple[Tuple[Int, Item], String, Tuple[Item, Bool]] {
+                  (swap[Item, Int](a: item, b: 1), twice[String](x: "A", f: |s: String| -> String {
+                    s
+                  }), Item::pair[Bool](self: item, other: true))
+                }
+
+                fn swap(a: A, b: B) -> Tuple[B, A] {
+                  (b, a)
+                }
+
+                fn twice(x: T, f: Fn[T, T]) -> T {
+                  f(f(x))
+                }
+
+                fn Item::pair(self: Item, other: U) -> Tuple[Item, U] {
+                  (self, other)
+                }
+
+                -- type registry --
+                record Item {
+                  label: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_type_parameters_in_the_body_of_a_function() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                fn keep[T](x: T) -> Option[T] {
+                  let y: T = x;
+                  let wrap = |v: T| -> Option[T] { Some(v) };
+                  wrap(y)
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn keep(x: T) -> Option[T] {
+                  let y = x in let wrap = |v: T| -> Option[T] {
+                    Some(v)
+                  } in wrap(y)
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_calls_between_functions_with_type_parameters_of_the_same_name() {
+        accept(
+            indoc! {r#"
+                -- util.hop --
+                pub fn inner[T](x: T) -> Array[T] {
+                  [x]
+                }
+
+                pub fn outer[T](x: T) -> Array[Array[T]] {
+                  inner(inner(x))
+                }
+                -- main.hop --
+                import util::outer
+
+                record T {
+                  label: String,
+                }
+
+                fn f(t: T) -> Array[Array[T]] {
+                  outer(t)
+                }
+            "#},
+            expect![[r#"
+                -- util.hop --
+                fn inner(x: T) -> Array[T] {
+                  [x]
+                }
+
+                fn outer(x: T) -> Array[Array[T]] {
+                  inner[Array[T]](x: inner[T](x: x))
+                }
+
+                -- main.hop --
+                fn f(t: T) -> Array[Array[T]] {
+                  outer[T](x: t)
+                }
+
+                -- type registry --
+                record T {
+                  label: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_type_parameter_whose_name_is_already_defined() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                }
+
+                fn a[T, T](x: T) -> T {
+                  x
+                }
+
+                fn b[Item](x: Item) -> Item {
+                  x
+                }
+
+                fn c[ClickEvent](x: ClickEvent) -> ClickEvent {
+                  x
+                }
+            "#},
+            expect![[r#"
+                error: T is already defined
+                  --> main.hop (line 5, col 9)
+                 4 | 
+                 5 | fn a[T, T](x: T) -> T {
+                   |         ^
+
+                error: Item is already defined
+                  --> main.hop (line 9, col 6)
+                 8 | 
+                 9 | fn b[Item](x: Item) -> Item {
+                   |      ^^^^
+
+                error: ClickEvent is already defined
+                  --> main.hop (line 13, col 6)
+                12 | 
+                13 | fn c[ClickEvent](x: ClickEvent) -> ClickEvent {
+                   |      ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_type_parameter_that_no_required_parameter_mentions() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                }
+
+                impl Item {
+                  fn make[T](label: String) -> Item {
+                    Item {label: label}
+                  }
+                }
+
+                fn nothing[T]() -> Option[T] {
+                  None
+                }
+
+                fn second[A, B](a: A, b: Int) -> Tuple[A, Int] {
+                  (a, b)
+                }
+            "#},
+            expect![[r#"
+                error: Type parameter T must appear in the type of a required parameter
                   --> main.hop (line 6, col 11)
                  5 | impl Item {
-                 6 |   fn pair[U](self, other: U) -> Tuple[Item, U] {
+                 6 |   fn make[T](label: String) -> Item {
                    |           ^
 
-                error: A function cannot declare type parameters
-                  --> main.hop (line 11, col 10)
+                error: Type parameter T must appear in the type of a required parameter
+                  --> main.hop (line 11, col 12)
                 10 | 
-                11 | fn first[A, B](a: A, b: B) -> A {
-                   |          ^^^^
+                11 | fn nothing[T]() -> Option[T] {
+                   |            ^
+
+                error: Type parameter B must appear in the type of a required parameter
+                  --> main.hop (line 15, col 14)
+                14 | 
+                15 | fn second[A, B](a: A, b: Int) -> Tuple[A, Int] {
+                   |              ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_function_with_type_parameters_and_an_undefined_parameter_type() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn make[T](x: Missing) -> Int {
+                  1
+                }
+
+                fn run() -> Int {
+                  make()
+                }
+            "#},
+            expect![[r#"
+                error: Type 'Missing' is not defined
+                  --> main.hop (line 1, col 15)
+                1 | fn make[T](x: Missing) -> Int {
+                  |               ^^^^^^^
+
+                error: Function make is not defined
+                  --> main.hop (line 6, col 3)
+                5 | fn run() -> Int {
+                6 |   make()
+                  |   ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_fallback_of_a_parameter_with_a_type_parameter_in_its_type() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn count[T](x: T, items?: Array[T] = []) -> Int {
+                  items.append(x).len()
+                }
+            "#},
+            expect![[r#"
+                error: Parameter 'items' has a type parameter in its type and cannot have a fallback value
+                  --> main.hop (line 1, col 38)
+                1 | fn count[T](x: T, items?: Array[T] = []) -> Int {
+                  |                                      ^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_operations_on_a_value_of_a_type_parameter() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn eq[T](a: T, b: T) -> Bool {
+                  a == b
+                }
+
+                fn lt[T](a: T, b: T) -> Bool {
+                  a < b
+                }
+
+                fn add[T](a: T, b: T) -> T {
+                  a + b
+                }
+
+                fn len[T](a: T) -> Int {
+                  a.len()
+                }
+
+                fn branch[T](a: T) -> Int {
+                  match a {
+                    _ => 1,
+                  }
+                }
+
+                fn make[T](a: T) -> Tuple[T, T] {
+                  (a, T {label: "A"})
+                }
+
+                fn call[T](a: T) -> T {
+                  T::copy(a)
+                }
+
+                render fn Show[T](a: T) -> Html {
+                  <p>{a}</p>
+                }
+
+                render fn Keep[T](a: T) -> Html {
+                  let (kept, _) = state!(a);
+                  <p>{kept}</p>
+                }
+            "#},
+            expect![[r#"
+                error: Type T can not be compared for equality
+                  --> main.hop (line 2, col 3)
+                 1 | fn eq[T](a: T, b: T) -> Bool {
+                 2 |   a == b
+                   |   ^
+
+                error: Type T is not comparable
+                  --> main.hop (line 6, col 3)
+                 5 | fn lt[T](a: T, b: T) -> Bool {
+                 6 |   a < b
+                   |   ^
+
+                error: Cannot add values of incompatible types: T + T
+                  --> main.hop (line 10, col 3)
+                 9 | fn add[T](a: T, b: T) -> T {
+                10 |   a + b
+                   |   ^^^^^
+
+                error: Method 'len' is not available on type T
+                  --> main.hop (line 14, col 5)
+                13 | fn len[T](a: T) -> Int {
+                14 |   a.len()
+                   |     ^^^
+
+                error: Match is not implemented for type T
+                  --> main.hop (line 18, col 9)
+                17 | fn branch[T](a: T) -> Int {
+                18 |   match a {
+                   |         ^
+
+                error: Type 'T' is not defined
+                  --> main.hop (line 24, col 7)
+                23 | fn make[T](a: T) -> Tuple[T, T] {
+                24 |   (a, T {label: "A"})
+                   |       ^
+
+                warning: Unused variable a
+                  --> main.hop (line 27, col 12)
+                26 | 
+                27 | fn call[T](a: T) -> T {
+                   |            ^
+
+                error: T is a type parameter and has no associated functions
+                  --> main.hop (line 28, col 3)
+                27 | fn call[T](a: T) -> T {
+                28 |   T::copy(a)
+                   |   ^
+
+                error: Expected String or Html got T
+                  --> main.hop (line 32, col 7)
+                31 | render fn Show[T](a: T) -> Html {
+                32 |   <p>{a}</p>
+                   |       ^
+
+                error: state! cannot hold T
+                  --> main.hop (line 36, col 26)
+                35 | render fn Keep[T](a: T) -> Html {
+                36 |   let (kept, _) = state!(a);
+                   |                          ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_recursion_that_grows_a_type_argument() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn depth[T](x: T, n: Int) -> Int {
+                  match n > 0 {
+                    true => depth([x], n - 1),
+                    false => 0,
+                  }
+                }
+
+                fn a[T](x: T, n: Int) -> Int {
+                  match n > 0 {
+                    true => b((x, x), n - 1),
+                    false => 0,
+                  }
+                }
+
+                fn b[T](x: T, n: Int) -> Int {
+                  a(x, n)
+                }
+            "#},
+            expect![[r#"
+                error: depth is called with Array[T] for its type parameter T in a recursion, so the type would grow without end
+                  --> main.hop (line 3, col 13)
+                 2 |   match n > 0 {
+                 3 |     true => depth([x], n - 1),
+                   |             ^^^^^^^^^^^^^^^^^
+
+                error: b is called with Tuple[T, T] for its type parameter T in a recursion, so the type would grow without end
+                  --> main.hop (line 10, col 13)
+                 9 |   match n > 0 {
+                10 |     true => b((x, x), n - 1),
+                   |             ^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_a_recursion_that_does_not_grow_a_type_argument() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                fn count[T](x: T, n: Int) -> Int {
+                  match n > 0 {
+                    true => 1 + count(x, n - 1),
+                    false => 0,
+                  }
+                }
+
+                fn flip[A, B](a: A, b: B, n: Int) -> Int {
+                  match n > 0 {
+                    true => flip(b, a, n - 1),
+                    false => 0,
+                  }
+                }
+
+                fn reset[T](x: T, n: Int) -> Int {
+                  match n > 0 {
+                    true => reset([n], n - 1) + nest(x),
+                    false => 0,
+                  }
+                }
+
+                fn nest[T](x: T) -> Int {
+                  size([x])
+                }
+
+                fn size[T](x: Array[T]) -> Int {
+                  x.len()
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn count(x: T, n: Int) -> Int {
+                  match gt(n, 0) {
+                    true => add(1, count[T](x: x, n: sub(n, 1))),
+                    false => 0,
+                  }
+                }
+
+                fn flip(a: A, b: B, n: Int) -> Int {
+                  match gt(n, 0) {
+                    true => flip[B, A](a: b, b: a, n: sub(n, 1)),
+                    false => 0,
+                  }
+                }
+
+                fn nest(x: T) -> Int {
+                  size[T](x: [x])
+                }
+
+                fn reset(x: T, n: Int) -> Int {
+                  match gt(n, 0) {
+                    true => add(reset[Array[Int]](x: [n], n: sub(n, 1)), nest[T](x: x)),
+                    false => 0,
+                  }
+                }
+
+                fn size(x: Array[T]) -> Int {
+                  x.len()
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_arguments_that_wait_for_other_arguments_to_bind_their_type() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                fn apply[T, U](f: Fn[T, U], x: T) -> U {
+                  f(x)
+                }
+
+                fn either[T](x: Option[T], y: Option[T]) -> Option[T] {
+                  match x {
+                    Some(v) => Some(v),
+                    None => y,
+                  }
+                }
+
+                fn pick[T](items: Array[T], fallback: T) -> T {
+                  items.get(0).unwrap_or(fallback)
+                }
+
+                fn compose[A, B, C](f: Fn[A, B], g: Fn[B, C]) -> Fn[A, C] {
+                  |x| g(f(x))
+                }
+
+                fn extend[T](x: Option[Array[T]], y: T) -> Array[T] {
+                  match x {
+                    Some(items) => items.append(y),
+                    None => [y],
+                  }
+                }
+
+                fn run() -> Tuple[Int, Option[Int], String, Fn[Int, String], Array[Int]] {
+                  (
+                    apply(|x| x + 1, 1),
+                    either(None, Some(1)),
+                    pick([], "B"),
+                    compose(g: |y| y.to_string(), f: |x: Int| x + 1),
+                    extend(Some([]), 1),
+                  )
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn apply(f: Fn[T, U], x: T) -> U {
+                  f(x)
+                }
+
+                fn compose(f: Fn[A, B], g: Fn[B, C]) -> Fn[A, C] {
+                  |x: A| -> C {
+                    g(f(x))
+                  }
+                }
+
+                fn either(x: Option[T], y: Option[T]) -> Option[T] {
+                  match x {
+                    Some(v) => Some(v),
+                    None => y,
+                  }
+                }
+
+                fn extend(x: Option[Array[T]], y: T) -> Array[T] {
+                  match x {
+                    Some(items) => Array::append[T](self: items, element: y),
+                    None => [y],
+                  }
+                }
+
+                fn pick(items: Array[T], fallback: T) -> T {
+                  Option::unwrap_or[T](self: items.get(0), fallback: fallback)
+                }
+
+                fn run() -> Tuple[Int, Option[Int], String, Fn[Int, String], Array[Int]] {
+                  (apply[Int, Int](f: |x: Int| -> Int {
+                    add(x, 1)
+                  }, x: 1), either[Int](x: None, y: Some(1)), pick[String](items: [], fallback: "B"), compose[Int, Int, String](f: |x: Int| -> Int {
+                    add(x, 1)
+                  }, g: |y: Int| -> String {
+                    y.to_string()
+                  }), extend[Int](x: Some([]), y: 1))
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_arguments_whose_type_no_other_argument_binds() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn either[T](x: Option[T], y: Option[T]) -> Option[T] {
+                  match x {
+                    Some(v) => Some(v),
+                    None => y,
+                  }
+                }
+
+                fn call[T](f: Fn[T, T], g: Fn[T, T]) -> Fn[T, T] {
+                  |x| g(f(x))
+                }
+
+                fn run() -> Tuple[Option[Int], Fn[Int, Int]] {
+                  (either(None, None), call(|x| x, |y| y))
+                }
+            "#},
+            expect![[r#"
+                error: Cannot infer type of None
+                  --> main.hop (line 13, col 11)
+                12 | fn run() -> Tuple[Option[Int], Fn[Int, Int]] {
+                13 |   (either(None, None), call(|x| x, |y| y))
+                   |           ^^^^
+
+                error: Cannot infer type of None
+                  --> main.hop (line 13, col 17)
+                12 | fn run() -> Tuple[Option[Int], Fn[Int, Int]] {
+                13 |   (either(None, None), call(|x| x, |y| y))
+                   |                 ^^^^
+
+                error: The type of parameter x cannot be inferred
+                  --> main.hop (line 13, col 30)
+                12 | fn run() -> Tuple[Option[Int], Fn[Int, Int]] {
+                13 |   (either(None, None), call(|x| x, |y| y))
+                   |                              ^
+
+                error: The type of parameter y cannot be inferred
+                  --> main.hop (line 13, col 37)
+                12 | fn run() -> Tuple[Option[Int], Fn[Int, Int]] {
+                13 |   (either(None, None), call(|x| x, |y| y))
+                   |                                     ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_params_of_a_function_with_type_parameters() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                render fn Rows[T](items: Array[T], row: RenderFn[T, Html]) -> Html {
+                  <ul>
+                    {for item in items { <li>{row(item)}</li> }}
+                  </ul>
+                }
+
+                render fn Wide(...rest: Params[Rows]) -> Html {
+                  <Rows ...rest/>
+                }
+            "#},
+            expect![[r#"
+                error: Params of the generic function Rows is not supported
+                  --> main.hop (line 7, col 32)
+                6 | 
+                7 | render fn Wide(...rest: Params[Rows]) -> Html {
+                  |                                ^^^^
+
+                error: Function Rows requires arguments: items, row
+                  --> main.hop (line 8, col 4)
+                7 | render fn Wide(...rest: Params[Rows]) -> Html {
+                8 |   <Rows ...rest/>
+                  |    ^^^^
             "#]],
         );
     }

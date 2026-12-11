@@ -116,11 +116,14 @@ module.exports = grammar({
         // A function with a capitalised name, e.g. `fn Card(...)`, can also be
         // called from markup.
         field("name", choice($.identifier, $.type_identifier)),
+        optional(field("type_parameters", $.type_parameters)),
         field("parameters", $.parameters),
         // Permissive: the parser requires a return type.
         optional(seq("->", field("return_type", $._type))),
         field("body", $.block),
       ),
+
+    type_parameters: ($) => seq("[", commaSep($.type_identifier), "]"),
 
     visibility_modifier: (_) => "pub",
 

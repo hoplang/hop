@@ -172,6 +172,13 @@ impl Type {
             Type::Html(html) => Some(Type::Html(html.clone())),
         }
     }
+
+    pub fn collect_params(&self, found: &mut Vec<TypeName>) {
+        match self {
+            Type::Data(data) => data.collect_params(found),
+            Type::Html(_) => {}
+        }
+    }
 }
 
 impl DataType {
@@ -257,6 +264,29 @@ impl DataType {
             | DataType::Float
             | DataType::Named { .. } => self.clone(),
         })
+    }
+
+    pub fn collect_params(&self, found: &mut Vec<TypeName>) {
+        match self {
+            DataType::Param(name) => found.push(name.clone()),
+            DataType::Array(element) | DataType::Option(element) => element.collect_params(found),
+            DataType::Tuple(elements) => {
+                for element in elements {
+                    element.collect_params(found);
+                }
+            }
+            DataType::Function(function) => {
+                for parameter in &function.parameters {
+                    parameter.collect_params(found);
+                }
+                function.result.collect_params(found);
+            }
+            DataType::String
+            | DataType::Bool
+            | DataType::Int
+            | DataType::Float
+            | DataType::Named { .. } => {}
+        }
     }
 }
 

@@ -95,6 +95,36 @@ fn f() {
     (block)))
 
 ================================================================================
+function with type parameters
+================================================================================
+
+fn pick[T, U](items: Array[T], other: U) -> T {
+  1
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_identifier)
+      (type_identifier))
+    (parameters
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (integer_literal))))
+
+================================================================================
 page with parameters and members
 ================================================================================
 

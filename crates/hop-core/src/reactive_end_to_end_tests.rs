@@ -240,6 +240,156 @@ fn a_click_handler_forwarded_through_rests_runs_on_click() {
 }
 
 #[test]
+fn a_render_function_with_a_type_parameter_keeps_a_state_for_each_call() {
+    check(
+        indoc! {r#"
+            record Item {
+              label: String,
+            }
+
+            render fn Rows[T](
+              items: Array[T],
+              row: RenderFn[T, Html],
+              ...rest: Omit[HtmlUlParams, "children"],
+            ) -> Html {
+              let (clicks, set_clicks) = state!(0);
+              <ul ...rest>
+                <li>
+                  <button on:click={mut |_| set_clicks(|curr| curr + 1)}>{clicks.to_string()}</button>
+                </li>
+                {for item in items { <li>{row(item)}</li> }}
+              </ul>
+            }
+
+            page Test {
+              fn body() -> Html {
+                <>
+                  <Rows class="items" items={[Item {label: "A"}]} row={render |item| <b>{item.label}</b>}/>
+                  <Rows items={[1, 2]} row={render |n| <i>{n.to_string()}</i>}/>
+                  <Rows items={[3]} row={render |n| <i>{n.to_string()}</i>}/>
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(3), Event::Click(8), Event::Click(8)],
+        expect![[r#"
+            -- render --
+            <ul@e1 class="items">
+              <li@e2>
+                <button@e3>0</button>
+              </li>
+              <li@e4>
+                <b@e5>A</b>
+              </li>
+            </ul>
+            <ul@e6>
+              <li@e7>
+                <button@e8>0</button>
+              </li>
+              <li@e9>
+                <i@e10>1</i>
+              </li>
+              <li@e11>
+                <i@e12>2</i>
+              </li>
+            </ul>
+            <ul@e13>
+              <li@e14>
+                <button@e15>0</button>
+              </li>
+              <li@e16>
+                <i@e17>3</i>
+              </li>
+            </ul>
+            -- click button@e3 --
+            <ul@e1 class="items">
+              <li@e2>
+                <button@e3>1</button>
+              </li>
+              <li@e4>
+                <b@e5>A</b>
+              </li>
+            </ul>
+            <ul@e6>
+              <li@e7>
+                <button@e8>0</button>
+              </li>
+              <li@e9>
+                <i@e10>1</i>
+              </li>
+              <li@e11>
+                <i@e12>2</i>
+              </li>
+            </ul>
+            <ul@e13>
+              <li@e14>
+                <button@e15>0</button>
+              </li>
+              <li@e16>
+                <i@e17>3</i>
+              </li>
+            </ul>
+            -- click button@e8 --
+            <ul@e1 class="items">
+              <li@e2>
+                <button@e3>1</button>
+              </li>
+              <li@e4>
+                <b@e5>A</b>
+              </li>
+            </ul>
+            <ul@e6>
+              <li@e7>
+                <button@e8>1</button>
+              </li>
+              <li@e9>
+                <i@e10>1</i>
+              </li>
+              <li@e11>
+                <i@e12>2</i>
+              </li>
+            </ul>
+            <ul@e13>
+              <li@e14>
+                <button@e15>0</button>
+              </li>
+              <li@e16>
+                <i@e17>3</i>
+              </li>
+            </ul>
+            -- click button@e8 --
+            <ul@e1 class="items">
+              <li@e2>
+                <button@e3>1</button>
+              </li>
+              <li@e4>
+                <b@e5>A</b>
+              </li>
+            </ul>
+            <ul@e6>
+              <li@e7>
+                <button@e8>2</button>
+              </li>
+              <li@e9>
+                <i@e10>1</i>
+              </li>
+              <li@e11>
+                <i@e12>2</i>
+              </li>
+            </ul>
+            <ul@e13>
+              <li@e14>
+                <button@e15>0</button>
+              </li>
+              <li@e16>
+                <i@e17>3</i>
+              </li>
+            </ul>
+        "#]],
+    );
+}
+
+#[test]
 fn the_state_of_a_loop_without_a_key_follows_the_index() {
     check(
         indoc! {r#"

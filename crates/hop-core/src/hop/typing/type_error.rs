@@ -364,8 +364,23 @@ pub enum TypeErrorKind {
     #[error("An impl cannot declare type parameters")]
     ImplWithTypeParameters,
 
-    #[error("A function cannot declare type parameters")]
-    FunctionWithTypeParameters,
+    #[error("Type parameter {name} must appear in the type of a required parameter")]
+    TypeParameterNotInRequiredParameter { name: TypeName },
+
+    #[error("Parameter '{name}' has a type parameter in its type and cannot have a fallback value")]
+    FallbackOfGenericParameter { name: VarName },
+
+    #[error("{name} is a type parameter and has no associated functions")]
+    AssociatedFunctionOfTypeParameter { name: TypeName },
+
+    #[error(
+        "{callee} is called with {argument} for its type parameter {param} in a recursion, so the type would grow without end"
+    )]
+    RecursionGrowsTypeArgument {
+        callee: FunctionName,
+        param: TypeName,
+        argument: DataType,
+    },
 
     #[error("{owner} has no associated function {name}")]
     UndefinedAssociatedFunction { owner: TypeHead, name: FunctionName },

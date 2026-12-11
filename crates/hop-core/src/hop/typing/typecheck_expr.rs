@@ -1469,7 +1469,7 @@ pub fn typecheck_expr(
                         type_name_range,
                         ..
                     } => {
-                        let DataType::Named { module, name } = resolve_data_type(
+                        match resolve_data_type(
                             &ParsedType::Named {
                                 name: type_name.clone(),
                                 range: type_name_range.clone(),
@@ -1477,11 +1477,21 @@ pub fn typecheck_expr(
                             &type_env.names,
                             definition_links,
                             errors,
-                        )?
-                        else {
-                            unreachable!("a type name resolves to a named type");
-                        };
-                        Some(TypeHead::Named { module, name })
+                        )? {
+                            DataType::Named { module, name } => {
+                                Some(TypeHead::Named { module, name })
+                            }
+                            DataType::Param(name) => {
+                                errors.push(TypeError::new(
+                                    TypeErrorKind::AssociatedFunctionOfTypeParameter { name },
+                                    type_name_range.clone(),
+                                ));
+                                return None;
+                            }
+                            _ => unreachable!(
+                                "a type name resolves to a named type or a type parameter"
+                            ),
+                        }
                     }
                     _ => None,
                 },

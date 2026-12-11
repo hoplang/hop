@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use super::r#type::Type;
+use super::r#type::{DataType, Type, TypeHead};
 use super::type_env::FunctionSignature;
 use super::type_error::{TypeError, TypeErrorKind};
 use crate::document::{CheapString, DocumentRange};
+use crate::document_id::DocumentId;
+use crate::symbols::function_name::FunctionName;
+use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 
 /// The VariableScope tracks the names in scope.
@@ -16,6 +19,16 @@ pub struct VariableScope {
     /// first.
     bodies: Vec<Body>,
     context: Context,
+    pub generic_calls: Vec<GenericCall>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GenericCall {
+    pub module: DocumentId,
+    pub owner: Option<TypeHead>,
+    pub name: FunctionName,
+    pub type_args: Vec<(TypeName, DataType)>,
+    pub range: DocumentRange,
 }
 
 /// A loop or lambda body around the code being checked.
@@ -106,6 +119,7 @@ impl VariableScope {
             operations: Vec::new(),
             bodies: Vec::new(),
             context: Context::Outside(Position::PureFn),
+            generic_calls: Vec::new(),
         }
     }
 

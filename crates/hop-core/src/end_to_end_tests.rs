@@ -544,6 +544,99 @@ fn methods_are_called_on_records_and_enums() {
 
 #[test]
 #[ignore]
+fn functions_and_methods_with_type_parameters_are_called_at_several_types() {
+    check(
+        indoc! {r#"
+            -- util.hop --
+            pub fn pick[T](items: Array[T], fallback: T) -> T {
+              items.get(0).unwrap_or(fallback)
+            }
+
+            pub fn compose[A, B, C](f: Fn[A, B], g: Fn[B, C]) -> Fn[A, C] {
+              |x| g(f(x))
+            }
+
+            -- main.hop --
+            import util::pick
+            import util::compose
+
+            record Item {
+              label: String,
+            }
+
+            impl Item {
+              fn pair[U](self, other: U) -> Tuple[Item, U] {
+                (self, other)
+              }
+            }
+
+            fn repeat[T](x: T, n: Int) -> Array[T] {
+              match n > 0 {
+                true => repeat(x, n - 1).append(x),
+                false => [],
+              }
+            }
+
+            fn nest[T](x: T) -> Array[Array[T]] {
+              [repeat(x, 2)]
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let (item, count) = Item {label: "A"}.pair(2);
+                let show = compose(g: |n| n.to_string(), f: |items: Array[Item]| items.len());
+                <p>
+                  {pick([], item).label}
+                  {pick([count], 0).to_string()}
+                  {show(repeat(item, count))}
+                  {nest("B").map(|row| row.len()).len().to_string()}
+                </p>
+              }
+            }
+        "#},
+        "<p>A221</p>",
+    );
+}
+
+#[test]
+#[ignore]
+fn render_function_with_a_type_parameter_renders_rows_of_several_types() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            record Item {
+              label: String,
+            }
+
+            render fn Rows[T](
+              items: Array[T],
+              row: RenderFn[T, Html],
+              ...rest: Omit[HtmlUlParams, "children"],
+            ) -> Html {
+              let (clicks, set_clicks) = state!(0);
+              <ul ...rest>
+                <li>
+                  <button on:click={mut |_| set_clicks(|curr| curr + 1)}>{clicks.to_string()}</button>
+                </li>
+                {for item in items { <li>{row(item)}</li> }}
+              </ul>
+            }
+
+            page Test() {
+              fn body() -> Html {
+                <>
+                  <Rows class="items" items={[Item {label: "A"}]} row={render |item| <b>{item.label}</b>}/>
+                  <Rows items={[1, 2]} row={render |n| <i>{n.to_string()}</i>}/>
+                </>
+              }
+            }
+        "#},
+        "<ul class=\"items\"><li><button>0</button></li><li><b>A</b></li></ul><ul><li><button>0</button></li><li><i>1</i></li><li><i>2</i></li></ul>",
+    );
+}
+
+#[test]
+#[ignore]
 fn logical_operators_short_circuit() {
     check(
         indoc! {r#"

@@ -5,7 +5,7 @@ use super::type_registry::TypeRegistry;
 use super::typecheck_expr::typecheck_expr;
 use super::typecheck_lambda::{typecheck_apply, typecheck_lambda};
 use super::typed_expr::TypedExpr;
-use super::variable_scope::{FunctionScopeEntry, ScopeEntry, VariableScope};
+use super::variable_scope::{FunctionScopeEntry, GenericCall, ScopeEntry, VariableScope};
 use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
 use crate::document::{CheapString, DocumentRange};
@@ -95,8 +95,10 @@ enum Receiver<'a> {
 /// argument that names no field of the callee's row is an attribute, when
 /// the tail of the row accepts it.
 ///
-/// Arguments are checked in the order they were supplied. Returns None once
-/// anything about the call failed, after reporting it.
+/// Arguments are checked in the order they were supplied, except that an
+/// argument that needs its expected type waits until the other arguments
+/// bind the type parameters of that type. Returns None once anything about
+/// the call failed, after reporting it.
 pub fn typecheck_call(
     mut callee: Callee<'_>,
     arguments: CallArguments<'_>,
@@ -471,7 +473,25 @@ pub fn typecheck_call(
     }
 
     let mut attributes: Vec<(AttributeName, TypedAttribute)> = Vec::new();
-    for (receiver, argument) in supplied {
+    let mut supplied = supplied;
+    while !supplied.is_empty() {
+        let ready = supplied
+            .iter()
+            .position(|(receiver, argument)| match (receiver, argument) {
+                (Receiver::Parameter(param), Argument::Expression(expr))
+                    if needs_expected_type(expr) =>
+                {
+                    match (expr, &param.typ) {
+                        (ParsedExpr::Lambda { .. }, Type::Data(DataType::Function(function))) => {
+                            (function.parameters.iter())
+                                .all(|parameter| parameter.substitute(&bindings).is_some())
+                        }
+                        _ => param.typ.substitute(&bindings).is_some(),
+                    }
+                }
+                _ => true,
+            });
+        let (receiver, argument) = supplied.remove(ready.unwrap_or(0));
         let declared = match &receiver {
             Receiver::Parameter(param) => param.typ.clone(),
             Receiver::Attribute { name, element } => {
@@ -617,7 +637,12 @@ pub fn typecheck_call(
         spread: rest_spread,
     };
     match callee {
-        Callee::Function { owner, name, .. } => {
+        Callee::Function {
+            owner,
+            name,
+            report_range,
+            ..
+        } => {
             let (signature, definition_range) = function
                 .as_ref()
                 .expect("a function callee has its signature");
@@ -654,14 +679,24 @@ pub fn typecheck_call(
             if let Some(primitive) = primitive {
                 return Some(primitive.call(args.into_iter().map(|(_, arg)| arg).collect(), typ));
             }
+            let type_args: Vec<(TypeName, DataType)> = (signature.type_params.iter())
+                .map(|name| Some((name.clone(), bindings.get(name)?.clone())))
+                .collect::<Option<_>>()
+                .expect("the receiver and the arguments bind every type parameter");
+            if !type_args.is_empty() {
+                var_env.generic_calls.push(GenericCall {
+                    module: definition_range.document_id().clone(),
+                    owner: owner.clone(),
+                    name: name.clone(),
+                    type_args: type_args.clone(),
+                    range: report_range.clone(),
+                });
+            }
             Some(TypedExpr::Call {
                 owner,
                 function_name: name.clone(),
                 module: definition_range.document_id().clone(),
-                type_args: (signature.type_params.iter())
-                    .map(|name| Some((name.clone(), bindings.get(name)?.clone())))
-                    .collect::<Option<_>>()
-                    .expect("the receiver and the arguments bind every type parameter"),
+                type_args,
                 args,
                 rest,
                 typ,
@@ -680,5 +715,20 @@ pub fn typecheck_call(
                 },
             ),
         }),
+    }
+}
+
+fn needs_expected_type(expr: &ParsedExpr) -> bool {
+    match expr {
+        ParsedExpr::Lambda { params, .. } => params.iter().any(|param| param.var_type.is_none()),
+        ParsedExpr::Option { value: None, .. } => true,
+        ParsedExpr::Option {
+            value: Some(value), ..
+        } => needs_expected_type(value),
+        ParsedExpr::Array { elements, .. } => {
+            elements.is_empty() || elements.iter().any(needs_expected_type)
+        }
+        ParsedExpr::Tuple { elements, .. } => elements.iter().any(needs_expected_type),
+        _ => false,
     }
 }

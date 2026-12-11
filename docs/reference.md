@@ -1496,7 +1496,8 @@ is [called as `f(…)`](#call-expressions). A function with an uppercase name ca
 also be [called by a markup call](#markup-call-expressions).
 
 ```ebnf
-FunctionDecl ::= "pub"? "fn" ( LowercaseIdentifier | UppercaseIdentifier ) "(" ( Param ( "," Param )* ","? )? ")" "->" Type BlockExpr
+FunctionDecl ::= "pub"? "fn" ( LowercaseIdentifier | UppercaseIdentifier ) TypeParams? "(" ( Param ( "," Param )* ","? )? ")" "->" Type BlockExpr
+TypeParams   ::= "[" ( UppercaseIdentifier ( "," UppercaseIdentifier )* ","? )? "]"
 Param        ::= LowercaseIdentifier ":" Type
                | LowercaseIdentifier "?" ":" Type "=" Expr
                | "..." LowercaseIdentifier ":" Row
