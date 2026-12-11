@@ -72,6 +72,7 @@ pub(crate) enum HtmlNode<'a> {
         attributes: Vec<HtmlAttribute>,
         children: Html<'a>,
         value: Option<Rc<str>>,
+        checked: Option<bool>,
         #[cfg_attr(not(test), allow(dead_code))]
         on_click: Option<Rc<Closure<'a>>>,
         #[cfg_attr(not(test), allow(dead_code))]
@@ -412,6 +413,7 @@ impl<'a> Html<'a> {
                 attributes,
                 children,
                 value,
+                checked,
                 ..
             } => {
                 out.push('<');
@@ -429,6 +431,9 @@ impl<'a> Html<'a> {
                     out.push_str(" value=\"");
                     write_escaped_html(value, out);
                     out.push('"');
+                }
+                if *checked == Some(true) {
+                    out.push_str(" checked");
                 }
                 out.push('>');
                 if element.drops_leading_newline() {

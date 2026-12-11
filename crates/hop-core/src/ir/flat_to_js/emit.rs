@@ -1145,7 +1145,7 @@ mod tests {
                     continue;
                 }
                 let clickable: Vec<usize> = (runtime.shown().iter().enumerate())
-                    .filter(|(_, shown)| shown.clickable)
+                    .filter(|(_, shown)| shown.clickable || shown.checkbox)
                     .map(|(index, _)| index)
                     .collect();
                 if clickable.is_empty() {
@@ -1262,6 +1262,105 @@ mod tests {
     }
 
     #[test]
+    fn an_input_sets_its_checked_as_a_property() {
+        check(
+            indoc! {r#"
+                page Test() {
+                  fn body() -> Html {
+                    let (done, set_done) = state!(false);
+                    <div>
+                      <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.checked)}/>
+                      <input type="checkbox" checked={true}/>
+                      <input type="checkbox"/>
+                    </div>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                lambda l0[
+                  v8: InputEvent,
+                ](
+                  v6: Bool,
+                ) -> Bool {
+                  let v7: Bool = v8.checked
+                  v7
+                }
+                mut lambda l1[
+                  v11: MutFn[Fn[Bool, Bool], Tuple[]],
+                ](
+                  v5: InputEvent,
+                ) -> Tuple[] {
+                  let v9: Fn[Bool, Bool] = l0[v5]
+                  let v10: Tuple[] = v11(v9)
+                  v10
+                }
+                entrypoint body@e0() -> Html {
+                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
+                    let v0: Bool = false
+                    v0
+                  }
+                  let v2: Bool = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
+                  let v4: String = "checkbox"
+                  let v12: MutFn[InputEvent, Tuple[]] = l1[v3]
+                  let v13: Html = element("input", {type: v4}) checked v2 on_input v12
+                  let v14: String = "checkbox"
+                  let v15: Bool = true
+                  let v16: Html = element("input", {type: v14}) checked v15
+                  let v17: String = "checkbox"
+                  let v18: Html = element("input", {type: v17})
+                  let v19: Html = concat(v13, v16, v18)
+                  let v20: Html = element("div", {}, v19)
+                  v20
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
+                const t0 /*: () => DomElement */ = $.template(["div", [], [["input", ["type", "checkbox"], []], ["input", ["type", "checkbox"], []], ["input", ["type", "checkbox"], []]]]);
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                  const v1 /*: Tracked<Readonly<[boolean, Fn<[Fn<[boolean], boolean>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
+                    const v0 /*: boolean */ = false;
+                    return v0;
+                  });
+                  const v2 /*: () => boolean */ = () => $.read(v1)[0];
+                  const v3 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */ = $.read(v1)[1];
+                  const v4 /*: string */ = "checkbox";
+                  const v12 /*: Fn<[T_InputEvent], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */) => (v5 /*: T_InputEvent */) /*: Readonly<[]> */ => {
+                    const v9 /*: Fn<[boolean], boolean> */ = ((v8 /*: T_InputEvent */) => (v6 /*: boolean */) /*: boolean */ => {
+                      const v7 /*: boolean */ = v8["checked"];
+                      return v7;
+                    })(v5);
+                    const v10 /*: Readonly<[]> */ = v11(v9);
+                    return v10;
+                  })(v3);
+                  const v14 /*: string */ = "checkbox";
+                  const v15 /*: boolean */ = true;
+                  const v17 /*: string */ = "checkbox";
+                  const v20 /*: DomElement */ = t0();
+                  const v13 = v20.firstChild;
+                  ASSERT(v13 instanceof Element, "a clone has the shape of its template");
+                  const v16 = v13.nextSibling;
+                  ASSERT(v16 instanceof Element, "a clone has the shape of its template");
+                  $.effect(s, [v1], (last /*: boolean | void */) => {
+                    const next = v2();
+                    if (next !== last) v13.checked = next;
+                    return next;
+                  });
+                  $.onInput(v13, v12);
+                  v16.checked = v15;
+                  return v20;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn an_input_sets_its_value_as_a_property() {
         check(
             indoc! {r#"
@@ -1339,7 +1438,7 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
-                /*:: type T_InputEvent = { readonly "value": string }; */
+                /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", [], []], ["input", [], []], ["input", [], []], ["button", [], ["clear"]]]]);
                 export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
                   const v1 /*: Tracked<Readonly<[string, Fn<[Fn<[string], string>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {

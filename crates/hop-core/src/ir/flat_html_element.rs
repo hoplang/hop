@@ -11,6 +11,7 @@ pub struct FlatHtmlElement {
     pub attributes: IndexMap<AttributeName, FlatAttribute>,
     pub children: Option<ValueId>,
     pub value: Option<ValueId>,
+    pub checked: Option<ValueId>,
     pub on_click: Option<ValueId>,
     pub on_input: Option<ValueId>,
 }
@@ -37,6 +38,9 @@ impl FlatHtmlElement {
         if let Some(value) = self.value {
             f(value);
         }
+        if let Some(checked) = self.checked {
+            f(checked);
+        }
     }
 
     pub fn for_each_attribute_operand_mut(&mut self, f: &mut impl FnMut(&mut ValueId)) {
@@ -48,6 +52,9 @@ impl FlatHtmlElement {
         }
         if let Some(value) = &mut self.value {
             f(value);
+        }
+        if let Some(checked) = &mut self.checked {
+            f(checked);
         }
     }
 }

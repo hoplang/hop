@@ -296,6 +296,7 @@ pub(super) fn run_handlers<'a>(
 pub(super) fn run_input_handler<'a>(
     handler: &Rc<Closure<'a>>,
     text: &Rc<str>,
+    checked: bool,
     mutations: &mut MutationTransaction<'a>,
     program: &'a FlatProgram,
 ) -> Result<(), EvalError> {
@@ -304,6 +305,7 @@ pub(super) fn run_input_handler<'a>(
             .map(|field| {
                 let value = match field.name.as_str() {
                     "value" => Value::String(text.clone()),
+                    "checked" => Value::Bool(checked),
                     name => unreachable!("an InputEvent has no field {name}"),
                 };
                 (field.name, value)
@@ -399,6 +401,7 @@ fn evaluate_op<'a>(
             attributes,
             children,
             value,
+            checked,
             on_click,
             on_input,
         }) => {
@@ -430,9 +433,10 @@ fn evaluate_op<'a>(
             let on_click = on_click.map(|handler| env[&handler].as_closure().clone());
             let on_input = on_input.map(|handler| env[&handler].as_closure().clone());
             let value = value.map(|value| env[&value].as_string().clone());
+            let checked = checked.map(|checked| env[&checked].as_bool());
             let render = context.render("binds an element");
             let identity = match element {
-                HtmlElementKind::Input => render.bind_field(var, value.as_ref()),
+                HtmlElementKind::Input => render.bind_field(var, value.as_ref(), checked),
                 _ => render.bind_element(var),
             };
             Value::Html(Html::new(HtmlNode::Element {
@@ -440,6 +444,7 @@ fn evaluate_op<'a>(
                 attributes: rendered,
                 children,
                 value,
+                checked,
                 on_click,
                 on_input,
                 identity,
@@ -900,14 +905,17 @@ mod tests {
                     attributes,
                     children,
                     value,
+                    checked,
                     ..
                 } => {
                     flush_text(text, out);
                     out.push_str(&format!("<{}", element.as_str()));
                     let pushed = (value.iter()).map(|value| ("value", Some(value)));
+                    let ticked = (*checked == Some(true)).then_some(("checked", None));
                     for (name, value) in (attributes.iter())
                         .map(|attribute| (attribute.name.as_str(), attribute.value.as_ref()))
                         .chain(pushed)
+                        .chain(ticked)
                     {
                         out.push_str(&format!(" {name}"));
                         if let Some(value) = value.filter(|v| !v.is_empty()) {
@@ -1027,8 +1035,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2886501 allocations
-            program evaluation: 21560 allocations
+            program generation: 2301773 allocations
+            program evaluation: 11615 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"
@@ -1436,7 +1444,7 @@ mod tests {
                         [
                             t.attr_value("class", t.param("cls")),
                             t.attr_presence("disabled", t.param("flag")),
-                            t.attr_presence("checked", t.bool(false)),
+                            t.attr_presence("required", t.bool(false)),
                         ],
                         None,
                     )
@@ -1451,7 +1459,7 @@ mod tests {
                   flag@v1: Bool,
                 ) -> Html {
                   let v2: Bool = false
-                  let v3: Html = element("input", {class: v0, disabled: v1, checked: v2})
+                  let v3: Html = element("input", {class: v0, disabled: v1, required: v2})
                   v3
                 }
 

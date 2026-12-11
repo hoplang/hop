@@ -109,10 +109,14 @@ impl Worker {
         let text_inputs: Vec<bool> = (runtime.shown().iter())
             .map(|shown| shown.text_input)
             .collect();
+        let checkboxes: Vec<bool> = (runtime.shown().iter())
+            .map(|shown| shown.checkbox)
+            .collect();
         let shown = (self.chromium).evaluate(&format!(
-            "harness.serializeDom({}, {})",
+            "harness.serializeDom({}, {}, {})",
             serde_json::json!(labels),
-            serde_json::json!(text_inputs)
+            serde_json::json!(text_inputs),
+            serde_json::json!(checkboxes)
         ))?;
         let (got, before): (Vec<Node>, Vec<Option<usize>>) =
             serde_json::from_str(&shown).expect("the harness gives what the page shows");

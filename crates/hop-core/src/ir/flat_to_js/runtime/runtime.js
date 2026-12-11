@@ -42,6 +42,7 @@ declare class DomElement extends DomNode {
   readonly localName: string;
   textContent: string;
   value: string;
+  checked: boolean;
   appendChild(node: DomNode): DomNode;
   setAttribute(name: string, value: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
@@ -70,7 +71,7 @@ type ClickEvent = {
   readonly prevent_default: Fn<[], Unit>,
   readonly stop_propagation: Fn<[], Unit>,
 };
-type InputEvent = { readonly value: string };
+type InputEvent = { readonly value: string, readonly checked: boolean };
 export type Option<out T> = { readonly _tag: "Some", readonly value: T } | { readonly _tag: "None" };
 type Value =
   | string
@@ -505,7 +506,7 @@ function dispatchInput(event /*: DomEvent */) /*: void */ {
   const handler = inputHandlers.get(target);
   if (handler === undefined) return;
   const run = typeof handler === "function" ? handler : read(handler);
-  const inputEvent /*: InputEvent */ = { value: target.value };
+  const inputEvent /*: InputEvent */ = { value: target.value, checked: target.checked };
   transaction(() => {
     run(inputEvent);
   });

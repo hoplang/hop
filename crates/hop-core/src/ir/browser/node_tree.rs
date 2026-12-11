@@ -14,6 +14,7 @@ pub enum Node {
         tag: String,
         attributes: BTreeMap<String, String>,
         value: Option<String>,
+        checked: Option<bool>,
         children: Vec<Node>,
     },
 }
@@ -43,7 +44,7 @@ fn push_html(html: &Html<'_>, state: &State<'_>, out: &mut Vec<Node>) {
         } => {
             let mode = input_mode(element, attributes);
             let pushed = match mode {
-                Some(InputMode::Attribute) => value.as_deref(),
+                Some(InputMode::Checkbox | InputMode::Attribute) => value.as_deref(),
                 Some(InputMode::Text | InputMode::Unmodelled) | None => None,
             };
             let attributes = (attributes.iter())
@@ -62,7 +63,14 @@ fn push_html(html: &Html<'_>, state: &State<'_>, out: &mut Vec<Node>) {
                 attributes,
                 value: match mode {
                     Some(InputMode::Text) => state.text(*identity).map(str::to_string),
-                    Some(InputMode::Attribute | InputMode::Unmodelled) | None => None,
+                    Some(InputMode::Checkbox | InputMode::Attribute | InputMode::Unmodelled)
+                    | None => None,
+                },
+                checked: match mode {
+                    Some(InputMode::Checkbox) => state.checked(*identity),
+                    Some(InputMode::Text | InputMode::Attribute | InputMode::Unmodelled) | None => {
+                        None
+                    }
                 },
                 children: inner,
             });

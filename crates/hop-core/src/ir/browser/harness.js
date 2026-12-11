@@ -9,7 +9,10 @@ declare class DomAttr {
   readonly name: string;
   readonly value: string;
 }
-declare class DomEventTarget {}
+declare class DomEventTarget {
+  addEventListener(type: "input", listener: () => void, capture: true): void;
+  removeEventListener(type: "input", listener: () => void, capture: true): void;
+}
 declare class DomEvent {
   constructor(type: string, init: { readonly bubbles: boolean }): void;
 }
@@ -33,6 +36,7 @@ declare class DomElement extends DomNode {
   querySelectorAll(selectors: "*"): DomNodeList<DomElement>;
   replaceChildren(...nodes: Array<DomNode>): void;
   value: string;
+  checked: boolean;
   click(): void;
   dispatchEvent(event: DomEvent): boolean;
 }
@@ -99,6 +103,7 @@ type NodeTree = Array<
       readonly tag: string,
       readonly attributes: { readonly [name: string]: string },
       readonly value: string | null,
+      readonly checked: boolean | null,
       readonly children: NodeTree,
     },
 >;
@@ -130,6 +135,7 @@ type Page = {
 function nodeTree(
   parent /*: DomElement */,
   textInputs /*: ReadonlySet<DomElement> */,
+  checkboxes /*: ReadonlySet<DomElement> */,
 ) /*: NodeTree */ {
   const out /*: NodeTree */ = [];
   for (const node of parent.childNodes) {
@@ -143,7 +149,8 @@ function nodeTree(
         tag: node.localName,
         attributes: Object.fromEntries(attributes),
         value: textInputs.has(node) ? node.value : null,
-        children: nodeTree(node, textInputs),
+        checked: checkboxes.has(node) ? node.checked : null,
+        children: nodeTree(node, textInputs, checkboxes),
       });
     }
   }
@@ -253,7 +260,10 @@ const harness = {
       errors.push((event.error instanceof Error ? event.error.stack : null) ?? event.message);
     };
     window.addEventListener("error", listener);
+    const split = () => checkEvent(observer.takeRecords());
+    container.addEventListener("input", split, true);
     container.querySelectorAll("*")[index].click();
+    container.removeEventListener("input", split, true);
     window.removeEventListener("error", listener);
     if (errors.length > 0) throw new Error(errors.join("\n"));
     checkEvent(observer.takeRecords());
@@ -294,6 +304,7 @@ const harness = {
   serializeDom(
     newLabels /*: ReadonlyArray<number> */,
     textInputs /*: ReadonlyArray<boolean> */,
+    checkboxes /*: ReadonlyArray<boolean> */,
   ) /*: string */ {
     if (!page) throw new Error("no page is mounted");
     const { container, labels } = page;
@@ -301,6 +312,7 @@ const harness = {
     const before = elements.map((element) => labels.get(element) ?? null);
     elements.forEach((element, index) => labels.set(element, newLabels[index]));
     const fields = new Set(elements.filter((_, index) => textInputs[index]));
-    return JSON.stringify([nodeTree(container, fields), before]);
+    const boxes = new Set(elements.filter((_, index) => checkboxes[index]));
+    return JSON.stringify([nodeTree(container, fields, boxes), before]);
   },
 };

@@ -56,6 +56,8 @@ pub enum FlatTypeError {
     InputHandlerNotOnInput,
     ValueNotOnInput,
     InputWithValueAttribute,
+    CheckedNotOnInput,
+    InputWithCheckedAttribute,
     /// A void element has children.
     VoidElementWithChildren,
     /// An element that is not void has no children.
@@ -339,9 +341,20 @@ impl<'a> Checker<'a> {
                 {
                     return Err(FlatTypeError::InputWithValueAttribute);
                 }
+                if input
+                    && (element.attributes.keys())
+                        .any(|name| name.as_str().eq_ignore_ascii_case("checked"))
+                {
+                    return Err(FlatTypeError::InputWithCheckedAttribute);
+                }
                 let value = match element.value {
                     Some(_) if !input => return Err(FlatTypeError::ValueNotOnInput),
                     Some(value) => self.read(value)?.is(&FlatType::STRING),
+                    None => true,
+                };
+                let checked = match element.checked {
+                    Some(_) if !input => return Err(FlatTypeError::CheckedNotOnInput),
+                    Some(checked) => self.read(checked)?.is(&FlatType::BOOL),
                     None => true,
                 };
                 if element.on_input.is_some() && !input {
@@ -386,7 +399,7 @@ impl<'a> Checker<'a> {
                     (false, None) => return Err(FlatTypeError::ElementWithoutChildren),
                     (false, Some(children)) => self.read(children)?.is(&FlatType::HTML),
                 };
-                html && attributes && value && children
+                html && attributes && value && checked && children
             }
             FlatOp::HtmlFor(for_) => {
                 let Some(FlatDataType::Array(element)) = self.data(for_.array)? else {
@@ -1335,7 +1348,7 @@ mod tests {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| t.tuple([]));
-                t.input(vec![], Some(t.str("A")), None, Some(handler))
+                t.input(vec![], Some(t.str("A")), None, None, Some(handler))
             })
             .build()
             .unwrap_err();
@@ -1347,7 +1360,7 @@ mod tests {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let attribute = t.attr_value("value", t.str("A"));
-                t.input(vec![attribute], Some(t.str("B")), None, None)
+                t.input(vec![attribute], Some(t.str("B")), None, None, None)
             })
             .build()
             .unwrap_err();
@@ -1355,12 +1368,30 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_value_or_an_input_handler_on_another_element() {
-        let input = |value: bool| {
+    fn should_reject_an_input_with_a_checked_attribute() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let attribute = t.attr_presence("checked", t.bool(true));
+                t.input(vec![attribute], None, Some(t.bool(false)), None, None)
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::InputWithCheckedAttribute);
+    }
+
+    #[test]
+    fn should_reject_a_value_a_checked_or_an_input_handler_on_another_element() {
+        let input = |value: bool, checked: bool| {
             let mut program = FlatProgramBuilder::new()
                 .entrypoint("Test", [], |t| {
                     let handler = t.input_handler(|t, _| t.tuple([]));
-                    t.input(vec![], Some(t.str("A")), None, Some(handler))
+                    t.input(
+                        vec![],
+                        Some(t.str("A")),
+                        Some(t.bool(true)),
+                        None,
+                        Some(handler),
+                    )
                 })
                 .build()
                 .unwrap();
@@ -1370,12 +1401,16 @@ mod tests {
                     if !value {
                         element.value = None;
                     }
+                    if !checked {
+                        element.checked = None;
+                    }
                 }
             }
             typecheck(&program).unwrap_err()
         };
-        assert_eq!(input(true), FlatTypeError::ValueNotOnInput);
-        assert_eq!(input(false), FlatTypeError::InputHandlerNotOnInput);
+        assert_eq!(input(true, true), FlatTypeError::ValueNotOnInput);
+        assert_eq!(input(false, true), FlatTypeError::CheckedNotOnInput);
+        assert_eq!(input(false, false), FlatTypeError::InputHandlerNotOnInput);
     }
 
     #[test]

@@ -871,6 +871,7 @@ impl<'a> Compiler<'a> {
                 let mut on_click = None;
                 let mut on_input = None;
                 let mut shown = None;
+                let mut checked = None;
                 let input = matches!(element, HtmlElementKind::Input);
                 for (name, attr) in &attrs.attributes {
                     let attribute = match attr {
@@ -897,6 +898,12 @@ impl<'a> Compiler<'a> {
                                 false => value,
                             })
                         }
+                        TypedAttribute::Presence(present)
+                            if input && name.as_str().eq_ignore_ascii_case("checked") =>
+                        {
+                            checked = Some(self.compile_expr(present));
+                            continue;
+                        }
                         TypedAttribute::Presence(present) => {
                             FlatAttribute::Presence(self.compile_expr(present))
                         }
@@ -919,6 +926,13 @@ impl<'a> Compiler<'a> {
                                 };
                                 assert!(handler.is_none(), "a handler is set twice");
                                 *handler = Some(value);
+                                continue;
+                            }
+                            Type::BOOL
+                                if input && name.as_str().eq_ignore_ascii_case("checked") =>
+                            {
+                                assert!(checked.is_none(), "a checked is set twice");
+                                checked = Some(value);
                                 continue;
                             }
                             Type::BOOL => FlatAttribute::Presence(value),
@@ -951,6 +965,7 @@ impl<'a> Compiler<'a> {
                     attributes,
                     children,
                     value: shown,
+                    checked,
                     on_click,
                     on_input,
                 }));
@@ -3247,6 +3262,48 @@ mod tests {
                   let v27: Html = concat(v26)
                   let v28: Html = element("button", {}, v27) on_click v24
                   v28
+                }
+                page Test: e0
+            "#]],
+        );
+    }
+
+    #[test]
+    fn should_compile_the_checked_of_an_input_apart_from_its_attributes() {
+        check(
+            indoc! {r#"
+                render fn Field(...rest: Omit[HtmlInputParams, "type"]) -> Html {
+                  <input type="checkbox" ...rest/>
+                }
+                page Test(done: Bool) {
+                  fn body() -> Html {
+                    <>
+                      <input type="checkbox" checked={done} disabled={done}/>
+                      <Field checked={true}/>
+                      <button disabled={done}></button>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                render fn Field@f0(
+                  checked@v8: Bool,
+                ) -> Html {
+                  let v9: String = "checkbox"
+                  let v10: Html = element("input", {type: v9}) checked v8
+                  v10
+                }
+                entrypoint body@e0(
+                  done@v0: Bool,
+                ) -> Html {
+                  let v1: String = "checkbox"
+                  let v2: Html = element("input", {type: v1, disabled: v0}) checked v0
+                  let v3: Bool = true
+                  let v4: Html = f0(v3)
+                  let v5: Html = concat()
+                  let v6: Html = element("button", {disabled: v0}, v5)
+                  let v7: Html = concat(v2, v4, v6)
+                  v7
                 }
                 page Test: e0
             "#]],

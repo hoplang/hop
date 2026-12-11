@@ -204,6 +204,17 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+        if let Some(checked) = element.checked {
+            let node = self.name(index);
+            match analysis.reactivity.is_tracked(checked) {
+                true => self.sink(checked, |data| format!("{node}.checked = {data}")),
+                false => {
+                    let data = read(analysis, checked);
+                    self.fills
+                        .push(Fill::Line(format!("{node}.checked = {data};")));
+                }
+            }
+        }
         if let Some(handler) = element.on_click {
             let node = self.name(index);
             self.fills

@@ -469,6 +469,9 @@ mod test_support {
                     if let Some(value) = element.value {
                         write!(f, " value {value}")?;
                     }
+                    if let Some(checked) = element.checked {
+                        write!(f, " checked {checked}")?;
+                    }
                     if let Some(handler) = element.on_click {
                         write!(f, " on_click {handler}")?;
                     }

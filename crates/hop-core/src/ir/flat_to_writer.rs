@@ -441,7 +441,10 @@ impl<'a> Lowerer<'a> {
                 FlatOp::HtmlText(_) | FlatOp::HtmlConcat(_) => {}
                 FlatOp::HtmlEscape(string) => self.read(*string, Reader::Escaped),
                 FlatOp::HtmlElement(FlatHtmlElement {
-                    attributes, value, ..
+                    attributes,
+                    value,
+                    checked,
+                    ..
                 }) => {
                     for attribute in attributes.values() {
                         match attribute {
@@ -456,6 +459,9 @@ impl<'a> Lowerer<'a> {
                     }
                     if let Some(value) = value {
                         self.read(*value, Reader::Escaped);
+                    }
+                    if let Some(checked) = checked {
+                        self.read(*checked, Reader::Value);
                     }
                 }
                 FlatOp::Match(match_) => {
@@ -1283,6 +1289,7 @@ impl<'a> Lowerer<'a> {
             attributes,
             children,
             value,
+            checked,
             on_click: _,
             on_input: _,
         } = element;
@@ -1319,6 +1326,15 @@ impl<'a> Lowerer<'a> {
             write(&mut unit, " value=\"");
             self.write_escaped(*value, &mut unit);
             write(&mut unit, "\"");
+        }
+        if let Some(checked) = checked {
+            let mut true_body = Vec::new();
+            write(&mut true_body, " checked");
+            unit.push(WriterStmt::Match(WriterSwitch::Bool {
+                subject: self.name(*checked),
+                true_body,
+                false_body: Vec::new(),
+            }));
         }
         write(
             &mut unit,
@@ -2257,7 +2273,7 @@ mod tests {
                 page Test(id: String, flag: Bool) {
                   fn body() -> Html {
                     <div class="a<b" id={id}>
-                      <input disabled={true} required={false} checked={flag}/>
+                      <input disabled={true} required={false} readonly={flag}/>
                     </div>
                   }
                 }
@@ -2269,7 +2285,7 @@ mod tests {
                   id@v0: String,
                   flag@v1: Bool,
                 ) -> Html {
-                  let v5: Html = element("input", {disabled, checked: v1})
+                  let v5: Html = element("input", {disabled, readonly: v1})
                   let v7: Html = element("div", {class: "a<b", id: v0}, v5)
                   v7
                 }
@@ -2281,12 +2297,78 @@ mod tests {
                   write("\"><input disabled")
                   match v1 {
                     true => {
-                      write(" checked")
+                      write(" readonly")
                     }
                     false => {
                     }
                   }
                   write("></div>")
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn writes_the_checked_of_an_input_after_its_value() {
+        check(
+            indoc! {r#"
+                page Test(text: String, done: Bool) {
+                  fn body() -> Html {
+                    <>
+                      <input type="checkbox" checked={done} value={text}/>
+                      <input checked={true}/>
+                      <input checked={false}/>
+                    </>
+                  }
+                }
+            "#},
+            None,
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  text@v0: String,
+                  done@v1: Bool,
+                ) -> Html {
+                  let v3: Html = element("input", {type: "checkbox"}) value v0 checked v1
+                  let v4: Bool = true
+                  let v5: Html = element("input", {}) checked v4
+                  let v6: Bool = false
+                  let v7: Html = element("input", {}) checked v6
+                  let v8: Html = concat(v3, v5, v7)
+                  v8
+                }
+
+                -- writer --
+                page Test(text@v0: String, done@v1: Bool) {
+                  let v4: Bool = true
+                  let v6: Bool = false
+                  write("<input type=\"checkbox\" value=\"")
+                  write_string(v0)
+                  write("\"")
+                  match v1 {
+                    true => {
+                      write(" checked")
+                    }
+                    false => {
+                    }
+                  }
+                  write("><input")
+                  match v4 {
+                    true => {
+                      write(" checked")
+                    }
+                    false => {
+                    }
+                  }
+                  write("><input")
+                  match v6 {
+                    true => {
+                      write(" checked")
+                    }
+                    false => {
+                    }
+                  }
+                  write(">")
                 }
             "#]],
         );

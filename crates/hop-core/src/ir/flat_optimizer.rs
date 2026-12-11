@@ -94,7 +94,7 @@ mod tests {
         for step in 0..=clicked.len() {
             let shown = runtime.shown();
             let clickable: Vec<usize> = (shown.iter())
-                .filter(|shown| shown.clickable)
+                .filter(|shown| shown.clickable || shown.checkbox)
                 .map(|shown| shown.label)
                 .collect();
             let elements: Vec<String> = (shown.iter())

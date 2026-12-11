@@ -34,6 +34,8 @@ pub struct State<'a> {
 struct Field {
     text: Rc<str>,
     pushed: Option<Rc<str>>,
+    checked: bool,
+    pushed_checked: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -69,6 +71,7 @@ pub struct MutationTransaction<'a> {
     old: State<'a>,
     writes: BTreeMap<CellId, Value<'a>>,
     typed: BTreeMap<ElementId, Rc<str>>,
+    checks: BTreeMap<ElementId, bool>,
 }
 
 pub struct RenderTransaction<'a> {
@@ -91,6 +94,7 @@ impl<'a> State<'a> {
             old: self.clone(),
             writes: BTreeMap::new(),
             typed: BTreeMap::new(),
+            checks: BTreeMap::new(),
         }
     }
 
@@ -111,12 +115,18 @@ impl<'a> State<'a> {
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
+    pub fn checked(&self, element: ElementId) -> Option<bool> {
+        self.fields.get(&element).map(|field| field.checked)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn rebuild_fields(&mut self) {
         for field in Rc::make_mut(&mut self.fields).values_mut() {
             field.text = match &field.pushed {
                 Some(value) => value.replace(['\n', '\r'], "").into(),
                 None => "".into(),
             };
+            field.checked = field.pushed_checked.unwrap_or(false);
         }
     }
 }
@@ -158,6 +168,15 @@ impl<'a> MutationTransaction<'a> {
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
+    pub fn check(&mut self, element: ElementId, checked: bool) {
+        assert!(
+            self.old.fields.contains_key(&element),
+            "a check of a field that is not bound"
+        );
+        self.checks.insert(element, checked);
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn commit(self) -> State<'a> {
         let mut state = self.old;
         if !self.writes.is_empty() {
@@ -170,6 +189,15 @@ impl<'a> MutationTransaction<'a> {
                     .get_mut(&element)
                     .expect("text typed into a field that is not bound")
                     .text = text;
+            }
+        }
+        if !self.checks.is_empty() {
+            let fields = Rc::make_mut(&mut state.fields);
+            for (element, checked) in self.checks {
+                fields
+                    .get_mut(&element)
+                    .expect("a check of a field that is not bound")
+                    .checked = checked;
             }
         }
         state
@@ -226,17 +254,28 @@ impl<'a> RenderTransaction<'a> {
         }
     }
 
-    pub fn bind_field(&mut self, var: ValueId, value: Option<&Rc<str>>) -> ElementId {
+    pub fn bind_field(
+        &mut self,
+        var: ValueId,
+        value: Option<&Rc<str>>,
+        checked: Option<bool>,
+    ) -> ElementId {
         let element = self.bind_element(var);
-        let field = match self.old.fields.get(&element) {
-            Some(field) if field.pushed.as_ref() == value => field.clone(),
-            _ => Field {
-                text: match value {
+        let old = self.old.fields.get(&element);
+        let field = Field {
+            text: match old {
+                Some(field) if field.pushed.as_ref() == value => field.text.clone(),
+                _ => match value {
                     Some(value) => value.replace(['\n', '\r'], "").into(),
                     None => "".into(),
                 },
-                pushed: value.cloned(),
             },
+            pushed: value.cloned(),
+            checked: match old {
+                Some(field) if field.pushed_checked == checked => field.checked,
+                _ => checked.unwrap_or(false),
+            },
+            pushed_checked: checked,
         };
         let previous = self.fields.insert(element, field);
         assert!(previous.is_none(), "two fields of the same binding");

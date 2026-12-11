@@ -100,4 +100,5 @@ impl ClickEvent {
 
 pub record InputEvent {
   value: String,
+  checked: Bool,
 }

@@ -19092,7 +19092,7 @@ mod tests {
                   <input value={text} ...rest/>
                 }
                 render fn Main() -> Html {
-                  let (latest, set_latest) = state!(InputEvent {value: ""});
+                  let (latest, set_latest) = state!(InputEvent {value: "", checked: false});
                   <Field text={latest.value} on:input={mut |event| set_latest(|_| event)}/>
                 }
             "#},
@@ -19109,7 +19109,7 @@ mod tests {
                 }
 
                 render fn Main() -> Html {
-                  let (latest, set_latest) = state!(InputEvent {value: ""}) in Field(text: latest.value, rest: [
+                  let (latest, set_latest) = state!(InputEvent {value: "", checked: false}) in Field(text: latest.value, rest: [
                     on:input: mut |event: InputEvent| -> Tuple[] {
                       set_latest(|_: InputEvent| -> InputEvent {
                         event

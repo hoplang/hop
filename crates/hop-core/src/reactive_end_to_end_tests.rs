@@ -2889,7 +2889,7 @@ fn a_presence_attribute_follows_its_state_on_and_off() {
 
                 <>
                   <b on:click={toggle}>toggle</b>
-                  <input checked={on}/>
+                  <input readonly={on}/>
                 </>
               }
             }
@@ -2901,7 +2901,7 @@ fn a_presence_attribute_follows_its_state_on_and_off() {
             <input@e2>
             -- click b@e1 --
             <b@e1>toggle</b>
-            <input@e2 checked>
+            <input@e2 readonly>
             -- click b@e1 --
             <b@e1>toggle</b>
             <input@e2>
@@ -5135,11 +5135,13 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
                   <button on:click={mut |_| set_count(|curr| curr + 1)}>bump</button>
                   <button on:click={mut |_| set_shown(|_| Some("B"))}>set B</button>
                   {match shown {
-                    Some(text) => <p>
-                      <input value={text}/>
-                      <input value="C"/>
-                      {count.to_string()}
-                    </p>,
+                    Some(text) => {
+                      <p>
+                        <input value={text}/>
+                        <input value="C"/>
+                        {count.to_string()}
+                      </p>
+                    },
                     None => <p>none</p>,
                   }}
                 </div>
@@ -5310,6 +5312,445 @@ fn a_text_input_keeps_what_is_typed_when_another_arm_gives_an_equal_value() {
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_checkbox_keeps_what_is_clicked_until_its_checked_changes() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (done, set_done) = state!(false);
+                <div>
+                  <input type="checkbox" checked={done}/>
+                  <button on:click={mut |_| set_done(|_| false)}>clear</button>
+                  <button on:click={mut |_| set_done(|_| true)}>set</button>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Click(2),
+            Event::Click(3),
+            Event::Click(4),
+            Event::Click(2),
+            Event::Click(4),
+            Event::Click(3),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn an_input_handler_that_takes_the_checked_into_state_lets_the_checkbox_stay() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (done, set_done) = state!(false);
+                <div>
+                  <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.checked)}/>
+                  <p>
+                    {match done {
+                      true => "done",
+                      false => "open",
+                    }}
+                  </p>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Click(2), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <p@e3>open</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <p@e3>done</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <p@e3>open</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_and_gives_no_input() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (done, set_done) = state!(false);
+                let (clicks, set_clicks) = state!(0);
+                <div>
+                  <input
+                    type="checkbox"
+                    checked={done}
+                    on:click={mut |event| {
+                      event.prevent_default();
+                      set_clicks(|curr| curr + 1)
+                    }}
+                    on:input={mut |event| set_done(|_| event.checked)}
+                  />
+                  <p>
+                    {clicks.to_string()}
+                    {" "}
+                    {match done {
+                      true => "done",
+                      false => "open",
+                    }}
+                  </p>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Click(2), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <p@e3>0 open</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <p@e3>1 open</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <p@e3>2 open</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_though_its_checked_changes() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (done, set_done) = state!(false);
+                <div>
+                  <input
+                    type="checkbox"
+                    checked={done}
+                    on:click={mut |event| {
+                      event.prevent_default();
+                      set_done(|_| true)
+                    }}
+                  />
+                  <button on:click={mut |_| set_done(|_| false)}>clear</button>
+                  <button on:click={mut |_| set_done(|_| true)}>set</button>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Click(2),
+            Event::Click(2),
+            Event::Click(3),
+            Event::Click(4),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <button@e3>clear</button>
+              <button@e4>set</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_checked_that_changes_in_a_click_on_its_checkbox_takes_the_place_of_the_click() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (count, set_count) = state!(0);
+                let (seen, set_seen) = state!("none");
+                <div>
+                  <input
+                    type="checkbox"
+                    checked={count == 2}
+                    on:click={mut |_| set_count(|curr| curr + 1)}
+                    on:input={mut |event| set_seen(|_| match event.checked {
+                      true => "checked",
+                      false => "unchecked",
+                    })}
+                  />
+                  <p>{count.to_string()} {seen}</p>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Click(2), Event::Click(2), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <p@e3>0 none</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <p@e3>1 checked</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <p@e3>2 checked</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <p@e3>3 unchecked</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_checkbox_that_its_click_hides_stays_clicked_and_gives_no_input() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (shown, set_shown) = state!(true);
+                let (seen, set_seen) = state!("none");
+                let field = <input
+                  type="checkbox"
+                  on:click={mut |_| set_shown(|_| false)}
+                  on:input={mut |_| set_seen(|_| "input")}
+                />;
+                <>
+                  <button on:click={mut |_| set_shown(|_| true)}>show</button>
+                  <p>{seen}</p>
+                  {match shown {
+                    true => <div>{field}</div>,
+                    false => <p>hidden</p>,
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(4), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>show</button>
+            <p@e2>none</p>
+            <div@e3>
+              <input@e4 type="checkbox">
+            </div>
+            -- click input@e4 --
+            <button@e1>show</button>
+            <p@e2>none</p>
+            <p@e5>hidden</p>
+            -- click button@e1 --
+            <button@e1>show</button>
+            <p@e2>none</p>
+            <div@e6>
+              <input@e4 type="checkbox" {checked: true}>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_reload_shows_the_checked_of_a_checkbox_in_place_of_a_click_that_is_not_in_state() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (done, set_done) = state!(false);
+                <div>
+                  <input type="checkbox" checked={done}/>
+                  <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.checked)}/>
+                  <input type="checkbox"/>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Click(2),
+            Event::Click(4),
+            Event::Reload,
+            Event::Click(3),
+            Event::Click(2),
+            Event::Reload,
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <input@e3 type="checkbox" {checked: false}>
+              <input@e4 type="checkbox">
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <input@e3 type="checkbox" {checked: false}>
+              <input@e4 type="checkbox">
+            </div>
+            -- click input@e4 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <input@e3 type="checkbox" {checked: false}>
+              <input@e4 type="checkbox" {checked: true}>
+            </div>
+            -- reload --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <input@e3 type="checkbox" {checked: false}>
+              <input@e4 type="checkbox">
+            </div>
+            -- click input@e3 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <input@e3 type="checkbox" {checked: true}>
+              <input@e4 type="checkbox">
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <input@e3 type="checkbox" {checked: true}>
+              <input@e4 type="checkbox">
+            </div>
+            -- reload --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}>
+              <input@e3 type="checkbox" {checked: true}>
+              <input@e4 type="checkbox">
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
+    check(
+        indoc! {r#"
+            render fn Tick(...rest: Omit[HtmlInputParams, "type"]) -> Html {
+              <input type="checkbox" ...rest/>
+            }
+            page Test {
+              fn body() -> Html {
+                let (done, set_done) = state!(true);
+                let (seen, set_seen) = state!("none");
+                <div>
+                  <Tick
+                    checked={done}
+                    value="A"
+                    on:input={mut |event| {
+                      set_done(|_| event.checked);
+                      set_seen(|_| event.value)
+                    }}
+                  />
+                  <Tick on:input={mut |event| set_seen(|_| event.value)}/>
+                  <p>{seen}</p>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Click(2), Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" value="A" {checked: true}>
+              <input@e3 type="checkbox">
+              <p@e4>none</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" value="A" {checked: false}>
+              <input@e3 type="checkbox">
+              <p@e4>A</p>
+            </div>
+            -- click input@e3 --
+            <div@e1>
+              <input@e2 type="checkbox" value="A" {checked: false}>
+              <input@e3 type="checkbox" {checked: true}>
+              <p@e4>on</p>
             </div>
         "#]],
     );

@@ -45,10 +45,12 @@ pub struct Shown {
     /// one.
     pub clickable: bool,
     pub text_input: bool,
+    pub checkbox: bool,
 }
 
 pub enum InputMode {
     Text,
+    Checkbox,
     Attribute,
     Unmodelled,
 }
@@ -63,9 +65,8 @@ pub fn input_mode(element: &HtmlElementKind, attributes: &[HtmlAttribute]) -> Op
         .unwrap_or("")
         .to_ascii_lowercase();
     Some(match typ.as_str() {
-        "hidden" | "submit" | "image" | "reset" | "button" | "checkbox" | "radio" => {
-            InputMode::Attribute
-        }
+        "checkbox" => InputMode::Checkbox,
+        "hidden" | "submit" | "image" | "reset" | "button" | "radio" => InputMode::Attribute,
         "email" | "url" | "number" | "range" | "date" | "month" | "week" | "time"
         | "datetime-local" | "color" | "file" => InputMode::Unmodelled,
         _ => InputMode::Text,
@@ -131,24 +132,68 @@ impl<'a> PageRuntime<'a> {
         markup
     }
 
-    /// Click the element with the label. A click on an element that is not
-    /// clickable does nothing. Panics if the latest render does not show the
-    /// element.
+    /// Click the element with the label. A click on an element that is
+    /// neither clickable nor a checkbox does nothing. Panics if the latest
+    /// render does not show the element.
     pub fn click(&mut self, label: usize) -> Result<(), EvalError> {
-        if !self.shown.iter().any(|shown| shown.label == label) {
+        let Some(shown) = self.shown.iter().find(|shown| shown.label == label) else {
             panic!("e{label} is not shown");
-        }
-        let identity = self.labels.identity(label);
-        let Some((_, target)) = self.targets.iter().find(|(target, _)| *target == identity) else {
-            return Ok(());
         };
+        let identity = self.labels.identity(label);
+        let before =
+            (shown.checkbox).then(|| (self.state.checked(identity)).expect("an input is a field"));
+        let handlers = (self.targets.iter())
+            .find(|(target, _)| *target == identity)
+            .map(|(_, handlers)| handlers);
+        if handlers.is_none() && before.is_none() {
+            return Ok(());
+        }
         let mut mutations = self.state.begin_mutations();
-        run_handlers(target, &mut mutations, self.program)?;
+        if let Some(before) = before {
+            mutations.check(identity, !before);
+        }
+        let prevented = match handlers {
+            Some(handlers) => run_handlers(handlers, &mut mutations, self.program)?,
+            None => false,
+        };
         let render = mutations.commit().begin_render();
-        let (value, state) =
+        let (value, mut state) =
             invoke_entrypoint(self.program, self.entrypoint, self.args.clone(), render)?;
+        let mut html = value.unwrap_html();
+        if let Some(before) = before {
+            let input = match shown_element(&html, identity) {
+                Some(HtmlNode::Element {
+                    value,
+                    on_input: Some(handler),
+                    ..
+                }) => Some((value.clone(), handler.clone())),
+                _ => None,
+            };
+            match (prevented, state.checked(identity), input) {
+                (true, Some(_), _) => {
+                    let mut restore = state.begin_mutations();
+                    restore.check(identity, before);
+                    state = restore.commit();
+                }
+                (false, Some(checked), Some((value, handler))) => {
+                    let text = value.unwrap_or_else(|| "on".into());
+                    let mut mutations = state.begin_mutations();
+                    run_input_handler(&handler, &text, checked, &mut mutations, self.program)?;
+                    let render = mutations.commit().begin_render();
+                    let (value, next) = invoke_entrypoint(
+                        self.program,
+                        self.entrypoint,
+                        self.args.clone(),
+                        render,
+                    )?;
+                    state = next;
+                    html = value.unwrap_html();
+                }
+                _ => {}
+            }
+        }
         self.state = state;
-        self.html = value.unwrap_html();
+        self.html = html;
         self.show();
         Ok(())
     }
@@ -162,13 +207,14 @@ impl<'a> PageRuntime<'a> {
         }
         let identity = self.labels.identity(label);
         let text: Rc<str> = text.replace(['\n', '\r'], "").into();
+        let checked = (self.state.checked(identity)).expect("an input is a field");
         let mut mutations = self.state.begin_mutations();
         mutations.type_text(identity, text.clone());
         let Some(handler) = self.input_handlers.get(&identity) else {
             self.state = mutations.commit();
             return Ok(());
         };
-        run_input_handler(handler, &text, &mut mutations, self.program)?;
+        run_input_handler(handler, &text, checked, &mut mutations, self.program)?;
         let render = mutations.commit().begin_render();
         let (value, state) =
             invoke_entrypoint(self.program, self.entrypoint, self.args.clone(), render)?;
@@ -203,6 +249,10 @@ impl<'a> PageRuntime<'a> {
                             input_mode(element, attributes),
                             Some(InputMode::Text)
                         ),
+                        checkbox: matches!(
+                            input_mode(element, attributes),
+                            Some(InputMode::Checkbox)
+                        ),
                     });
                     if let Some(handler) = on_input {
                         self.input_handlers.insert(*identity, handler.clone());
@@ -214,6 +264,27 @@ impl<'a> PageRuntime<'a> {
             }
         }
     }
+}
+
+fn shown_element<'h, 'a>(html: &'h Html<'a>, identity: ElementId) -> Option<&'h HtmlNode<'a>> {
+    let mut pending = vec![html];
+    while let Some(html) = pending.pop() {
+        match html.node() {
+            node @ HtmlNode::Element {
+                children,
+                identity: found,
+                ..
+            } => {
+                if *found == identity {
+                    return Some(node);
+                }
+                pending.push(children);
+            }
+            HtmlNode::Concat(parts) => pending.extend(parts.iter()),
+            HtmlNode::Text(_) | HtmlNode::Escape(_) => {}
+        }
+    }
+    None
 }
 
 /// The labels of the elements a run shows, by the order in which it first
@@ -326,6 +397,7 @@ fn write_element(
         attributes,
         children,
         value,
+        checked,
         identity,
         ..
     } = html.node()
@@ -352,11 +424,17 @@ fn write_element(
                 out.push_str("\"}");
             }
         }
-        Some(InputMode::Attribute) => {
+        Some(mode @ (InputMode::Checkbox | InputMode::Attribute)) => {
             if let Some(value) = value {
                 out.push_str(" value=\"");
                 write_escaped_html(value, out);
                 out.push('"');
+            }
+            if matches!(mode, InputMode::Checkbox) {
+                let now = state.checked(*identity).expect("an input is a field");
+                if checked.is_some() || now {
+                    out.push_str(&format!(" {{checked: {now}}}"));
+                }
             }
         }
         Some(InputMode::Unmodelled) | None => {}

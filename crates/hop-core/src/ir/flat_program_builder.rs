@@ -773,6 +773,7 @@ impl<'a> FlatBlockBuilder<'a> {
         &self,
         attributes: impl IntoIterator<Item = (AttributeName, FlatAttribute)>,
         value: Option<ValueId>,
+        checked: Option<ValueId>,
         on_click: Option<ValueId>,
         on_input: Option<ValueId>,
     ) -> ValueId {
@@ -781,6 +782,7 @@ impl<'a> FlatBlockBuilder<'a> {
             attributes: attributes.into_iter().collect(),
             children: None,
             value,
+            checked,
             on_click,
             on_input,
         }))
@@ -798,6 +800,7 @@ impl<'a> FlatBlockBuilder<'a> {
             attributes: attributes.into_iter().collect(),
             children,
             value: None,
+            checked: None,
             on_click,
             on_input: None,
         }))
@@ -823,6 +826,13 @@ impl<'a> FlatBlockBuilder<'a> {
         (
             AttributeName::parse(name).unwrap(),
             FlatAttribute::Presence(present),
+        )
+    }
+
+    pub fn attr_constant(&self, name: &str, value: &str) -> (AttributeName, FlatAttribute) {
+        (
+            AttributeName::parse(name).unwrap(),
+            FlatAttribute::Constant(Some(CheapString::new(value.to_string()))),
         )
     }
 
