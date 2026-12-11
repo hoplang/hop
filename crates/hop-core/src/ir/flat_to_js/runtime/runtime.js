@@ -57,6 +57,7 @@ declare var document: {
   createTextNode(data: string): DomText,
   createComment(data: string): DomComment,
   createElement(tag: string): DomElement,
+  createElementNS(namespace: string, tag: string): DomElement,
   ...
 };
 */
@@ -103,7 +104,9 @@ export type Html = DomNode | Region | ReadonlyArray<Html>;
 export opaque type Program = (scope: Scope) => Html;
 export type Root = { load(program: Program): void };
 export type { DomComment, DomElement, DomText };
-type ElementShape = Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>]>;
+type ElementShape =
+  | Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>]>
+  | Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>, true]>;
 type Shape = ElementShape | string | null;
 */
 
@@ -229,7 +232,10 @@ export function template(shape /*: ElementShape */) /*: () => DomElement */ {
 }
 
 function buildElement(shape /*: ElementShape */) /*: DomElement */ {
-  const node = document.createElement(shape[0]);
+  const node =
+    shape.length === 4
+      ? document.createElementNS("http://www.w3.org/2000/svg", shape[0])
+      : document.createElement(shape[0]);
   const attributes = shape[1];
   for (let i = 0; i < attributes.length; i += 2) node.setAttribute(attributes[i], attributes[i + 1]);
   const children = shape[2];

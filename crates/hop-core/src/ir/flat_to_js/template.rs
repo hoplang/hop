@@ -1,4 +1,5 @@
 use crate::display::join;
+use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::FlatOp;
 use crate::ir::value_id::ValueId;
@@ -9,7 +10,7 @@ use super::printer::Printer;
 use super::types;
 
 enum Shape {
-    Element(String, Vec<(String, String)>),
+    Element(HtmlElementKind, Vec<(String, String)>),
     Text(String),
     Comment,
 }
@@ -141,12 +142,12 @@ impl<'a> Builder<'a> {
 
     fn element(&mut self, var: ValueId, element: &FlatHtmlElement, parent: Option<usize>) {
         let analysis = self.analysis;
-        let tag = element.element.as_str().to_string();
-        let index = self.node(Shape::Element(tag, Vec::new()), parent, Some(var));
+        let kind = element.element.clone();
+        let index = self.node(Shape::Element(kind, Vec::new()), parent, Some(var));
         let mut attributes = Vec::new();
         for (name, attribute) in &element.attributes {
-            let quoted = js_string(name.as_str());
-            let name = name.as_str().to_string();
+            let name = element.element.dom_attribute_name(name.as_str());
+            let quoted = js_string(&name);
             match attribute {
                 FlatAttribute::Constant(value) => {
                     let value = value.as_ref().map_or("", |value| value.as_str());
@@ -338,15 +339,16 @@ impl<'a> Builder<'a> {
     fn shape(&self, index: usize) -> String {
         let node = &self.nodes[index];
         match &node.shape {
-            Shape::Element(tag, attributes) => {
+            Shape::Element(kind, attributes) => {
                 let attributes = (attributes.iter())
                     .flat_map(|(name, value)| [js_string(name), js_string(value)]);
                 let children = node.children.iter().map(|child| self.shape(*child));
                 format!(
-                    "[{}, [{}], [{}]]",
-                    js_string(tag),
+                    "[{}, [{}], [{}]{}]",
+                    js_string(kind.as_str()),
                     join(attributes, ", "),
-                    join(children, ", ")
+                    join(children, ", "),
+                    if kind.is_svg() { ", true" } else { "" }
                 )
             }
             Shape::Text(text) => js_string(text),

@@ -184,6 +184,10 @@ const document = {
     COUNT("dom_create create_element");
     return new Element(tag);
   },
+  createElementNS: (namespace /*: string */, tag /*: string */) /*: Element */ => {
+    COUNT("dom_create create_element_ns");
+    return new Element(tag);
+  },
 };
 
 const fakeContainer = new Element("body");

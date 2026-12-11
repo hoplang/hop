@@ -472,6 +472,32 @@ impl HtmlElementKind {
         is_global_attribute(&name) || element_specific_attribute(self, &name)
     }
 
+    pub fn dom_attribute_name(&self, name: &str) -> String {
+        let name = name.to_ascii_lowercase();
+        if !self.is_svg() {
+            return name;
+        }
+        match name.as_str() {
+            "lengthadjust" => "lengthAdjust",
+            "markerheight" => "markerHeight",
+            "markerunits" => "markerUnits",
+            "markerwidth" => "markerWidth",
+            "maskcontentunits" => "maskContentUnits",
+            "maskunits" => "maskUnits",
+            "pathlength" => "pathLength",
+            "patterncontentunits" => "patternContentUnits",
+            "patterntransform" => "patternTransform",
+            "patternunits" => "patternUnits",
+            "preserveaspectratio" => "preserveAspectRatio",
+            "refx" => "refX",
+            "refy" => "refY",
+            "textlength" => "textLength",
+            "viewbox" => "viewBox",
+            _ => return name,
+        }
+        .to_string()
+    }
+
     pub fn is_url_attribute(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
         match self {

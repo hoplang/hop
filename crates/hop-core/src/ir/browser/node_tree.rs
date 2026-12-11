@@ -12,6 +12,7 @@ pub enum Node {
     Text(String),
     Element {
         tag: String,
+        svg: bool,
         attributes: BTreeMap<String, String>,
         value: Option<String>,
         checked: Option<bool>,
@@ -50,7 +51,8 @@ fn push_html(html: &Html<'_>, state: &State<'_>, out: &mut Vec<Node>) {
             let attributes = (attributes.iter())
                 .map(|attribute| {
                     let value = attribute.value.as_deref().unwrap_or("");
-                    (attribute.name.as_str().to_string(), value.to_string())
+                    let name = element.dom_attribute_name(attribute.name.as_str());
+                    (name, value.to_string())
                 })
                 .chain(pushed.map(|value| ("value".to_string(), value.to_string())))
                 .collect();
@@ -60,6 +62,7 @@ fn push_html(html: &Html<'_>, state: &State<'_>, out: &mut Vec<Node>) {
             }
             out.push(Node::Element {
                 tag: element.as_str().to_string(),
+                svg: element.is_svg(),
                 attributes,
                 value: match mode {
                     Some(InputMode::Text) => state.text(*identity).map(str::to_string),

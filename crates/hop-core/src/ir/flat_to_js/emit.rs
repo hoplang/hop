@@ -1668,6 +1668,62 @@ mod tests {
     }
 
     #[test]
+    fn svg_elements_are_marked_and_spell_attributes_as_the_dom_does() {
+        check(
+            indoc! {r#"
+                page Test(d: String, length: String) {
+                  fn body() -> Html {
+                    <div CLASS="a">
+                      <svg viewbox="0 0 10 10">
+                        <path d={d} pathlength={length}/>
+                      </svg>
+                    </div>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  d@v0: String,
+                  length@v1: String,
+                ) -> Html {
+                  let v2: String = "a"
+                  let v3: String = "0 0 10 10"
+                  let v4: Html = concat()
+                  let v5: Html = element("path", {d: v0, pathlength: v1}, v4)
+                  let v6: Html = concat(v5)
+                  let v7: Html = element("svg", {viewbox: v3}, v6)
+                  let v8: Html = concat(v7)
+                  let v9: Html = element("div", {CLASS: v2}, v8)
+                  v9
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["div", ["class", "a"], [["svg", ["viewBox", "0 0 10 10"], [["path", [], [], true]], true]]]);
+                export function body(s /*: Scope */, args /*: { "d": string, "length": string } */) /*: Html */ {
+                  const v0 /*: string */ = args["d"];
+                  const v1 /*: string */ = args["length"];
+                  const v2 /*: string */ = "a";
+                  const v3 /*: string */ = "0 0 10 10";
+                  const v9 /*: DomElement */ = t0();
+                  const v7 = v9.firstChild;
+                  ASSERT(v7 instanceof Element, "a clone has the shape of its template");
+                  const v5 = v7.firstChild;
+                  ASSERT(v5 instanceof Element, "a clone has the shape of its template");
+                  v5.setAttribute("d", v0);
+                  v5.setAttribute("pathLength", v1);
+                  return v9;
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn element_with_attributes() {
         check(
             indoc! {r#"

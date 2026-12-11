@@ -14,9 +14,10 @@ declare class DomEventTarget {
   removeEventListener(type: "input", listener: () => void, capture: true): void;
 }
 declare class DomEvent {
-  constructor(type: string, init: { readonly bubbles: boolean }): void;
+  constructor(type: string, init: { readonly bubbles: boolean, readonly cancelable?: boolean }): void;
 }
 declare var Event: typeof DomEvent;
+declare var MouseEvent: typeof DomEvent;
 declare class DomNode extends DomEventTarget {}
 declare class DomText extends DomNode {
   readonly nodeType: 3;
@@ -28,6 +29,7 @@ declare class DomComment extends DomNode {
 declare class DomElement extends DomNode {
   readonly nodeType: 1;
   readonly localName: string;
+  readonly namespaceURI: string | null;
   readonly attributes: DomNodeList<DomAttr>;
   readonly childNodes: DomNodeList<DomChild>;
   readonly parentElement: DomElement | null;
@@ -101,6 +103,7 @@ type NodeTree = Array<
   | string
   | {
       readonly tag: string,
+      readonly svg: boolean,
       readonly attributes: { readonly [name: string]: string },
       readonly value: string | null,
       readonly checked: boolean | null,
@@ -147,6 +150,7 @@ function nodeTree(
       const attributes = [...node.attributes].map(({ name, value }) => [name, value]);
       out.push({
         tag: node.localName,
+        svg: node.namespaceURI === "http://www.w3.org/2000/svg",
         attributes: Object.fromEntries(attributes),
         value: textInputs.has(node) ? node.value : null,
         checked: checkboxes.has(node) ? node.checked : null,
@@ -262,7 +266,9 @@ const harness = {
     window.addEventListener("error", listener);
     const split = () => checkEvent(observer.takeRecords());
     container.addEventListener("input", split, true);
-    container.querySelectorAll("*")[index].click();
+    const target = container.querySelectorAll("*")[index];
+    if (target.namespaceURI !== "http://www.w3.org/2000/svg") target.click();
+    else target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     container.removeEventListener("input", split, true);
     window.removeEventListener("error", listener);
     if (errors.length > 0) throw new Error(errors.join("\n"));
