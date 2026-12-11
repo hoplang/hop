@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 enum Event {
     Click(usize),
+    Input(usize, &'static str),
     Reload,
 }
 
@@ -63,12 +64,31 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
     for event in events {
         let label = match *event {
             Event::Click(label) => label,
+            Event::Input(label, text) => {
+                steps.push(label);
+                let index = (runtime.shown().iter())
+                    .position(|shown| shown.label == label)
+                    .unwrap_or_else(|| panic!("e{label} is not shown"));
+                if worker.element_is_disabled(index) {
+                    continue;
+                }
+                if runtime.type_into(label, text).is_err() {
+                    return;
+                }
+                (worker.type_into(index, text))
+                    .and_then(|()| worker.check(&runtime))
+                    .unwrap_or_else(|error| {
+                        panic!("after events {steps:?}: {error}\n\n{}", context())
+                    });
+                continue;
+            }
             Event::Reload => {
+                runtime.reload();
                 (worker.load(program, page.body, true))
                     .and_then(|()| worker.check(&runtime))
                     .unwrap_or_else(|error| {
                         panic!(
-                            "after clicks {steps:?} and a hot reload: {error}\n\n{}",
+                            "after events {steps:?} and a hot reload: {error}\n\n{}",
                             context()
                         )
                     });
@@ -87,7 +107,7 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
         }
         (worker.click(index))
             .and_then(|()| worker.check(&runtime))
-            .unwrap_or_else(|error| panic!("after clicks {steps:?}: {error}\n\n{}", context()));
+            .unwrap_or_else(|error| panic!("after events {steps:?}: {error}\n\n{}", context()));
     }
 }
 
@@ -106,7 +126,23 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
                     break;
                 }
             }
-            Event::Reload => out.push_str("-- reload --\n"),
+            Event::Input(label, text) => {
+                let shown = (runtime.shown().iter())
+                    .find(|shown| shown.label == label)
+                    .unwrap_or_else(|| panic!("e{label} is not shown"));
+                out.push_str(&format!(
+                    "-- type {text:?} into {}@e{label} --\n",
+                    shown.tag
+                ));
+                if let Err(error) = runtime.type_into(label, text) {
+                    out.push_str(&format!("error: {error}\n"));
+                    break;
+                }
+            }
+            Event::Reload => {
+                runtime.reload();
+                out.push_str("-- reload --\n");
+            }
         }
         out.push_str(&runtime.to_string());
     }
@@ -4159,6 +4195,597 @@ fn a_reload_keeps_the_states_of_a_repeated_key_by_the_order_they_take_it_in() {
             -- click button@e1 --
             <button@e1>1:1</button>
             <button@e2>1:1</button>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_keeps_what_is_typed_until_its_value_changes() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input value={text}/>
+                  <button on:click={mut |_| set_text(|_| "")}>clear</button>
+                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "AB"),
+            Event::Click(3),
+            Event::Input(2, "AB"),
+            Event::Click(3),
+            Event::Click(4),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <button@e3>clear</button>
+              <button@e4>set B</button>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>clear</button>
+              <button@e4>set B</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 {value: ""}>
+              <button@e3>clear</button>
+              <button@e4>set B</button>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>clear</button>
+              <button@e4>set B</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <button@e3>clear</button>
+              <button@e4>set B</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 {value: "B"}>
+              <button@e3>clear</button>
+              <button@e4>set B</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <p>{text}</p>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "AB"),
+            Event::Input(2, ""),
+            Event::Input(2, "A\nB\r"),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <p@e3>A</p>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <p@e3>AB</p>
+            </div>
+            -- type "" into input@e2 --
+            <div@e1>
+              <input@e2 {value: ""}>
+              <p@e3></p>
+            </div>
+            -- type "A\nB\r" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <p@e3>AB</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn an_input_handler_that_does_not_store_the_text_leaves_it_in_the_field() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input value={text} on:input={mut |event| match event.value == "AB" {
+                    true => (),
+                    false => set_text(|_| event.value),
+                  }}/>
+                  <p>{text}</p>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Input(2, "AC"), Event::Input(2, "AB")],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <p@e3>A</p>
+            </div>
+            -- type "AC" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AC"}>
+              <p@e3>AC</p>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <p@e3>AC</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn an_input_handler_that_stores_the_value_it_had_leaves_the_typed_text_in_the_field() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input value={text} on:input={mut |event| set_text(|old| match event.value == "AB" {
+                    true => old,
+                    false => event.value,
+                  })}/>
+                  <p>{text}</p>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "AB"),
+            Event::Input(2, "C"),
+            Event::Input(2, "AB"),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <p@e3>A</p>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <p@e3>A</p>
+            </div>
+            -- type "C" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "C"}>
+              <p@e3>C</p>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <p@e3>C</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn an_input_handler_that_changes_the_text_shows_the_changed_text() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <input value={text} on:input={mut |event| set_text(|_| format!("{}!", event.value))}/>
+              }
+            }
+        "#},
+        &[Event::Input(1, "AB"), Event::Input(1, "AB!C")],
+        expect![[r#"
+            -- render --
+            <input@e1 {value: "A"}>
+            -- type "AB" into input@e1 --
+            <input@e1 {value: "AB!"}>
+            -- type "AB!C" into input@e1 --
+            <input@e1 {value: "AB!C!"}>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_takes_its_value_and_its_handlers_from_a_rest() {
+    check(
+        indoc! {r#"
+            render fn Field(...rest: HtmlInputParams) -> Html {
+              <input ...rest/>
+            }
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                let (clicks, set_clicks) = state!(0);
+                <div>
+                  <Field
+                    value={text}
+                    on:input={mut |event| set_text(|_| event.value)}
+                    on:click={mut |_| set_clicks(|count| count + 1)}
+                  />
+                  <p>{text} {clicks.to_string()}</p>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Input(2, "AB"), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <p@e3>A 0</p>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <p@e3>AB 0</p>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <p@e3>AB 1</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn two_text_inputs_with_the_value_of_one_state_show_what_is_typed_into_either() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Input(2, "AB"), Event::Input(3, "B")],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <input@e3 {value: "A"}>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <input@e3 {value: "AB"}>
+            </div>
+            -- type "B" into input@e3 --
+            <div@e1>
+              <input@e2 {value: "B"}>
+              <input@e3 {value: "B"}>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_a_match_hides_shows_the_value_its_state_has_when_it_comes_back() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (shown, set_shown) = state!(true);
+                let (text, set_text) = state!("A");
+                let field = <input value={text}/>;
+                <>
+                  <button on:click={mut |_| set_shown(|curr| !curr)}>toggle</button>
+                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
+                  {match shown {
+                    true => <div>{field}</div>,
+                    false => <p>hidden</p>,
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(2), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>toggle</button>
+            <button@e2>set B</button>
+            <div@e3>
+              <input@e4 {value: "A"}>
+            </div>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <button@e2>set B</button>
+            <p@e5>hidden</p>
+            -- click button@e2 --
+            <button@e1>toggle</button>
+            <button@e2>set B</button>
+            <p@e5>hidden</p>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <button@e2>set B</button>
+            <div@e6>
+              <input@e4 {value: "B"}>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_reload_keeps_the_value_a_text_input_takes_from_state() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+              }
+            }
+        "#},
+        &[Event::Input(1, "AB"), Event::Reload],
+        expect![[r#"
+            -- render --
+            <input@e1 {value: "A"}>
+            -- type "AB" into input@e1 --
+            <input@e1 {value: "AB"}>
+            -- reload --
+            <input@e1 {value: "AB"}>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_without_a_value_keeps_what_is_typed() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input on:input={mut |event| set_text(|_| event.value)}/>
+                  <input/>
+                  <button on:click={mut |_| set_text(|_| "")}>clear</button>
+                  <p>{text}</p>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Input(2, "AB"), Event::Input(3, "B"), Event::Click(4)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2>
+              <input@e3>
+              <button@e4>clear</button>
+              <p@e5>A</p>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <input@e3>
+              <button@e4>clear</button>
+              <p@e5>AB</p>
+            </div>
+            -- type "B" into input@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <input@e3 {value: "B"}>
+              <button@e4>clear</button>
+              <p@e5>AB</p>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <input@e3 {value: "B"}>
+              <button@e4>clear</button>
+              <p@e5></p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_reload_shows_the_value_of_a_text_input_in_place_of_text_that_is_not_in_state() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input value={text}/>
+                  <input/>
+                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "AB"),
+            Event::Input(3, "B"),
+            Event::Reload,
+            Event::Click(4),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <input@e3>
+              <button@e4>set B</button>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <input@e3>
+              <button@e4>set B</button>
+            </div>
+            -- type "B" into input@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}>
+              <input@e3 {value: "B"}>
+              <button@e4>set B</button>
+            </div>
+            -- reload --
+            <div@e1>
+              <input@e2 {value: "A"}>
+              <input@e3>
+              <button@e4>set B</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 {value: "B"}>
+              <input@e3>
+              <button@e4>set B</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_text_input_a_match_hides_keeps_what_is_typed_unless_its_value_changes() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (shown, set_shown) = state!(true);
+                let (text, set_text) = state!("A");
+                let field = <input value={text}/>;
+                <>
+                  <button on:click={mut |_| set_shown(|curr| !curr)}>toggle</button>
+                  <button on:click={mut |_| set_text(|curr| match curr == "A" {
+                    true => "B",
+                    false => "A",
+                  })}>swap</button>
+                  {match shown {
+                    true => <div>{field}</div>,
+                    false => <p>hidden</p>,
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Input(4, "AB"),
+            Event::Click(1),
+            Event::Click(1),
+            Event::Input(4, "AB"),
+            Event::Click(1),
+            Event::Click(2),
+            Event::Click(2),
+            Event::Click(1),
+        ],
+        expect![[r#"
+            -- render --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <div@e3>
+              <input@e4 {value: "A"}>
+            </div>
+            -- type "AB" into input@e4 --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <div@e3>
+              <input@e4 {value: "AB"}>
+            </div>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <p@e5>hidden</p>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <div@e6>
+              <input@e4 {value: "AB"}>
+            </div>
+            -- type "AB" into input@e4 --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <div@e6>
+              <input@e4 {value: "AB"}>
+            </div>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <p@e7>hidden</p>
+            -- click button@e2 --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <p@e7>hidden</p>
+            -- click button@e2 --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <p@e7>hidden</p>
+            -- click button@e1 --
+            <button@e1>toggle</button>
+            <button@e2>swap</button>
+            <div@e8>
+              <input@e4 {value: "A"}>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn an_input_that_is_not_a_text_field_takes_its_value_as_its_type_does() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <input type="checkbox"/>
+                  <input type="checkbox" value={text}/>
+                  <input type="hidden" value={text}/>
+                  <input type="number" value={text}/>
+                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Click(6)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox">
+              <input@e3 type="checkbox" value="A">
+              <input@e4 type="hidden" value="A">
+              <input@e5 type="number">
+              <button@e6>set B</button>
+            </div>
+            -- click button@e6 --
+            <div@e1>
+              <input@e2 type="checkbox">
+              <input@e3 type="checkbox" value="B">
+              <input@e4 type="hidden" value="B">
+              <input@e5 type="number">
+              <button@e6>set B</button>
+            </div>
         "#]],
     );
 }

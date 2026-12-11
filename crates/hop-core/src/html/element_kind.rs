@@ -1,4 +1,3 @@
-/// Return true if the element's content is text rather than markup.
 pub fn is_raw_content_tag(tag_name: &str) -> bool {
     matches!(tag_name, "script" | "style")
 }
@@ -398,7 +397,6 @@ impl HtmlElementKind {
         Some(element)
     }
 
-    /// Return true for a void element, which has no content and no end tag.
     /// See https://developer.mozilla.org/en-US/docs/Glossary/Void_element
     pub fn is_void(&self) -> bool {
         matches!(
@@ -423,7 +421,6 @@ impl HtmlElementKind {
         matches!(self, HtmlElementKind::Pre | HtmlElementKind::Textarea)
     }
 
-    /// Return true for SVG elements (attribute-name validation is skipped for them).
     pub fn is_svg(&self) -> bool {
         matches!(
             self,

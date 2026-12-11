@@ -19084,6 +19084,167 @@ mod tests {
     }
 
     #[test]
+    fn accepts_an_input_handler_and_keeps_its_event_in_state() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                render fn Field(text: String, ...rest: Omit[HtmlInputParams, "value"]) -> Html {
+                  <input value={text} ...rest/>
+                }
+                render fn Main() -> Html {
+                  let (latest, set_latest) = state!(InputEvent {value: ""});
+                  <Field text={latest.value} on:input={mut |event| set_latest(|_| event)}/>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Field(text: String, ...rest) -> Html {
+                  element(
+                    tag: "input",
+                    attrs: [
+                      value: escape(text),
+                      ...rest,
+                    ],
+                  )
+                }
+
+                render fn Main() -> Html {
+                  let (latest, set_latest) = state!(InputEvent {value: ""}) in Field(text: latest.value, rest: [
+                    on:input: mut |event: InputEvent| -> Tuple[] {
+                      set_latest(|_: InputEvent| -> InputEvent {
+                        event
+                      })
+                    },
+                  ])
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_an_input_that_takes_its_value_from_a_rest() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                render fn Field(...rest: HtmlInputParams) -> Html {
+                  <input ...rest/>
+                }
+                render fn Main() -> Html {
+                  <Field value="A" placeholder="B"/>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Field(...rest) -> Html {
+                  element(
+                    tag: "input",
+                    attrs: [
+                      ...rest,
+                    ],
+                  )
+                }
+
+                render fn Main() -> Html {
+                  Field(rest: [
+                    value: escape("A"),
+                    placeholder: escape("B"),
+                  ])
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_input_handler_of_another_type_or_on_another_element() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                render fn Main() -> Html {
+                  <>
+                    <input value="" on:input={mut |_: ClickEvent| ()}/>
+                    <input value="" on:input={|| 1}/>
+                    <textarea on:input={mut |_| ()}></textarea>
+                    <div on:input={mut |_| ()}></div>
+                  </>
+                }
+            "#},
+            expect![[r#"
+                error: Expected MutFn[InputEvent, Tuple[]] got MutFn[ClickEvent, Tuple[]]
+                  --> main.hop (line 3, col 31)
+                2 |   <>
+                3 |     <input value="" on:input={mut |_: ClickEvent| ()}/>
+                  |                               ^^^^^^^^^^^^^^^^^^^^^^
+
+                error: Expected MutFn[InputEvent, Tuple[]] got Fn[Int]
+                  --> main.hop (line 4, col 31)
+                3 |     <input value="" on:input={mut |_: ClickEvent| ()}/>
+                4 |     <input value="" on:input={|| 1}/>
+                  |                               ^^^^
+
+                error: <textarea> does not accept attribute 'on:input'
+                  --> main.hop (line 5, col 15)
+                4 |     <input value="" on:input={|| 1}/>
+                5 |     <textarea on:input={mut |_| ()}></textarea>
+                  |               ^^^^^^^^
+
+                error: <div> does not accept attribute 'on:input'
+                  --> main.hop (line 6, col 10)
+                5 |     <textarea on:input={mut |_| ()}></textarea>
+                6 |     <div on:input={mut |_| ()}></div>
+                  |          ^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_an_input_handler_on_an_input_without_a_value() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                render fn Field(...rest: HtmlInputParams) -> Html {
+                  <input ...rest/>
+                }
+                render fn Main() -> Html {
+                  <>
+                    <input/>
+                    <input on:input={mut |_| ()}/>
+                    <Field/>
+                  </>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn Field(...rest) -> Html {
+                  element(
+                    tag: "input",
+                    attrs: [
+                      ...rest,
+                    ],
+                  )
+                }
+
+                render fn Main() -> Html {
+                  concat(
+                    element(
+                      tag: "input",
+                      attrs: [],
+                    ),
+                    element(
+                      tag: "input",
+                      attrs: [
+                        on:input: mut |_: InputEvent| -> Tuple[] {
+                          ()
+                        },
+                      ],
+                    ),
+                    Field(rest: []),
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_a_record_with_the_name_of_a_prelude_type() {
         reject(
             indoc! {r#"

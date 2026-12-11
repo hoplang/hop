@@ -96,15 +96,27 @@ impl Worker {
             .map_err(|error| format!("the JS failed: {error}"))
     }
 
+    pub fn type_into(&mut self, index: usize, text: &str) -> Result<(), String> {
+        let text = serde_json::to_string(text).expect("a string serializes");
+        let script = format!("harness.typeInto({index}, {text})");
+        (self.chromium.evaluate(&script))
+            .map(drop)
+            .map_err(|error| format!("the JS failed: {error}"))
+    }
+
     pub fn check(&mut self, runtime: &PageRuntime<'_>) -> Result<(), String> {
         let labels: Vec<usize> = (runtime.shown().iter()).map(|shown| shown.label).collect();
+        let text_inputs: Vec<bool> = (runtime.shown().iter())
+            .map(|shown| shown.text_input)
+            .collect();
         let shown = (self.chromium).evaluate(&format!(
-            "harness.serializeDom({})",
-            serde_json::json!(labels)
+            "harness.serializeDom({}, {})",
+            serde_json::json!(labels),
+            serde_json::json!(text_inputs)
         ))?;
         let (got, before): (Vec<Node>, Vec<Option<usize>>) =
             serde_json::from_str(&shown).expect("the harness gives what the page shows");
-        let expected = node_tree(runtime.html());
+        let expected = node_tree(runtime.html(), runtime.state());
         if expected != got {
             return Err(format!(
                 "the runtime and the page disagree\n runtime: {expected:?}\n    page: {got:?}"

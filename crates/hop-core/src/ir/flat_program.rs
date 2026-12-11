@@ -301,6 +301,9 @@ impl FlatOp {
                 if let Some(handler) = element.on_click {
                     f(handler);
                 }
+                if let Some(handler) = element.on_input {
+                    f(handler);
+                }
             }
             FlatOp::Match(match_) => f(match_.subject),
             FlatOp::HtmlFor(for_) => {
@@ -340,6 +343,9 @@ impl FlatOp {
                     f(children);
                 }
                 if let Some(handler) = &mut element.on_click {
+                    f(handler);
+                }
+                if let Some(handler) = &mut element.on_input {
                     f(handler);
                 }
             }
@@ -460,8 +466,14 @@ mod test_support {
                         Some(children) => write!(f, "}}, {children})")?,
                         None => write!(f, "}})")?,
                     }
+                    if let Some(value) = element.value {
+                        write!(f, " value {value}")?;
+                    }
                     if let Some(handler) = element.on_click {
                         write!(f, " on_click {handler}")?;
+                    }
+                    if let Some(handler) = element.on_input {
+                        write!(f, " on_input {handler}")?;
                     }
                     Ok(())
                 }

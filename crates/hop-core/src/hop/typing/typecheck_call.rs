@@ -475,22 +475,24 @@ pub fn typecheck_call(
     for (receiver, argument) in supplied {
         let declared = match &receiver {
             Receiver::Parameter(param) => param.typ.clone(),
-            Receiver::Attribute { name, .. } if name.as_str().eq_ignore_ascii_case("on:click") => {
-                Type::Data(DataType::Function(FunctionType {
-                    modifier: Modifier::Mut,
-                    parameters: vec![Type::Data(DataType::Named {
-                        module: DocumentId::Prelude,
-                        name: TypeName::new(CheapString::new("ClickEvent".to_string()))
-                            .expect("ClickEvent is a type name"),
-                    })],
-                    result: Box::new(Type::UNIT),
-                }))
-            }
             Receiver::Attribute { name, element } => {
-                if element.is_boolean_attribute(name.as_str()) {
-                    Type::BOOL
-                } else {
-                    Type::STRING
+                let event = match name.as_str().to_ascii_lowercase().as_str() {
+                    "on:click" => Some("ClickEvent"),
+                    "on:input" => Some("InputEvent"),
+                    _ => None,
+                };
+                match event {
+                    Some(event) => Type::Data(DataType::Function(FunctionType {
+                        modifier: Modifier::Mut,
+                        parameters: vec![Type::Data(DataType::Named {
+                            module: DocumentId::Prelude,
+                            name: TypeName::new(CheapString::new(event.to_string()))
+                                .expect("an event is a type name"),
+                        })],
+                        result: Box::new(Type::UNIT),
+                    })),
+                    None if element.is_boolean_attribute(name.as_str()) => Type::BOOL,
+                    None => Type::STRING,
                 }
             }
         };

@@ -10,6 +10,10 @@ declare class DomAttr {
   readonly value: string;
 }
 declare class DomEventTarget {}
+declare class DomEvent {
+  constructor(type: string, init: { readonly bubbles: boolean }): void;
+}
+declare var Event: typeof DomEvent;
 declare class DomNode extends DomEventTarget {}
 declare class DomText extends DomNode {
   readonly nodeType: 3;
@@ -28,7 +32,9 @@ declare class DomElement extends DomNode {
   matches(selectors: string): boolean;
   querySelectorAll(selectors: "*"): DomNodeList<DomElement>;
   replaceChildren(...nodes: Array<DomNode>): void;
+  value: string;
   click(): void;
+  dispatchEvent(event: DomEvent): boolean;
 }
 type DomChild = DomElement | DomText | DomComment;
 type DomMutationRecord =
@@ -92,6 +98,7 @@ type NodeTree = Array<
   | {
       readonly tag: string,
       readonly attributes: { readonly [name: string]: string },
+      readonly value: string | null,
       readonly children: NodeTree,
     },
 >;
@@ -120,7 +127,10 @@ type Page = {
 };
 */
 
-function nodeTree(parent /*: DomElement */) /*: NodeTree */ {
+function nodeTree(
+  parent /*: DomElement */,
+  textInputs /*: ReadonlySet<DomElement> */,
+) /*: NodeTree */ {
   const out /*: NodeTree */ = [];
   for (const node of parent.childNodes) {
     if (node.nodeType === Node.TEXT_NODE && node.data !== "") {
@@ -132,14 +142,15 @@ function nodeTree(parent /*: DomElement */) /*: NodeTree */ {
       out.push({
         tag: node.localName,
         attributes: Object.fromEntries(attributes),
-        children: nodeTree(node),
+        value: textInputs.has(node) ? node.value : null,
+        children: nodeTree(node, textInputs),
       });
     }
   }
   return out;
 }
 
-function checkClick(records /*: ReadonlyArray<DomMutationRecord> */) {
+function checkEvent(records /*: ReadonlyArray<DomMutationRecord> */) {
   const written /*: Map<DomNode, Set<string>> */ = new Map();
   const removed /*: Map<DomChild, Readonly<[DomNode, DomChild | null, DomChild | null]>> */ =
     new Map();
@@ -157,7 +168,7 @@ function checkClick(records /*: ReadonlyArray<DomMutationRecord> */) {
               : "a marker";
         const from = removed.get(node);
         if (from?.every((part, index) => part === place[index])) {
-          throw new Error(`a click moves ${what} back where it was`);
+          throw new Error(`an event moves ${what} back where it was`);
         }
       }
       continue;
@@ -168,10 +179,10 @@ function checkClick(records /*: ReadonlyArray<DomMutationRecord> */) {
         ? `the attribute ${name} of <${record.target.localName}>`
         : `the text ${JSON.stringify(record.target.data)}`;
     const names = written.get(target) ?? new Set();
-    if (names.has(name)) throw new Error(`a click writes ${what} twice`);
+    if (names.has(name)) throw new Error(`an event writes ${what} twice`);
     const value =
       record.type === "attributes" ? record.target.getAttribute(name) : record.target.data;
-    if (record.oldValue === value) throw new Error(`a click writes ${what} unchanged`);
+    if (record.oldValue === value) throw new Error(`an event writes ${what} unchanged`);
     names.add(name);
     written.set(target, names);
   }
@@ -245,7 +256,24 @@ const harness = {
     container.querySelectorAll("*")[index].click();
     window.removeEventListener("error", listener);
     if (errors.length > 0) throw new Error(errors.join("\n"));
-    checkClick(observer.takeRecords());
+    checkEvent(observer.takeRecords());
+  },
+
+  typeInto(index /*: number */, text /*: string */) {
+    if (!page) throw new Error("no page is mounted");
+    const { container, observer } = page;
+    const errors /*: Array<string> */ = [];
+    const listener = (event /*: DomErrorEvent */) => {
+      errors.push((event.error instanceof Error ? event.error.stack : null) ?? event.message);
+    };
+    window.addEventListener("error", listener);
+    const input = container.querySelectorAll("*")[index];
+    if (input.localName !== "input") throw new Error(`<${input.localName}> is not an input`);
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    window.removeEventListener("error", listener);
+    if (errors.length > 0) throw new Error(errors.join("\n"));
+    checkEvent(observer.takeRecords());
   },
 
   rootScope(scope /*: Scope */) {
@@ -263,12 +291,16 @@ const harness = {
     return JSON.stringify(cells);
   },
 
-  serializeDom(newLabels /*: ReadonlyArray<number> */) /*: string */ {
+  serializeDom(
+    newLabels /*: ReadonlyArray<number> */,
+    textInputs /*: ReadonlyArray<boolean> */,
+  ) /*: string */ {
     if (!page) throw new Error("no page is mounted");
     const { container, labels } = page;
     const elements = [...container.querySelectorAll("*")];
     const before = elements.map((element) => labels.get(element) ?? null);
     elements.forEach((element, index) => labels.set(element, newLabels[index]));
-    return JSON.stringify([nodeTree(container), before]);
+    const fields = new Set(elements.filter((_, index) => textInputs[index]));
+    return JSON.stringify([nodeTree(container, fields), before]);
   },
 };

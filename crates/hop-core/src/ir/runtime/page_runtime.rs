@@ -2,14 +2,14 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
-use crate::html::write_escaped_html;
+use crate::html::{HtmlElementKind, write_escaped_html};
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::runtime::clicks::clicks;
 use crate::ir::runtime::eval_error::EvalError;
-use crate::ir::runtime::flat_evaluator::{invoke_entrypoint, run_handlers};
+use crate::ir::runtime::flat_evaluator::{invoke_entrypoint, run_handlers, run_input_handler};
 use crate::ir::runtime::state::{ElementId, State};
-use crate::ir::runtime::value::{Closure, Html, HtmlNode, Value};
+use crate::ir::runtime::value::{Closure, Html, HtmlAttribute, HtmlNode, Value};
 use crate::symbols::attribute_name::AttributeName;
 
 /// An entrypoint as a page runs it: the state of its cells and elements, the
@@ -34,6 +34,7 @@ pub struct PageRuntime<'a> {
     targets: Vec<(ElementId, Vec<Rc<Closure<'a>>>)>,
     shown: Vec<Shown>,
     labels: Labels,
+    input_handlers: HashMap<ElementId, Rc<Closure<'a>>>,
 }
 
 /// An element the latest render shows.
@@ -43,6 +44,32 @@ pub struct Shown {
     /// Whether the element has a handler or is inside an element that has
     /// one.
     pub clickable: bool,
+    pub text_input: bool,
+}
+
+pub enum InputMode {
+    Text,
+    Attribute,
+    Unmodelled,
+}
+
+pub fn input_mode(element: &HtmlElementKind, attributes: &[HtmlAttribute]) -> Option<InputMode> {
+    if !matches!(element, HtmlElementKind::Input) {
+        return None;
+    }
+    let typ = (attributes.iter())
+        .find(|attribute| attribute.name.as_str().eq_ignore_ascii_case("type"))
+        .and_then(|attribute| attribute.value.as_deref())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    Some(match typ.as_str() {
+        "hidden" | "submit" | "image" | "reset" | "button" | "checkbox" | "radio" => {
+            InputMode::Attribute
+        }
+        "email" | "url" | "number" | "range" | "date" | "month" | "week" | "time"
+        | "datetime-local" | "color" | "file" => InputMode::Unmodelled,
+        _ => InputMode::Text,
+    })
 }
 
 impl<'a> PageRuntime<'a> {
@@ -64,6 +91,7 @@ impl<'a> PageRuntime<'a> {
             targets: Vec::new(),
             shown: Vec::new(),
             labels: Labels::default(),
+            input_handlers: HashMap::new(),
         };
         runtime.show();
         Ok(runtime)
@@ -76,6 +104,14 @@ impl<'a> PageRuntime<'a> {
 
     pub fn html(&self) -> &Html<'a> {
         &self.html
+    }
+
+    pub fn state(&self) -> &State<'a> {
+        &self.state
+    }
+
+    pub fn reload(&mut self) {
+        self.state.rebuild_fields();
     }
 
     #[cfg(test)]
@@ -117,17 +153,45 @@ impl<'a> PageRuntime<'a> {
         Ok(())
     }
 
+    pub fn type_into(&mut self, label: usize, text: &str) -> Result<(), EvalError> {
+        let Some(shown) = self.shown.iter().find(|shown| shown.label == label) else {
+            panic!("e{label} is not shown");
+        };
+        if !shown.text_input {
+            panic!("e{label} is not a text field");
+        }
+        let identity = self.labels.identity(label);
+        let text: Rc<str> = text.replace(['\n', '\r'], "").into();
+        let mut mutations = self.state.begin_mutations();
+        mutations.type_text(identity, text.clone());
+        let Some(handler) = self.input_handlers.get(&identity) else {
+            self.state = mutations.commit();
+            return Ok(());
+        };
+        run_input_handler(handler, &text, &mut mutations, self.program)?;
+        let render = mutations.commit().begin_render();
+        let (value, state) =
+            invoke_entrypoint(self.program, self.entrypoint, self.args.clone(), render)?;
+        self.state = state;
+        self.html = value.unwrap_html();
+        self.show();
+        Ok(())
+    }
+
     /// Take the clicks of the latest render, and the elements it shows,
     /// labelling those that no render has shown before in document order.
     fn show(&mut self) {
         self.targets = clicks(&self.html);
         self.shown.clear();
+        self.input_handlers.clear();
         let mut pending = vec![&self.html];
         while let Some(html) = pending.pop() {
             match html.node() {
                 HtmlNode::Element {
                     element,
+                    attributes,
                     children,
+                    on_input,
                     identity,
                     ..
                 } => {
@@ -135,7 +199,14 @@ impl<'a> PageRuntime<'a> {
                         label: self.labels.label(*identity),
                         tag: element.as_str().to_string(),
                         clickable: self.targets.iter().any(|(target, _)| target == identity),
+                        text_input: matches!(
+                            input_mode(element, attributes),
+                            Some(InputMode::Text)
+                        ),
                     });
+                    if let Some(handler) = on_input {
+                        self.input_handlers.insert(*identity, handler.clone());
+                    }
                     pending.push(children);
                 }
                 HtmlNode::Concat(parts) => pending.extend(parts.iter().rev()),
@@ -180,7 +251,7 @@ impl fmt::Display for PageRuntime<'_> {
         let mut out = String::new();
         let mut items = Vec::new();
         collect_items(&self.html, &mut items);
-        write_items(&items, 0, &self.labels, &mut out);
+        write_items(&items, 0, &self.labels, &self.state, &mut out);
         f.write_str(&out)
     }
 }
@@ -219,7 +290,13 @@ fn collect_items<'h, 'a>(html: &'h Html<'a>, out: &mut Vec<Item<'h, 'a>>) {
 
 /// Write each item on lines of its own at the depth, with text trimmed and
 /// text that is only whitespace left out.
-fn write_items(items: &[Item<'_, '_>], depth: usize, labels: &Labels, out: &mut String) {
+fn write_items(
+    items: &[Item<'_, '_>],
+    depth: usize,
+    labels: &Labels,
+    state: &State<'_>,
+    out: &mut String,
+) {
     for item in items {
         match item {
             Item::Text(text) => {
@@ -230,18 +307,25 @@ fn write_items(items: &[Item<'_, '_>], depth: usize, labels: &Labels, out: &mut 
                     out.push('\n');
                 }
             }
-            Item::Element(html) => write_element(html, depth, labels, out),
+            Item::Element(html) => write_element(html, depth, labels, state, out),
         }
     }
 }
 
 /// Write the element with its label, on one line if its children are a
 /// single text and indented below it otherwise.
-fn write_element(html: &Html<'_>, depth: usize, labels: &Labels, out: &mut String) {
+fn write_element(
+    html: &Html<'_>,
+    depth: usize,
+    labels: &Labels,
+    state: &State<'_>,
+    out: &mut String,
+) {
     let HtmlNode::Element {
         element,
         attributes,
         children,
+        value,
         identity,
         ..
     } = html.node()
@@ -259,6 +343,24 @@ fn write_element(html: &Html<'_>, depth: usize, labels: &Labels, out: &mut Strin
             out.push('"');
         }
     }
+    match input_mode(element, attributes) {
+        Some(InputMode::Text) => {
+            let text = state.text(*identity).expect("an input is a field");
+            if value.is_some() || !text.is_empty() {
+                out.push_str(" {value: \"");
+                write_escaped_html(text, out);
+                out.push_str("\"}");
+            }
+        }
+        Some(InputMode::Attribute) => {
+            if let Some(value) = value {
+                out.push_str(" value=\"");
+                write_escaped_html(value, out);
+                out.push('"');
+            }
+        }
+        Some(InputMode::Unmodelled) | None => {}
+    }
     out.push('>');
     if element.is_void() {
         out.push('\n');
@@ -270,7 +372,7 @@ fn write_element(html: &Html<'_>, depth: usize, labels: &Labels, out: &mut Strin
         out.push_str(text);
     } else if !items.is_empty() {
         out.push('\n');
-        write_items(&items, depth + 1, labels, out);
+        write_items(&items, depth + 1, labels, state, out);
         out.push_str(&"  ".repeat(depth));
     }
     out.push_str(&format!("</{}>\n", element.as_str()));

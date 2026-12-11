@@ -41,6 +41,7 @@ declare class DomComment extends DomNode {}
 declare class DomElement extends DomNode {
   readonly localName: string;
   textContent: string;
+  value: string;
   appendChild(node: DomNode): DomNode;
   setAttribute(name: string, value: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
@@ -69,6 +70,7 @@ type ClickEvent = {
   readonly prevent_default: Fn<[], Unit>,
   readonly stop_propagation: Fn<[], Unit>,
 };
+type InputEvent = { readonly value: string };
 export type Option<out T> = { readonly _tag: "Some", readonly value: T } | { readonly _tag: "None" };
 type Value =
   | string
@@ -108,6 +110,11 @@ const MARKERS = 0;
 const OWNER = 1;
 
 const clickHandler /*: symbol */ = Symbol();
+
+const pushedValues /*: WeakMap<DomElement, string> */ = new WeakMap();
+
+const inputHandlers /*: WeakMap<DomElement, Tracked<Fn<[InputEvent], Unit>> | Fn<[InputEvent], Unit>> */ =
+  new WeakMap();
 
 let hotReload /*: HotReload | null */ = null;
 
@@ -244,6 +251,19 @@ export function setText(node /*: DomElement */, data /*: string */) /*: void */ 
   const child = node.firstChild;
   if (child instanceof Text) child.data = data;
   else node.textContent = data;
+}
+
+export function setValue(node /*: DomElement */, value /*: string */) /*: void */ {
+  if (pushedValues.get(node) === value) return;
+  pushedValues.set(node, value);
+  if (node.value !== value) node.value = value;
+}
+
+export function onInput(
+  node /*: DomElement */,
+  handler /*: Tracked<Fn<[InputEvent], Unit>> | Fn<[InputEvent], Unit> */,
+) /*: void */ {
+  inputHandlers.set(node, handler);
 }
 
 export function onClick(
@@ -430,6 +450,7 @@ export function createRoot(container /*: DomElement */) /*: Root */ {
   container.appendChild(start);
   container.appendChild(end);
   container.addEventListener("click", (event /*: DomEvent */) => dispatchClick(container, event));
+  container.addEventListener("input", (event /*: DomEvent */) => dispatchInput(event));
   let loaded /*: { readonly scope: Scope, dispose(): void, ... } | null */ = null;
   return {
     load(program) {
@@ -479,5 +500,17 @@ function dispatchClick(container /*: DomElement */, event /*: DomEvent */) /*: v
       handlers[i](clickEvent);
       if (stopped) break;
     }
+  });
+}
+
+function dispatchInput(event /*: DomEvent */) /*: void */ {
+  const target = event.target;
+  ASSERT(target instanceof Element, "an input has no target element");
+  const handler = inputHandlers.get(target);
+  if (handler === undefined) return;
+  const run = typeof handler === "function" ? handler : read(handler);
+  const inputEvent /*: InputEvent */ = { value: target.value };
+  transaction(() => {
+    run(inputEvent);
   });
 }

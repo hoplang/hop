@@ -193,10 +193,26 @@ impl<'a> Builder<'a> {
         if let Shape::Element(_, slot) = &mut self.nodes[index].shape {
             *slot = attributes;
         }
+        if let Some(value) = element.value {
+            let node = self.name(index);
+            match analysis.reactivity.is_tracked(value) {
+                true => self.sink(value, |data| format!("$.setValue({node}, {data})")),
+                false => {
+                    let data = read(analysis, value);
+                    self.fills
+                        .push(Fill::Line(format!("$.setValue({node}, {data});")));
+                }
+            }
+        }
         if let Some(handler) = element.on_click {
             let node = self.name(index);
             self.fills
                 .push(Fill::Line(format!("$.onClick({node}, {handler});")));
+        }
+        if let Some(handler) = element.on_input {
+            let node = self.name(index);
+            self.fills
+                .push(Fill::Line(format!("$.onInput({node}, {handler});")));
         }
         let Some(children) = element.children else {
             return;

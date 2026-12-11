@@ -10,7 +10,9 @@ pub struct FlatHtmlElement {
     pub element: HtmlElementKind,
     pub attributes: IndexMap<AttributeName, FlatAttribute>,
     pub children: Option<ValueId>,
+    pub value: Option<ValueId>,
     pub on_click: Option<ValueId>,
+    pub on_input: Option<ValueId>,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +34,9 @@ impl FlatHtmlElement {
                 FlatAttribute::Constant(_) => {}
             }
         }
+        if let Some(value) = self.value {
+            f(value);
+        }
     }
 
     pub fn for_each_attribute_operand_mut(&mut self, f: &mut impl FnMut(&mut ValueId)) {
@@ -40,6 +45,9 @@ impl FlatHtmlElement {
                 FlatAttribute::Value(name) | FlatAttribute::Presence(name) => f(name),
                 FlatAttribute::Constant(_) => {}
             }
+        }
+        if let Some(value) = &mut self.value {
+            f(value);
         }
     }
 }

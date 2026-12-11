@@ -90,3 +90,7 @@ impl ClickEvent {
     stop_propagation()
   }
 }
+
+pub record InputEvent {
+  value: String,
+}

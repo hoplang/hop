@@ -47,9 +47,10 @@ impl FlatProgramBuilder {
     }
 
     pub fn with_types(mut types: FlatTypeDeclarations) -> Self {
-        let click_event = FlatRecord::click_event();
-        if types.record(&click_event.name).is_none() {
-            types.records.push(click_event);
+        for event in [FlatRecord::click_event(), FlatRecord::input_event()] {
+            if types.record(&event.name).is_none() {
+                types.records.push(event);
+            }
         }
         FlatProgramBuilder {
             types,
@@ -761,6 +762,23 @@ impl<'a> FlatBlockBuilder<'a> {
         self.push_element(tag, attributes, children, Some(event_handler))
     }
 
+    pub fn input(
+        &self,
+        attributes: impl IntoIterator<Item = (AttributeName, FlatAttribute)>,
+        value: Option<ValueId>,
+        on_click: Option<ValueId>,
+        on_input: Option<ValueId>,
+    ) -> ValueId {
+        self.push_html(FlatOp::HtmlElement(FlatHtmlElement {
+            element: HtmlElementKind::Input,
+            attributes: attributes.into_iter().collect(),
+            children: None,
+            value,
+            on_click,
+            on_input,
+        }))
+    }
+
     fn push_element(
         &self,
         tag: &str,
@@ -772,7 +790,9 @@ impl<'a> FlatBlockBuilder<'a> {
             element: HtmlElementKind::parse(tag).unwrap(),
             attributes: attributes.into_iter().collect(),
             children,
+            value: None,
             on_click,
+            on_input: None,
         }))
     }
 
@@ -1033,6 +1053,14 @@ impl<'a> FlatBlockBuilder<'a> {
     pub fn event_handler(&self, body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId) -> ValueId {
         let event = FlatType::Data(FlatDataType::Record(FlatRecord::click_event().name));
         self.mut_lambda([event], |t, _| body_fn(t))
+    }
+
+    pub fn input_handler(
+        &self,
+        body_fn: impl FnOnce(&FlatBlockBuilder<'_>, ValueId) -> ValueId,
+    ) -> ValueId {
+        let event = FlatType::Data(FlatDataType::Record(FlatRecord::input_event().name));
+        self.mut_lambda([event], |t, params| body_fn(t, params[0]))
     }
 
     pub fn apply(&self, closure: ValueId, args: impl IntoIterator<Item = ValueId>) -> ValueId {

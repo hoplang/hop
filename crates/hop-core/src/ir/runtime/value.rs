@@ -71,8 +71,11 @@ pub(crate) enum HtmlNode<'a> {
         element: HtmlElementKind,
         attributes: Vec<HtmlAttribute>,
         children: Html<'a>,
+        value: Option<Rc<str>>,
         #[cfg_attr(not(test), allow(dead_code))]
         on_click: Option<Rc<Closure<'a>>>,
+        #[cfg_attr(not(test), allow(dead_code))]
+        on_input: Option<Rc<Closure<'a>>>,
         #[cfg_attr(not(test), allow(dead_code))]
         identity: ElementId,
     },
@@ -372,11 +375,12 @@ impl<'a> Html<'a> {
             HtmlNode::Element {
                 attributes,
                 children,
+                value,
                 ..
             } => {
-                let values: usize = attributes
-                    .iter()
+                let values: usize = (attributes.iter())
                     .filter_map(|attribute| attribute.value.as_ref())
+                    .chain(value)
                     .map(|value| value.len())
                     .sum();
                 1 + values + children.size
@@ -407,6 +411,7 @@ impl<'a> Html<'a> {
                 element,
                 attributes,
                 children,
+                value,
                 ..
             } => {
                 out.push('<');
@@ -419,6 +424,11 @@ impl<'a> Html<'a> {
                         write_escaped_html(value, out);
                         out.push('"');
                     }
+                }
+                if let Some(value) = value {
+                    out.push_str(" value=\"");
+                    write_escaped_html(value, out);
+                    out.push('"');
                 }
                 out.push('>');
                 if element.drops_leading_newline() {

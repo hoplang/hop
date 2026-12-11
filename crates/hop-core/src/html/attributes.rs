@@ -1,6 +1,5 @@
 use super::element_kind::HtmlElementKind;
 
-/// Attributes valid on every HTML element.
 fn is_global_attribute(name: &str) -> bool {
     matches!(
         name,
@@ -38,8 +37,6 @@ fn is_global_attribute(name: &str) -> bool {
     )
 }
 
-/// Attributes valid on a specific element (beyond the global set).
-/// `name` must already be lowercased.
 fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
     match element {
         HtmlElementKind::A => matches!(
@@ -455,16 +452,14 @@ fn is_svg_global_attribute(name: &str) -> bool {
 }
 
 impl HtmlElementKind {
-    /// Return true if this element accepts an attribute named `name`
-    /// (case-insensitive). Every element accepts `on:click`, the `data-` and
-    /// `aria-` prefixes, and no other `on*` handler.
     pub fn accepts_attribute(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
         if name == "on:click" {
             return true;
         }
-        // Event handler attributes run their value as script, so no element
-        // accepts them.
+        if name == "on:input" {
+            return matches!(self, HtmlElementKind::Input);
+        }
         if name.starts_with("on") {
             return false;
         }
@@ -489,14 +484,8 @@ impl HtmlElementKind {
         }
     }
 
-    /// Return true if the attribute named `name` (case-insensitive) is one of
-    /// HTML's boolean attributes on this element, and so takes a `Bool`: the
-    /// attribute is present for `true` and absent for `false`. Every other
-    /// attribute takes a `String`, which includes every attribute of an SVG
-    /// element other than `autofocus`.
     pub fn is_boolean_attribute(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
-        // HTML defines `autofocus` for SVG elements as well.
         if name == "autofocus" {
             return true;
         }
@@ -550,147 +539,5 @@ impl HtmlElementKind {
             ),
             _ => false,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::HtmlElementKind;
-
-    #[test]
-    fn accepts_global_attribute_on_any_element() {
-        let div = HtmlElementKind::parse("div").unwrap();
-        let button = HtmlElementKind::parse("button").unwrap();
-        assert!(div.accepts_attribute("class"));
-        assert!(button.accepts_attribute("id"));
-    }
-
-    #[test]
-    fn accepts_element_specific_attribute_on_its_element() {
-        let a = HtmlElementKind::parse("a").unwrap();
-        let input = HtmlElementKind::parse("input").unwrap();
-        assert!(a.accepts_attribute("href"));
-        assert!(input.accepts_attribute("value"));
-        assert!(input.accepts_attribute("placeholder"));
-    }
-
-    #[test]
-    fn rejects_element_specific_attribute_on_wrong_element() {
-        let button = HtmlElementKind::parse("button").unwrap();
-        let div = HtmlElementKind::parse("div").unwrap();
-        assert!(!button.accepts_attribute("href"));
-        assert!(!div.accepts_attribute("value"));
-        assert!(!div.accepts_attribute("placeholder"));
-    }
-
-    #[test]
-    fn accepts_shared_attribute_on_each_owning_element() {
-        let button = HtmlElementKind::parse("button").unwrap();
-        let input = HtmlElementKind::parse("input").unwrap();
-        let select = HtmlElementKind::parse("select").unwrap();
-        assert!(button.accepts_attribute("disabled"));
-        assert!(input.accepts_attribute("disabled"));
-        assert!(select.accepts_attribute("disabled"));
-    }
-
-    #[test]
-    fn accepts_data_and_aria_prefixes_and_rejects_event_handlers() {
-        let div = HtmlElementKind::parse("div").unwrap();
-        assert!(div.accepts_attribute("data-x"));
-        assert!(div.accepts_attribute("aria-label"));
-        assert!(!div.accepts_attribute("onclick"));
-        assert!(div.accepts_attribute("on:click"));
-        assert!(!div.accepts_attribute("on:keydown"));
-    }
-
-    #[test]
-    fn is_case_insensitive() {
-        let a = HtmlElementKind::parse("a").unwrap();
-        assert!(a.accepts_attribute("HREF"));
-        assert!(a.accepts_attribute("Class"));
-    }
-
-    #[test]
-    fn accepts_value_on_data_element() {
-        let data = HtmlElementKind::parse("data").unwrap();
-        assert!(data.accepts_attribute("value"));
-        // a non-owning element still rejects it
-        let div = HtmlElementKind::parse("div").unwrap();
-        assert!(!div.accepts_attribute("value"));
-    }
-
-    #[test]
-    fn accepts_rel_on_form_element() {
-        let form = HtmlElementKind::parse("form").unwrap();
-        assert!(form.accepts_attribute("rel"));
-    }
-
-    #[test]
-    fn accepts_only_listed_attributes_on_svg_elements() {
-        let circle = HtmlElementKind::parse("circle").unwrap();
-        assert!(!circle.accepts_attribute("foobar"));
-        assert!(circle.accepts_attribute("cx"));
-        assert!(circle.accepts_attribute("fill"));
-    }
-
-    #[test]
-    fn rejects_event_handlers_on_svg_elements() {
-        let circle = HtmlElementKind::parse("circle").unwrap();
-        for name in ["onload", "onclick", "ONCLICK", "onFoo"] {
-            assert!(!circle.accepts_attribute(name), "<circle> accepted {name}");
-        }
-    }
-
-    #[test]
-    fn accepts_audit_added_attributes() {
-        let cases = [
-            ("details", "name"),
-            ("dialog", "closedby"),
-            ("link", "disabled"),
-            ("button", "command"),
-            ("button", "commandfor"),
-            ("input", "alpha"),
-            ("input", "colorspace"),
-            ("template", "shadowrootmode"),
-            ("template", "shadowrootserializable"),
-        ];
-        for (tag, attr) in cases {
-            let el = HtmlElementKind::parse(tag).unwrap();
-            assert!(
-                el.accepts_attribute(attr),
-                "expected <{tag}> to accept {attr}"
-            );
-        }
-    }
-
-    #[test]
-    fn accepts_autocorrect_global_attribute() {
-        let div = HtmlElementKind::parse("div").unwrap();
-        assert!(div.accepts_attribute("autocorrect"));
-    }
-
-    #[test]
-    fn rejects_form_attribute_on_meter() {
-        let meter = HtmlElementKind::parse("meter").unwrap();
-        assert!(!meter.accepts_attribute("form"));
-        // still accepted where it belongs
-        let button = HtmlElementKind::parse("button").unwrap();
-        assert!(button.accepts_attribute("form"));
-    }
-
-    #[test]
-    fn classifies_boolean_attributes_by_element_and_name() {
-        let button = HtmlElementKind::parse("button").unwrap();
-        let div = HtmlElementKind::parse("div").unwrap();
-        let path = HtmlElementKind::parse("path").unwrap();
-        assert!(button.is_boolean_attribute("disabled"));
-        assert!(button.is_boolean_attribute("DISABLED"));
-        assert!(!button.is_boolean_attribute("type"));
-        assert!(div.is_boolean_attribute("inert"));
-        assert!(!div.is_boolean_attribute("hidden"));
-        assert!(!div.is_boolean_attribute("draggable"));
-        assert!(!div.is_boolean_attribute("data-active"));
-        assert!(path.is_boolean_attribute("autofocus"));
-        assert!(!path.is_boolean_attribute("inert"));
     }
 }

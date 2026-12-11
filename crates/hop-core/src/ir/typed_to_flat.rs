@@ -9,6 +9,7 @@ use crate::hop::typing::{
     TypeRegistry, TypedAttribute, TypedExpr, TypedFunctionDeclaration, TypedPageDeclaration,
     TypedParameter, TypedPattern, TypedRecordUpdateField, TypedStatement,
 };
+use crate::html::HtmlElementKind;
 use crate::ir::assertion_id::AssertionId;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
@@ -868,10 +869,24 @@ impl<'a> Compiler<'a> {
                 let mut attributes =
                     IndexMap::with_capacity(attrs.attributes.len() + self.rest.len());
                 let mut on_click = None;
+                let mut on_input = None;
+                let mut shown = None;
+                let input = matches!(element, HtmlElementKind::Input);
                 for (name, attr) in &attrs.attributes {
                     let attribute = match attr {
+                        TypedAttribute::Value(text)
+                            if input && name.as_str().eq_ignore_ascii_case("value") =>
+                        {
+                            shown = Some(self.compile_expr(text));
+                            continue;
+                        }
                         TypedAttribute::Handler(handler) => {
-                            on_click = Some(self.compile_expr(handler));
+                            let handler = Some(self.compile_expr(handler));
+                            match name.as_str().to_ascii_lowercase().as_str() {
+                                "on:click" => on_click = handler,
+                                "on:input" => on_input = handler,
+                                other => unreachable!("{other} is not an event"),
+                            }
                             continue;
                         }
                         TypedAttribute::Value(value) => {
@@ -890,18 +905,28 @@ impl<'a> Compiler<'a> {
                 }
                 // The spread places the attributes the rest receives after
                 // those written on the element. A Bool is a boolean
-                // attribute, a function the handler of a click, any other
+                // attribute, a function the handler of an event, any other
                 // type a value. The typechecker rejects a forwarded attribute
                 // the element also writes, so every name is new.
                 if attrs.spread.is_some() {
                     for (name, typ, value) in self.rest.clone() {
                         let attribute = match typ {
                             Type::Data(DataType::Function(_)) => {
-                                assert!(on_click.is_none(), "a click handler is set twice");
-                                on_click = Some(value);
+                                let handler = match name.as_str().to_ascii_lowercase().as_str() {
+                                    "on:click" => &mut on_click,
+                                    "on:input" => &mut on_input,
+                                    other => unreachable!("{other} is not an event"),
+                                };
+                                assert!(handler.is_none(), "a handler is set twice");
+                                *handler = Some(value);
                                 continue;
                             }
                             Type::BOOL => FlatAttribute::Presence(value),
+                            _ if input && name.as_str().eq_ignore_ascii_case("value") => {
+                                assert!(shown.is_none(), "a value is set twice");
+                                shown = Some(value);
+                                continue;
+                            }
                             _ => FlatAttribute::Value(
                                 match element.is_url_attribute(name.as_str()) {
                                     true => self.push(
@@ -925,7 +950,9 @@ impl<'a> Compiler<'a> {
                     element: element.clone(),
                     attributes,
                     children,
+                    value: shown,
                     on_click,
+                    on_input,
                 }));
             }
             TypedExpr::Call {
@@ -3216,6 +3243,46 @@ mod tests {
                   let v27: Html = concat(v26)
                   let v28: Html = element("button", {}, v27) on_click v24
                   v28
+                }
+                page Test: e0
+            "#]],
+        );
+    }
+
+    #[test]
+    fn should_compile_the_value_of_an_input_apart_from_its_attributes() {
+        check(
+            indoc! {r#"
+                render fn Field(...rest: Omit[HtmlInputParams, "class"]) -> Html {
+                  <input class="a" ...rest/>
+                }
+                page Test() {
+                  fn body() -> Html {
+                    <>
+                      <input value="A" id="c"/>
+                      <Field value="B"/>
+                      <input/>
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                render fn Field@f0(
+                  value@v7: String,
+                ) -> Html {
+                  let v8: String = "a"
+                  let v9: Html = element("input", {class: v8}) value v7
+                  v9
+                }
+                entrypoint body@e0() -> Html {
+                  let v0: String = "A"
+                  let v1: String = "c"
+                  let v2: Html = element("input", {id: v1}) value v0
+                  let v3: String = "B"
+                  let v4: Html = f0(v3)
+                  let v5: Html = element("input", {})
+                  let v6: Html = concat(v2, v4, v5)
+                  v6
                 }
                 page Test: e0
             "#]],

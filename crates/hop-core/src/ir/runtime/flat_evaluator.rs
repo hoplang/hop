@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::hop::typing::{ComparableType, NumericType};
-use crate::html::{BLOCKED_URL, url_filter};
+use crate::html::{BLOCKED_URL, HtmlElementKind, url_filter};
 use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
@@ -268,7 +268,8 @@ pub(super) fn run_handlers<'a>(
                     "stop_propagation" => {
                         Value::Closure(Rc::new(Closure::StopPropagation(stopped.clone())))
                     }
-                    _ => Value::Bool(false),
+                    "shift" | "ctrl" | "alt" | "meta" => Value::Bool(false),
+                    name => unreachable!("a ClickEvent has no field {name}"),
                 };
                 (field.name, value)
             })
@@ -289,6 +290,35 @@ pub(super) fn run_handlers<'a>(
         }
     }
     Ok(prevented.get())
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn run_input_handler<'a>(
+    handler: &Rc<Closure<'a>>,
+    text: &Rc<str>,
+    mutations: &mut MutationTransaction<'a>,
+    program: &'a FlatProgram,
+) -> Result<(), EvalError> {
+    let event = Value::Record(
+        (FlatRecord::input_event().fields.into_iter())
+            .map(|field| {
+                let value = match field.name.as_str() {
+                    "value" => Value::String(text.clone()),
+                    name => unreachable!("an InputEvent has no field {name}"),
+                };
+                (field.name, value)
+            })
+            .collect(),
+    );
+    evaluate_apply(
+        handler,
+        vec![event],
+        program,
+        Context::Mut(mutations),
+        0,
+        &mut 0,
+    )?;
+    Ok(())
 }
 
 fn enter_arm<'a>(match_: &'a FlatMatch, env: &mut Env<'a>) -> (usize, &'a FlatBlock, Env<'a>) {
@@ -368,7 +398,9 @@ fn evaluate_op<'a>(
             element,
             attributes,
             children,
+            value,
             on_click,
+            on_input,
         }) => {
             let mut rendered = Vec::new();
             for (name, attribute) in attributes {
@@ -396,12 +428,21 @@ fn evaluate_op<'a>(
                 None => Html::new(HtmlNode::Concat(Vec::new()))?,
             };
             let on_click = on_click.map(|handler| env[&handler].as_closure().clone());
+            let on_input = on_input.map(|handler| env[&handler].as_closure().clone());
+            let value = value.map(|value| env[&value].as_string().clone());
+            let render = context.render("binds an element");
+            let identity = match element {
+                HtmlElementKind::Input => render.bind_field(var, value.as_ref()),
+                _ => render.bind_element(var),
+            };
             Value::Html(Html::new(HtmlNode::Element {
                 element: element.clone(),
                 attributes: rendered,
                 children,
+                value,
                 on_click,
-                identity: context.render("binds an element").bind_element(var),
+                on_input,
+                identity,
             })?)
         }
 
@@ -855,13 +896,18 @@ mod tests {
                     element,
                     attributes,
                     children,
+                    value,
                     ..
                 } => {
                     flush_text(text, out);
                     out.push_str(&format!("<{}", element.as_str()));
-                    for attribute in attributes {
-                        out.push_str(&format!(" {}", attribute.name.as_str()));
-                        if let Some(value) = attribute.value.as_ref().filter(|v| !v.is_empty()) {
+                    let pushed = (value.iter()).map(|value| ("value", Some(value)));
+                    for (name, value) in (attributes.iter())
+                        .map(|attribute| (attribute.name.as_str(), attribute.value.as_ref()))
+                        .chain(pushed)
+                    {
+                        out.push_str(&format!(" {name}"));
+                        if let Some(value) = value.filter(|v| !v.is_empty()) {
                             out.push_str(&format!("={value:?}"));
                         }
                     }
@@ -978,8 +1024,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2783703 allocations
-            program evaluation: 27639 allocations
+            program generation: 3360443 allocations
+            program evaluation: 19267 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

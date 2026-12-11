@@ -440,7 +440,9 @@ impl<'a> Lowerer<'a> {
             match &binding.op {
                 FlatOp::HtmlText(_) | FlatOp::HtmlConcat(_) => {}
                 FlatOp::HtmlEscape(string) => self.read(*string, Reader::Escaped),
-                FlatOp::HtmlElement(FlatHtmlElement { attributes, .. }) => {
+                FlatOp::HtmlElement(FlatHtmlElement {
+                    attributes, value, ..
+                }) => {
                     for attribute in attributes.values() {
                         match attribute {
                             FlatAttribute::Value(value) => {
@@ -451,6 +453,9 @@ impl<'a> Lowerer<'a> {
                             }
                             FlatAttribute::Constant(_) => {}
                         }
+                    }
+                    if let Some(value) = value {
+                        self.read(*value, Reader::Escaped);
                     }
                 }
                 FlatOp::Match(match_) => {
@@ -1277,7 +1282,9 @@ impl<'a> Lowerer<'a> {
             element,
             attributes,
             children,
+            value,
             on_click: _,
+            on_input: _,
         } = element;
         // The element's writes merge among themselves first, so a constant
         // write grows across an element boundary only where the whole
@@ -1307,6 +1314,11 @@ impl<'a> Lowerer<'a> {
                 }
                 FlatAttribute::Constant(None) => write(&mut unit, &format!(" {}", name.as_str())),
             }
+        }
+        if let Some(value) = value {
+            write(&mut unit, " value=\"");
+            self.write_escaped(*value, &mut unit);
+            write(&mut unit, "\"");
         }
         write(
             &mut unit,
@@ -2275,6 +2287,42 @@ mod tests {
                     }
                   }
                   write("></div>")
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn writes_the_value_of_an_input_after_its_attributes() {
+        check(
+            indoc! {r#"
+                page Test(text: String) {
+                  fn body() -> Html {
+                    <>
+                      <input class="a" value={text}/>
+                      <input value="B"/>
+                    </>
+                  }
+                }
+            "#},
+            None,
+            expect![[r#"
+                -- flat --
+                entrypoint body@e0(
+                  text@v0: String,
+                ) -> Html {
+                  let v2: Html = element("input", {class: "a"}) value v0
+                  let v3: String = "B"
+                  let v4: Html = element("input", {}) value v3
+                  let v5: Html = concat(v2, v4)
+                  v5
+                }
+
+                -- writer --
+                page Test(text@v0: String) {
+                  write("<input class=\"a\" value=\"")
+                  write_string(v0)
+                  write("\"><input value=\"B\">")
                 }
             "#]],
         );

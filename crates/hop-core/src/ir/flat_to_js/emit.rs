@@ -1071,6 +1071,8 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet, HashMap};
     use tabular::{Row, Table};
 
+    const TYPED: &[&str] = &["", "A", "AB", "<b>", "a\"b'c", "line\nbreak\r"];
+
     const MAX_SEED_BYTES: u32 = 16_384;
 
     #[test]
@@ -1109,14 +1111,37 @@ mod tests {
             let mut steps = Vec::new();
             for (position, choice) in choices.into_iter().enumerate() {
                 if position == choices.len() / 2 {
+                    runtime.reload();
                     (worker.load(&flat, entry, true))
                         .and_then(|()| worker.check(&runtime))
                         .unwrap_or_else(|error| {
                             panic!(
-                                "after clicks {steps:?} and a hot reload: {error}\n\n{}",
+                                "after events {steps:?} and a hot reload: {error}\n\n{}",
                                 context()
                             )
                         });
+                }
+                let inputs: Vec<usize> = (runtime.shown().iter().enumerate())
+                    .filter(|(_, shown)| shown.text_input)
+                    .map(|(index, _)| index)
+                    .collect();
+                if choice % 4 == 0 && !inputs.is_empty() {
+                    let index = inputs[usize::from(choice / 4) % inputs.len()];
+                    let label = runtime.shown()[index].label;
+                    let text = TYPED[usize::from(choice / 16) % TYPED.len()];
+                    steps.push(label);
+                    if worker.element_is_disabled(index) {
+                        continue;
+                    }
+                    if runtime.type_into(label, text).is_err() {
+                        break;
+                    }
+                    (worker.type_into(index, text))
+                        .and_then(|()| worker.check(&runtime))
+                        .unwrap_or_else(|error| {
+                            panic!("after events {steps:?}: {error}\n\n{}", context())
+                        });
+                    continue;
                 }
                 let clickable: Vec<usize> = (runtime.shown().iter().enumerate())
                     .filter(|(_, shown)| shown.clickable)
@@ -1137,14 +1162,15 @@ mod tests {
                 (worker.click(index))
                     .and_then(|()| worker.check(&runtime))
                     .unwrap_or_else(|error| {
-                        panic!("after clicks {steps:?}: {error}\n\n{}", context())
+                        panic!("after events {steps:?}: {error}\n\n{}", context())
                     });
             }
+            runtime.reload();
             (worker.load(&flat, entry, true))
                 .and_then(|()| worker.check(&runtime))
                 .unwrap_or_else(|error| {
                     panic!(
-                        "after clicks {steps:?} and a hot reload: {error}\n\n{}",
+                        "after events {steps:?} and a hot reload: {error}\n\n{}",
                         context()
                     )
                 });
@@ -1154,7 +1180,7 @@ mod tests {
                 .and_then(|()| worker.check(&reopened))
                 .unwrap_or_else(|error| {
                     panic!(
-                        "after clicks {steps:?} and loading again: {error}\n\n{}",
+                        "after events {steps:?} and loading again: {error}\n\n{}",
                         context()
                     )
                 });
@@ -1163,7 +1189,7 @@ mod tests {
                     .and_then(|()| worker.check(&other_runtime))
                     .unwrap_or_else(|error| {
                         panic!(
-                            "after clicks {steps:?} and loading another program: {error}\n\n{}\nOther Flat:\n{other}\nOther JS:\n{}",
+                            "after events {steps:?} and loading another program: {error}\n\n{}\nOther Flat:\n{other}\nOther JS:\n{}",
                             context(),
                             emit(&other, &[("entry", entry)])
                         )
@@ -1232,6 +1258,133 @@ mod tests {
             .body;
         let js = emit(&program, &[("body", body)]);
         expected.assert_eq(&format!("-- flat --\n{program}\n-- js --\n{js}"));
+    }
+
+    #[test]
+    fn an_input_sets_its_value_as_a_property() {
+        check(
+            indoc! {r#"
+                page Test() {
+                  fn body() -> Html {
+                    let (text, set_text) = state!("A");
+                    <div>
+                      <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                      <input value="B"/>
+                      <input/>
+                      <button on:click={mut |_| set_text(|_| "")}>clear</button>
+                    </div>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                lambda l0[
+                  v7: InputEvent,
+                ](
+                  v5: String,
+                ) -> String {
+                  let v6: String = v7.value
+                  v6
+                }
+                mut lambda l1[
+                  v10: MutFn[Fn[String, String], Tuple[]],
+                ](
+                  v4: InputEvent,
+                ) -> Tuple[] {
+                  let v8: Fn[String, String] = l0[v4]
+                  let v9: Tuple[] = v10(v8)
+                  v9
+                }
+                lambda l2[](
+                  v17: String,
+                ) -> String {
+                  let v18: String = ""
+                  v18
+                }
+                mut lambda l3[
+                  v21: MutFn[Fn[String, String], Tuple[]],
+                ](
+                  v16: ClickEvent,
+                ) -> Tuple[] {
+                  let v19: Fn[String, String] = l2[]
+                  let v20: Tuple[] = v21(v19)
+                  v20
+                }
+                entrypoint body@e0() -> Html {
+                  let v1: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = cell {
+                    let v0: String = "A"
+                    v0
+                  }
+                  let v2: String = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[String, String], Tuple[]] = tuple_index(v1, 1)
+                  let v11: MutFn[InputEvent, Tuple[]] = l1[v3]
+                  let v12: Html = element("input", {}) value v2 on_input v11
+                  let v13: String = "B"
+                  let v14: Html = element("input", {}) value v13
+                  let v15: Html = element("input", {})
+                  let v22: MutFn[ClickEvent, Tuple[]] = l3[v3]
+                  let v23: Html = text("clear")
+                  let v24: Html = concat(v23)
+                  let v25: Html = element("button", {}, v24) on_click v22
+                  let v26: Html = concat(v12, v14, v15, v25)
+                  let v27: Html = element("div", {}, v26)
+                  v27
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_InputEvent = { readonly "value": string }; */
+                const t0 /*: () => DomElement */ = $.template(["div", [], [["input", [], []], ["input", [], []], ["input", [], []], ["button", [], ["clear"]]]]);
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                  const v1 /*: Tracked<Readonly<[string, Fn<[Fn<[string], string>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
+                    const v0 /*: string */ = "A";
+                    return v0;
+                  });
+                  const v2 /*: () => string */ = () => $.read(v1)[0];
+                  const v3 /*: Fn<[Fn<[string], string>], Readonly<[]>> */ = $.read(v1)[1];
+                  const v11 /*: Fn<[T_InputEvent], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[string], string>], Readonly<[]>> */) => (v4 /*: T_InputEvent */) /*: Readonly<[]> */ => {
+                    const v8 /*: Fn<[string], string> */ = ((v7 /*: T_InputEvent */) => (v5 /*: string */) /*: string */ => {
+                      const v6 /*: string */ = v7["value"];
+                      return v6;
+                    })(v4);
+                    const v9 /*: Readonly<[]> */ = v10(v8);
+                    return v9;
+                  })(v3);
+                  const v13 /*: string */ = "B";
+                  const v22 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v21 /*: Fn<[Fn<[string], string>], Readonly<[]>> */) => (v16 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v19 /*: Fn<[string], string> */ = (v17 /*: string */) /*: string */ => {
+                      const v18 /*: string */ = "";
+                      return v18;
+                    };
+                    const v20 /*: Readonly<[]> */ = v21(v19);
+                    return v20;
+                  })(v3);
+                  const v27 /*: DomElement */ = t0();
+                  const v12 = v27.firstChild;
+                  ASSERT(v12 instanceof Element, "a clone has the shape of its template");
+                  const v14 = v12.nextSibling;
+                  ASSERT(v14 instanceof Element, "a clone has the shape of its template");
+                  const v15 = v14.nextSibling;
+                  ASSERT(v15 instanceof Element, "a clone has the shape of its template");
+                  const v25 = v15.nextSibling;
+                  ASSERT(v25 instanceof Element, "a clone has the shape of its template");
+                  $.effect(s, [v1], (last /*: string | void */) => {
+                    const next = v2();
+                    if (next !== last) $.setValue(v12, next);
+                    return next;
+                  });
+                  $.onInput(v12, v11);
+                  $.setValue(v14, v13);
+                  $.onClick(v25, v22);
+                  return v27;
+                }
+            "#]],
+        );
     }
 
     #[test]
@@ -3609,25 +3762,25 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     472       33440      283        +290     +20928      +104       +24
-                create 10 rows           2953      193331     1379       +1883    +124992      +630      +200
-                replace 10 rows          2877      187229     1323        +326     +20088      +113       +50
-                select 2nd row             57        3565       26          +5       +432        +1        +0
-                update 1st row            207       11657       79          +2       +128        +1        +0
-                set same store             40        2349       21          +0         +0        +0        +0
-                swap 2nd and 2nd-last     208       11221       78          +0         +0        +0        +0
-                remove 4th row            169        9365       65        -500     -31320      -170       -70
-                append 10 rows           2955      191405     1360       +1822    +120088      +611      +200
-                clear                      71        4341       21       -3468    -228552     -1160      -380
-                create 1000 rows       280012    18272291   127122     +182005  +12026632    +61000    +20000
-                replace 1000 rows      280081    18278717   127109      +32000   +1973504    +11000     +5000
-                select 2nd row             57        3565       40          +5     +17104        +1        +0
-                update 1st row           9114      470863      185          +0         +0        +0        +0
-                set same store             40        2349       21          +0         +0        +0        +0
-                swap 2nd and 2nd-last    9118      470581      185          +0         +0        +0        +0
-                remove 4th row           6107      349821      167      -32182   -1955408    -11061     -5020
-                append 10 rows           8903      532401     1450       +1820    +119600      +610      +200
-                clear                      71        4341       21     -183648  -12110536    -61550    -20180
+                mount                     475       33552      284        +293     +21080      +105       +24
+                create 10 rows           2958      193635     1379       +1885    +125112      +631      +200
+                replace 10 rows          2880      187429     1323        +326     +20088      +113       +50
+                select 2nd row             60        3765       26          +5       +432        +1        +0
+                update 1st row            210       11857       79          +2       +128        +1        +0
+                set same store             43        2549       21          +0         +0        +0        +0
+                swap 2nd and 2nd-last     211       11421       78          +0         +0        +0        +0
+                remove 4th row            172        9565       65        -500     -31320      -170       -70
+                append 10 rows           2958      191605     1360       +1822    +120088      +611      +200
+                clear                      74        4541       21       -3468    -228552     -1160      -380
+                create 1000 rows       280015    18272491   127122     +182005  +12026632    +61000    +20000
+                replace 1000 rows      280084    18278917   127109      +32000   +1973504    +11000     +5000
+                select 2nd row             60        3765       40          +5     +17104        +1        +0
+                update 1st row           9117      471063      185          +0         +0        +0        +0
+                set same store             43        2549       21          +0         +0        +0        +0
+                swap 2nd and 2nd-last    9121      470781      185          +0         +0        +0        +0
+                remove 4th row           6110      350021      167      -32182   -1955408    -11061     -5020
+                append 10 rows           8906      532601     1450       +1820    +119600      +610      +200
+                clear                      74        4541       21     -183648  -12110536    -61550    -20180
 
                 computation            created  disposed  marked  queued   run
                 mount                        7         0       0       0     6
@@ -3803,11 +3956,11 @@ mod tests {
             ],
             expect![[r#"
                 step               alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                361       24706      197        +232     +16296       +81       +22
-                create 1000 items  64002     3964048    29124      +48022   +3067152    +17008     +6000
-                bump count            50        3327       21          +0         +0        +0        +0
-                bump count            50        3327       21          +0         +0        +0        +0
-                copy items          6107      349989      167          +6       +360        +3        +0
+                mount                364       24818      198        +235     +16448       +82       +22
+                create 1000 items  64007     3964352    29124      +48024   +3067272    +17009     +6000
+                bump count            53        3527       21          +0         +0        +0        +0
+                bump count            53        3527       21          +0         +0        +0        +0
+                copy items          6110      350189      167          +6       +360        +3        +0
 
                 computation        created  marked  queued   run
                 mount                    7       0       0     7
@@ -3879,8 +4032,8 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   7512      519651     4363       +3302    +243528     +1137      +207
-                bump     151        7509       36          +5      +2504        +2        +0
+                mount   7515      519763     4364       +3305    +243680     +1138      +207
+                bump     156        7813       36          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
                 mount            102       0       0  102
@@ -3936,9 +4089,9 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    661       41788      343        +467     +30744      +161       +53
-                first     67        4543       22          +5       +280        +2        +0
-                count     56        3999       21          +0         +0        +0        +0
+                mount    664       41900      344        +470     +30896      +162       +53
+                first     72        4847       22          +7       +400        +3        +0
+                count     59        4199       21          +0         +0        +0        +0
 
                 computation  created  marked  queued  run
                 mount             15       0       0   15
@@ -4010,12 +4163,12 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12050      723832     3195       +7800    +513984     +2691      +621
-                forward 1      763       43797      153         +15       +880        +7        +0
-                forward 10    1216       72573      411          +0         +0        +0        +0
-                forward 100   5872      366701     2969          +0      +1024        +0        +0
-                backward 10   1221       75317      417          +0         +0        +0        +0
-                backward 1     754       48013      158          +0         +0        +0        +0
+                mount        12053      723944     3196       +7803    +514136     +2692      +621
+                forward 1      768       44101      153         +17      +1000        +8        +0
+                forward 10    1219       72773      411          +0         +0        +0        +0
+                forward 100   5875      366901     2969          +0      +1024        +0        +0
+                backward 10   1224       75517      417          +0         +0        +0        +0
+                backward 1     757       48213      158          +0         +0        +0        +0
 
                 computation  created  disposed  marked  queued  run
                 mount            106         0       0       0  106
@@ -4123,11 +4276,11 @@ mod tests {
             ],
             expect![[r#"
                 step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount            29649     1785732    12850      +21823   +1374856     +7578     +2618
-                raise first        807       46735      161         +42      +2624       +15        +3
-                raise all         9134      531461     3015       +2573    +152992      +792      +297
-                raise all again   2303      170309      522          +0         +0        +0        +0
-                reset all         5901      348493     1628       -2600    -149600      -800      -300
+                mount            29652     1785844    12851      +21826   +1375008     +7579     +2618
+                raise first        812       47039      161         +44      +2744       +16        +3
+                raise all         9137      531661     3015       +2573    +152992      +792      +297
+                raise all again   2306      170509      522          +0         +0        +0        +0
+                reset all         5904      348693     1628       -2600    -149600      -800      -300
 
                 computation      created  disposed  marked  queued  run
                 mount                704         0       0       0  704

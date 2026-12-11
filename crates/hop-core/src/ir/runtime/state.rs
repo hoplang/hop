@@ -26,7 +26,14 @@ use crate::ir::value_id::ValueId;
 pub struct State<'a> {
     region_tree: Rc<BTreeMap<(RegionId, Step), RegionId>>,
     cells: Rc<BTreeMap<CellId, Value<'a>>>,
+    fields: Rc<BTreeMap<ElementId, Field>>,
     next_region: RegionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Field {
+    text: Rc<str>,
+    pushed: Option<Rc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,6 +68,7 @@ pub struct ElementId {
 pub struct MutationTransaction<'a> {
     old: State<'a>,
     writes: BTreeMap<CellId, Value<'a>>,
+    typed: BTreeMap<ElementId, Rc<str>>,
 }
 
 pub struct RenderTransaction<'a> {
@@ -68,6 +76,7 @@ pub struct RenderTransaction<'a> {
     stack: Vec<RegionId>,
     region_tree: BTreeMap<(RegionId, Step), RegionId>,
     cells: BTreeMap<CellId, Value<'a>>,
+    fields: BTreeMap<ElementId, Field>,
     next_region: RegionId,
 }
 
@@ -81,6 +90,7 @@ impl<'a> State<'a> {
         MutationTransaction {
             old: self.clone(),
             writes: BTreeMap::new(),
+            typed: BTreeMap::new(),
         }
     }
 
@@ -90,7 +100,23 @@ impl<'a> State<'a> {
             stack: vec![RegionId::ROOT],
             region_tree: BTreeMap::new(),
             cells: BTreeMap::new(),
+            fields: BTreeMap::new(),
             next_region: self.next_region,
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn text(&self, element: ElementId) -> Option<&str> {
+        self.fields.get(&element).map(|field| &*field.text)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn rebuild_fields(&mut self) {
+        for field in Rc::make_mut(&mut self.fields).values_mut() {
+            field.text = match &field.pushed {
+                Some(value) => value.replace(['\n', '\r'], "").into(),
+                None => "".into(),
+            };
         }
     }
 }
@@ -100,6 +126,7 @@ impl<'a> Default for State<'a> {
         State {
             region_tree: Rc::new(BTreeMap::new()),
             cells: Rc::new(BTreeMap::new()),
+            fields: Rc::new(BTreeMap::new()),
             next_region: RegionId(RegionId::ROOT.0 + 1),
         }
     }
@@ -122,10 +149,28 @@ impl<'a> MutationTransaction<'a> {
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
+    pub fn type_text(&mut self, element: ElementId, text: Rc<str>) {
+        assert!(
+            self.old.fields.contains_key(&element),
+            "text typed into a field that is not bound"
+        );
+        self.typed.insert(element, text);
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn commit(self) -> State<'a> {
         let mut state = self.old;
         if !self.writes.is_empty() {
             Rc::make_mut(&mut state.cells).extend(self.writes);
+        }
+        if !self.typed.is_empty() {
+            let fields = Rc::make_mut(&mut state.fields);
+            for (element, text) in self.typed {
+                fields
+                    .get_mut(&element)
+                    .expect("text typed into a field that is not bound")
+                    .text = text;
+            }
         }
         state
     }
@@ -181,6 +226,23 @@ impl<'a> RenderTransaction<'a> {
         }
     }
 
+    pub fn bind_field(&mut self, var: ValueId, value: Option<&Rc<str>>) -> ElementId {
+        let element = self.bind_element(var);
+        let field = match self.old.fields.get(&element) {
+            Some(field) if field.pushed.as_ref() == value => field.clone(),
+            _ => Field {
+                text: match value {
+                    Some(value) => value.replace(['\n', '\r'], "").into(),
+                    None => "".into(),
+                },
+                pushed: value.cloned(),
+            },
+        };
+        let previous = self.fields.insert(element, field);
+        assert!(previous.is_none(), "two fields of the same binding");
+        element
+    }
+
     pub fn read(&self, cell: CellId) -> &Value<'a> {
         (self.cells.get(&cell)).expect("a render reads only cells it has bound")
     }
@@ -190,6 +252,7 @@ impl<'a> RenderTransaction<'a> {
         State {
             region_tree: Rc::new(self.region_tree),
             cells: Rc::new(self.cells),
+            fields: Rc::new(self.fields),
             next_region: self.next_region,
         }
     }
@@ -215,6 +278,7 @@ mod test_support {
                 && self.cells.len() == other.cells.len()
                 && (self.cells.iter().zip(other.cells.iter()))
                     .all(|((a_cell, a), (b_cell, b))| a_cell == b_cell && a.total_eq(b))
+                && self.fields == other.fields
                 && self.next_region == other.next_region
         }
     }

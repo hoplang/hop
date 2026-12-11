@@ -43,6 +43,18 @@ impl FlatRecord {
                 .collect(),
         }
     }
+
+    pub fn input_event() -> FlatRecord {
+        FlatRecord {
+            name: TypeName::new(CheapString::new("InputEvent".to_string()))
+                .expect("InputEvent is a type name"),
+            fields: vec![FlatField {
+                name: FieldName::new(CheapString::new("value".to_string()))
+                    .expect("value is a field name"),
+                typ: FlatDataType::String,
+            }],
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

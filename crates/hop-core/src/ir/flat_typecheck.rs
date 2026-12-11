@@ -1,4 +1,5 @@
 use crate::hop::typing::{ComparableType, Constructor, NumericType, Pattern, compile_arms};
+use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatBinding, FlatBlock, FlatFunction, FlatLambda, FlatMatch, FlatOp,
@@ -50,6 +51,11 @@ pub enum FlatTypeError {
     /// ClickEvent to the empty tuple.
     ClickNotHandler,
     ClickEventNotDeclared,
+    InputNotHandler,
+    InputEventNotDeclared,
+    InputHandlerNotOnInput,
+    ValueNotOnInput,
+    InputWithValueAttribute,
     /// A void element has children.
     VoidElementWithChildren,
     /// An element that is not void has no children.
@@ -326,23 +332,52 @@ impl<'a> Checker<'a> {
                         FlatAttribute::Constant(_) => true,
                     })
                 })?;
-                if let Some(handler) = element.on_click {
+                let input = matches!(element.element, HtmlElementKind::Input);
+                if input
+                    && (element.attributes.keys())
+                        .any(|name| name.as_str().eq_ignore_ascii_case("value"))
+                {
+                    return Err(FlatTypeError::InputWithValueAttribute);
+                }
+                let value = match element.value {
+                    Some(_) if !input => return Err(FlatTypeError::ValueNotOnInput),
+                    Some(value) => self.read(value)?.is(&FlatType::STRING),
+                    None => true,
+                };
+                if element.on_input.is_some() && !input {
+                    return Err(FlatTypeError::InputHandlerNotOnInput);
+                }
+                let handlers = [
+                    (
+                        element.on_click,
+                        FlatRecord::click_event(),
+                        FlatTypeError::ClickNotHandler,
+                        FlatTypeError::ClickEventNotDeclared,
+                    ),
+                    (
+                        element.on_input,
+                        FlatRecord::input_event(),
+                        FlatTypeError::InputNotHandler,
+                        FlatTypeError::InputEventNotDeclared,
+                    ),
+                ];
+                for (handler, event, not_handler, not_declared) in handlers {
+                    let Some(handler) = handler else {
+                        continue;
+                    };
                     let BoundType::Data(FlatDataType::Function(signature)) = self.read(handler)?
                     else {
-                        return Err(FlatTypeError::ClickNotHandler);
+                        return Err(not_handler);
                     };
-                    let click_event = FlatRecord::click_event();
                     if signature.modifier != IrModifier::Mut
                         || signature.parameters
-                            != [FlatType::Data(FlatDataType::Record(
-                                click_event.name.clone(),
-                            ))]
+                            != [FlatType::Data(FlatDataType::Record(event.name.clone()))]
                         || *signature.result != FlatType::Data(FlatDataType::UNIT)
                     {
-                        return Err(FlatTypeError::ClickNotHandler);
+                        return Err(not_handler);
                     }
-                    if self.declarations.record(&click_event.name) != Some(&click_event) {
-                        return Err(FlatTypeError::ClickEventNotDeclared);
+                    if self.declarations.record(&event.name) != Some(&event) {
+                        return Err(not_declared);
                     }
                 }
                 let children = match (element.element.is_void(), element.children) {
@@ -351,7 +386,7 @@ impl<'a> Checker<'a> {
                     (false, None) => return Err(FlatTypeError::ElementWithoutChildren),
                     (false, Some(children)) => self.read(children)?.is(&FlatType::HTML),
                 };
-                html && attributes && children
+                html && attributes && value && children
             }
             FlatOp::HtmlFor(for_) => {
                 let Some(FlatDataType::Array(element)) = self.data(for_.array)? else {
@@ -757,8 +792,10 @@ impl<'a> Checker<'a> {
 mod tests {
     use std::cell::Cell;
 
-    use super::FlatTypeError;
+    use super::{FlatTypeError, typecheck};
     use crate::hop::typing::{ComparableType, NumericType, Ty};
+    use crate::html::HtmlElementKind;
+    use crate::ir::flat_program::FlatOp;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_type::{FlatType, IrModifier};
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
@@ -1288,6 +1325,54 @@ mod tests {
             .build()
             .unwrap_err();
         assert_eq!(error, FlatTypeError::ClickNotHandler);
+    }
+
+    #[test]
+    fn should_reject_an_input_whose_handler_takes_a_click_event() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let handler = t.event_handler(|t| t.tuple([]));
+                t.input(vec![], Some(t.str("A")), None, Some(handler))
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::InputNotHandler);
+    }
+
+    #[test]
+    fn should_reject_an_input_with_a_value_attribute() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let attribute = t.attr_value("value", t.str("A"));
+                t.input(vec![attribute], Some(t.str("B")), None, None)
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::InputWithValueAttribute);
+    }
+
+    #[test]
+    fn should_reject_a_value_or_an_input_handler_on_another_element() {
+        let input = |value: bool| {
+            let mut program = FlatProgramBuilder::new()
+                .entrypoint("Test", [], |t| {
+                    let handler = t.input_handler(|t, _| t.tuple([]));
+                    t.input(vec![], Some(t.str("A")), None, Some(handler))
+                })
+                .build()
+                .unwrap();
+            for binding in &mut program.entrypoints[0].body.bindings {
+                if let FlatOp::HtmlElement(element) = &mut binding.op {
+                    element.element = HtmlElementKind::Br;
+                    if !value {
+                        element.value = None;
+                    }
+                }
+            }
+            typecheck(&program).unwrap_err()
+        };
+        assert_eq!(input(true), FlatTypeError::ValueNotOnInput);
+        assert_eq!(input(false), FlatTypeError::InputHandlerNotOnInput);
     }
 
     #[test]
