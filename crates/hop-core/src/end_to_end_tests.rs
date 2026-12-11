@@ -3674,6 +3674,40 @@ fn string_contains() {
 
 #[test]
 #[ignore]
+fn int_max_min_clamp() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let results = [
+                  3.max(5),
+                  5.max(3),
+                  (-2).max(-2),
+                  3.min(5),
+                  5.min(3),
+                  (-2).min(-7),
+                  4.clamp(0, 10),
+                  (-4).clamp(0, 10),
+                  14.clamp(0, 10),
+                  0.clamp(0, 10),
+                  10.clamp(0, 10),
+                  5.clamp(10, 0),
+                ];
+                <>
+                  {for n in results {
+                    <>{n.to_string()},</>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "5,5,-2,3,3,-7,4,0,10,0,10,0,",
+    );
+}
+
+#[test]
+#[ignore]
 fn array_filter() {
     check(
         indoc! {r#"

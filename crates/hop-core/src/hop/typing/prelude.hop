@@ -3,6 +3,24 @@ impl Int {
   pub fn to_float(self) -> Float
   /// Returns the decimal representation of the integer.
   pub fn to_string(self) -> String
+  /// Returns the larger of the integer and `other`.
+  pub fn max(self, other: Int) -> Int {
+    match self > other {true => self, false => other}
+  }
+  /// Returns the smaller of the integer and `other`.
+  pub fn min(self, other: Int) -> Int {
+    match self < other {true => self, false => other}
+  }
+  /// Returns `high` if the integer is greater than `high`, `low` if it is
+  /// less than `low`, and the integer otherwise. Returns `high` if `low` is
+  /// greater than `high`.
+  pub fn clamp(
+    self,
+    low: Int,
+    high: Int,
+  ) -> Int {
+    self.max(low).min(high)
+  }
 }
 
 impl Float {

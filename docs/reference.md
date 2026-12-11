@@ -605,6 +605,9 @@ String      is_empty()         Bool                  true if the string is ""
 String      contains(s)        Bool                  true if the substring occur consecutively in the string, true if s is ""
 Int         to_string()        String                decimal representation, such as -42
 Int         to_float()         Float                 the same value as a float (exact, since Int is 32-bit)
+Int         max(n)             Int                   the larger of the integer and n
+Int         min(n)             Int                   the smaller of the integer and n
+Int         clamp(lo, hi)      Int                   hi if the integer is greater than hi, lo if it is less than lo, the integer otherwise, hi if lo > hi
 Float       to_int()           Int                   truncates toward zero, saturates at the Int bounds, NaN becomes 0
 Option[T]   is_some()          Bool                  true if the option is Some(_)
 Option[T]   is_none()          Bool                  true if the option is None
