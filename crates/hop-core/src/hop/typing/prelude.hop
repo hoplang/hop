@@ -30,6 +30,10 @@ impl[T] Array[T] {
   pub fn enumerate(self) -> Array[Tuple[Int, T]]
   /// Returns the elements of the array followed by the elements of `other`.
   pub fn concat(self, other: Array[T]) -> Array[T]
+  /// Returns the elements of the array followed by `element`.
+  pub fn append(self, element: T) -> Array[T] {
+    self.concat([element])
+  }
   /// Returns the elements from index `start` up to but not including index
   /// `end`. Both indices are clamped to the bounds of the array, and the
   /// result is empty if `start` is not less than `end`.

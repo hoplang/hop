@@ -3609,6 +3609,35 @@ fn array_concat() {
 
 #[test]
 #[ignore]
+fn array_append() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let items = ["A", "B"];
+                let empty: Array[String] = [];
+                <>
+                  {for item in items.append("C").append("A") {
+                    <>{item}</>
+                  }}
+                  |{items.len().to_string()}
+                  |{for item in empty.append("B") {
+                    <>{item}</>
+                  }}
+                  |{for n in (0..3).append(7) {
+                    <>{n.to_string()},</>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "ABCA|2|B|0,1,2,7,",
+    );
+}
+
+#[test]
+#[ignore]
 fn array_filter() {
     check(
         indoc! {r#"
