@@ -21,8 +21,20 @@ fuzz-transpilers:
 	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core fuzz_transpile -- --ignored
 
 # run the tests that need headless Chromium
-test-browser:
-	HOP_BROWSER=1 cargo test -p hop-core
+test-chromium:
+	HOP_CHROMIUM=1 cargo test -p hop-core
+
+# run the end-to-end tests that need tsc
+test-tsc:
+	HOP_TSC=1 cargo test -p hop-core
+
+# run the end-to-end tests that need bun
+test-bun:
+	HOP_BUN=1 cargo test -p hop-core
+
+# run the end-to-end tests that need rustc
+test-rustc:
+	HOP_RUSTC=1 cargo test -p hop-core
 
 # run the JS emitter on random Flat programs in headless Chromium
 fuzz-browser:

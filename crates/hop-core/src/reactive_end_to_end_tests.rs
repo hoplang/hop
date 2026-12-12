@@ -37,7 +37,7 @@ fn check(source: &str, events: &[Event], expected: Expect) {
         "the optimized program renders differently"
     );
     expected.assert_eq(&out);
-    if std::env::var_os("HOP_BROWSER").is_some() {
+    if std::env::var_os("HOP_CHROMIUM").is_some() {
         run_in_browser(&program, page, events, false);
         run_in_browser(&optimized, page, events, true);
     }

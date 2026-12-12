@@ -246,85 +246,97 @@ fn check_with_asset_path_rewriter(
 
     // Test unoptimized version
     let ts_code = transpile(TargetLanguage::Typescript, &unoptimized_program);
-    if let Err(e) = typecheck_typescript(&ts_code) {
-        panic!(
-            "TypeScript typecheck failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
-            e, unoptimized_ir, ts_code
+    if std::env::var_os("HOP_TSC").is_some() {
+        if let Err(e) = typecheck_typescript(&ts_code) {
+            panic!(
+                "TypeScript typecheck failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
+                e, unoptimized_ir, ts_code
+            );
+        }
+    }
+    if std::env::var_os("HOP_BUN").is_some() {
+        let ts_output = match execute_typescript(&ts_code) {
+            Ok(out) => out,
+            Err(e) => panic!(
+                "TypeScript execution failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
+                e, unoptimized_ir, ts_code
+            ),
+        };
+        assert_eq!(
+            ts_output, expected_output,
+            "TypeScript output mismatch (unoptimized)\n\nIR:\n{}\nGenerated code:\n{}",
+            unoptimized_ir, ts_code
         );
     }
-    let ts_output = match execute_typescript(&ts_code) {
-        Ok(out) => out,
-        Err(e) => panic!(
-            "TypeScript execution failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
-            e, unoptimized_ir, ts_code
-        ),
-    };
-    assert_eq!(
-        ts_output, expected_output,
-        "TypeScript output mismatch (unoptimized)\n\nIR:\n{}\nGenerated code:\n{}",
-        unoptimized_ir, ts_code
-    );
 
-    let rust_code = transpile(TargetLanguage::Rust, &unoptimized_program);
-    if let Err(e) = typecheck_rust(&rust_code) {
-        panic!(
-            "Rust typecheck failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
-            e, unoptimized_ir, rust_code
+    if std::env::var_os("HOP_RUSTC").is_some() {
+        let rust_code = transpile(TargetLanguage::Rust, &unoptimized_program);
+        if let Err(e) = typecheck_rust(&rust_code) {
+            panic!(
+                "Rust typecheck failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
+                e, unoptimized_ir, rust_code
+            );
+        }
+        let rust_output = match execute_rust(&rust_code) {
+            Ok(out) => out,
+            Err(e) => panic!(
+                "Rust execution failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
+                e, unoptimized_ir, rust_code
+            ),
+        };
+        assert_eq!(
+            rust_output, expected_output,
+            "Rust output mismatch (unoptimized)\n\nIR:\n{}\nGenerated code:\n{}",
+            unoptimized_ir, rust_code
         );
     }
-    let rust_output = match execute_rust(&rust_code) {
-        Ok(out) => out,
-        Err(e) => panic!(
-            "Rust execution failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
-            e, unoptimized_ir, rust_code
-        ),
-    };
-    assert_eq!(
-        rust_output, expected_output,
-        "Rust output mismatch (unoptimized)\n\nIR:\n{}\nGenerated code:\n{}",
-        unoptimized_ir, rust_code
-    );
 
     // Test optimized version
     let ts_code = transpile(TargetLanguage::Typescript, &optimized_program);
-    if let Err(e) = typecheck_typescript(&ts_code) {
-        panic!(
-            "TypeScript typecheck failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
-            e, optimized_ir, ts_code
+    if std::env::var_os("HOP_TSC").is_some() {
+        if let Err(e) = typecheck_typescript(&ts_code) {
+            panic!(
+                "TypeScript typecheck failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
+                e, optimized_ir, ts_code
+            );
+        }
+    }
+    if std::env::var_os("HOP_BUN").is_some() {
+        let ts_output = match execute_typescript(&ts_code) {
+            Ok(out) => out,
+            Err(e) => panic!(
+                "TypeScript execution failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
+                e, optimized_ir, ts_code
+            ),
+        };
+        assert_eq!(
+            ts_output, expected_output,
+            "TypeScript output mismatch (optimized)\n\nIR:\n{}\nGenerated code:\n{}",
+            optimized_ir, ts_code
         );
     }
-    let ts_output = match execute_typescript(&ts_code) {
-        Ok(out) => out,
-        Err(e) => panic!(
-            "TypeScript execution failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
-            e, optimized_ir, ts_code
-        ),
-    };
-    assert_eq!(
-        ts_output, expected_output,
-        "TypeScript output mismatch (optimized)\n\nIR:\n{}\nGenerated code:\n{}",
-        optimized_ir, ts_code
-    );
 
-    let rust_code = transpile(TargetLanguage::Rust, &optimized_program);
-    if let Err(e) = typecheck_rust(&rust_code) {
-        panic!(
-            "Rust typecheck failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
-            e, optimized_ir, rust_code
+    if std::env::var_os("HOP_RUSTC").is_some() {
+        let rust_code = transpile(TargetLanguage::Rust, &optimized_program);
+        if let Err(e) = typecheck_rust(&rust_code) {
+            panic!(
+                "Rust typecheck failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
+                e, optimized_ir, rust_code
+            );
+        }
+        let rust_output = match execute_rust(&rust_code) {
+            Ok(out) => out,
+            Err(e) => panic!(
+                "Rust execution failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
+                e, optimized_ir, rust_code
+            ),
+        };
+        assert_eq!(
+            rust_output, expected_output,
+            "Rust output mismatch (optimized)\n\nIR:\n{}\nGenerated code:\n{}",
+            optimized_ir, rust_code
         );
     }
-    let rust_output = match execute_rust(&rust_code) {
-        Ok(out) => out,
-        Err(e) => panic!(
-            "Rust execution failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
-            e, optimized_ir, rust_code
-        ),
-    };
-    assert_eq!(
-        rust_output, expected_output,
-        "Rust output mismatch (optimized)\n\nIR:\n{}\nGenerated code:\n{}",
-        optimized_ir, rust_code
-    );
 }
 
 #[test]
@@ -403,7 +415,6 @@ fn fuzz_transpile_rust_renders_identically() {
 }
 
 #[test]
-#[ignore]
 fn bool_binding_from_record_pattern_used_in_logical_operator() {
     check(
         indoc! {r#"
@@ -432,7 +443,6 @@ fn bool_binding_from_record_pattern_used_in_logical_operator() {
 }
 
 #[test]
-#[ignore]
 fn associated_functions_named_alike_are_kept_apart() {
     check(
         indoc! {r#"
@@ -480,7 +490,6 @@ fn associated_functions_named_alike_are_kept_apart() {
 }
 
 #[test]
-#[ignore]
 fn methods_are_called_on_records_and_enums() {
     check(
         indoc! {r#"
@@ -543,7 +552,6 @@ fn methods_are_called_on_records_and_enums() {
 }
 
 #[test]
-#[ignore]
 fn functions_and_methods_with_type_parameters_are_called_at_several_types() {
     check(
         indoc! {r#"
@@ -599,7 +607,6 @@ fn functions_and_methods_with_type_parameters_are_called_at_several_types() {
 }
 
 #[test]
-#[ignore]
 fn function_with_a_type_parameter_renders_rows_of_several_types() {
     check(
         indoc! {r#"
@@ -632,7 +639,6 @@ fn function_with_a_type_parameter_renders_rows_of_several_types() {
 }
 
 #[test]
-#[ignore]
 fn logical_operators_short_circuit() {
     check(
         indoc! {r#"
@@ -661,7 +667,6 @@ fn logical_operators_short_circuit() {
 }
 
 #[test]
-#[ignore]
 fn let_statements_in_body_arm_and_interpolation() {
     check(
         indoc! {r#"
@@ -686,7 +691,6 @@ fn let_statements_in_body_arm_and_interpolation() {
 }
 
 #[test]
-#[ignore]
 fn let_pattern_takes_apart_a_parameter_of_a_recursive_function() {
     check(
         indoc! {r#"
@@ -716,7 +720,6 @@ fn let_pattern_takes_apart_a_parameter_of_a_recursive_function() {
 }
 
 #[test]
-#[ignore]
 fn tuple_literal_as_match_subject() {
     check(
         indoc! {r#"
@@ -744,7 +747,6 @@ fn tuple_literal_as_match_subject() {
 }
 
 #[test]
-#[ignore]
 fn nested_tuple_literal_argument_destructured_by_match() {
     check(
         indoc! {r#"
@@ -770,7 +772,6 @@ fn nested_tuple_literal_argument_destructured_by_match() {
 }
 
 #[test]
-#[ignore]
 fn let_in_interpolation_with_markup_tail() {
     check(
         indoc! {r#"
@@ -796,7 +797,6 @@ fn let_in_interpolation_with_markup_tail() {
 }
 
 #[test]
-#[ignore]
 fn int_binding_from_record_pattern_compared_with_literal() {
     check(
         indoc! {r#"
@@ -825,7 +825,6 @@ fn int_binding_from_record_pattern_compared_with_literal() {
 }
 
 #[test]
-#[ignore]
 fn bool_binding_from_record_pattern_as_match_expr_subject() {
     check(
         indoc! {r#"
@@ -849,7 +848,6 @@ fn bool_binding_from_record_pattern_as_match_expr_subject() {
 }
 
 #[test]
-#[ignore]
 fn rest_spread_forwards_attribute_to_html() {
     check(
         indoc! {r#"
@@ -874,7 +872,6 @@ fn rest_spread_forwards_attribute_to_html() {
 }
 
 #[test]
-#[ignore]
 fn rest_chains_past_a_call_cycle() {
     check(
         indoc! {r#"
@@ -916,7 +913,6 @@ fn rest_chains_past_a_call_cycle() {
 }
 
 #[test]
-#[ignore]
 fn rest_chains_through_a_function_to_an_element() {
     check(
         indoc! {r#"
@@ -949,7 +945,6 @@ fn rest_chains_through_a_function_to_an_element() {
 }
 
 #[test]
-#[ignore]
 fn rest_named_after_a_parameter_it_forwards() {
     check(
         indoc! {r#"
@@ -978,7 +973,6 @@ fn rest_named_after_a_parameter_it_forwards() {
 }
 
 #[test]
-#[ignore]
 fn rest_named_after_the_only_parameter_it_forwards() {
     check(
         indoc! {r#"
@@ -1004,7 +998,6 @@ fn rest_named_after_the_only_parameter_it_forwards() {
 }
 
 #[test]
-#[ignore]
 fn bool_attribute_is_present_when_true_and_absent_when_false() {
     check(
         indoc! {r#"
@@ -1034,7 +1027,6 @@ fn bool_attribute_is_present_when_true_and_absent_when_false() {
 }
 
 #[test]
-#[ignore]
 fn rest_reaches_a_spread_target_nested_in_match() {
     check(
         indoc! {r#"
@@ -1063,7 +1055,6 @@ fn rest_reaches_a_spread_target_nested_in_match() {
 }
 
 #[test]
-#[ignore]
 fn rest_escapes_attribute_values() {
     check(
         indoc! {r#"
@@ -1084,7 +1075,6 @@ fn rest_escapes_attribute_values() {
 }
 
 #[test]
-#[ignore]
 fn quoted_attribute_values_are_escaped() {
     check(
         indoc! {r#"
@@ -1103,7 +1093,6 @@ fn quoted_attribute_values_are_escaped() {
 }
 
 #[test]
-#[ignore]
 fn rest_escapes_quoted_attribute_values() {
     check(
         indoc! {r#"
@@ -1124,7 +1113,6 @@ fn rest_escapes_quoted_attribute_values() {
 }
 
 #[test]
-#[ignore]
 fn rest_reaches_a_void_element() {
     check(
         indoc! {r#"
@@ -1144,7 +1132,6 @@ fn rest_reaches_a_void_element() {
 }
 
 #[test]
-#[ignore]
 fn empty_rest_contributes_no_attributes() {
     check(
         indoc! {r#"
@@ -1165,7 +1152,6 @@ fn empty_rest_contributes_no_attributes() {
 }
 
 #[test]
-#[ignore]
 fn call_expression_passes_empty_rest() {
     check(
         indoc! {r#"
@@ -1186,7 +1172,6 @@ fn call_expression_passes_empty_rest() {
 }
 
 #[test]
-#[ignore]
 fn call_expression_forwards_rest_attributes_and_spread() {
     check(
         indoc! {r#"
@@ -1215,7 +1200,6 @@ fn call_expression_forwards_rest_attributes_and_spread() {
 }
 
 #[test]
-#[ignore]
 fn accepts_extra_attrs_when_rest_reaches_html() {
     check(
         indoc! {r#"
@@ -1243,7 +1227,6 @@ fn accepts_extra_attrs_when_rest_reaches_html() {
 }
 
 #[test]
-#[ignore]
 fn accepts_forwarded_attr_not_set_on_element() {
     check(
         indoc! {r#"
@@ -1270,7 +1253,6 @@ fn accepts_forwarded_attr_not_set_on_element() {
 }
 
 #[test]
-#[ignore]
 fn renders_self_closing_svg_element_with_end_tag() {
     check(
         indoc! {r#"
@@ -1288,7 +1270,6 @@ fn renders_self_closing_svg_element_with_end_tag() {
 }
 
 #[test]
-#[ignore]
 fn accepts_svg_attributes_on_forwarded_svg() {
     check(
         indoc! {r#"
@@ -1309,7 +1290,6 @@ fn accepts_svg_attributes_on_forwarded_svg() {
 }
 
 #[test]
-#[ignore]
 fn accepts_required_arg_forwarded_through_rest() {
     check(
         indoc! {r#"
@@ -1335,7 +1315,6 @@ fn accepts_required_arg_forwarded_through_rest() {
 }
 
 #[test]
-#[ignore]
 fn accepts_explicit_arg_supplied_alongside_rest_spread() {
     check(
         indoc! {r#"
@@ -1361,7 +1340,6 @@ fn accepts_explicit_arg_supplied_alongside_rest_spread() {
 }
 
 #[test]
-#[ignore]
 fn accepts_record_param_forwarded_through_rest() {
     check(
         indoc! {r#"
@@ -1392,7 +1370,6 @@ fn accepts_record_param_forwarded_through_rest() {
 }
 
 #[test]
-#[ignore]
 fn accepts_user_variable_with_underscore_without_collisions() {
     check(
         indoc! {r#"
@@ -1422,7 +1399,6 @@ fn accepts_user_variable_with_underscore_without_collisions() {
 }
 
 #[test]
-#[ignore]
 fn accepts_required_args_forwarded_transitively() {
     check(
         indoc! {r#"
@@ -1458,7 +1434,6 @@ fn accepts_required_args_forwarded_transitively() {
 }
 
 #[test]
-#[ignore]
 fn accepts_int_param_forwarded_through_rest() {
     check(
         indoc! {r#"
@@ -1489,7 +1464,6 @@ fn accepts_int_param_forwarded_through_rest() {
 }
 
 #[test]
-#[ignore]
 fn accepts_typed_field_and_open_html_tail_in_one_forward() {
     check(
         indoc! {r#"
@@ -1521,7 +1495,6 @@ fn accepts_typed_field_and_open_html_tail_in_one_forward() {
 }
 
 #[test]
-#[ignore]
 fn accepts_children_forwarded_transitively_through_rest() {
     check(
         indoc! {r#"
@@ -1553,7 +1526,6 @@ fn accepts_children_forwarded_transitively_through_rest() {
 }
 
 #[test]
-#[ignore]
 fn accepts_param_reserved_out_of_rest_when_callee_param_is_optional() {
     check(
         indoc! {r#"
@@ -1586,7 +1558,6 @@ fn accepts_param_reserved_out_of_rest_when_callee_param_is_optional() {
 }
 
 #[test]
-#[ignore]
 fn accepts_intercept_and_merge_wrapper() {
     check(
         indoc! {r#"
@@ -1624,7 +1595,6 @@ fn accepts_intercept_and_merge_wrapper() {
 }
 
 #[test]
-#[ignore]
 fn accepts_optional_param_forwarded_and_overridden_through_rest() {
     check(
         indoc! {r#"
@@ -1652,7 +1622,6 @@ fn accepts_optional_param_forwarded_and_overridden_through_rest() {
 }
 
 #[test]
-#[ignore]
 fn accepts_optional_param_chain_with_caller_value() {
     check(
         indoc! {r#"
@@ -1683,7 +1652,6 @@ fn accepts_optional_param_chain_with_caller_value() {
 }
 
 #[test]
-#[ignore]
 fn accepts_optional_param_chain_uses_outer_fallback() {
     check(
         indoc! {r#"
@@ -1714,7 +1682,6 @@ fn accepts_optional_param_chain_uses_outer_fallback() {
 }
 
 #[test]
-#[ignore]
 fn accepts_forwarded_optional_param_through_rest() {
     check(
         indoc! {r#"
@@ -1743,7 +1710,6 @@ fn accepts_forwarded_optional_param_through_rest() {
 }
 
 #[test]
-#[ignore]
 fn accepts_forwarded_attr_distinct_from_pinned() {
     check(
         indoc! {r#"
@@ -1768,7 +1734,6 @@ fn accepts_forwarded_attr_distinct_from_pinned() {
 }
 
 #[test]
-#[ignore]
 fn forwarded_param_is_not_captured_by_let() {
     check(
         indoc! {r#"
@@ -1798,7 +1763,6 @@ fn forwarded_param_is_not_captured_by_let() {
 }
 
 #[test]
-#[ignore]
 fn forwarded_param_is_not_captured_by_for_variable() {
     check(
         indoc! {r#"
@@ -1829,7 +1793,6 @@ fn forwarded_param_is_not_captured_by_for_variable() {
 }
 
 #[test]
-#[ignore]
 fn forwarded_param_is_not_captured_by_match_binding() {
     check(
         indoc! {r#"
@@ -1863,7 +1826,6 @@ fn forwarded_param_is_not_captured_by_match_binding() {
 }
 
 #[test]
-#[ignore]
 fn rest_spread_on_element_is_not_captured_by_let() {
     check(
         indoc! {r#"
@@ -1886,7 +1848,6 @@ fn rest_spread_on_element_is_not_captured_by_let() {
 }
 
 #[test]
-#[ignore]
 fn rest_spread_into_function_is_not_captured_by_let() {
     check(
         indoc! {r#"
@@ -1919,7 +1880,6 @@ fn rest_spread_into_function_is_not_captured_by_let() {
 }
 
 #[test]
-#[ignore]
 fn accepts_param_named_like_html_attr_alongside_tail_attr() {
     check(
         indoc! {r#"
@@ -1951,7 +1911,6 @@ fn accepts_param_named_like_html_attr_alongside_tail_attr() {
 }
 
 #[test]
-#[ignore]
 fn option_match_returning_options() {
     check(
         indoc! {r#"
@@ -1980,7 +1939,6 @@ fn option_match_returning_options() {
 }
 
 #[test]
-#[ignore]
 fn record_match_on_expression_subject() {
     check(
         indoc! {r#"
@@ -2006,7 +1964,6 @@ fn record_match_on_expression_subject() {
 }
 
 #[test]
-#[ignore]
 fn bind_all_match_on_expression_subject() {
     check(
         indoc! {r#"
@@ -2032,7 +1989,6 @@ fn bind_all_match_on_expression_subject() {
 }
 
 #[test]
-#[ignore]
 fn option_match_as_some_value() {
     check(
         indoc! {r#"
@@ -2055,7 +2011,6 @@ fn option_match_as_some_value() {
 }
 
 #[test]
-#[ignore]
 fn function_arguments_are_bound_simultaneously() {
     check(
         indoc! {r#"
@@ -2082,7 +2037,6 @@ fn function_arguments_are_bound_simultaneously() {
 }
 
 #[test]
-#[ignore]
 fn rest_spread_attributes_are_evaluated_in_caller_scope() {
     check(
         indoc! {r#"
@@ -2110,7 +2064,6 @@ fn rest_spread_attributes_are_evaluated_in_caller_scope() {
 }
 
 #[test]
-#[ignore]
 fn bool_match_expr() {
     check(
         indoc! {r#"
@@ -2135,7 +2088,6 @@ fn bool_match_expr() {
 }
 
 #[test]
-#[ignore]
 fn option_literal_inline_match_expr() {
     check(
         indoc! {r#"
@@ -2161,7 +2113,6 @@ fn option_literal_inline_match_expr() {
 }
 
 #[test]
-#[ignore]
 fn nested_bool_match_expr() {
     check(
         indoc! {r#"
@@ -2199,7 +2150,6 @@ fn nested_bool_match_expr() {
 }
 
 #[test]
-#[ignore]
 fn int_to_string_negative() {
     check(
         indoc! {r#"
@@ -2216,7 +2166,6 @@ fn int_to_string_negative() {
 }
 
 #[test]
-#[ignore]
 fn nan_comparisons() {
     check(
         indoc! {r#"
@@ -2247,7 +2196,6 @@ fn nan_comparisons() {
 }
 
 #[test]
-#[ignore]
 fn int_arithmetic_wraps_at_bounds() {
     check(
         indoc! {r#"
@@ -2275,7 +2223,6 @@ fn int_arithmetic_wraps_at_bounds() {
 }
 
 #[test]
-#[ignore]
 fn int_divide() {
     check(
         indoc! {r#"
@@ -2302,7 +2249,6 @@ fn int_divide() {
 }
 
 #[test]
-#[ignore]
 fn int_remainder() {
     check(
         indoc! {r#"
@@ -2329,7 +2275,6 @@ fn int_remainder() {
 }
 
 #[test]
-#[ignore]
 fn int_divide_and_remainder_recombine() {
     check(
         indoc! {r#"
@@ -2359,7 +2304,6 @@ fn int_divide_and_remainder_recombine() {
 }
 
 #[test]
-#[ignore]
 fn int_divide_and_remainder_give_no_negative_zero() {
     check(
         indoc! {r#"
@@ -2385,7 +2329,6 @@ fn int_divide_and_remainder_give_no_negative_zero() {
 }
 
 #[test]
-#[ignore]
 fn float_divide() {
     check(
         indoc! {r#"
@@ -2413,7 +2356,6 @@ fn float_divide() {
 }
 
 #[test]
-#[ignore]
 fn float_to_int() {
     check(
         indoc! {r#"
@@ -2454,7 +2396,6 @@ fn float_to_int() {
 }
 
 #[test]
-#[ignore]
 fn float_to_int_gives_no_negative_zero() {
     check(
         indoc! {r#"
@@ -2478,7 +2419,6 @@ fn float_to_int_gives_no_negative_zero() {
 }
 
 #[test]
-#[ignore]
 fn special_numeric_literals() {
     check(
         indoc! {r#"
@@ -2516,7 +2456,6 @@ fn special_numeric_literals() {
 }
 
 #[test]
-#[ignore]
 fn range_loops_at_bounds() {
     check(
         indoc! {r#"
@@ -2551,7 +2490,6 @@ fn range_loops_at_bounds() {
 }
 
 #[test]
-#[ignore]
 fn html_comment() {
     check(
         indoc! {r#"
@@ -2573,7 +2511,6 @@ fn html_comment() {
 }
 
 #[test]
-#[ignore]
 fn conditional() {
     check(
         indoc! {r#"
@@ -2599,7 +2536,6 @@ fn conditional() {
 }
 
 #[test]
-#[ignore]
 fn for_loop() {
     check(
         indoc! {r#"
@@ -2619,7 +2555,6 @@ fn for_loop() {
 }
 
 #[test]
-#[ignore]
 fn for_expression_with_let_in_body() {
     check(
         indoc! {r#"
@@ -2638,7 +2573,6 @@ fn for_expression_with_let_in_body() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_over_bool_array_with_bool_match() {
     check(
         indoc! {r#"
@@ -2659,7 +2593,6 @@ fn for_loop_over_bool_array_with_bool_match() {
 }
 
 #[test]
-#[ignore]
 fn exclusive_range_loops_at_bounds() {
     check(
         indoc! {r#"
@@ -2700,7 +2633,6 @@ fn exclusive_range_loops_at_bounds() {
 }
 
 #[test]
-#[ignore]
 fn range_as_a_value() {
     check(
         indoc! {r#"
@@ -2724,7 +2656,6 @@ fn range_as_a_value() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_with_range() {
     check(
         indoc! {r#"
@@ -2744,7 +2675,6 @@ fn for_loop_with_range() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_with_range_zero_to_five() {
     check(
         indoc! {r#"
@@ -2762,7 +2692,6 @@ fn for_loop_with_range_zero_to_five() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_with_range_nested() {
     check(
         indoc! {r#"
@@ -2784,7 +2713,6 @@ fn for_loop_with_range_nested() {
 }
 
 #[test]
-#[ignore]
 fn html_escaping() {
     check(
         indoc! {r#"
@@ -2801,7 +2729,6 @@ fn html_escaping() {
 }
 
 #[test]
-#[ignore]
 fn string_concatenation() {
     check(
         indoc! {r#"
@@ -2818,7 +2745,6 @@ fn string_concatenation() {
 }
 
 #[test]
-#[ignore]
 fn string_concat_equality() {
     check(
         indoc! {r#"
@@ -2837,7 +2763,6 @@ fn string_concat_equality() {
 }
 
 #[test]
-#[ignore]
 fn character_references_in_text() {
     check(
         indoc! {r#"
@@ -2853,7 +2778,6 @@ fn character_references_in_text() {
 }
 
 #[test]
-#[ignore]
 fn leading_newline_in_pre() {
     check(
         indoc! {r#"
@@ -2869,7 +2793,6 @@ fn leading_newline_in_pre() {
 }
 
 #[test]
-#[ignore]
 fn less_than_comparison() {
     check(
         indoc! {r#"
@@ -2894,7 +2817,6 @@ fn less_than_comparison() {
 }
 
 #[test]
-#[ignore]
 fn less_than_float_comparison() {
     check(
         indoc! {r#"
@@ -2913,7 +2835,6 @@ fn less_than_float_comparison() {
 }
 
 #[test]
-#[ignore]
 fn field_access() {
     check(
         indoc! {r#"
@@ -2941,7 +2862,6 @@ fn field_access() {
 }
 
 #[test]
-#[ignore]
 fn record_literal_with_fields_out_of_declaration_order() {
     check(
         indoc! {r#"
@@ -2967,7 +2887,6 @@ fn record_literal_with_fields_out_of_declaration_order() {
 }
 
 #[test]
-#[ignore]
 fn enum_literal_with_fields_out_of_declaration_order() {
     check(
         indoc! {r#"
@@ -2999,7 +2918,6 @@ fn enum_literal_with_fields_out_of_declaration_order() {
 }
 
 #[test]
-#[ignore]
 fn nested_record() {
     check(
         indoc! {r#"
@@ -3033,7 +2951,6 @@ fn nested_record() {
 }
 
 #[test]
-#[ignore]
 fn numeric_add() {
     check(
         indoc! {r#"
@@ -3053,7 +2970,6 @@ fn numeric_add() {
 }
 
 #[test]
-#[ignore]
 fn numeric_subtract() {
     check(
         indoc! {r#"
@@ -3073,7 +2989,6 @@ fn numeric_subtract() {
 }
 
 #[test]
-#[ignore]
 fn numeric_multiply() {
     check(
         indoc! {r#"
@@ -3093,7 +3008,6 @@ fn numeric_multiply() {
 }
 
 #[test]
-#[ignore]
 fn bool_logical_and() {
     check(
         indoc! {r#"
@@ -3113,7 +3027,6 @@ fn bool_logical_and() {
 }
 
 #[test]
-#[ignore]
 fn bool_logical_or() {
     check(
         indoc! {r#"
@@ -3134,7 +3047,6 @@ fn bool_logical_or() {
 }
 
 #[test]
-#[ignore]
 fn less_than_or_equal() {
     check(
         indoc! {r#"
@@ -3163,7 +3075,6 @@ fn less_than_or_equal() {
 }
 
 #[test]
-#[ignore]
 fn option_literal() {
     check(
         indoc! {r#"
@@ -3183,7 +3094,6 @@ fn option_literal() {
 }
 
 #[test]
-#[ignore]
 fn option_match_wildcard_pattern() {
     check(
         indoc! {r#"
@@ -3203,7 +3113,6 @@ fn option_match_wildcard_pattern() {
 }
 
 #[test]
-#[ignore]
 fn option_match_test_and_wildcard_in_some() {
     check(
         indoc! {r#"
@@ -3225,7 +3134,6 @@ fn option_match_test_and_wildcard_in_some() {
 }
 
 #[test]
-#[ignore]
 fn record_match_test_and_wildcard_in_field() {
     check(
         indoc! {r#"
@@ -3256,7 +3164,6 @@ fn record_match_test_and_wildcard_in_field() {
 }
 
 #[test]
-#[ignore]
 fn enum_match_test_and_wildcard_in_field() {
     check(
         indoc! {r#"
@@ -3289,7 +3196,6 @@ fn enum_match_test_and_wildcard_in_field() {
 }
 
 #[test]
-#[ignore]
 fn option_array_for_loop() {
     check(
         indoc! {r#"
@@ -3310,7 +3216,6 @@ fn option_array_for_loop() {
 }
 
 #[test]
-#[ignore]
 fn enum_without_variants() {
     check(
         indoc! {r#"
@@ -3328,7 +3233,6 @@ fn enum_without_variants() {
 }
 
 #[test]
-#[ignore]
 fn enum_match_expr() {
     check(
         indoc! {r#"
@@ -3357,7 +3261,6 @@ fn enum_match_expr() {
 }
 
 #[test]
-#[ignore]
 fn enum_match_with_field_bindings() {
     check(
         indoc! {r#"
@@ -3386,7 +3289,6 @@ fn enum_match_with_field_bindings() {
 }
 
 #[test]
-#[ignore]
 fn enum_with_field_named_tag() {
     check(
         indoc! {r#"
@@ -3413,7 +3315,6 @@ fn enum_with_field_named_tag() {
 }
 
 #[test]
-#[ignore]
 fn enum_with_fields_match_on_expression_subject() {
     check(
         indoc! {r#"
@@ -3442,7 +3343,6 @@ fn enum_with_fields_match_on_expression_subject() {
 }
 
 #[test]
-#[ignore]
 fn enum_match_in_function_prop() {
     check(
         indoc! {r#"
@@ -3472,7 +3372,6 @@ fn enum_match_in_function_prop() {
 }
 
 #[test]
-#[ignore]
 fn enum_match_err_variant_with_bindings() {
     check(
         indoc! {r#"
@@ -3503,7 +3402,6 @@ fn enum_match_err_variant_with_bindings() {
 }
 
 #[test]
-#[ignore]
 fn enum_with_multiple_fields() {
     check(
         indoc! {r#"
@@ -3536,7 +3434,6 @@ fn enum_with_multiple_fields() {
 }
 
 #[test]
-#[ignore]
 fn enum_match_with_shorthand_field_destructuring() {
     check(
         indoc! {r#"
@@ -3565,7 +3462,6 @@ fn enum_match_with_shorthand_field_destructuring() {
 }
 
 #[test]
-#[ignore]
 fn array_get_in_bounds() {
     check(
         indoc! {r#"
@@ -3582,7 +3478,6 @@ fn array_get_in_bounds() {
 }
 
 #[test]
-#[ignore]
 fn array_get_out_of_bounds() {
     check(
         indoc! {r#"
@@ -3606,7 +3501,6 @@ fn array_get_out_of_bounds() {
 }
 
 #[test]
-#[ignore]
 fn array_slice_clamps_its_bounds() {
     check(
         indoc! {r#"
@@ -3634,7 +3528,6 @@ fn array_slice_clamps_its_bounds() {
 }
 
 #[test]
-#[ignore]
 fn array_enumerate_in_for_loop() {
     check(
         indoc! {r#"
@@ -3657,7 +3550,6 @@ fn array_enumerate_in_for_loop() {
 }
 
 #[test]
-#[ignore]
 fn array_enumerate_empty() {
     check(
         indoc! {r#"
@@ -3674,7 +3566,6 @@ fn array_enumerate_empty() {
 }
 
 #[test]
-#[ignore]
 fn array_concat() {
     check(
         indoc! {r#"
@@ -3697,7 +3588,6 @@ fn array_concat() {
 }
 
 #[test]
-#[ignore]
 fn array_append() {
     check(
         indoc! {r#"
@@ -3726,7 +3616,6 @@ fn array_append() {
 }
 
 #[test]
-#[ignore]
 fn string_contains() {
     check(
         indoc! {r#"
@@ -3762,7 +3651,6 @@ fn string_contains() {
 }
 
 #[test]
-#[ignore]
 fn string_encode_uri_component() {
     check(
         indoc! {r#"
@@ -3792,7 +3680,6 @@ fn string_encode_uri_component() {
 }
 
 #[test]
-#[ignore]
 fn int_max_min_clamp() {
     check(
         indoc! {r#"
@@ -3826,7 +3713,6 @@ fn int_max_min_clamp() {
 }
 
 #[test]
-#[ignore]
 fn array_filter() {
     check(
         indoc! {r#"
@@ -3859,7 +3745,6 @@ fn array_filter() {
 }
 
 #[test]
-#[ignore]
 fn array_all_and_any() {
     check(
         indoc! {r#"
@@ -3897,7 +3782,6 @@ fn array_all_and_any() {
 }
 
 #[test]
-#[ignore]
 fn array_find() {
     check(
         indoc! {r#"
@@ -3957,7 +3841,6 @@ fn array_find() {
 }
 
 #[test]
-#[ignore]
 fn option_map() {
     check(
         indoc! {r#"
@@ -4013,7 +3896,6 @@ fn option_map() {
 }
 
 #[test]
-#[ignore]
 fn option_and_then() {
     check(
         indoc! {r#"
@@ -4078,7 +3960,6 @@ fn option_and_then() {
 }
 
 #[test]
-#[ignore]
 fn structural_equality() {
     check(
         indoc! {r#"
@@ -4145,7 +4026,6 @@ fn structural_equality() {
 }
 
 #[test]
-#[ignore]
 fn records_with_fields_written_in_another_order_are_equal() {
     check(
         indoc! {r#"
@@ -4171,7 +4051,6 @@ fn records_with_fields_written_in_another_order_are_equal() {
 }
 
 #[test]
-#[ignore]
 fn enum_variants_with_fields_written_in_another_order_are_equal() {
     check(
         indoc! {r#"
@@ -4196,7 +4075,6 @@ fn enum_variants_with_fields_written_in_another_order_are_equal() {
 }
 
 #[test]
-#[ignore]
 fn array_map() {
     check(
         indoc! {r#"
@@ -4230,7 +4108,6 @@ fn array_map() {
 }
 
 #[test]
-#[ignore]
 fn array_length_simple() {
     check(
         indoc! {r#"
@@ -4247,7 +4124,6 @@ fn array_length_simple() {
 }
 
 #[test]
-#[ignore]
 fn array_length_empty() {
     check(
         indoc! {r#"
@@ -4264,7 +4140,6 @@ fn array_length_empty() {
 }
 
 #[test]
-#[ignore]
 fn array_length_in_comparison() {
     check(
         indoc! {r#"
@@ -4284,7 +4159,6 @@ fn array_length_in_comparison() {
 }
 
 #[test]
-#[ignore]
 fn array_length_less_than() {
     check(
         indoc! {r#"
@@ -4304,7 +4178,6 @@ fn array_length_less_than() {
 }
 
 #[test]
-#[ignore]
 fn array_length_int_array() {
     check(
         indoc! {r#"
@@ -4321,7 +4194,6 @@ fn array_length_int_array() {
 }
 
 #[test]
-#[ignore]
 fn array_is_empty_true() {
     check(
         indoc! {r#"
@@ -4341,7 +4213,6 @@ fn array_is_empty_true() {
 }
 
 #[test]
-#[ignore]
 fn array_is_empty_false() {
     check(
         indoc! {r#"
@@ -4361,7 +4232,6 @@ fn array_is_empty_false() {
 }
 
 #[test]
-#[ignore]
 fn array_is_empty_int_array() {
     check(
         indoc! {r#"
@@ -4381,7 +4251,6 @@ fn array_is_empty_int_array() {
 }
 
 #[test]
-#[ignore]
 fn int_to_string_simple() {
     check(
         indoc! {r#"
@@ -4398,7 +4267,6 @@ fn int_to_string_simple() {
 }
 
 #[test]
-#[ignore]
 fn int_to_string_zero() {
     check(
         indoc! {r#"
@@ -4415,7 +4283,6 @@ fn int_to_string_zero() {
 }
 
 #[test]
-#[ignore]
 fn int_to_float_on_a_loop_binding() {
     check(
         indoc! {r#"
@@ -4433,7 +4300,6 @@ fn int_to_float_on_a_loop_binding() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_with_underscore_range() {
     check(
         indoc! {r#"
@@ -4451,7 +4317,6 @@ fn for_loop_with_underscore_range() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_with_underscore_array() {
     check(
         indoc! {r#"
@@ -4470,7 +4335,6 @@ fn for_loop_with_underscore_array() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_with_underscore_nested() {
     check(
         indoc! {r#"
@@ -4490,7 +4354,6 @@ fn for_loop_with_underscore_nested() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_with_underscore_mixed_with_named() {
     check(
         indoc! {r#"
@@ -4510,7 +4373,6 @@ fn for_loop_with_underscore_mixed_with_named() {
 }
 
 #[test]
-#[ignore]
 fn method_call_on_array_literal() {
     check(
         indoc! {r#"
@@ -4528,7 +4390,6 @@ fn method_call_on_array_literal() {
 }
 
 #[test]
-#[ignore]
 fn method_call_on_parenthesized_expression() {
     check(
         indoc! {r#"
@@ -4546,7 +4407,6 @@ fn method_call_on_parenthesized_expression() {
 }
 
 #[test]
-#[ignore]
 fn int_literal_to_string() {
     check(
         indoc! {r#"
@@ -4564,7 +4424,6 @@ fn int_literal_to_string() {
 }
 
 #[test]
-#[ignore]
 fn nested_option_match() {
     check(
         indoc! {r#"
@@ -4585,7 +4444,6 @@ fn nested_option_match() {
 }
 
 #[test]
-#[ignore]
 fn option_wildcard_match_expr_some_input() {
     check(
         indoc! {r#"
@@ -4602,7 +4460,6 @@ fn option_wildcard_match_expr_some_input() {
 }
 
 #[test]
-#[ignore]
 fn option_wildcard_match_expr_none_input() {
     check(
         indoc! {r#"
@@ -4619,7 +4476,6 @@ fn option_wildcard_match_expr_none_input() {
 }
 
 #[test]
-#[ignore]
 fn nested_option_wildcard_inner() {
     check(
         indoc! {r#"
@@ -4640,7 +4496,6 @@ fn nested_option_wildcard_inner() {
 }
 
 #[test]
-#[ignore]
 fn nested_option_wildcard_outer() {
     check(
         indoc! {r#"
@@ -4660,7 +4515,6 @@ fn nested_option_wildcard_outer() {
 }
 
 #[test]
-#[ignore]
 fn enum_wildcard_binding_ok() {
     check(
         indoc! {r#"
@@ -4689,7 +4543,6 @@ fn enum_wildcard_binding_ok() {
 }
 
 #[test]
-#[ignore]
 fn enum_wildcard_binding_err() {
     check(
         indoc! {r#"
@@ -4718,7 +4571,6 @@ fn enum_wildcard_binding_err() {
 }
 
 #[test]
-#[ignore]
 fn record_wildcard_binding() {
     check(
         indoc! {r#"
@@ -4742,7 +4594,6 @@ fn record_wildcard_binding() {
 }
 
 #[test]
-#[ignore]
 fn triple_nested_option_wildcard() {
     check(
         indoc! {r#"
@@ -4764,7 +4615,6 @@ fn triple_nested_option_wildcard() {
 }
 
 #[test]
-#[ignore]
 fn nested_enum_wildcard() {
     check(
         indoc! {r#"
@@ -4805,7 +4655,6 @@ fn nested_enum_wildcard() {
 }
 
 #[test]
-#[ignore]
 fn bool_match_partial_wildcard_true() {
     check(
         indoc! {r#"
@@ -4825,7 +4674,6 @@ fn bool_match_partial_wildcard_true() {
 }
 
 #[test]
-#[ignore]
 fn bool_match_partial_wildcard_false() {
     check(
         indoc! {r#"
@@ -4845,7 +4693,6 @@ fn bool_match_partial_wildcard_false() {
 }
 
 #[test]
-#[ignore]
 fn nested_match_with_literal_subjects() {
     check(
         indoc! {r#"
@@ -4869,7 +4716,6 @@ fn nested_match_with_literal_subjects() {
 }
 
 #[test]
-#[ignore]
 fn nested_match_with_variable_subjects() {
     check(
         indoc! {r#"
@@ -4894,7 +4740,6 @@ fn nested_match_with_variable_subjects() {
 }
 
 #[test]
-#[ignore]
 fn join_macro_concatenates_css_classes() {
     check(
         indoc! {r#"
@@ -4917,7 +4762,6 @@ fn join_macro_concatenates_css_classes() {
 }
 
 #[test]
-#[ignore]
 fn format_macro_interpolates_strings_and_ints() {
     check(
         indoc! {r#"
@@ -4935,7 +4779,6 @@ fn format_macro_interpolates_strings_and_ints() {
 }
 
 #[test]
-#[ignore]
 fn format_macro_escapes_braces() {
     check(
         indoc! {r#"
@@ -4952,7 +4795,6 @@ fn format_macro_escapes_braces() {
 }
 
 #[test]
-#[ignore]
 fn format_macro_resolves_escape_sequences() {
     check(
         indoc! {r#"
@@ -4969,7 +4811,6 @@ fn format_macro_resolves_escape_sequences() {
 }
 
 #[test]
-#[ignore]
 fn delete_as_variable_name() {
     check(
         indoc! {r#"
@@ -4986,7 +4827,6 @@ fn delete_as_variable_name() {
 }
 
 #[test]
-#[ignore]
 fn class_as_variable_name() {
     check(
         indoc! {r#"
@@ -5003,7 +4843,6 @@ fn class_as_variable_name() {
 }
 
 #[test]
-#[ignore]
 fn switch_as_variable_name() {
     check(
         indoc! {r#"
@@ -5022,7 +4861,6 @@ fn switch_as_variable_name() {
 }
 
 #[test]
-#[ignore]
 fn type_as_variable_name() {
     check(
         indoc! {r#"
@@ -5039,7 +4877,6 @@ fn type_as_variable_name() {
 }
 
 #[test]
-#[ignore]
 fn for_as_attribute_name() {
     check(
         indoc! {r#"
@@ -5057,7 +4894,6 @@ fn for_as_attribute_name() {
 }
 
 #[test]
-#[ignore]
 fn delete_as_page_parameter_name() {
     check(
         indoc! {r#"
@@ -5083,7 +4919,6 @@ fn delete_as_page_parameter_name() {
 }
 
 #[test]
-#[ignore]
 fn type_as_page_parameter_name() {
     check(
         indoc! {r#"
@@ -5109,7 +4944,6 @@ fn type_as_page_parameter_name() {
 }
 
 #[test]
-#[ignore]
 fn delete_as_recursive_function_parameter_name() {
     check(
         indoc! {r#"
@@ -5135,7 +4969,6 @@ fn delete_as_recursive_function_parameter_name() {
 }
 
 #[test]
-#[ignore]
 fn type_as_recursive_function_parameter_name() {
     check(
         indoc! {r#"
@@ -5161,7 +4994,6 @@ fn type_as_recursive_function_parameter_name() {
 }
 
 #[test]
-#[ignore]
 fn escape_sequences() {
     check(
         indoc! {r#"
@@ -5179,7 +5011,6 @@ fn escape_sequences() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_record_field_in_let_binding() {
     check(
         indoc! {r#"
@@ -5209,7 +5040,6 @@ fn for_loop_record_field_in_let_binding() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_nested_record_field_in_let_binding() {
     check(
         indoc! {r#"
@@ -5249,7 +5079,6 @@ fn for_loop_nested_record_field_in_let_binding() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_record_field_in_record_literal() {
     check(
         indoc! {r#"
@@ -5283,7 +5112,6 @@ fn for_loop_record_field_in_record_literal() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_record_field_in_option_construction() {
     check(
         indoc! {r#"
@@ -5317,7 +5145,6 @@ fn for_loop_record_field_in_option_construction() {
 }
 
 #[test]
-#[ignore]
 fn string_concat_in_let_binding() {
     check(
         indoc! {r#"
@@ -5336,7 +5163,6 @@ fn string_concat_in_let_binding() {
 }
 
 #[test]
-#[ignore]
 fn string_concat_in_record_field() {
     check(
         indoc! {r#"
@@ -5357,7 +5183,6 @@ fn string_concat_in_record_field() {
 }
 
 #[test]
-#[ignore]
 fn int_to_string_in_let_binding() {
     check(
         indoc! {r#"
@@ -5375,7 +5200,6 @@ fn int_to_string_in_let_binding() {
 }
 
 #[test]
-#[ignore]
 fn record_with_array_field() {
     check(
         indoc! {r#"
@@ -5400,7 +5224,6 @@ fn record_with_array_field() {
 }
 
 #[test]
-#[ignore]
 fn int_to_string_in_record_field() {
     check(
         indoc! {r#"
@@ -5421,7 +5244,6 @@ fn int_to_string_in_record_field() {
 }
 
 #[test]
-#[ignore]
 fn nested_record_with_array() {
     check(
         indoc! {r#"
@@ -5450,7 +5272,6 @@ fn nested_record_with_array() {
 }
 
 #[test]
-#[ignore]
 fn move_field_into_record_literal() {
     check(
         indoc! {r#"
@@ -5472,7 +5293,6 @@ fn move_field_into_record_literal() {
 }
 
 #[test]
-#[ignore]
 fn match_expr_field_access_reused() {
     check(
         indoc! {r#"
@@ -5498,7 +5318,6 @@ fn match_expr_field_access_reused() {
 }
 
 #[test]
-#[ignore]
 fn self_referential_record_with_array() {
     check(
         indoc! {r#"
@@ -5520,7 +5339,6 @@ fn self_referential_record_with_array() {
 }
 
 #[test]
-#[ignore]
 fn self_referential_record_with_option() {
     check(
         indoc! {r#"
@@ -5542,7 +5360,6 @@ fn self_referential_record_with_option() {
 }
 
 #[test]
-#[ignore]
 fn self_referential_enum() {
     check(
         indoc! {r#"
@@ -5571,7 +5388,6 @@ fn self_referential_enum() {
 }
 
 #[test]
-#[ignore]
 fn match_on_recursive_enum_field_binding() {
     check(
         indoc! {r#"
@@ -5601,7 +5417,6 @@ fn match_on_recursive_enum_field_binding() {
 }
 
 #[test]
-#[ignore]
 fn nested_self_referential_enum() {
     check(
         indoc! {r#"
@@ -5632,7 +5447,6 @@ fn nested_self_referential_enum() {
 }
 
 #[test]
-#[ignore]
 fn mutually_recursive_records() {
     check(
         indoc! {r#"
@@ -5658,7 +5472,6 @@ fn mutually_recursive_records() {
 }
 
 #[test]
-#[ignore]
 fn three_type_recursion_cycle() {
     check(
         indoc! {r#"
@@ -5695,7 +5508,6 @@ fn three_type_recursion_cycle() {
 }
 
 #[test]
-#[ignore]
 fn recursive_field_from_variable() {
     check(
         indoc! {r#"
@@ -5718,7 +5530,6 @@ fn recursive_field_from_variable() {
 }
 
 #[test]
-#[ignore]
 fn recursive_field_from_match_arms() {
     check(
         indoc! {r#"
@@ -5747,7 +5558,6 @@ fn recursive_field_from_match_arms() {
 }
 
 #[test]
-#[ignore]
 fn nested_option_recursive_field() {
     check(
         indoc! {r#"
@@ -5769,7 +5579,6 @@ fn nested_option_recursive_field() {
 }
 
 #[test]
-#[ignore]
 fn reading_a_nested_option_boxed_field() {
     check(
         indoc! {r#"
@@ -5802,7 +5611,6 @@ fn reading_a_nested_option_boxed_field() {
 }
 
 #[test]
-#[ignore]
 fn reading_a_boxed_field() {
     check(
         indoc! {r#"
@@ -5832,7 +5640,6 @@ fn reading_a_boxed_field() {
 }
 
 #[test]
-#[ignore]
 fn reading_a_directly_boxed_field() {
     check(
         indoc! {r#"
@@ -5864,7 +5671,6 @@ fn reading_a_directly_boxed_field() {
 }
 
 #[test]
-#[ignore]
 fn matching_a_boxed_enum_field() {
     check(
         indoc! {r#"
@@ -5911,7 +5717,6 @@ fn matching_a_boxed_enum_field() {
 }
 
 #[test]
-#[ignore]
 fn matching_a_non_boxed_option_enum_field() {
     check(
         indoc! {r#"
@@ -5950,7 +5755,6 @@ fn matching_a_non_boxed_option_enum_field() {
 }
 
 #[test]
-#[ignore]
 fn rebuilding_an_enum_from_a_boxed_option_binding() {
     check(
         indoc! {r#"
@@ -5991,7 +5795,6 @@ fn rebuilding_an_enum_from_a_boxed_option_binding() {
 }
 
 #[test]
-#[ignore]
 fn rebuilding_an_enum_from_a_directly_boxed_binding() {
     check(
         indoc! {r#"
@@ -6028,7 +5831,6 @@ fn rebuilding_an_enum_from_a_directly_boxed_binding() {
 }
 
 #[test]
-#[ignore]
 fn rebuilding_an_enum_from_a_nested_option_boxed_binding() {
     check(
         indoc! {r#"
@@ -6065,7 +5867,6 @@ fn rebuilding_an_enum_from_a_nested_option_boxed_binding() {
 }
 
 #[test]
-#[ignore]
 fn rebuilding_an_enum_from_a_boxed_record_binding() {
     check(
         indoc! {r#"
@@ -6108,7 +5909,6 @@ fn rebuilding_an_enum_from_a_boxed_record_binding() {
 }
 
 #[test]
-#[ignore]
 fn boxed_binding_returned_from_a_match_arm() {
     check(
         indoc! {r#"
@@ -6144,7 +5944,6 @@ fn boxed_binding_returned_from_a_match_arm() {
 }
 
 #[test]
-#[ignore]
 fn boxed_binding_passed_as_a_function_argument() {
     check(
         indoc! {r#"
@@ -6180,7 +5979,6 @@ fn boxed_binding_passed_as_a_function_argument() {
 }
 
 #[test]
-#[ignore]
 fn simple_function_call() {
     check(
         indoc! {r#"
@@ -6200,7 +5998,6 @@ fn simple_function_call() {
 }
 
 #[test]
-#[ignore]
 fn function_with_children() {
     check(
         indoc! {r#"
@@ -6232,7 +6029,6 @@ fn function_with_children() {
 }
 
 #[test]
-#[ignore]
 fn function_children_forwarded_to_another_function() {
     check(
         indoc! {r#"
@@ -6266,7 +6062,6 @@ fn function_children_forwarded_to_another_function() {
 }
 
 #[test]
-#[ignore]
 fn function_children_with_function_calls() {
     check(
         indoc! {r#"
@@ -6312,7 +6107,6 @@ fn function_children_with_function_calls() {
 }
 
 #[test]
-#[ignore]
 fn html_bound_before_a_match_renders_in_the_arm_that_reads_it() {
     check(
         indoc! {r#"
@@ -6334,7 +6128,6 @@ fn html_bound_before_a_match_renders_in_the_arm_that_reads_it() {
 }
 
 #[test]
-#[ignore]
 fn recursive_function_with_non_recursive_sibling() {
     check(
         indoc! {r#"
@@ -6377,7 +6170,6 @@ fn recursive_function_with_non_recursive_sibling() {
 }
 
 #[test]
-#[ignore]
 fn recursive_function_with_linked_list() {
     check(
         indoc! {r#"
@@ -6421,7 +6213,6 @@ fn recursive_function_with_linked_list() {
 }
 
 #[test]
-#[ignore]
 fn function_with_optional_parameter() {
     check(
         indoc! {r#"
@@ -6443,7 +6234,6 @@ fn function_with_optional_parameter() {
 }
 
 #[test]
-#[ignore]
 fn function_with_negative_fallback_values() {
     check(
         indoc! {r#"
@@ -6465,7 +6255,6 @@ fn function_with_negative_fallback_values() {
 }
 
 #[test]
-#[ignore]
 fn function_with_optional_parameter_overridden() {
     check(
         indoc! {r#"
@@ -6487,7 +6276,6 @@ fn function_with_optional_parameter_overridden() {
 }
 
 #[test]
-#[ignore]
 fn function_with_mixed_optional_and_required_parameters() {
     check(
         indoc! {r#"
@@ -6512,7 +6300,6 @@ fn function_with_mixed_optional_and_required_parameters() {
 }
 
 #[test]
-#[ignore]
 fn function_with_mixed_optional_and_required_parameters_all_provided() {
     check(
         indoc! {r#"
@@ -6537,7 +6324,6 @@ fn function_with_mixed_optional_and_required_parameters_all_provided() {
 }
 
 #[test]
-#[ignore]
 fn function_with_multiple_optional_parameters() {
     check(
         indoc! {r#"
@@ -6563,7 +6349,6 @@ fn function_with_multiple_optional_parameters() {
 }
 
 #[test]
-#[ignore]
 fn function_with_optional_children() {
     check(
         indoc! {r#"
@@ -6591,7 +6376,6 @@ fn function_with_optional_children() {
 }
 
 #[test]
-#[ignore]
 fn function_with_optional_children_called_with_and_without_argument() {
     check(
         indoc! {r#"
@@ -6626,7 +6410,6 @@ fn function_with_optional_children_called_with_and_without_argument() {
 }
 
 #[test]
-#[ignore]
 fn string_is_empty_true() {
     check(
         indoc! {r#"
@@ -6646,7 +6429,6 @@ fn string_is_empty_true() {
 }
 
 #[test]
-#[ignore]
 fn string_is_empty_false() {
     check(
         indoc! {r#"
@@ -6666,7 +6448,6 @@ fn string_is_empty_false() {
 }
 
 #[test]
-#[ignore]
 fn option_is_some_true() {
     check(
         indoc! {r#"
@@ -6686,7 +6467,6 @@ fn option_is_some_true() {
 }
 
 #[test]
-#[ignore]
 fn option_is_some_false() {
     check(
         indoc! {r#"
@@ -6706,7 +6486,6 @@ fn option_is_some_false() {
 }
 
 #[test]
-#[ignore]
 fn option_is_none_true() {
     check(
         indoc! {r#"
@@ -6726,7 +6505,6 @@ fn option_is_none_true() {
 }
 
 #[test]
-#[ignore]
 fn option_is_none_false() {
     check(
         indoc! {r#"
@@ -6746,7 +6524,6 @@ fn option_is_none_false() {
 }
 
 #[test]
-#[ignore]
 fn option_is_none_as_comparison_operand() {
     check(
         indoc! {r#"
@@ -6766,7 +6543,6 @@ fn option_is_none_as_comparison_operand() {
 }
 
 #[test]
-#[ignore]
 fn option_unwrap_or_some() {
     check(
         indoc! {r#"
@@ -6783,7 +6559,6 @@ fn option_unwrap_or_some() {
 }
 
 #[test]
-#[ignore]
 fn option_unwrap_or_none() {
     check(
         indoc! {r#"
@@ -6803,7 +6578,6 @@ fn option_unwrap_or_none() {
 }
 
 #[test]
-#[ignore]
 fn string_is_empty_as_comparison_operand() {
     check(
         indoc! {r#"
@@ -6822,7 +6596,6 @@ fn string_is_empty_as_comparison_operand() {
 }
 
 #[test]
-#[ignore]
 fn top_level_text() {
     check(
         indoc! {r#"
@@ -6840,7 +6613,6 @@ fn top_level_text() {
 }
 
 #[test]
-#[ignore]
 fn top_level_multiline_text() {
     check(
         indoc! {r#"
@@ -6859,7 +6631,6 @@ fn top_level_multiline_text() {
 }
 
 #[test]
-#[ignore]
 fn enum_bool_field_destructured_in_function() {
     check(
         indoc! {r#"
@@ -6908,7 +6679,6 @@ fn enum_bool_field_destructured_in_function() {
 }
 
 #[test]
-#[ignore]
 fn enum_int_field_compared_in_function() {
     check(
         indoc! {r#"
@@ -6956,7 +6726,6 @@ fn enum_int_field_compared_in_function() {
 }
 
 #[test]
-#[ignore]
 fn enum_wildcard_field_in_function() {
     check(
         indoc! {r#"
@@ -6989,7 +6758,6 @@ fn enum_wildcard_field_in_function() {
 }
 
 #[test]
-#[ignore]
 fn enum_field_named_type_in_function() {
     check(
         indoc! {r#"
@@ -7032,7 +6800,6 @@ fn enum_field_named_type_in_function() {
 }
 
 #[test]
-#[ignore]
 fn option_record_used_in_inline_match_and_match_expr() {
     check(
         indoc! {r#"
@@ -7083,7 +6850,6 @@ fn option_record_used_in_inline_match_and_match_expr() {
 }
 
 #[test]
-#[ignore]
 fn asset_macro_in_dev_rewrites_to_hop_assets() {
     check_with_asset_path_rewriter(
         indoc! {r#"
@@ -7102,7 +6868,6 @@ fn asset_macro_in_dev_rewrites_to_hop_assets() {
 }
 
 #[test]
-#[ignore]
 fn asset_macro_in_prod_with_prefix() {
     check_with_asset_path_rewriter(
         indoc! {r#"
@@ -7122,7 +6887,6 @@ fn asset_macro_in_prod_with_prefix() {
 }
 
 #[test]
-#[ignore]
 fn recursive_function_with_children_renders() {
     check(
         indoc! {r#"
@@ -7158,7 +6922,6 @@ fn recursive_function_with_children_renders() {
 }
 
 #[test]
-#[ignore]
 fn children_can_be_bound_to_a_variable() {
     check(
         indoc! {r#"
@@ -7185,7 +6948,6 @@ fn children_can_be_bound_to_a_variable() {
 }
 
 #[test]
-#[ignore]
 fn recursive_function_carries_a_rest() {
     check(
         indoc! {r#"
@@ -7213,7 +6975,6 @@ fn recursive_function_carries_a_rest() {
 }
 
 #[test]
-#[ignore]
 fn recursive_function_with_int_param() {
     check(
         indoc! {r#"
@@ -7239,7 +7000,6 @@ fn recursive_function_with_int_param() {
 }
 
 #[test]
-#[ignore]
 fn recursive_function_with_option_param() {
     check(
         indoc! {r#"
@@ -7271,7 +7031,6 @@ fn recursive_function_with_option_param() {
 }
 
 #[test]
-#[ignore]
 fn recursive_function_with_option_arg_used_twice() {
     check(
         indoc! {r#"
@@ -7298,7 +7057,6 @@ fn recursive_function_with_option_arg_used_twice() {
 }
 
 #[test]
-#[ignore]
 fn mutually_recursive_functions() {
     check(
         indoc! {r#"
@@ -7340,7 +7098,6 @@ fn mutually_recursive_functions() {
 }
 
 #[test]
-#[ignore]
 fn field_access_on_record_literal_as_match_subject() {
     check(
         indoc! {r#"
@@ -7363,7 +7120,6 @@ fn field_access_on_record_literal_as_match_subject() {
 }
 
 #[test]
-#[ignore]
 fn recursive_function_with_empty_array_arg() {
     check(
         indoc! {r#"
@@ -7385,7 +7141,6 @@ fn recursive_function_with_empty_array_arg() {
 }
 
 #[test]
-#[ignore]
 fn field_access_on_record_literal_from_arg_as_match_subject() {
     check(
         indoc! {r#"
@@ -7412,7 +7167,6 @@ fn field_access_on_record_literal_from_arg_as_match_subject() {
 }
 
 #[test]
-#[ignore]
 fn option_bool_match_in_function() {
     check(
         indoc! {r#"
@@ -7444,7 +7198,6 @@ fn option_bool_match_in_function() {
 }
 
 #[test]
-#[ignore]
 fn nested_option_bool_literal_patterns() {
     check(
         indoc! {r#"
@@ -7466,7 +7219,6 @@ fn nested_option_bool_literal_patterns() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_int_comparison() {
     check(
         indoc! {r#"
@@ -7487,7 +7239,6 @@ fn for_loop_int_comparison() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_string_equality() {
     check(
         indoc! {r#"
@@ -7508,7 +7259,6 @@ fn for_loop_string_equality() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_float_comparison() {
     check(
         indoc! {r#"
@@ -7529,7 +7279,6 @@ fn for_loop_float_comparison() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_bool_logical_and() {
     check(
         indoc! {r#"
@@ -7550,7 +7299,6 @@ fn for_loop_bool_logical_and() {
 }
 
 #[test]
-#[ignore]
 fn for_loop_string_used_by_value_and_by_ref() {
     check(
         indoc! {r#"
@@ -7577,7 +7325,6 @@ fn for_loop_string_used_by_value_and_by_ref() {
 }
 
 #[test]
-#[ignore]
 fn record_field_named_class() {
     check(
         indoc! {r#"
@@ -7600,7 +7347,6 @@ fn record_field_named_class() {
 }
 
 #[test]
-#[ignore]
 fn record_field_named_function() {
     check(
         indoc! {r#"
@@ -7623,7 +7369,6 @@ fn record_field_named_function() {
 }
 
 #[test]
-#[ignore]
 fn record_field_named_protected() {
     check(
         indoc! {r#"
@@ -7646,7 +7391,6 @@ fn record_field_named_protected() {
 }
 
 #[test]
-#[ignore]
 fn record_field_named_eval() {
     check(
         indoc! {r#"
@@ -7669,7 +7413,6 @@ fn record_field_named_eval() {
 }
 
 #[test]
-#[ignore]
 fn enum_payload_field_named_class() {
     check(
         indoc! {r#"
@@ -7698,7 +7441,6 @@ fn enum_payload_field_named_class() {
 }
 
 #[test]
-#[ignore]
 fn record_named_math_does_not_shadow_the_js_math_global() {
     check(
         indoc! {r#"
@@ -7720,7 +7462,6 @@ fn record_named_math_does_not_shadow_the_js_math_global() {
 }
 
 #[test]
-#[ignore]
 fn record_named_number_does_not_shadow_the_js_number_global() {
     check(
         indoc! {r#"
@@ -7741,7 +7482,6 @@ fn record_named_number_does_not_shadow_the_js_number_global() {
 }
 
 #[test]
-#[ignore]
 fn record_spread_fills_fields_from_subject() {
     check(
         indoc! {r#"
@@ -7767,7 +7507,6 @@ fn record_spread_fills_fields_from_subject() {
 }
 
 #[test]
-#[ignore]
 fn record_spread_with_all_fields_overridden() {
     check(
         indoc! {r#"
@@ -7793,7 +7532,6 @@ fn record_spread_with_all_fields_overridden() {
 }
 
 #[test]
-#[ignore]
 fn record_spread_in_match_arm_passed_as_function_prop() {
     check(
         indoc! {r#"
@@ -7829,7 +7567,6 @@ fn record_spread_in_match_arm_passed_as_function_prop() {
 }
 
 #[test]
-#[ignore]
 fn record_spread_nested_update() {
     check(
         indoc! {r#"
@@ -7865,7 +7602,6 @@ fn record_spread_nested_update() {
 }
 
 #[test]
-#[ignore]
 fn record_spread_of_record_literal_subject() {
     check(
         indoc! {r#"
@@ -7888,7 +7624,6 @@ fn record_spread_of_record_literal_subject() {
 }
 
 #[test]
-#[ignore]
 fn function_imported_from_another_module() {
     check(
         indoc! {r#"
@@ -7910,7 +7645,6 @@ fn function_imported_from_another_module() {
 }
 
 #[test]
-#[ignore]
 fn function_with_omitted_optional_parameter() {
     check(
         indoc! {r#"
@@ -7936,7 +7670,6 @@ fn function_with_omitted_optional_parameter() {
 }
 
 #[test]
-#[ignore]
 fn function_called_in_range_bound_and_interpolation() {
     check(
         indoc! {r#"
@@ -7968,7 +7701,6 @@ fn function_called_in_range_bound_and_interpolation() {
 }
 
 #[test]
-#[ignore]
 fn markup_as_a_function_body() {
     check(
         indoc! {r#"
@@ -7988,7 +7720,6 @@ fn markup_as_a_function_body() {
 }
 
 #[test]
-#[ignore]
 fn markup_written_in_an_interpolation() {
     check(
         indoc! {r#"
@@ -8004,7 +7735,6 @@ fn markup_written_in_an_interpolation() {
 }
 
 #[test]
-#[ignore]
 fn markup_passed_as_a_function_argument() {
     check(
         indoc! {r#"
@@ -8024,7 +7754,6 @@ fn markup_passed_as_a_function_argument() {
 }
 
 #[test]
-#[ignore]
 fn markup_passed_as_a_function_attribute() {
     check(
         indoc! {r#"
@@ -8044,7 +7773,6 @@ fn markup_passed_as_a_function_attribute() {
 }
 
 #[test]
-#[ignore]
 fn markup_in_the_arms_of_a_match_expression() {
     check(
         indoc! {r#"
@@ -8064,7 +7792,6 @@ fn markup_in_the_arms_of_a_match_expression() {
 }
 
 #[test]
-#[ignore]
 fn a_call_as_a_function_body() {
     check(
         indoc! {r#"
@@ -8088,7 +7815,6 @@ fn a_call_as_a_function_body() {
 }
 
 #[test]
-#[ignore]
 fn catch_all_after_constructor_on_expression_subject() {
     check(
         indoc! {r#"
@@ -8123,7 +7849,6 @@ fn catch_all_after_constructor_on_expression_subject() {
 }
 
 #[test]
-#[ignore]
 fn catch_all_after_constructor_in_match_on_expression_subject() {
     check(
         indoc! {r#"
@@ -8156,7 +7881,6 @@ fn catch_all_after_constructor_in_match_on_expression_subject() {
 }
 
 #[test]
-#[ignore]
 fn catch_all_after_constructor_on_option_expression_subject() {
     check(
         indoc! {r#"
@@ -8186,7 +7910,6 @@ fn catch_all_after_constructor_on_option_expression_subject() {
 }
 
 #[test]
-#[ignore]
 fn same_named_functions_in_different_modules() {
     check(
         indoc! {r#"
@@ -8216,7 +7939,6 @@ fn same_named_functions_in_different_modules() {
 }
 
 #[test]
-#[ignore]
 fn functions_whose_names_differ_only_by_case() {
     check(
         indoc! {r#"
@@ -8240,7 +7962,6 @@ fn functions_whose_names_differ_only_by_case() {
 }
 
 #[test]
-#[ignore]
 fn named_call_arguments_written_out_of_order() {
     check(
         indoc! {r#"
@@ -8259,7 +7980,6 @@ fn named_call_arguments_written_out_of_order() {
     );
 }
 #[test]
-#[ignore]
 fn lambda_renders_each_row_with_a_captured_value() {
     check(
         indoc! {r#"
@@ -8284,7 +8004,6 @@ fn lambda_renders_each_row_with_a_captured_value() {
 }
 
 #[test]
-#[ignore]
 fn lambda_passed_through_a_recursive_function() {
     check(
         indoc! {r#"
@@ -8318,7 +8037,6 @@ fn lambda_passed_through_a_recursive_function() {
 }
 
 #[test]
-#[ignore]
 fn lambda_that_renders_html_passed_to_what_computes_a_value() {
     check(
         indoc! {r#"
@@ -8350,7 +8068,6 @@ fn lambda_that_renders_html_passed_to_what_computes_a_value() {
 }
 
 #[test]
-#[ignore]
 fn html_passed_to_what_computes_a_value() {
     check(
         indoc! {r#"
@@ -8374,7 +8091,6 @@ fn html_passed_to_what_computes_a_value() {
 }
 
 #[test]
-#[ignore]
 fn lambda_through_a_rest_specialization() {
     check(
         indoc! {r#"
@@ -8405,7 +8121,6 @@ fn lambda_through_a_rest_specialization() {
 }
 
 #[test]
-#[ignore]
 fn lambda_bound_by_let_and_applied_in_a_loop() {
     check(
         indoc! {r#"
@@ -8428,7 +8143,6 @@ fn lambda_bound_by_let_and_applied_in_a_loop() {
 }
 
 #[test]
-#[ignore]
 fn closure_returned_by_a_function_keeps_the_argument_it_captures() {
     check(
         indoc! {r#"
@@ -8450,7 +8164,6 @@ fn closure_returned_by_a_function_keeps_the_argument_it_captures() {
 }
 
 #[test]
-#[ignore]
 fn closure_that_renders_html_returned_by_a_function() {
     check(
         indoc! {r#"
@@ -8475,7 +8188,6 @@ fn closure_that_renders_html_returned_by_a_function() {
 }
 
 #[test]
-#[ignore]
 fn closure_built_from_closures_a_function_takes() {
     check(
         indoc! {r#"
@@ -8498,7 +8210,6 @@ fn closure_built_from_closures_a_function_takes() {
 }
 
 #[test]
-#[ignore]
 fn closure_that_a_match_produces() {
     check(
         indoc! {r#"
@@ -8526,7 +8237,6 @@ fn closure_that_a_match_produces() {
 }
 
 #[test]
-#[ignore]
 fn closure_that_a_function_returns_from_a_match() {
     check(
         indoc! {r#"
@@ -8554,7 +8264,6 @@ fn closure_that_a_function_returns_from_a_match() {
 }
 
 #[test]
-#[ignore]
 fn closure_that_renders_html_that_a_match_produces() {
     check(
         indoc! {r#"
@@ -8582,7 +8291,6 @@ fn closure_that_renders_html_that_a_match_produces() {
 }
 
 #[test]
-#[ignore]
 fn closures_in_the_fields_of_records_in_an_array() {
     check(
         indoc! {r#"
@@ -8643,7 +8351,6 @@ fn closures_in_the_fields_of_records_in_an_array() {
 }
 
 #[test]
-#[ignore]
 fn closures_in_the_fields_of_enum_variants_that_a_match_takes_out() {
     check(
         indoc! {r#"
@@ -8698,7 +8405,6 @@ fn closures_in_the_fields_of_enum_variants_that_a_match_takes_out() {
 }
 
 #[test]
-#[ignore]
 fn closures_in_a_tuple_and_an_option_that_a_match_produces() {
     check(
         indoc! {r#"
@@ -8739,7 +8445,6 @@ fn closures_in_a_tuple_and_an_option_that_a_match_produces() {
 }
 
 #[test]
-#[ignore]
 fn closures_in_an_array_that_a_loop_and_a_get_take_out() {
     check(
         indoc! {r#"
@@ -8787,7 +8492,6 @@ fn closures_in_an_array_that_a_loop_and_a_get_take_out() {
 }
 
 #[test]
-#[ignore]
 fn closure_that_takes_and_returns_records_of_closures() {
     check(
         indoc! {r#"
@@ -8847,7 +8551,6 @@ fn closure_that_takes_and_returns_records_of_closures() {
 }
 
 #[test]
-#[ignore]
 fn closure_in_a_field_of_a_recursive_enum() {
     check(
         indoc! {r#"
@@ -8904,7 +8607,6 @@ fn closure_in_a_field_of_a_recursive_enum() {
 }
 
 #[test]
-#[ignore]
 fn bool_compared_with_its_negation_in_an_arm_of_a_match_on_it() {
     check(
         indoc! {r#"
@@ -8929,7 +8631,6 @@ fn bool_compared_with_its_negation_in_an_arm_of_a_match_on_it() {
 }
 
 #[test]
-#[ignore]
 fn two_bools_compared_in_arms_of_nested_matches_on_them() {
     check(
         indoc! {r#"
@@ -8959,7 +8660,6 @@ fn two_bools_compared_in_arms_of_nested_matches_on_them() {
 }
 
 #[test]
-#[ignore]
 fn bool_compared_with_its_negation_in_an_html_arm_of_a_match_on_it() {
     check(
         indoc! {r#"

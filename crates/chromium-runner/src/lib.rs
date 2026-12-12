@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 const LAUNCH: &str = r#"trap "" INT TERM HUP
 profile=$(mktemp -d "${TMPDIR:-/tmp}/chromium-runner-XXXXXX") || exit 1
-"$0" --headless --no-sandbox --user-data-dir="$profile" --remote-debugging-pipe about:blank 3<&0 4>&1 </dev/null >/dev/null 2>&1
+chromium --headless --no-sandbox --user-data-dir="$profile" --remote-debugging-pipe about:blank 3<&0 4>&1 </dev/null >/dev/null 2>&1
 rm -rf "$profile""#;
 
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -32,9 +32,8 @@ pub struct Chromium {
 
 impl Chromium {
     pub fn start(limit: Duration) -> Chromium {
-        let browser = std::env::var("HOP_CHROMIUM").unwrap_or_else(|_| "chromium".to_string());
         let mut child = Command::new("sh")
-            .args(["-c", LAUNCH, &browser])
+            .args(["-c", LAUNCH])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -145,10 +144,9 @@ impl Chromium {
                         wait.as_millis()
                     ));
                 }
-                Err(RecvTimeoutError::Disconnected) => panic!(
-                    "the browser did not start or has stopped: is `chromium` installed, or \
-                     HOP_CHROMIUM set?"
-                ),
+                Err(RecvTimeoutError::Disconnected) => {
+                    panic!("the browser did not start or has stopped: is `chromium` installed?")
+                }
             };
             let reply: Value = serde_json::from_slice(&reply).expect("a reply is JSON");
             if reply["id"] == id {
