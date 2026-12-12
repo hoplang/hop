@@ -1,7 +1,7 @@
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::{CheapString, DocumentRange};
-use crate::hop::typing::variable_scope::{Position, RepeatedBody};
+use crate::hop::typing::surroundings::{Position, RepeatedBody};
 use crate::hop::typing::{DataType, Type, TypeHead, TypedPattern};
 use crate::html::HtmlElementKind;
 use crate::root_relative_path::RootRelativePathError;

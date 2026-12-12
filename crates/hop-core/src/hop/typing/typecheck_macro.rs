@@ -1,48 +1,23 @@
-use super::rest_spread::EnclosingRest;
+use super::context::Context;
+use super::surroundings::{Mode, Position};
 use super::r#type::{DataType, FunctionType, Modifier, Type};
-use super::type_registry::TypeRegistry;
 use super::typecheck_expr::{not_equatable, typecheck_expr};
-use super::variable_scope::{Context, Position, VariableScope};
 use crate::asset_reference::AssetReference;
-use crate::definition_link::DefinitionLink;
 use crate::document::{CheapString, DocumentRange};
 use crate::hop::parsing::ParsedExpr;
 use crate::hop::typing::TypedExpr;
-use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
-use crate::hover_annotation::HoverAnnotation;
 use crate::root_relative_file_path::RootRelativeFilePath;
 
-pub fn typecheck_join_macro(
-    args: &[ParsedExpr],
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
-) -> Option<TypedExpr> {
+pub fn typecheck_join_macro(args: &[ParsedExpr], cx: &mut Context<'_>) -> Option<TypedExpr> {
     let string_type = Type::STRING;
     let mut typed_args = Vec::with_capacity(args.len());
     for arg in args {
-        let Some(typed) = typecheck_expr(
-            arg,
-            Some(&string_type),
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        ) else {
+        let Some(typed) = typecheck_expr(arg, Some(&string_type), cx) else {
             continue;
         };
         if typed.typ() != Type::STRING {
-            errors.push(TypeError::new(
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::TypeMismatch {
                     context: TypeMismatchContext::MacroArgument,
                     expected: Type::STRING,
@@ -73,27 +48,20 @@ pub fn typecheck_join_macro(
 pub fn typecheck_format_macro(
     args: &[ParsedExpr],
     range: &DocumentRange,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
     let Some((template, template_range)) = args.first().and_then(|arg| match arg {
         ParsedExpr::StringLiteral { value, range } => Some((value, range)),
         _ => None,
     }) else {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::FormatMacroNonLiteralTemplate {},
             args.first().map_or(range, ParsedExpr::range).clone(),
         ));
         return None;
     };
     let template = template.cook(&mut |ch, range| {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::InvalidEscapeSequence { ch },
             range,
         ));
@@ -115,7 +83,7 @@ pub fn typecheck_format_macro(
                 piece.push(ch);
             }
             ('{' | '}', _) => {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::FormatMacroInvalidPlaceholder {},
                     template_range.clone(),
                 ));
@@ -131,18 +99,7 @@ pub fn typecheck_format_macro(
     let value_args = &args[1..];
     let mut typed_args = Vec::with_capacity(value_args.len());
     for arg in value_args {
-        let Some(typed) = typecheck_expr(
-            arg,
-            None,
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        ) else {
+        let Some(typed) = typecheck_expr(arg, None, cx) else {
             continue;
         };
         match typed.typ() {
@@ -150,14 +107,14 @@ pub fn typecheck_format_macro(
             Type::INT => typed_args.push(TypedExpr::IntToString {
                 value: Box::new(typed),
             }),
-            found => errors.push(TypeError::new(
+            found => cx.errors.push(TypeError::new(
                 TypeErrorKind::FormatMacroUnsupportedArgument { found },
                 arg.range().clone(),
             )),
         }
     }
     if value_args.len() != placeholders {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::FormatMacroArity {
                 expected: placeholders,
                 found: value_args.len(),
@@ -234,46 +191,30 @@ pub fn typecheck_state_macro(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
     let [initial] = args else {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::StateMacroArity { actual: args.len() },
             range.clone(),
         ));
         return None;
     };
-    var_env.require_state(
+    cx.surroundings.require_state(
         |position| TypeErrorKind::StateMacroNotAllowed { position },
         subject_range,
-        errors,
+        cx.errors,
     );
-    let outer = var_env.set_context(Context::Outside(Position::InitialValue));
-    let typed_initial = typecheck_expr(
-        initial,
-        None,
-        enclosing_rest,
-        var_env,
-        type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
-    );
-    var_env.set_context(outer);
+    let outer = cx
+        .surroundings
+        .set_mode(Mode::Outside(Position::InitialValue));
+    let typed_initial = typecheck_expr(initial, None, cx);
+    cx.surroundings.set_mode(outer);
     let typed_initial = typed_initial?;
     let data = match typed_initial.typ() {
-        Type::Data(data) if registry.is_data(&data) => data,
+        Type::Data(data) if cx.registry.is_data(&data) => data,
         typ => {
-            errors.push(TypeError::new(
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::StateMacroNotData { typ },
                 initial.range().clone(),
             ));
@@ -299,26 +240,19 @@ pub fn typecheck_interval_macro(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
     let [period, handler] = args else {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::IntervalMacroArity { actual: args.len() },
             range.clone(),
         ));
         return None;
     };
-    var_env.require_state(
+    cx.surroundings.require_state(
         |position| TypeErrorKind::IntervalMacroNotAllowed { position },
         subject_range,
-        errors,
+        cx.errors,
     );
     let handler_type = Type::Data(DataType::Function(FunctionType {
         modifier: Modifier::Mut,
@@ -326,20 +260,9 @@ pub fn typecheck_interval_macro(
         result: Box::new(Type::UNIT),
     }));
     let mut check = |arg: &ParsedExpr, expected: Type| {
-        let value = typecheck_expr(
-            arg,
-            Some(&expected),
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        )?;
+        let value = typecheck_expr(arg, Some(&expected), cx)?;
         if value.typ() != expected {
-            errors.push(TypeError::new(
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::TypeMismatch {
                     context: TypeMismatchContext::MacroArgument,
                     expected,
@@ -363,17 +286,10 @@ pub fn typecheck_assert_macro(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
-    if !var_env.tests() {
-        errors.push(TypeError::new(
+    if !cx.surroundings.tests() {
+        cx.errors.push(TypeError::new(
             TypeErrorKind::AssertMacroNotAllowed {
                 name: CheapString::new("assert".to_string()),
             },
@@ -381,26 +297,15 @@ pub fn typecheck_assert_macro(
         ));
     }
     let [condition] = args else {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::AssertMacroArity { actual: args.len() },
             range.clone(),
         ));
         return None;
     };
-    let typed_condition = typecheck_expr(
-        condition,
-        Some(&Type::BOOL),
-        enclosing_rest,
-        var_env,
-        type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
-    )?;
+    let typed_condition = typecheck_expr(condition, Some(&Type::BOOL), cx)?;
     if typed_condition.typ() != Type::BOOL {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::TypeMismatch {
                 context: TypeMismatchContext::MacroArgument,
                 expected: Type::BOOL,
@@ -420,17 +325,10 @@ pub fn typecheck_assert_eq_macro(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
-    if !var_env.tests() {
-        errors.push(TypeError::new(
+    if !cx.surroundings.tests() {
+        cx.errors.push(TypeError::new(
             TypeErrorKind::AssertMacroNotAllowed {
                 name: CheapString::new("assert_eq".to_string()),
             },
@@ -438,44 +336,22 @@ pub fn typecheck_assert_eq_macro(
         ));
     }
     let [left, right] = args else {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::AssertEqMacroArity { actual: args.len() },
             range.clone(),
         ));
         return None;
     };
-    let typed_left = typecheck_expr(
-        left,
-        None,
-        enclosing_rest,
-        var_env,
-        type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
-    );
+    let typed_left = typecheck_expr(left, None, cx);
     let left_type = typed_left.as_ref().map(TypedExpr::typ);
-    let typed_right = typecheck_expr(
-        right,
-        left_type.as_ref(),
-        enclosing_rest,
-        var_env,
-        type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
-    );
+    let typed_right = typecheck_expr(right, left_type.as_ref(), cx);
     let (typed_left, typed_right, left_type) = (typed_left?, typed_right?, left_type?);
-    if let Some(error) = not_equatable(&left_type, registry) {
-        errors.push(TypeError::new(error, left.range().clone()));
+    if let Some(error) = not_equatable(&left_type, cx.registry) {
+        cx.errors.push(TypeError::new(error, left.range().clone()));
         return None;
     }
     if typed_right.typ() != left_type {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::TypeMismatch {
                 context: TypeMismatchContext::MacroArgument,
                 expected: left_type,

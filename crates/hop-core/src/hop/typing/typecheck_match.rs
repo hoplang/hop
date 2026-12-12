@@ -1,15 +1,10 @@
-use super::rest_spread::EnclosingRest;
+use super::context::Context;
 use super::r#type::Type;
-use super::type_registry::TypeRegistry;
 use super::typecheck_expr::typecheck_expr;
 use super::typecheck_pattern::typecheck_pattern;
-use super::variable_scope::VariableScope;
-use crate::asset_reference::AssetReference;
-use crate::definition_link::DefinitionLink;
 use crate::hop::parsing::{ParsedExpr, ParsedMatchArm};
 use crate::hop::typing::TypedExpr;
 use crate::hop::typing::compile_match::{MatchErrorSite, compile_match};
-use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hover_annotation::HoverAnnotation;
 
@@ -17,31 +12,13 @@ pub fn typecheck_match(
     subject: &ParsedExpr,
     arms: &[ParsedMatchArm],
     expected_type: Option<&Type>,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
-    let typed_subject = typecheck_expr(
-        subject,
-        None,
-        enclosing_rest,
-        var_env,
-        type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
-    )?;
+    let typed_subject = typecheck_expr(subject, None, cx)?;
 
     let subject_type = typed_subject.typ();
     if !subject_type.is_matchable() {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::MatchNotImplementedForType {
                 found: subject_type,
             },
@@ -56,21 +33,21 @@ pub fn typecheck_match(
     let mut typed_bodies = Vec::with_capacity(arms.len());
     let mut result_type: Option<Type> = None;
 
-    let uses_before = var_env.html_uses();
+    let uses_before = cx.scope.html_uses();
     let mut uses_after = uses_before.clone();
     for arm in arms {
-        var_env.set_html_uses(&uses_before);
+        cx.scope.set_html_uses(&uses_before);
         let mut bindings = Vec::new();
         // The body of an arm whose pattern does not typecheck is skipped,
         // since the variables the pattern binds are unknown
         let Some(typed_pattern) = typecheck_pattern(
             &arm.pattern,
             &subject_type,
-            type_env,
-            registry,
+            cx.type_env,
+            cx.registry,
             &mut bindings,
-            definition_links,
-            errors,
+            cx.definition_links,
+            cx.errors,
         ) else {
             continue;
         };
@@ -79,50 +56,29 @@ pub fn typecheck_match(
         let mut arm_ok = true;
         let mut pushed = 0;
         for (name, typ, range) in bindings {
-            match var_env.push(name.clone(), typ.clone(), range.clone()) {
-                Ok(_) => {
-                    annotations.push(HoverAnnotation::VarName {
-                        range,
-                        typ,
-                        var_name: name,
-                    });
-                    pushed += 1;
-                }
-                Err(_) => {
-                    errors.push(TypeError::new(
-                        TypeErrorKind::VariableAlreadyDefined { name },
-                        range,
-                    ));
-                    arm_ok = false;
-                }
+            if cx
+                .scope
+                .push(name.clone(), typ.clone(), range.clone(), cx.errors)
+            {
+                cx.annotations.push(HoverAnnotation::VarName {
+                    range,
+                    typ,
+                    var_name: name,
+                });
+                pushed += 1;
+            } else {
+                arm_ok = false;
             }
         }
 
         // Use the expected type as context for every arm, falling back to
         // the first arm's type when there is no expected type
-        let typed_body = typecheck_expr(
-            &arm.body,
-            expected_type.or(result_type.as_ref()),
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        );
+        let typed_body = typecheck_expr(&arm.body, expected_type.or(result_type.as_ref()), cx);
 
         for _ in 0..pushed {
-            let (name, entry) = var_env.pop();
-            if !entry.accessed {
-                errors.push(TypeError::new(
-                    TypeErrorKind::UnusedVariable { var_name: name },
-                    entry.range,
-                ));
-            }
+            cx.scope.pop(cx.errors);
         }
-        for name in var_env.html_uses() {
+        for name in cx.scope.html_uses() {
             if !uses_after.contains(&name) {
                 uses_after.push(name);
             }
@@ -139,7 +95,7 @@ pub fn typecheck_match(
             }
             Some(expected) => {
                 if body_type != *expected {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::TypeMismatch {
                             context: TypeMismatchContext::MatchArm,
                             expected: expected.clone(),
@@ -156,19 +112,19 @@ pub fn typecheck_match(
             typed_bodies.push(typed_body);
         }
     }
-    var_env.set_html_uses(&uses_after);
+    cx.scope.set_html_uses(&uses_after);
 
     // Exhaustiveness and reachability are only checked when every pattern
     // typechecks, so that pattern indices line up with the arms
     let compiles = if typed_patterns.len() == arms.len() {
-        match compile_match(registry, &typed_patterns, subject_type) {
+        match compile_match(cx.registry, &typed_patterns, subject_type) {
             Ok(_) => true,
             Err(error) => {
                 let range = match error.site {
                     MatchErrorSite::Subject => subject.range(),
                     MatchErrorSite::Pattern(index) => arms[index].pattern.range(),
                 };
-                errors.push(TypeError::new(*error.kind, range.clone()));
+                cx.errors.push(TypeError::new(*error.kind, range.clone()));
                 false
             }
         }

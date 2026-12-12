@@ -1,49 +1,23 @@
-use super::rest_spread::EnclosingRest;
+use super::context::Context;
 use super::{Type, TypedExpr};
-use crate::asset_reference::AssetReference;
 use crate::definition_link::DefinitionLink;
 use crate::document::CheapString;
 use crate::hop::character_references::decode_character_references;
 use crate::hop::parsing::{ParsedAttribute, ParsedExpr, ParsedMarkup};
-use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind};
-use crate::hop::typing::type_registry::TypeRegistry;
 use crate::hop::typing::typecheck_call::{
     Argument, CallArguments, Callee, NamedArgument, typecheck_call,
 };
 use crate::hop::typing::typecheck_expr::typecheck_expr;
-use crate::hop::typing::variable_scope::{FunctionScopeEntry, ScopeEntry, VariableScope};
-use crate::hover_annotation::HoverAnnotation;
+use crate::hop::typing::variable_scope::{FunctionScopeEntry, ScopeEntry};
 use crate::symbols::attribute_name::AttributeName;
 
-pub fn typecheck_markup(
-    markup: &ParsedMarkup,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    registry: &TypeRegistry,
-    errors: &mut Vec<TypeError>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-) -> Option<TypedExpr> {
+pub fn typecheck_markup(markup: &ParsedMarkup, cx: &mut Context<'_>) -> Option<TypedExpr> {
     match markup {
         ParsedMarkup::Fragment { children, range: _ } => {
             let typed_children = children
                 .iter()
-                .filter_map(|child| {
-                    typecheck_markup(
-                        child,
-                        enclosing_rest,
-                        registry,
-                        errors,
-                        var_env,
-                        type_env,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                    )
-                })
+                .filter_map(|child| typecheck_markup(child, cx))
                 .collect();
 
             Some(TypedExpr::HtmlConcat {
@@ -134,14 +108,7 @@ pub fn typecheck_markup(
                     self_argument: None,
                 },
                 CallArguments::Named { arguments, spread },
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
+                cx,
             );
 
             // The end tag names the function as much as the start tag does,
@@ -150,9 +117,9 @@ pub fn typecheck_markup(
                 && let Some(ScopeEntry::Function(FunctionScopeEntry {
                     signature: Some(_),
                     range,
-                })) = var_env.lookup(function_name.as_str())
+                })) = cx.scope.lookup(function_name.as_str())
             {
-                definition_links.push(DefinitionLink {
+                cx.definition_links.push(DefinitionLink {
                     use_range: closing_range.clone(),
                     definition_range: range.clone(),
                 });
@@ -169,7 +136,7 @@ pub fn typecheck_markup(
                     expr: Box::new(call),
                 }),
                 _ => {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::InterpolationTypeMismatch { found: return_type },
                         function_name_opening_range.clone(),
                     ));
@@ -189,7 +156,7 @@ pub fn typecheck_markup(
             if let Some(closing_tag_name) = closing_tag_name
                 && element.is_void()
             {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::VoidElementWithEndTag {
                         tag: tag_name.to_cheap_string(),
                     },
@@ -267,14 +234,7 @@ pub fn typecheck_markup(
                     tag_range: tag_name,
                 },
                 CallArguments::Named { arguments, spread },
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
+                cx,
             )
         }
 
@@ -282,18 +242,7 @@ pub fn typecheck_markup(
             expression,
             range: _,
         } => {
-            if let Some(typed_expr) = typecheck_expr(
-                expression,
-                None,
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
-            ) {
+            if let Some(typed_expr) = typecheck_expr(expression, None, cx) {
                 let expr_type = typed_expr.typ();
                 match expr_type {
                     Type::Html(_) => Some(typed_expr),
@@ -301,7 +250,7 @@ pub fn typecheck_markup(
                         expr: Box::new(typed_expr),
                     }),
                     _ => {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::InterpolationTypeMismatch { found: expr_type },
                             expression.range().clone(),
                         ));
@@ -315,7 +264,7 @@ pub fn typecheck_markup(
 
         ParsedMarkup::Text { range } => Some(TypedExpr::HtmlText {
             value: decode_character_references(range, &mut |range| {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::InvalidCharacterReference {
                         reference: range.as_str().to_string(),
                     },

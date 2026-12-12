@@ -1,16 +1,12 @@
-use super::rest_spread::EnclosingRest;
+use super::context::Context;
 use std::collections::HashSet;
 
 use super::resolve_type::resolve_type;
+use super::surroundings::{Mode, Position};
 use super::r#type::{DataType, FunctionType, Modifier, Type};
-use super::type_env::TypeEnv;
-use super::type_registry::TypeRegistry;
 use super::typecheck_call::CallArguments;
 use super::typecheck_expr::typecheck_expr;
 use super::typed_expr::TypedExpr;
-use super::variable_scope::{Context, Position, VariableScope};
-use crate::asset_reference::AssetReference;
-use crate::definition_link::DefinitionLink;
 use crate::document::DocumentRange;
 use crate::hop::parsing::{ParsedExpr, ParsedLambdaParameter, ParsedModifier, ParsedType};
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
@@ -30,14 +26,7 @@ pub fn typecheck_lambda(
     range: &DocumentRange,
     expected_params: Option<&[Type]>,
     expected_result: Option<&Type>,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
     // A parameter without a type has no position to take it from when the
     // expected function type has another number of parameters.
@@ -45,7 +34,7 @@ pub fn typecheck_lambda(
         && expected.len() != params.len()
         && params.iter().any(|param| param.var_type.is_none())
     {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::LambdaParameterCountMismatch {
                 expected: expected.len(),
                 found: params.len(),
@@ -63,7 +52,7 @@ pub fn typecheck_lambda(
         if let Some(name) = &param.var_name
             && !seen.insert(name)
         {
-            errors.push(TypeError::new(
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::DuplicateParameter { name: name.clone() },
                 param.var_name_range.clone(),
             ));
@@ -72,11 +61,11 @@ pub fn typecheck_lambda(
         }
         let typ = match (&param.var_type, expected_params) {
             (Some(var_type), _) => {
-                resolve_type(var_type, &type_env.names, definition_links, errors)
+                resolve_type(var_type, &cx.type_env.names, cx.definition_links, cx.errors)
             }
             (None, Some(expected)) => Some(expected[index].clone()),
             (None, None) => {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::LambdaParameterNeedsType {
                         name: param.name().to_string(),
                     },
@@ -97,7 +86,12 @@ pub fn typecheck_lambda(
     }
     let declared_result = match return_type {
         Some(return_type) => {
-            let resolved = resolve_type(return_type, &type_env.names, definition_links, errors);
+            let resolved = resolve_type(
+                return_type,
+                &cx.type_env.names,
+                cx.definition_links,
+                cx.errors,
+            );
             failed |= resolved.is_none();
             resolved
         }
@@ -105,62 +99,46 @@ pub fn typecheck_lambda(
     };
     let expected_result = declared_result.as_ref().or(expected_result);
 
-    let outer = var_env.enter_lambda(match (declared, expected_result) {
-        (Some(ParsedModifier::Mut), _) => Context::Outside(Position::MutFn),
-        (Some(ParsedModifier::State), _) => Context::State,
-        (Some(ParsedModifier::Test), _) => unreachable!("the parser has no test lambda"),
-        (None, Some(Type::Html(_))) => Context::Placed,
-        (None, Some(Type::Data(_))) => Context::Outside(Position::PureFn),
-        (None, None) => Context::Undecided,
-    });
+    let outer = cx.surroundings.enter_lambda(
+        match (declared, expected_result) {
+            (Some(ParsedModifier::Mut), _) => Mode::Outside(Position::MutFn),
+            (Some(ParsedModifier::State), _) => Mode::State,
+            (Some(ParsedModifier::Test), _) => unreachable!("the parser has no test lambda"),
+            (None, Some(Type::Html(_))) => Mode::Placed,
+            (None, Some(Type::Data(_))) => Mode::Outside(Position::PureFn),
+            (None, None) => Mode::Undecided,
+        },
+        cx.scope.variables_bound(),
+    );
     let mut pushed = 0;
     for (param, typ) in &typed_params {
         let Some(name) = &param.var_name else {
             continue;
         };
-        match var_env.push(name.clone(), typ.clone(), param.var_name_range.clone()) {
-            Ok(()) => {
-                annotations.push(HoverAnnotation::VarName {
-                    range: param.var_name_range.clone(),
-                    typ: typ.clone(),
-                    var_name: name.clone(),
-                });
-                pushed += 1;
-            }
-            Err(()) => {
-                errors.push(TypeError::new(
-                    TypeErrorKind::VariableAlreadyDefined { name: name.clone() },
-                    param.var_name_range.clone(),
-                ));
-                failed = true;
-            }
+        if cx.scope.push(
+            name.clone(),
+            typ.clone(),
+            param.var_name_range.clone(),
+            cx.errors,
+        ) {
+            cx.annotations.push(HoverAnnotation::VarName {
+                range: param.var_name_range.clone(),
+                typ: typ.clone(),
+                var_name: name.clone(),
+            });
+            pushed += 1;
+        } else {
+            failed = true;
         }
     }
-    let typed_body = typecheck_expr(
-        body,
-        expected_result,
-        enclosing_rest,
-        var_env,
-        type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
-    );
+    let typed_body = typecheck_expr(body, expected_result, cx);
     for _ in 0..pushed {
-        let (name, entry) = var_env.pop();
-        if !entry.accessed {
-            errors.push(TypeError::new(
-                TypeErrorKind::UnusedVariable { var_name: name },
-                entry.range,
-            ));
-        }
+        cx.scope.pop(cx.errors);
     }
-    var_env.exit_lambda(
+    cx.surroundings.exit_lambda(
         outer,
         (typed_body.as_ref()).map(|typed_body| typed_body.typ() == Type::HTML),
-        errors,
+        cx.errors,
     );
 
     let typed_body = typed_body?;
@@ -175,7 +153,7 @@ pub fn typecheck_lambda(
     if let Some(declared) = &declared_result
         && body_type != *declared
     {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::TypeMismatch {
                 context: TypeMismatchContext::FunctionBody,
                 expected: declared.clone(),
@@ -192,9 +170,9 @@ pub fn typecheck_lambda(
         result: Box::new(body_type),
     };
     if function.modifier == Modifier::Mut
-        && !matches!(&*function.result, Type::Data(result) if registry.is_data(result))
+        && !matches!(&*function.result, Type::Data(result) if cx.registry.is_data(result))
     {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::MutFunctionReturnsNonData {
                 result: *function.result,
             },
@@ -219,49 +197,42 @@ pub fn typecheck_apply(
     function: FunctionType,
     arguments: CallArguments<'_>,
     report_range: &DocumentRange,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
     let CallArguments::Positional(values) = arguments else {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::NamedArgumentsToFunctionValue { name: callee },
             report_range.clone(),
         ));
         return None;
     };
-    if function.modifier == Modifier::Mut && !var_env.mutates() {
-        errors.push(TypeError::new(
+    if function.modifier == Modifier::Mut && !cx.surroundings.mutates() {
+        cx.errors.push(TypeError::new(
             TypeErrorKind::MutCallOutsideMut,
             report_range.clone(),
         ));
         return None;
     }
     match function.modifier {
-        Modifier::State if *function.result == Type::HTML => var_env.require_position(
+        Modifier::State if *function.result == Type::HTML => cx.surroundings.require_position(
             |position| TypeErrorKind::StateCallNotAllowed { position },
             report_range,
-            errors,
+            cx.errors,
         ),
-        Modifier::State => var_env.require_state(
+        Modifier::State => cx.surroundings.require_state(
             |position| TypeErrorKind::StateCallNotAllowed { position },
             report_range,
-            errors,
+            cx.errors,
         ),
-        Modifier::Pure if *function.result == Type::HTML => var_env.require_position(
+        Modifier::Pure if *function.result == Type::HTML => cx.surroundings.require_position(
             |position| TypeErrorKind::HtmlCallNotAllowed { position },
             report_range,
-            errors,
+            cx.errors,
         ),
         Modifier::Pure | Modifier::Mut | Modifier::Test => {}
     }
     if values.len() != function.parameters.len() {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::FunctionArgumentCountMismatch {
                 name: FunctionName::from(callee),
                 expected: function.parameters.len().to_string(),
@@ -273,23 +244,12 @@ pub fn typecheck_apply(
     }
     let mut args = Vec::with_capacity(values.len());
     for (value, parameter) in values.iter().zip(&function.parameters) {
-        let Some(arg) = typecheck_expr(
-            value,
-            Some(parameter),
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        ) else {
+        let Some(arg) = typecheck_expr(value, Some(parameter), cx) else {
             continue;
         };
         let found = arg.typ();
         if found != *parameter {
-            errors.push(TypeError::new(
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::TypeMismatch {
                     context: TypeMismatchContext::FunctionArgument,
                     expected: parameter.clone(),

@@ -1,9 +1,11 @@
 mod compile_match;
+mod context;
 mod export;
 mod match_types;
 mod prelude;
 mod resolve_type;
 mod rest_spread;
+mod surroundings;
 mod r#type;
 mod type_env;
 mod type_error;

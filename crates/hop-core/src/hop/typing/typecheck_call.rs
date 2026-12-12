@@ -1,12 +1,12 @@
-use super::rest_spread::{EnclosingRest, check_spread};
+use super::context::Context;
+use super::context::GenericCall;
+use super::rest_spread::check_spread;
 use super::r#type::FunctionType;
-use super::type_env::{FunctionSignature, ParamEntry, Row, Tail, TypeEnv};
-use super::type_registry::TypeRegistry;
+use super::type_env::{FunctionSignature, ParamEntry, Row, Tail};
 use super::typecheck_expr::typecheck_expr;
 use super::typecheck_lambda::{typecheck_apply, typecheck_lambda};
 use super::typed_expr::TypedExpr;
-use super::variable_scope::{FunctionScopeEntry, GenericCall, ScopeEntry, VariableScope};
-use crate::asset_reference::AssetReference;
+use super::variable_scope::{FunctionScopeEntry, ScopeEntry};
 use crate::definition_link::DefinitionLink;
 use crate::document::{CheapString, DocumentRange};
 use crate::document_id::DocumentId;
@@ -102,14 +102,7 @@ enum Receiver<'a> {
 pub fn typecheck_call(
     mut callee: Callee<'_>,
     arguments: CallArguments<'_>,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
     let self_argument = match &mut callee {
         Callee::Function { self_argument, .. } => self_argument.take(),
@@ -130,8 +123,8 @@ pub fn typecheck_call(
             function = match owner {
                 Some(owner) => {
                     let method_call = self_argument.is_some();
-                    let Some(associated) = registry.associated_function(owner, name) else {
-                        errors.push(TypeError::new(
+                    let Some(associated) = cx.registry.associated_function(owner, name) else {
+                        cx.errors.push(TypeError::new(
                             match &self_argument {
                                 Some(receiver) => TypeErrorKind::MethodNotAvailable {
                                     method: FieldName::new(name.to_cheap_string())
@@ -148,7 +141,7 @@ pub fn typecheck_call(
                         return None;
                     };
                     if associated.is_method != method_call {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             match method_call {
                                 true => TypeErrorKind::NotAMethod {
                                     owner: owner.clone(),
@@ -166,7 +159,7 @@ pub fn typecheck_call(
                     if !associated.is_pub
                         && associated.definition_range.document_id() != name_range.document_id()
                     {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::AssociatedFunctionNotPublic {
                                 owner: owner.clone(),
                                 name: FunctionName::clone(name),
@@ -182,7 +175,7 @@ pub fn typecheck_call(
                             .typ
                             .bind(&receiver.typ(), &mut bindings)
                     {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::MethodNotAvailable {
                                 method: FieldName::new(name.to_cheap_string())
                                     .expect("a method name is a field name"),
@@ -194,7 +187,7 @@ pub fn typecheck_call(
                     }
                     Some((signature, associated.definition_range.clone()))
                 }
-                None => match var_env.lookup(name.as_str()) {
+                None => match cx.scope.lookup(name.as_str()) {
                     Some(ScopeEntry::Function(FunctionScopeEntry {
                         signature: Some(signature),
                         range,
@@ -203,17 +196,17 @@ pub fn typecheck_call(
                         let typ = variable.typ.clone();
                         let var_name = VarName::new(name.to_cheap_string())
                             .expect("a variable has a variable name");
-                        definition_links.push(DefinitionLink {
+                        cx.definition_links.push(DefinitionLink {
                             use_range: DocumentRange::clone(name_range),
                             definition_range: variable.range.clone(),
                         });
-                        annotations.push(HoverAnnotation::VarName {
+                        cx.annotations.push(HoverAnnotation::VarName {
                             range: DocumentRange::clone(name_range),
                             typ: typ.clone(),
                             var_name: var_name.clone(),
                         });
                         let Type::Data(DataType::Function(function)) = typ else {
-                            errors.push(TypeError::new(
+                            cx.errors.push(TypeError::new(
                                 TypeErrorKind::NotAFunction {
                                     name: FunctionName::clone(name),
                                 },
@@ -224,26 +217,13 @@ pub fn typecheck_call(
                         let Callee::Function { report_range, .. } = callee else {
                             unreachable!("the callee is a function");
                         };
-                        return typecheck_apply(
-                            var_name,
-                            function,
-                            arguments,
-                            report_range,
-                            enclosing_rest,
-                            var_env,
-                            type_env,
-                            registry,
-                            annotations,
-                            definition_links,
-                            asset_references,
-                            errors,
-                        );
+                        return typecheck_apply(var_name, function, arguments, report_range, cx);
                     }
                     Some(ScopeEntry::Function(FunctionScopeEntry {
                         signature: None, ..
                     }))
                     | None => {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::UndefinedFunction {
                                 name: FunctionName::clone(name),
                             },
@@ -254,40 +234,44 @@ pub fn typecheck_call(
                 },
             };
             let (signature, definition_range) = function.as_ref().expect("the function was found");
-            definition_links.push(DefinitionLink {
+            cx.definition_links.push(DefinitionLink {
                 use_range: DocumentRange::clone(name_range),
                 definition_range: definition_range.clone(),
             });
-            if signature.modifier == Modifier::Mut && !var_env.mutates() {
-                errors.push(TypeError::new(
+            if signature.modifier == Modifier::Mut && !cx.surroundings.mutates() {
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::MutCallOutsideMut,
                     DocumentRange::clone(report_range),
                 ));
                 return None;
             }
-            if signature.modifier == Modifier::Test && !var_env.tests() {
-                errors.push(TypeError::new(
+            if signature.modifier == Modifier::Test && !cx.surroundings.tests() {
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::TestCallOutsideTest,
                     DocumentRange::clone(report_range),
                 ));
                 return None;
             }
             match signature.modifier {
-                Modifier::State if signature.return_type == Type::HTML => var_env.require_position(
+                Modifier::State if signature.return_type == Type::HTML => {
+                    cx.surroundings.require_position(
+                        |position| TypeErrorKind::StateCallNotAllowed { position },
+                        report_range,
+                        cx.errors,
+                    );
+                }
+                Modifier::State => cx.surroundings.require_state(
                     |position| TypeErrorKind::StateCallNotAllowed { position },
                     report_range,
-                    errors,
+                    cx.errors,
                 ),
-                Modifier::State => var_env.require_state(
-                    |position| TypeErrorKind::StateCallNotAllowed { position },
-                    report_range,
-                    errors,
-                ),
-                Modifier::Pure if signature.return_type == Type::HTML => var_env.require_position(
-                    |position| TypeErrorKind::HtmlCallNotAllowed { position },
-                    report_range,
-                    errors,
-                ),
+                Modifier::Pure if signature.return_type == Type::HTML => {
+                    cx.surroundings.require_position(
+                        |position| TypeErrorKind::HtmlCallNotAllowed { position },
+                        report_range,
+                        cx.errors,
+                    );
+                }
                 Modifier::Pure | Modifier::Mut | Modifier::Test => {}
             }
             (
@@ -326,7 +310,7 @@ pub fn typecheck_call(
                 else {
                     unreachable!("an element takes its attributes by name");
                 };
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::FunctionArgumentCountMismatch {
                         name: FunctionName::clone(name),
                         expected: if required == declared.len() {
@@ -364,7 +348,7 @@ pub fn typecheck_call(
                 // A name is written once, whether it names a parameter or an
                 // attribute for the rest.
                 if written.contains(&name) {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::DuplicateName {
                             target: target.clone(),
                             name,
@@ -392,7 +376,7 @@ pub fn typecheck_call(
                         Receiver::Attribute { name, element }
                     }
                     (None, _) => {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::DoesNotAccept {
                                 target: target.clone(),
                                 name,
@@ -406,10 +390,17 @@ pub fn typecheck_call(
                 supplied.push((receiver, argument));
             }
             if let (Some((spread_name, spread_range)), Some(enclosing_rest)) =
-                (&spread, enclosing_rest)
+                (&spread, cx.enclosing_rest)
                 && spread_name == enclosing_rest.name
             {
-                check_spread(enclosing_rest, &target, row, &written, spread_range, errors);
+                check_spread(
+                    enclosing_rest,
+                    &target,
+                    row,
+                    &written,
+                    spread_range,
+                    cx.errors,
+                );
             }
             (supplied, spread.map(|(name, _)| name))
         }
@@ -433,19 +424,20 @@ pub fn typecheck_call(
             continue;
         }
         if rest_spread.is_some()
-            && enclosing_rest
+            && cx
+                .enclosing_rest
                 .is_some_and(|rest| rest.row.fields.iter().any(|field| field.name == param.name))
         {
             // The rest adds the parameter to the enclosing function, outside
             // every loop and lambda of its body.
             if param.typ == Type::HTML
-                && let Some(body) = var_env.outermost_body()
+                && let Some(body) = cx.surroundings.outermost_body()
             {
                 let report_range = match &callee {
                     Callee::Function { report_range, .. } => report_range,
                     Callee::Element { tag_range, .. } => tag_range,
                 };
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::HtmlUsedOutside {
                         name: param.name.clone(),
                         body,
@@ -472,7 +464,7 @@ pub fn typecheck_call(
         else {
             unreachable!("an element has no parameters to leave out");
         };
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::MissingArguments {
                 name: FunctionName::clone(name),
                 args: missing.join(", "),
@@ -530,7 +522,7 @@ pub fn typecheck_call(
                 TypedExpr::StringLiteral {
                     value: text
                         .cook(&mut |ch, range| {
-                            errors.push(TypeError::new(
+                            cx.errors.push(TypeError::new(
                                 TypeErrorKind::InvalidEscapeSequence { ch },
                                 range,
                             ));
@@ -542,7 +534,7 @@ pub fn typecheck_call(
             // A name alone was supplied, so a parameter is not reported as
             // missing, but it has no value.
             Argument::Bare(range) => {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::AttributeWithoutValue {
                         attr: range.as_str().to_string(),
                         expected: declared,
@@ -574,27 +566,9 @@ pub fn typecheck_call(
                             .collect::<Option<Vec<_>>>()
                             .as_deref(),
                         function.result.substitute(&bindings).as_ref(),
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
+                        cx,
                     ),
-                    _ => typecheck_expr(
-                        expr,
-                        declared.substitute(&bindings).as_ref(),
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    ),
+                    _ => typecheck_expr(expr, declared.substitute(&bindings).as_ref(), cx),
                 };
                 let Some(value) = value else {
                     failed = true;
@@ -605,7 +579,7 @@ pub fn typecheck_call(
         };
         let found = value.typ();
         if !declared.bind(&found, &mut bindings) {
-            errors.push(TypeError::new(
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::TypeMismatch {
                     context: match receiver {
                         Receiver::Parameter(_) => TypeMismatchContext::FunctionArgument,
@@ -694,7 +668,7 @@ pub fn typecheck_call(
                 .collect::<Option<_>>()
                 .expect("the receiver and the arguments bind every type parameter");
             if !type_args.is_empty() {
-                var_env.generic_calls.push(GenericCall {
+                cx.generic_calls.push(GenericCall {
                     module: definition_range.document_id().clone(),
                     owner: owner.clone(),
                     name: name.clone(),

@@ -1,84 +1,24 @@
-use std::collections::HashMap;
-use std::fmt;
-
-use super::r#type::{DataType, Type, TypeHead};
+use super::surroundings::{RepeatedBody, Surroundings};
+use super::r#type::Type;
 use super::type_env::FunctionSignature;
 use super::type_error::{TypeError, TypeErrorKind};
 use crate::document::{CheapString, DocumentRange};
-use crate::document_id::DocumentId;
-use crate::symbols::function_name::FunctionName;
-use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
+use std::collections::HashMap;
 
 /// The VariableScope tracks the names in scope.
 #[derive(Debug, Clone)]
 pub struct VariableScope {
-    entries: HashMap<CheapString, ScopeEntry>,
+    functions: HashMap<CheapString, FunctionScopeEntry>,
+    variables: HashMap<CheapString, VariableScopeEntry>,
     operations: Vec<VarName>,
-    /// The loop and lambda bodies around the code being checked, outermost
-    /// first.
-    bodies: Vec<Body>,
-    context: Context,
-    pub generic_calls: Vec<GenericCall>,
-}
-
-#[derive(Debug, Clone)]
-pub struct GenericCall {
-    pub module: DocumentId,
-    pub owner: Option<TypeHead>,
-    pub name: FunctionName,
-    pub type_args: Vec<(TypeName, DataType)>,
-    pub range: DocumentRange,
-}
-
-/// A loop or lambda body around the code being checked.
-#[derive(Debug, Clone)]
-enum Body {
-    Loop,
-    Lambda {
-        needs_position: Option<Vec<TypeError>>,
-    },
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum Context {
-    State,
-    Placed,
-    Outside(Position),
-    Undecided,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Position {
-    PureFn,
-    MutFn,
-    TestFn,
-    InitialValue,
-    Key,
-}
-
-/// A body that runs any number of times for each run of the code around
-/// it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepeatedBody {
-    Loop,
-    Lambda,
-}
-
-impl fmt::Display for RepeatedBody {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            RepeatedBody::Loop => write!(f, "loop"),
-            RepeatedBody::Lambda => write!(f, "lambda"),
-        }
-    }
 }
 
 /// What a name in scope refers to.
-#[derive(Debug, Clone)]
-pub enum ScopeEntry {
-    Variable(VariableScopeEntry),
-    Function(FunctionScopeEntry),
+#[derive(Debug, Clone, Copy)]
+pub enum ScopeEntry<'a> {
+    Variable(&'a VariableScopeEntry),
+    Function(&'a FunctionScopeEntry),
 }
 
 /// A variable in scope: its type, the range where it was bound, and
@@ -87,9 +27,8 @@ pub enum ScopeEntry {
 pub struct VariableScopeEntry {
     pub typ: Type,
     pub range: DocumentRange,
-    pub accessed: bool,
-    /// The number of loop and lambda bodies around the binding.
-    bodies: usize,
+    accessed: bool,
+    variables_before: usize,
     /// Whether the code checked so far uses the Html value on the path
     /// being checked.
     used: bool,
@@ -117,203 +56,80 @@ pub enum HtmlMisuse {
 }
 
 impl VariableScope {
-    pub fn new() -> Self {
+    pub fn new(functions: HashMap<CheapString, FunctionScopeEntry>) -> Self {
         VariableScope {
-            entries: HashMap::new(),
+            functions,
+            variables: HashMap::new(),
             operations: Vec::new(),
-            bodies: Vec::new(),
-            context: Context::Outside(Position::PureFn),
-            generic_calls: Vec::new(),
         }
     }
 
-    pub fn mutates(&self) -> bool {
-        matches!(self.context, Context::Outside(Position::MutFn))
+    pub fn variables_bound(&self) -> usize {
+        self.operations.len()
     }
 
-    pub fn tests(&self) -> bool {
-        matches!(self.context, Context::Outside(Position::TestFn))
-    }
-
-    pub fn holds_state(&self) -> bool {
-        matches!(self.context, Context::State)
-    }
-
-    pub fn set_context(&mut self, context: Context) -> Context {
-        std::mem::replace(&mut self.context, context)
-    }
-
-    pub fn enter_markup(&mut self) -> Context {
-        match self.context {
-            Context::State => Context::State,
-            outer @ (Context::Placed | Context::Outside(_) | Context::Undecided) => {
-                self.context = Context::Placed;
-                outer
-            }
-        }
-    }
-
-    pub fn require_position(
+    /// Bind the name to the given type in the environment, or report that
+    /// it is already defined, as a variable or as a function. Returns
+    /// whether the name was bound.
+    pub fn push(
         &mut self,
-        error: impl FnOnce(Position) -> TypeErrorKind,
-        range: &DocumentRange,
-        errors: &mut Vec<TypeError>,
-    ) {
-        match self.context {
-            Context::State | Context::Placed => {}
-            Context::Outside(position) => {
-                errors.push(TypeError::new(error(position), range.clone()));
-            }
-            Context::Undecided => {
-                let Some(Body::Lambda {
-                    needs_position: Some(needs_position),
-                }) = self
-                    .bodies
-                    .iter_mut()
-                    .rev()
-                    .find(|body| matches!(body, Body::Lambda { .. }))
-                else {
-                    unreachable!("an undecided context is the body of an undecided lambda");
-                };
-                needs_position.push(TypeError::new(error(Position::PureFn), range.clone()));
-            }
-        }
-    }
-
-    pub fn require_state(
-        &mut self,
-        error: impl FnOnce(Position) -> TypeErrorKind,
-        range: &DocumentRange,
-        errors: &mut Vec<TypeError>,
-    ) {
-        match self.context {
-            Context::State => {}
-            Context::Placed | Context::Undecided => {
-                errors.push(TypeError::new(error(Position::PureFn), range.clone()));
-            }
-            Context::Outside(position) => {
-                errors.push(TypeError::new(error(position), range.clone()));
-            }
-        }
-    }
-
-    /// Bring a function into scope for every body of the module. Functions
-    /// are declared before any variable is pushed, and never popped.
-    ///
-    /// Returns an error if the name is already defined.
-    pub fn declare_function(
-        &mut self,
-        name: CheapString,
-        signature: Option<FunctionSignature>,
+        name: VarName,
+        typ: Type,
         range: DocumentRange,
-    ) -> Result<(), ()> {
-        assert!(
-            self.operations.is_empty(),
-            "a function is declared beneath variables"
-        );
-        if self.entries.contains_key(&name) {
-            return Err(());
+        errors: &mut Vec<TypeError>,
+    ) -> bool {
+        if self.variables.contains_key(name.as_str()) || self.functions.contains_key(name.as_str())
+        {
+            errors.push(TypeError::new(
+                TypeErrorKind::VariableAlreadyDefined { name },
+                range,
+            ));
+            return false;
         }
-        self.entries.insert(
-            name,
-            ScopeEntry::Function(FunctionScopeEntry { signature, range }),
-        );
-        Ok(())
-    }
-
-    /// Bind the name to the given type in the environment.
-    ///
-    /// Returns an error if the name is already defined, as a variable or as
-    /// a function.
-    pub fn push(&mut self, name: VarName, typ: Type, range: DocumentRange) -> Result<(), ()> {
-        if self.entries.contains_key(name.as_str()) {
-            return Err(());
-        }
-        self.entries.insert(
+        self.variables.insert(
             name.to_cheap_string(),
-            ScopeEntry::Variable(VariableScopeEntry {
+            VariableScopeEntry {
                 typ,
                 range,
                 accessed: false,
-                bodies: self.bodies.len(),
+                variables_before: self.operations.len(),
                 used: false,
-            }),
+            },
         );
         self.operations.push(name);
-        Ok(())
+        true
     }
 
-    /// Undo the latest push operation.
-    pub fn pop(&mut self) -> (VarName, VariableScopeEntry) {
+    /// Undo the latest push operation, and report the variable if it was
+    /// never accessed.
+    pub fn pop(&mut self, errors: &mut Vec<TypeError>) {
         let name = self
             .operations
             .pop()
             .expect("Tried to pop from empty variable scope");
-        match self.entries.remove(name.as_str()) {
-            Some(ScopeEntry::Variable(entry)) => (name, entry),
-            Some(ScopeEntry::Function(_)) | None => unreachable!("{name} was pushed as a variable"),
-        }
-    }
-
-    /// Check the code from here up to the matching `exit_loop` as a loop
-    /// body, which runs any number of times.
-    pub fn enter_loop(&mut self) {
-        self.bodies.push(Body::Loop);
-    }
-
-    pub fn exit_loop(&mut self) {
-        let Some(Body::Loop) = self.bodies.pop() else {
-            panic!("exit_loop without a matching enter_loop");
+        let Some(entry) = self.variables.remove(name.as_str()) else {
+            unreachable!("{name} was pushed");
         };
-    }
-
-    /// Check the code from here up to the matching `exit_lambda` as the body
-    /// of a lambda, which runs any number of times, in `context`. Returns
-    /// the context around the lambda.
-    pub fn enter_lambda(&mut self, context: Context) -> Context {
-        self.bodies.push(Body::Lambda {
-            needs_position: matches!(context, Context::Undecided).then(Vec::new),
-        });
-        self.set_context(context)
-    }
-
-    /// Leave the body of a lambda, back to the context `outer` around it.
-    pub fn exit_lambda(
-        &mut self,
-        outer: Context,
-        is_html: Option<bool>,
-        errors: &mut Vec<TypeError>,
-    ) {
-        self.context = outer;
-        let Some(Body::Lambda { needs_position }) = self.bodies.pop() else {
-            panic!("exit_lambda without a matching enter_lambda");
-        };
-        if let (Some(needs_position), Some(false)) = (needs_position, is_html) {
-            errors.extend(needs_position);
+        if !entry.accessed {
+            errors.push(TypeError::new(
+                TypeErrorKind::UnusedVariable { var_name: name },
+                entry.range,
+            ));
         }
-    }
-
-    /// The outermost loop or lambda body around the code being checked, in
-    /// which a rest spread would pass on the Html of the parameters it adds
-    /// in every run.
-    pub fn outermost_body(&self) -> Option<RepeatedBody> {
-        self.bodies.first().map(|body| match body {
-            Body::Loop => RepeatedBody::Loop,
-            Body::Lambda { .. } => RepeatedBody::Lambda,
-        })
     }
 
     /// Record a use of the Html value bound to `name` on the path being
     /// checked, or say how the use breaks the rule.
-    pub fn use_html(&mut self, name: &VarName) -> Result<(), HtmlMisuse> {
-        let Some(ScopeEntry::Variable(entry)) = self.entries.get_mut(name.as_str()) else {
+    pub fn use_html(
+        &mut self,
+        name: &VarName,
+        surroundings: &Surroundings,
+    ) -> Result<(), HtmlMisuse> {
+        let Some(entry) = self.variables.get_mut(name.as_str()) else {
             unreachable!("{name} is not a variable");
         };
-        if let Some(body) = self.bodies.get(entry.bodies) {
-            return Err(HtmlMisuse::Outside(match body {
-                Body::Loop => RepeatedBody::Loop,
-                Body::Lambda { .. } => RepeatedBody::Lambda,
-            }));
+        if let Some(body) = surroundings.outermost_body_entered_after(entry.variables_before) {
+            return Err(HtmlMisuse::Outside(body));
         }
         if entry.used {
             return Err(HtmlMisuse::Again);
@@ -326,9 +142,7 @@ impl VariableScope {
     pub fn html_uses(&self) -> Vec<VarName> {
         self.operations
             .iter()
-            .filter(|name| {
-                matches!(&self.entries[name.as_str()], ScopeEntry::Variable(entry) if entry.used)
-            })
+            .filter(|name| self.variables[name.as_str()].used)
             .cloned()
             .collect()
     }
@@ -337,24 +151,18 @@ impl VariableScope {
     /// as when checking an arm of a match from the uses before it.
     pub fn set_html_uses(&mut self, uses: &[VarName]) {
         for name in &self.operations {
-            if let Some(ScopeEntry::Variable(entry)) = self.entries.get_mut(name.as_str()) {
+            if let Some(entry) = self.variables.get_mut(name.as_str()) {
                 entry.used = uses.contains(name);
             }
         }
     }
 
     /// Access the entry behind a name in the environment.
-    pub fn lookup(&mut self, name: &str) -> Option<&ScopeEntry> {
-        let entry = self.entries.get_mut(name)?;
-        if let ScopeEntry::Variable(variable) = entry {
+    pub fn lookup(&mut self, name: &str) -> Option<ScopeEntry<'_>> {
+        if let Some(variable) = self.variables.get_mut(name) {
             variable.accessed = true;
+            return Some(ScopeEntry::Variable(variable));
         }
-        Some(entry)
-    }
-}
-
-impl Default for VariableScope {
-    fn default() -> Self {
-        Self::new()
+        self.functions.get(name).map(ScopeEntry::Function)
     }
 }

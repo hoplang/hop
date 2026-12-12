@@ -7,7 +7,7 @@ use crate::hop::typing::type_env::{
 };
 use crate::hop::typing::type_registry::TypeRegistry;
 use crate::hop::typing::type_registry_builder::{Ty, TypeRegistryBuilder, test_module};
-use crate::hop::typing::variable_scope::VariableScope;
+use crate::hop::typing::variable_scope::{FunctionScopeEntry, VariableScope};
 use crate::symbols::var_name::VarName;
 
 fn var_name(name: &str) -> VarName {
@@ -132,17 +132,18 @@ impl TestModule {
     /// before any variable is bound.
     pub fn scope(&self) -> VariableScope {
         let decl_range = DocumentCursor::new(test_module(), String::new()).eof_range();
-        let mut scope = VariableScope::new();
-        for (name, signature) in &self.functions {
-            scope
-                .declare_function(
-                    name.to_cheap_string(),
-                    Some(signature.clone()),
-                    decl_range.clone(),
-                )
-                .expect("a test function is declared once");
-        }
-        scope
+        VariableScope::new(
+            self.functions
+                .iter()
+                .map(|(name, signature)| {
+                    let function = FunctionScopeEntry {
+                        signature: Some(signature.clone()),
+                        range: decl_range.clone(),
+                    };
+                    (name.to_cheap_string(), function)
+                })
+                .collect(),
+        )
     }
 }
 

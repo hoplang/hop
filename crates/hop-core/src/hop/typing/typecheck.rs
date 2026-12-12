@@ -9,12 +9,14 @@ use crate::hop::parsing::{
     ParsedPageDeclaration, ParsedParameter, ParsedPattern, ParsedRecordDeclaration, ParsedRow,
     ParsedType,
 };
+use crate::hop::typing::context::Context;
 use crate::hop::typing::export::Export;
 use crate::hop::typing::prelude::Primitive;
 use crate::hop::typing::resolve_type::{resolve_data_type, resolve_type};
 use crate::hop::typing::rest_spread::{
     EnclosingRest, collect_spreads, pair_rest_spread, resolve_rest_rows,
 };
+use crate::hop::typing::surroundings::{Mode, Position, Surroundings};
 use crate::hop::typing::type_env::{
     FunctionSignature, Name, NameKind, ParamEntry, Row, Tail, TypeEnv,
 };
@@ -26,9 +28,7 @@ use crate::hop::typing::typecheck_expr::{typecheck_block, typecheck_expr};
 use crate::hop::typing::typed_module::{
     TypedFunctionDeclaration, TypedModule, TypedPageDeclaration, TypedParameter,
 };
-use crate::hop::typing::variable_scope::{
-    Context, FunctionScopeEntry, Position, ScopeEntry, VariableScope,
-};
+use crate::hop::typing::variable_scope::{FunctionScopeEntry, ScopeEntry, VariableScope};
 use crate::hover_annotation::HoverAnnotation;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
@@ -518,33 +518,40 @@ fn typecheck_module(
     //
     // Typecheck bodies. Every function the module declares or imports is in
     // scope in each of them, beneath its variables.
-    let mut var_env = VariableScope::new();
-    for (name, entry) in &type_env.names {
-        if let NameKind::Function = entry.kind {
-            var_env
-                .declare_function(
-                    name.clone(),
-                    settled.get(name).cloned(),
-                    entry.definition_range.clone(),
-                )
-                .expect("a module name is declared once");
-        }
-    }
+    let mut scope = VariableScope::new(
+        type_env
+            .names
+            .iter()
+            .filter(|(_, entry)| matches!(entry.kind, NameKind::Function))
+            .map(|(name, entry)| {
+                let function = FunctionScopeEntry {
+                    signature: settled.get(name).cloned(),
+                    range: entry.definition_range.clone(),
+                };
+                (name.clone(), function)
+            })
+            .collect(),
+    );
+    let mut surroundings = Surroundings::new(Mode::Outside(Position::PureFn));
+    let mut generic_calls = Vec::new();
+    let mut cx = Context {
+        type_env: &type_env,
+        registry,
+        enclosing_rest: None,
+        scope: &mut scope,
+        surroundings: &mut surroundings,
+        generic_calls: &mut generic_calls,
+        errors,
+        annotations,
+        definition_links,
+        asset_references,
+    };
     let mut typed_function_declarations = Vec::new();
     let mut calls_passing_type_params = Vec::new();
     for pending in pending_functions.into_iter().chain(pending_associated) {
         let caller = (pending.owner.clone(), pending.function.name.clone());
-        typed_function_declarations.extend(typecheck_function_body(
-            pending,
-            &mut var_env,
-            registry,
-            errors,
-            &type_env,
-            annotations,
-            definition_links,
-            asset_references,
-        ));
-        for call in std::mem::take(&mut var_env.generic_calls) {
+        typed_function_declarations.extend(typecheck_function_body(pending, &mut cx));
+        for call in std::mem::take(cx.generic_calls) {
             if call.module != *document_id {
                 continue;
             }
@@ -586,7 +593,7 @@ fn typecheck_module(
             next += 1;
         }
         if reached.contains(&caller) {
-            errors.push(TypeError::new(
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::RecursionGrowsTypeArgument {
                     callee: callee.1.clone(),
                     param: param.clone(),
@@ -599,16 +606,7 @@ fn typecheck_module(
     typed_function_declarations
         .sort_by(|a, b| (a.owner.cmp(&b.owner)).then_with(|| a.name.as_str().cmp(b.name.as_str())));
     for page in parsed_module.page_declarations() {
-        typed_pages.push(typecheck_page_declaration(
-            page,
-            &mut var_env,
-            registry,
-            errors,
-            &type_env,
-            annotations,
-            definition_links,
-            asset_references,
-        ));
+        typed_pages.push(typecheck_page_declaration(page, &mut cx));
     }
 
     // Phase 5
@@ -750,19 +748,23 @@ fn typecheck_fallback_value(
     // Use a fresh variable scope, fallback values are constant and can't
     // reference anything from the environment. The only markup among the
     // constants is the empty fragment, which renders nothing.
-    let mut var_env = VariableScope::new();
-    var_env.set_context(Context::Placed);
+    let mut scope = VariableScope::new(HashMap::new());
+    let mut surroundings = Surroundings::new(Mode::Placed);
     let typed_fallback = typecheck_expr(
         fallback_expr,
         Some(param_type),
-        None,
-        &mut var_env,
-        type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
+        &mut Context {
+            type_env,
+            registry,
+            enclosing_rest: None,
+            scope: &mut scope,
+            surroundings: &mut surroundings,
+            generic_calls: &mut Vec::new(),
+            errors,
+            annotations,
+            definition_links,
+            asset_references,
+        },
     )?;
     let fallback_type = typed_fallback.typ();
     if fallback_type != *param_type {
@@ -806,13 +808,7 @@ fn check_declaration_body(
 
 fn typecheck_page_declaration(
     page: &ParsedPageDeclaration,
-    var_env: &mut VariableScope,
-    registry: &TypeRegistry,
-    errors: &mut Vec<TypeError>,
-    type_env: &TypeEnv,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
+    cx: &mut Context<'_>,
 ) -> TypedPageDeclaration {
     let ParsedPageDeclaration {
         params,
@@ -828,7 +824,7 @@ fn typecheck_page_declaration(
 
     for param in params {
         if !seen_param_names.insert(param.var_name.clone()) {
-            errors.push(TypeError::new(
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::DuplicateParameter {
                     name: param.var_name.clone(),
                 },
@@ -837,14 +833,17 @@ fn typecheck_page_declaration(
             continue;
         }
 
-        let Some(param_type) =
-            resolve_type(&param.var_type, &type_env.names, definition_links, errors)
-        else {
+        let Some(param_type) = resolve_type(
+            &param.var_type,
+            &cx.type_env.names,
+            cx.definition_links,
+            cx.errors,
+        ) else {
             continue;
         };
 
-        if !matches!(&param_type, Type::Data(data) if registry.is_data(data)) {
-            errors.push(TypeError::new(
+        if !matches!(&param_type, Type::Data(data) if cx.registry.is_data(data)) {
+            cx.errors.push(TypeError::new(
                 TypeErrorKind::NotAllowedInPageParameter {
                     typ: param_type.clone(),
                 },
@@ -852,23 +851,18 @@ fn typecheck_page_declaration(
             ));
         }
 
-        annotations.push(HoverAnnotation::VarName {
+        cx.annotations.push(HoverAnnotation::VarName {
             range: param.var_name_range.clone(),
             typ: param_type.clone(),
             var_name: param.var_name.clone(),
         });
-        match var_env.push(
+        if cx.scope.push(
             param.var_name.clone(),
             param_type.clone(),
             param.var_name_range.clone(),
+            cx.errors,
         ) {
-            Ok(()) => pushed_params += 1,
-            Err(()) => errors.push(TypeError::new(
-                TypeErrorKind::VariableAlreadyDefined {
-                    name: param.var_name.clone(),
-                },
-                param.var_name_range.clone(),
-            )),
+            pushed_params += 1;
         }
 
         typed_params.push(TypedParameter {
@@ -879,54 +873,26 @@ fn typecheck_page_declaration(
 
     let typed_head = head.as_ref().and_then(|head| {
         let block = head.body.as_ref()?;
-        let outer = var_env.set_context(match head.modifier {
-            Some((ParsedModifier::State, _)) => Context::State,
-            _ => Context::Placed,
+        let outer = cx.surroundings.set_mode(match head.modifier {
+            Some((ParsedModifier::State, _)) => Mode::State,
+            _ => Mode::Placed,
         });
-        let typed = typecheck_block(
-            block,
-            None,
-            None,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        );
-        var_env.set_context(outer);
+        let typed = typecheck_block(block, None, cx);
+        cx.surroundings.set_mode(outer);
         typed
     });
     let typed_body = body.body.as_ref().and_then(|block| {
-        let outer = var_env.set_context(match body.modifier {
-            Some((ParsedModifier::State, _)) => Context::State,
-            _ => Context::Placed,
+        let outer = cx.surroundings.set_mode(match body.modifier {
+            Some((ParsedModifier::State, _)) => Mode::State,
+            _ => Mode::Placed,
         });
-        let typed = typecheck_block(
-            block,
-            None,
-            None,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        );
-        var_env.set_context(outer);
+        let typed = typecheck_block(block, None, cx);
+        cx.surroundings.set_mode(outer);
         typed
     });
 
     for _ in 0..pushed_params {
-        let (name, entry) = var_env.pop();
-        if !entry.accessed {
-            errors.push(TypeError::new(
-                TypeErrorKind::UnusedVariable { var_name: name },
-                entry.range,
-            ));
-        }
+        cx.scope.pop(cx.errors);
     }
 
     TypedPageDeclaration {
@@ -934,12 +900,12 @@ fn typecheck_page_declaration(
         params: typed_params,
         head: head.as_ref().map(|head| {
             let range = (head.body.as_ref()).map_or(&head.name_range, |body| body.tail.range());
-            check_declaration_body(typed_head, range, errors)
+            check_declaration_body(typed_head, range, cx.errors)
         }),
         body: check_declaration_body(
             typed_body,
             (body.body.as_ref()).map_or(&body.name_range, |block| block.tail.range()),
-            errors,
+            cx.errors,
         ),
     }
 }
@@ -1164,13 +1130,7 @@ fn create_function_signature<'a>(
 
 fn typecheck_function_body(
     pending: PendingFunction<'_>,
-    var_env: &mut VariableScope,
-    registry: &TypeRegistry,
-    errors: &mut Vec<TypeError>,
-    type_env: &TypeEnv,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedFunctionDeclaration> {
     let PendingFunction {
         function,
@@ -1191,7 +1151,7 @@ fn typecheck_function_body(
     let return_type = signature.return_type;
     let modifier = signature.modifier;
     let Some(body) = body else {
-        definition_links.push(DefinitionLink {
+        cx.definition_links.push(DefinitionLink {
             use_range: name_range.clone(),
             definition_range: name_range.clone(),
         });
@@ -1201,7 +1161,7 @@ fn typecheck_function_body(
     // The row of the settled signature holds the parameters the rest adds,
     // after the declared ones. A function that lost its name to an earlier
     // declaration has no settled signature of its own.
-    let enclosing_rest = match (var_env.lookup(name.as_str()), rest_param, rest_base) {
+    let enclosing_rest = match (cx.scope.lookup(name.as_str()), rest_param, rest_base) {
         (
             Some(ScopeEntry::Function(FunctionScopeEntry {
                 signature: Some(settled),
@@ -1224,18 +1184,17 @@ fn typecheck_function_body(
 
     let mut pushed_params = 0;
     for (var_name, var_name_range, param_type) in &resolved_params {
-        match var_env.push(var_name.clone(), param_type.clone(), var_name_range.clone()) {
-            Ok(()) => pushed_params += 1,
-            Err(()) => errors.push(TypeError::new(
-                TypeErrorKind::VariableAlreadyDefined {
-                    name: var_name.clone(),
-                },
-                var_name_range.clone(),
-            )),
+        if cx.scope.push(
+            var_name.clone(),
+            param_type.clone(),
+            var_name_range.clone(),
+            cx.errors,
+        ) {
+            pushed_params += 1;
         }
     }
 
-    let mut body_type_env = type_env.clone();
+    let mut body_type_env = cx.type_env.clone();
     for (name, range) in type_params {
         body_type_env.names.insert(
             name.to_cheap_string(),
@@ -1247,38 +1206,36 @@ fn typecheck_function_body(
         );
     }
 
-    let outer = var_env.set_context(match modifier {
-        Modifier::Pure if return_type == Type::HTML => Context::Placed,
-        Modifier::Pure => Context::Outside(Position::PureFn),
-        Modifier::State => Context::State,
-        Modifier::Mut => Context::Outside(Position::MutFn),
-        Modifier::Test => Context::Outside(Position::TestFn),
+    let outer = cx.surroundings.set_mode(match modifier {
+        Modifier::Pure if return_type == Type::HTML => Mode::Placed,
+        Modifier::Pure => Mode::Outside(Position::PureFn),
+        Modifier::State => Mode::State,
+        Modifier::Mut => Mode::Outside(Position::MutFn),
+        Modifier::Test => Mode::Outside(Position::TestFn),
     });
     let typed_body = typecheck_block(
         body,
         Some(&return_type),
-        enclosing_rest.as_ref(),
-        var_env,
-        &body_type_env,
-        registry,
-        annotations,
-        definition_links,
-        asset_references,
-        errors,
+        &mut Context {
+            type_env: &body_type_env,
+            registry: cx.registry,
+            enclosing_rest: enclosing_rest.as_ref(),
+            scope: cx.scope,
+            surroundings: cx.surroundings,
+            generic_calls: cx.generic_calls,
+            errors: cx.errors,
+            annotations: cx.annotations,
+            definition_links: cx.definition_links,
+            asset_references: cx.asset_references,
+        },
     );
-    var_env.set_context(outer);
+    cx.surroundings.set_mode(outer);
 
     for _ in 0..pushed_params {
-        let (name, entry) = var_env.pop();
-        if !entry.accessed {
-            errors.push(TypeError::new(
-                TypeErrorKind::UnusedVariable { var_name: name },
-                entry.range,
-            ));
-        }
+        cx.scope.pop(cx.errors);
     }
 
-    definition_links.push(DefinitionLink {
+    cx.definition_links.push(DefinitionLink {
         use_range: name_range.clone(),
         definition_range: name_range.clone(),
     });
@@ -1297,7 +1254,7 @@ fn typecheck_function_body(
     let typed_body = typed_body?;
     let body_type = typed_body.typ();
     if body_type != return_type {
-        errors.push(TypeError::new(
+        cx.errors.push(TypeError::new(
             TypeErrorKind::TypeMismatch {
                 context: TypeMismatchContext::FunctionBody,
                 expected: return_type.clone(),

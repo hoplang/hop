@@ -1,7 +1,8 @@
-use super::rest_spread::EnclosingRest;
+use super::context::Context;
 use std::collections::{HashMap, HashSet};
 
 use super::resolve_type::{resolve_data_type, resolve_type};
+use super::surroundings::{Mode, Position};
 use super::r#type::{DataType, Type, TypeHead};
 use super::type_env::{Name, NameKind};
 use super::type_registry::{ResolvedType, TypeRegistry};
@@ -15,15 +16,13 @@ use super::typecheck_markup::typecheck_markup;
 use super::typecheck_match::typecheck_match;
 use super::typecheck_pattern::typecheck_pattern;
 use super::typed_pattern::TypedBinder;
-use super::variable_scope::{Context, HtmlMisuse, Position, ScopeEntry, VariableScope};
-use crate::asset_reference::AssetReference;
+use super::variable_scope::{HtmlMisuse, ScopeEntry};
 use crate::definition_link::DefinitionLink;
 use crate::document::CheapString;
 use crate::hop::parsing::{
     ParsedArguments, ParsedBinaryOp, ParsedBlock, ParsedExpr, ParsedNamedArgument, ParsedPattern,
     ParsedStatement, ParsedType, ParsedUnaryOp,
 };
-use crate::hop::typing::type_env::TypeEnv;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hop::typing::{
     TypedExpr, TypedLetBinding, TypedPattern, TypedRecordUpdateField, TypedStatement,
@@ -62,14 +61,7 @@ pub fn not_equatable(typ: &Type, registry: &TypeRegistry) -> Option<TypeErrorKin
 pub fn typecheck_expr(
     parsed_expr: &ParsedExpr,
     expected_type: Option<&Type>,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
     match parsed_expr {
         ParsedExpr::Lambda {
@@ -94,61 +86,45 @@ pub fn typecheck_expr(
                 Some(Type::Data(DataType::Function(function))) => Some(function.result.as_ref()),
                 _ => None,
             },
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
+            cx,
         ),
         ParsedExpr::Markup { markup } => {
-            var_env.require_position(
+            cx.surroundings.require_position(
                 |position| TypeErrorKind::MarkupNotAllowed { position },
                 markup.range(),
-                errors,
+                cx.errors,
             );
             // Markup reported once is not reported again for its parts.
-            let outer = var_env.enter_markup();
-            let typed = typecheck_markup(
-                markup,
-                enclosing_rest,
-                registry,
-                errors,
-                var_env,
-                type_env,
-                annotations,
-                definition_links,
-                asset_references,
-            );
-            var_env.set_context(outer);
+            let outer = cx.surroundings.enter_markup();
+            let typed = typecheck_markup(markup, cx);
+            cx.surroundings.set_mode(outer);
             typed
         }
 
         ParsedExpr::VariableReference {
             value: var_name, ..
-        } => match var_env.lookup(var_name.as_str()) {
+        } => match cx.scope.lookup(var_name.as_str()) {
             Some(ScopeEntry::Variable(entry)) => {
                 let typ = entry.typ.clone();
-                annotations.push(HoverAnnotation::VarName {
+                cx.annotations.push(HoverAnnotation::VarName {
                     range: parsed_expr.range().clone(),
                     typ: typ.clone(),
                     var_name: var_name.clone(),
                 });
-                definition_links.push(DefinitionLink {
+                cx.definition_links.push(DefinitionLink {
                     use_range: parsed_expr.range().clone(),
                     definition_range: entry.range.clone(),
                 });
                 if typ == Type::HTML
-                    && let Err(misuse) = var_env.use_html(var_name)
+                    && let Err(misuse) = cx.scope.use_html(var_name, cx.surroundings)
                 {
                     let name = var_name.clone();
                     let kind = match misuse {
                         HtmlMisuse::Again => TypeErrorKind::HtmlUsedAgain { name },
                         HtmlMisuse::Outside(body) => TypeErrorKind::HtmlUsedOutside { name, body },
                     };
-                    errors.push(TypeError::new(kind, parsed_expr.range().clone()));
+                    cx.errors
+                        .push(TypeError::new(kind, parsed_expr.range().clone()));
                 }
                 Some(TypedExpr::Var {
                     value: var_name.clone(),
@@ -156,11 +132,11 @@ pub fn typecheck_expr(
                 })
             }
             Some(ScopeEntry::Function(entry)) => {
-                definition_links.push(DefinitionLink {
+                cx.definition_links.push(DefinitionLink {
                     use_range: parsed_expr.range().clone(),
                     definition_range: entry.range.clone(),
                 });
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::FunctionUsedAsValue {
                         name: var_name.clone(),
                     },
@@ -169,7 +145,7 @@ pub fn typecheck_expr(
                 None
             }
             None => {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::UndefinedVariable {
                         name: var_name.clone(),
                     },
@@ -182,7 +158,7 @@ pub fn typecheck_expr(
         ParsedExpr::StringLiteral { value, .. } => {
             let value = value
                 .cook(&mut |ch, range| {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::InvalidEscapeSequence { ch },
                         range,
                     ));
@@ -198,21 +174,13 @@ pub fn typecheck_expr(
             range,
             ..
         } => {
-            let typed_base = typecheck_expr(
-                record,
-                None,
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
-            )?;
+            let typed_base = typecheck_expr(record, None, cx)?;
             let base_type = typed_base.typ();
 
-            match base_type.as_data().and_then(|data| registry.resolve(data)) {
+            match base_type
+                .as_data()
+                .and_then(|data| cx.registry.resolve(data))
+            {
                 Some(ResolvedType::Record {
                     name: record_name,
                     fields,
@@ -227,7 +195,7 @@ pub fn typecheck_expr(
                             field: field.clone(),
                         })
                     } else {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::FieldNotFoundInRecord {
                                 field: field.clone(),
                                 type_name: record_name.clone(),
@@ -238,7 +206,7 @@ pub fn typecheck_expr(
                     }
                 }
                 _ => {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::CannotUseAsRecord {
                             typ: typed_base.typ(),
                         },
@@ -254,18 +222,7 @@ pub fn typecheck_expr(
             right,
             ..
         } => {
-            let typed_left = typecheck_expr(
-                left,
-                None,
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
-            );
+            let typed_left = typecheck_expr(left, None, cx);
             // Equality checks the right operand against the left operand's type,
             // so `xs != []` reports that arrays are not comparable rather than
             // failing to infer the type of `[]`
@@ -276,14 +233,7 @@ pub fn typecheck_expr(
                     ParsedBinaryOp::Eq | ParsedBinaryOp::NotEq => left_hint.as_ref(),
                     _ => None,
                 },
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
+                cx,
             );
             let (typed_left, typed_right) = (typed_left?, typed_right?);
             let left_type = typed_left.typ();
@@ -293,7 +243,7 @@ pub fn typecheck_expr(
                 ParsedBinaryOp::Range | ParsedBinaryOp::RangeInclusive => {
                     for (found, bound) in [(left_type, left), (right_type, right)] {
                         if found != Type::INT {
-                            errors.push(TypeError::new(
+                            cx.errors.push(TypeError::new(
                                 TypeErrorKind::TypeMismatch {
                                     context: TypeMismatchContext::RangeBound,
                                     expected: Type::INT,
@@ -313,15 +263,15 @@ pub fn typecheck_expr(
                     })
                 }
                 ParsedBinaryOp::Eq | ParsedBinaryOp::NotEq => {
-                    if let Some(error) = not_equatable(&left_type, registry) {
-                        errors.push(TypeError::new(error, left.range().clone()));
+                    if let Some(error) = not_equatable(&left_type, cx.registry) {
+                        cx.errors.push(TypeError::new(error, left.range().clone()));
                         return None;
                     }
                     let Type::Data(operand_type) = left_type.clone() else {
                         unreachable!("Html is not equatable");
                     };
                     if left_type != right_type {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::CannotCompareTypes {
                                 left: left_type,
                                 right: right_type,
@@ -350,21 +300,21 @@ pub fn typecheck_expr(
                 | ParsedBinaryOp::LessThanOrEqual
                 | ParsedBinaryOp::GreaterThanOrEqual => {
                     let Some(left_comparable) = left_type.as_comparable_type() else {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::TypeIsNotComparable { t: left_type },
                             left.range().clone(),
                         ));
                         return None;
                     };
                     let Some(right_comparable) = right_type.as_comparable_type() else {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::TypeIsNotComparable { t: right_type },
                             right.range().clone(),
                         ));
                         return None;
                     };
                     if left_comparable != right_comparable {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::CannotCompareTypes {
                                 left: left_type,
                                 right: right_type,
@@ -405,7 +355,7 @@ pub fn typecheck_expr(
                         } else {
                             (right_type, right.range().clone())
                         };
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::TypeMismatch {
                                 context: match operator {
                                     ParsedBinaryOp::LogicalAnd => TypeMismatchContext::LogicalAnd,
@@ -426,7 +376,7 @@ pub fn typecheck_expr(
                 }
                 ParsedBinaryOp::Remainder => {
                     if left_type != Type::INT || right_type != Type::INT {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::IncompatibleTypesForRemainder {
                                 left_type,
                                 right_type,
@@ -460,7 +410,7 @@ pub fn typecheck_expr(
                                 left_numeric
                             }
                             _ => {
-                                errors.push(TypeError::new(
+                                cx.errors.push(TypeError::new(
                                     match operator {
                                         ParsedBinaryOp::Plus => {
                                             TypeErrorKind::IncompatibleTypesForAddition {
@@ -519,22 +469,11 @@ pub fn typecheck_expr(
         ParsedExpr::Unary {
             operator, operand, ..
         } => {
-            let typed_operand = typecheck_expr(
-                operand,
-                None,
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
-            )?;
+            let typed_operand = typecheck_expr(operand, None, cx)?;
             match operator {
                 ParsedUnaryOp::LogicalNot => {
                     if typed_operand.typ() != Type::BOOL {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::TypeMismatch {
                                 context: TypeMismatchContext::BoolNegation,
                                 expected: Type::BOOL,
@@ -554,7 +493,7 @@ pub fn typecheck_expr(
                         operand_type,
                     }),
                     None => {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::NumericNegationTypeMismatch {
                                 found: typed_operand.typ(),
                             },
@@ -570,7 +509,7 @@ pub fn typecheck_expr(
                 let elem_type = match expected_type {
                     Some(Type::Data(DataType::Array(elem))) => elem.clone(),
                     _ => {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::CannotInferEmptyArrayType {},
                             range.clone(),
                         ));
@@ -589,42 +528,20 @@ pub fn typecheck_expr(
                     _ => None,
                 };
                 let mut typed_elements = Vec::with_capacity(elements.len());
-                let first_typed = typecheck_expr(
-                    &elements[0],
-                    expected_elem_type.as_ref(),
-                    enclosing_rest,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
-                );
+                let first_typed = typecheck_expr(&elements[0], expected_elem_type.as_ref(), cx);
                 let first_type = first_typed.as_ref().map(|typed| typed.typ());
                 typed_elements.extend(first_typed);
                 // Check that all elements have the same type
                 // Use first element's type as context for subsequent elements
                 let elem_context = expected_elem_type.as_ref().or(first_type.as_ref());
                 for element in elements.iter().skip(1) {
-                    let Some(typed_element) = typecheck_expr(
-                        element,
-                        elem_context,
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    ) else {
+                    let Some(typed_element) = typecheck_expr(element, elem_context, cx) else {
                         continue;
                     };
                     let element_type = typed_element.typ();
                     if let Some(first_type) = &first_type {
                         if element_type != *first_type {
-                            errors.push(TypeError::new(
+                            cx.errors.push(TypeError::new(
                                 TypeErrorKind::TypeMismatch {
                                     context: TypeMismatchContext::ArrayElement,
                                     expected: first_type.clone(),
@@ -643,7 +560,7 @@ pub fn typecheck_expr(
                 let elem_type = match first_type? {
                     Type::Data(elem_type) => elem_type,
                     Type::Html(_) => {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::HtmlInsideType,
                             elements[0].range().clone(),
                         ));
@@ -670,14 +587,7 @@ pub fn typecheck_expr(
                 let Some(typed_element) = typecheck_expr(
                     element,
                     expected_element_types.as_ref().map(|types| &types[index]),
-                    enclosing_rest,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
+                    cx,
                 ) else {
                     continue;
                 };
@@ -690,7 +600,7 @@ pub fn typecheck_expr(
             for (typed_element, element) in typed_elements.iter().zip(elements) {
                 match typed_element.typ() {
                     Type::Data(element_type) => element_types.push(element_type),
-                    Type::Html(_) => errors.push(TypeError::new(
+                    Type::Html(_) => cx.errors.push(TypeError::new(
                         TypeErrorKind::HtmlInsideType,
                         element.range().clone(),
                     )),
@@ -715,9 +625,9 @@ pub fn typecheck_expr(
                 kind: NameKind::Type(record_type),
                 definition_range: def_range,
                 ..
-            }) = type_env.names.get(type_name.as_str())
+            }) = cx.type_env.names.get(type_name.as_str())
             else {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::UndefinedType {
                         type_name: type_name.clone(),
                     },
@@ -729,12 +639,12 @@ pub fn typecheck_expr(
             let record_data = record_type.clone();
             let record_type = Type::Data(record_data.clone());
 
-            annotations.push(HoverAnnotation::TypeName {
+            cx.annotations.push(HoverAnnotation::TypeName {
                 range: type_name_range.clone(),
                 typ: record_type.clone(),
                 type_name: type_name.clone(),
             });
-            definition_links.push(DefinitionLink {
+            cx.definition_links.push(DefinitionLink {
                 use_range: type_name_range.clone(),
                 definition_range: def_range,
             });
@@ -742,9 +652,9 @@ pub fn typecheck_expr(
             let Some(ResolvedType::Record {
                 fields: record_fields,
                 ..
-            }) = registry.resolve(&record_data)
+            }) = cx.registry.resolve(&record_data)
             else {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::UndefinedType {
                         type_name: type_name.clone(),
                     },
@@ -763,21 +673,10 @@ pub fn typecheck_expr(
             // explicit fields.
             let typed_spread = match spread {
                 Some(subject) => {
-                    let typed_subject = typecheck_expr(
-                        subject,
-                        Some(&record_type),
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    )?;
+                    let typed_subject = typecheck_expr(subject, Some(&record_type), cx)?;
                     let subject_type = typed_subject.typ();
                     if subject_type != record_type {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::TypeMismatch {
                                 context: TypeMismatchContext::RecordSpread,
                                 expected: record_type.clone(),
@@ -797,7 +696,7 @@ pub fn typecheck_expr(
 
             for field in fields {
                 let Some(field_type) = expected_fields.get(&field.name) else {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::RecordUnknownField {
                             field_name: field.name.clone(),
                             type_name: type_name.clone(),
@@ -808,7 +707,7 @@ pub fn typecheck_expr(
                 };
 
                 if !provided_fields.insert(field.name.clone()) {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::RecordDuplicateField {
                             field_name: field.name.clone(),
                             type_name: type_name.clone(),
@@ -818,24 +717,13 @@ pub fn typecheck_expr(
                     continue;
                 }
 
-                let Some(typed_value) = typecheck_expr(
-                    &field.value,
-                    Some(field_type),
-                    enclosing_rest,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
-                ) else {
+                let Some(typed_value) = typecheck_expr(&field.value, Some(field_type), cx) else {
                     continue;
                 };
                 let actual_type = typed_value.typ();
 
                 if actual_type != *field_type {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::TypeMismatch {
                             context: TypeMismatchContext::RecordField,
                             expected: field_type.clone(),
@@ -862,7 +750,7 @@ pub fn typecheck_expr(
                     .map(|field| field.name.clone())
                     .collect::<Vec<_>>();
                 if !missing_fields.is_empty() {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::RecordMissingFields {
                             type_name: type_name.clone(),
                             missing_fields,
@@ -914,9 +802,9 @@ pub fn typecheck_expr(
                 kind: NameKind::Type(enum_type),
                 definition_range: def_range,
                 ..
-            }) = type_env.names.get(type_name.as_str())
+            }) = cx.type_env.names.get(type_name.as_str())
             else {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::UndefinedType {
                         type_name: type_name.clone(),
                     },
@@ -928,18 +816,18 @@ pub fn typecheck_expr(
             let enum_data = enum_type.clone();
             let enum_type = Type::Data(enum_data.clone());
 
-            annotations.push(HoverAnnotation::TypeName {
+            cx.annotations.push(HoverAnnotation::TypeName {
                 range: constructor_range.clone(),
                 typ: enum_type.clone(),
                 type_name: type_name.clone(),
             });
-            definition_links.push(DefinitionLink {
+            cx.definition_links.push(DefinitionLink {
                 use_range: type_name_range.clone(),
                 definition_range: def_range,
             });
 
-            let Some(ResolvedType::Enum { variants, .. }) = registry.resolve(&enum_data) else {
-                errors.push(TypeError::new(
+            let Some(ResolvedType::Enum { variants, .. }) = cx.registry.resolve(&enum_data) else {
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::UndefinedType {
                         type_name: type_name.clone(),
                     },
@@ -953,7 +841,7 @@ pub fn typecheck_expr(
             {
                 Some(variant) => variant.fields.clone(),
                 None => {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::UndefinedEnumVariant {
                             type_name: type_name.clone(),
                             variant_name: variant_name.clone(),
@@ -976,7 +864,7 @@ pub fn typecheck_expr(
                     match expected_field {
                         Some(expected_field) => {
                             if !provided_field_names.insert(field.name.clone()) {
-                                errors.push(TypeError::new(
+                                cx.errors.push(TypeError::new(
                                     TypeErrorKind::EnumVariantDuplicateField {
                                         type_name: type_name.clone(),
                                         variant_name: variant_name.clone(),
@@ -988,24 +876,15 @@ pub fn typecheck_expr(
                             }
 
                             let expected_type = Type::Data(expected_field.typ.clone());
-                            let Some(typed_field_expr) = typecheck_expr(
-                                &field.value,
-                                Some(&expected_type),
-                                enclosing_rest,
-                                var_env,
-                                type_env,
-                                registry,
-                                annotations,
-                                definition_links,
-                                asset_references,
-                                errors,
-                            ) else {
+                            let Some(typed_field_expr) =
+                                typecheck_expr(&field.value, Some(&expected_type), cx)
+                            else {
                                 continue;
                             };
 
                             let actual_type = typed_field_expr.typ();
                             if actual_type != expected_type {
-                                errors.push(TypeError::new(
+                                cx.errors.push(TypeError::new(
                                     TypeErrorKind::TypeMismatch {
                                         context: TypeMismatchContext::EnumVariantField,
                                         expected: expected_type,
@@ -1019,7 +898,7 @@ pub fn typecheck_expr(
                             typed_fields.push((field.name.clone(), typed_field_expr));
                         }
                         None => {
-                            errors.push(TypeError::new(
+                            cx.errors.push(TypeError::new(
                                 TypeErrorKind::EnumVariantUnknownField {
                                     type_name: type_name.clone(),
                                     variant_name: variant_name.clone(),
@@ -1041,7 +920,7 @@ pub fn typecheck_expr(
                     .map(|f| f.name.clone())
                     .collect();
                 if !missing_fields.is_empty() {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::EnumVariantMissingFields {
                             type_name: type_name.clone(),
                             variant_name: variant_name.clone(),
@@ -1070,22 +949,11 @@ pub fn typecheck_expr(
                     }
                     _ => None,
                 };
-                let typed_inner = typecheck_expr(
-                    inner_expr,
-                    expected_inner_type.as_ref(),
-                    enclosing_rest,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
-                )?;
+                let typed_inner = typecheck_expr(inner_expr, expected_inner_type.as_ref(), cx)?;
                 let inner_type = match typed_inner.typ() {
                     Type::Data(inner_type) => inner_type,
                     Type::Html(_) => {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::HtmlInsideType,
                             inner_expr.range().clone(),
                         ));
@@ -1101,7 +969,7 @@ pub fn typecheck_expr(
                 let elem_type = match expected_type {
                     Some(Type::Data(DataType::Option(elem))) => elem.clone(),
                     _ => {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::CannotInferNoneType {},
                             range.clone(),
                         ));
@@ -1114,31 +982,10 @@ pub fn typecheck_expr(
                 })
             }
         },
-        ParsedExpr::Block { block } => typecheck_block(
-            block,
-            expected_type,
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        ),
-        ParsedExpr::Match { subject, arms, .. } => typecheck_match(
-            subject,
-            arms,
-            expected_type,
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        ),
+        ParsedExpr::Block { block } => typecheck_block(block, expected_type, cx),
+        ParsedExpr::Match { subject, arms, .. } => {
+            typecheck_match(subject, arms, expected_type, cx)
+        }
         ParsedExpr::For {
             var_name,
             var_name_range,
@@ -1147,23 +994,12 @@ pub fn typecheck_expr(
             body,
             ..
         } => {
-            let typed_array = typecheck_expr(
-                source,
-                None,
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
-            )?;
+            let typed_array = typecheck_expr(source, None, cx)?;
             let array_type = typed_array.typ();
             let element_type = match &array_type {
                 Type::Data(DataType::Array(inner)) => Type::Data(inner.as_ref().clone()),
                 _ => {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::IterateeTypeMismatch { found: array_type },
                         source.range().clone(),
                     ));
@@ -1173,51 +1009,31 @@ pub fn typecheck_expr(
             // The loop variable is only bound when it is not discarded by `_`.
             let pushed = if let (Some(var_name), Some(var_name_range)) = (var_name, var_name_range)
             {
-                match var_env.push(
+                let pushed = cx.scope.push(
                     var_name.clone(),
                     element_type.clone(),
                     var_name_range.clone(),
-                ) {
-                    Ok(_) => {
-                        annotations.push(HoverAnnotation::VarName {
-                            range: var_name_range.clone(),
-                            typ: element_type,
-                            var_name: var_name.clone(),
-                        });
-                        true
-                    }
-                    Err(_) => {
-                        errors.push(TypeError::new(
-                            TypeErrorKind::VariableAlreadyDefined {
-                                name: var_name.clone(),
-                            },
-                            var_name_range.clone(),
-                        ));
-                        false
-                    }
+                    cx.errors,
+                );
+                if pushed {
+                    cx.annotations.push(HoverAnnotation::VarName {
+                        range: var_name_range.clone(),
+                        typ: element_type,
+                        var_name: var_name.clone(),
+                    });
                 }
+                pushed
             } else {
                 false
             };
             let typed_key = key.as_ref().map(|key| {
-                let outer = var_env.set_context(Context::Outside(Position::Key));
-                let typed_key = typecheck_expr(
-                    key,
-                    None,
-                    enclosing_rest,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
-                );
-                var_env.set_context(outer);
+                let outer = cx.surroundings.set_mode(Mode::Outside(Position::Key));
+                let typed_key = typecheck_expr(key, None, cx);
+                cx.surroundings.set_mode(outer);
                 let typed_key = typed_key?;
                 let key_type = typed_key.typ();
                 if key_type != Type::INT && key_type != Type::STRING {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::KeyTypeMismatch { found: key_type },
                         key.range().clone(),
                     ));
@@ -1225,40 +1041,23 @@ pub fn typecheck_expr(
                 }
                 Some(typed_key)
             });
-            var_env.require_position(
+            cx.surroundings.require_position(
                 |position| TypeErrorKind::MarkupNotAllowed { position },
                 parsed_expr.range(),
-                errors,
+                cx.errors,
             );
-            let outer = var_env.enter_markup();
-            var_env.enter_loop();
-            let typed_body = typecheck_block(
-                body,
-                Some(&Type::HTML),
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
-            );
-            var_env.exit_loop();
-            var_env.set_context(outer);
+            let outer = cx.surroundings.enter_markup();
+            cx.surroundings.enter_loop(cx.scope.variables_bound());
+            let typed_body = typecheck_block(body, Some(&Type::HTML), cx);
+            cx.surroundings.exit_loop();
+            cx.surroundings.set_mode(outer);
             if pushed {
-                let (name, entry) = var_env.pop();
-                if !entry.accessed {
-                    errors.push(TypeError::new(
-                        TypeErrorKind::UnusedVariable { var_name: name },
-                        entry.range,
-                    ));
-                }
+                cx.scope.pop(cx.errors);
             }
             let typed_body = typed_body?;
             let body_type = typed_body.typ();
             if body_type != Type::HTML {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::TypeMismatch {
                         context: TypeMismatchContext::ForBody,
                         expected: Type::HTML,
@@ -1292,110 +1091,41 @@ pub fn typecheck_expr(
                     HoverAnnotation::Join {
                         range: subject_range.clone(),
                     },
-                    typecheck_join_macro(
-                        args,
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    ),
+                    typecheck_join_macro(args, cx),
                 ),
                 "format" => (
                     HoverAnnotation::Format {
                         range: subject_range.clone(),
                     },
-                    typecheck_format_macro(
-                        args,
-                        range,
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    ),
+                    typecheck_format_macro(args, range, cx),
                 ),
                 "asset" => (
                     HoverAnnotation::Asset {
                         range: subject_range.clone(),
                     },
-                    typecheck_asset(args, range, asset_references, errors),
+                    typecheck_asset(args, range, cx.asset_references, cx.errors),
                 ),
                 "state" => {
-                    return typecheck_state_macro(
-                        args,
-                        subject_range,
-                        range,
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    );
+                    return typecheck_state_macro(args, subject_range, range, cx);
                 }
                 "interval" => {
-                    return typecheck_interval_macro(
-                        args,
-                        subject_range,
-                        range,
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    );
+                    return typecheck_interval_macro(args, subject_range, range, cx);
                 }
                 "assert" => {
-                    return typecheck_assert_macro(
-                        args,
-                        subject_range,
-                        range,
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    );
+                    return typecheck_assert_macro(args, subject_range, range, cx);
                 }
                 "assert_eq" => {
-                    return typecheck_assert_eq_macro(
-                        args,
-                        subject_range,
-                        range,
-                        enclosing_rest,
-                        var_env,
-                        type_env,
-                        registry,
-                        annotations,
-                        definition_links,
-                        asset_references,
-                        errors,
-                    );
+                    return typecheck_assert_eq_macro(args, subject_range, range, cx);
                 }
                 _ => {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::UnknownMacro { name: name.clone() },
                         subject_range.clone(),
                     ));
                     return None;
                 }
             };
-            annotations.push(annotation);
+            cx.annotations.push(annotation);
             typed
         }
         ParsedExpr::MethodCall {
@@ -1405,18 +1135,7 @@ pub fn typecheck_expr(
             args,
             range,
         } => {
-            let typed_receiver = typecheck_expr(
-                receiver,
-                None,
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
-            )?;
+            let typed_receiver = typecheck_expr(receiver, None, cx)?;
             let receiver_type = typed_receiver.typ();
             let function_name = FunctionName::new(CheapString::new(method.as_str().to_string()))
                 .expect("a method name is a function name");
@@ -1433,7 +1152,7 @@ pub fn typecheck_expr(
                 Type::Data(DataType::Option(_)) => TypeHead::Option,
                 Type::Data(DataType::Tuple(_) | DataType::Function(_) | DataType::Param(_))
                 | Type::Html(_) => {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::MethodNotAvailable {
                             method: method.clone(),
                             typ: receiver_type,
@@ -1452,14 +1171,7 @@ pub fn typecheck_expr(
                     self_argument: Some(Box::new(typed_receiver)),
                 },
                 CallArguments::Positional(args),
-                enclosing_rest,
-                var_env,
-                type_env,
-                registry,
-                annotations,
-                definition_links,
-                asset_references,
-                errors,
+                cx,
             )
         }
         ParsedExpr::Call {
@@ -1487,15 +1199,15 @@ pub fn typecheck_expr(
                                 name: type_name.clone(),
                                 range: type_name_range.clone(),
                             },
-                            &type_env.names,
-                            definition_links,
-                            errors,
+                            &cx.type_env.names,
+                            cx.definition_links,
+                            cx.errors,
                         )? {
                             DataType::Named { module, name } => {
                                 Some(TypeHead::Named { module, name })
                             }
                             DataType::Param(name) => {
-                                errors.push(TypeError::new(
+                                cx.errors.push(TypeError::new(
                                     TypeErrorKind::AssociatedFunctionOfTypeParameter { name },
                                     type_name_range.clone(),
                                 ));
@@ -1539,14 +1251,7 @@ pub fn typecheck_expr(
                     }),
                 },
             },
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
+            cx,
         ),
     }
 }
@@ -1558,14 +1263,7 @@ pub fn typecheck_expr(
 pub fn typecheck_block(
     block: &ParsedBlock,
     expected_type: Option<&Type>,
-    enclosing_rest: Option<&EnclosingRest<'_>>,
-    var_env: &mut VariableScope,
-    type_env: &TypeEnv,
-    registry: &TypeRegistry,
-    annotations: &mut Vec<HoverAnnotation>,
-    definition_links: &mut Vec<DefinitionLink>,
-    asset_references: &mut Vec<AssetReference>,
-    errors: &mut Vec<TypeError>,
+    cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
     enum Checked {
         Let(TypedPattern, Option<TypedExpr>, Vec<bool>),
@@ -1577,31 +1275,28 @@ pub fn typecheck_block(
         let binding = match statement {
             ParsedStatement::Let(binding) => binding,
             ParsedStatement::Expr { expr, range } => {
-                if !var_env.mutates() && !var_env.tests() && !var_env.holds_state() {
-                    errors.push(TypeError::new(
+                if !cx.surroundings.mutates()
+                    && !cx.surroundings.tests()
+                    && !cx.surroundings.holds_state()
+                {
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::StatementWithoutEffect,
                         range.clone(),
                     ));
                 }
-                let typed = typecheck_expr(
-                    expr,
-                    None,
-                    enclosing_rest,
-                    var_env,
-                    type_env,
-                    registry,
-                    annotations,
-                    definition_links,
-                    asset_references,
-                    errors,
-                );
+                let typed = typecheck_expr(expr, None, cx);
                 checked.push(Checked::Expr(typed));
                 continue;
             }
         };
         let declared_type = match &binding.var_type {
             Some(parsed_type) => {
-                match resolve_type(parsed_type, &type_env.names, definition_links, errors) {
+                match resolve_type(
+                    parsed_type,
+                    &cx.type_env.names,
+                    cx.definition_links,
+                    cx.errors,
+                ) {
                     Some(declared) => Some(declared),
                     None => {
                         complete = false;
@@ -1611,18 +1306,7 @@ pub fn typecheck_block(
             }
             None => None,
         };
-        let typed_value = typecheck_expr(
-            &binding.value_expr,
-            declared_type.as_ref(),
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        );
+        let typed_value = typecheck_expr(&binding.value_expr, declared_type.as_ref(), cx);
         let binding_type = match (&declared_type, &typed_value) {
             (Some(declared), _) => declared.clone(),
             (None, Some(typed_value)) => typed_value.typ(),
@@ -1643,7 +1327,7 @@ pub fn typecheck_block(
                 }))
             }
             ParsedPattern::Wildcard { range } => {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::LetBindsNothing,
                     range.clone(),
                 ));
@@ -1651,7 +1335,7 @@ pub fn typecheck_block(
             }
             pattern => {
                 if let Some(refutable) = refutable_part(pattern) {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::LetPatternRefutable,
                         refutable.range().clone(),
                     ));
@@ -1660,14 +1344,14 @@ pub fn typecheck_block(
                     let typed = typecheck_pattern(
                         pattern,
                         data,
-                        type_env,
-                        registry,
+                        cx.type_env,
+                        cx.registry,
                         &mut bindings,
-                        definition_links,
-                        errors,
+                        cx.definition_links,
+                        cx.errors,
                     );
                     if typed.is_some() && bindings.is_empty() {
-                        errors.push(TypeError::new(
+                        cx.errors.push(TypeError::new(
                             TypeErrorKind::LetBindsNothing,
                             pattern.range().clone(),
                         ));
@@ -1676,7 +1360,7 @@ pub fn typecheck_block(
                         typed
                     }
                 } else {
-                    errors.push(TypeError::new(
+                    cx.errors.push(TypeError::new(
                         TypeErrorKind::PatternTypeMismatch {
                             expected: binding_type.clone(),
                         },
@@ -1692,27 +1376,22 @@ pub fn typecheck_block(
         };
         let mut pushed = Vec::new();
         for (name, typ, range) in bindings {
-            let ok = var_env
-                .push(name.clone(), typ.clone(), range.clone())
-                .is_ok();
+            let ok = cx
+                .scope
+                .push(name.clone(), typ.clone(), range.clone(), cx.errors);
             if ok {
-                annotations.push(HoverAnnotation::VarName {
+                cx.annotations.push(HoverAnnotation::VarName {
                     range,
                     typ,
                     var_name: name,
                 });
-            } else {
-                errors.push(TypeError::new(
-                    TypeErrorKind::VariableAlreadyDefined { name },
-                    range,
-                ));
             }
             pushed.push(ok);
         }
         if let (Some(declared), Some(typed_value)) = (&declared_type, &typed_value) {
             let value_type = typed_value.typ();
             if value_type != *declared {
-                errors.push(TypeError::new(
+                cx.errors.push(TypeError::new(
                     TypeErrorKind::TypeMismatch {
                         context: TypeMismatchContext::LetBinding,
                         expected: declared.clone(),
@@ -1725,18 +1404,7 @@ pub fn typecheck_block(
         checked.push(Checked::Let(typed_pattern, typed_value, pushed));
     }
     let typed_tail = if complete {
-        typecheck_expr(
-            &block.tail,
-            expected_type,
-            enclosing_rest,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        )
+        typecheck_expr(&block.tail, expected_type, cx)
     } else {
         None
     };
@@ -1748,13 +1416,7 @@ pub fn typecheck_block(
         };
         for pushed in pushed.iter().rev() {
             if *pushed {
-                let (name, entry) = var_env.pop();
-                if !entry.accessed {
-                    errors.push(TypeError::new(
-                        TypeErrorKind::UnusedVariable { var_name: name },
-                        entry.range,
-                    ));
-                }
+                cx.scope.pop(cx.errors);
             } else {
                 all_pushed = false;
             }
@@ -1807,6 +1469,7 @@ mod tests {
     use crate::document::DocumentCursor;
     use crate::document_annotator::DocumentAnnotator;
     use crate::hop::parsing::parse_expr;
+    use crate::hop::typing::surroundings::Surroundings;
     use crate::hop::typing::test_module_builder::TestModuleBuilder;
     use crate::hop::typing::type_registry_builder::{Ty, TypeRegistryBuilder, test_module};
     use crate::symbols::var_name::VarName;
@@ -1825,10 +1488,11 @@ mod tests {
         let decl_range = DocumentCursor::new(test_module(), String::new()).eof_range();
         let mut env = module.scope();
         for (var_name, ty) in env_vars {
-            let _ = env.push(
+            env.push(
                 VarName::parse(var_name).unwrap(),
                 ty.clone().into(),
                 decl_range.clone(),
+                &mut Vec::new(),
             );
         }
 
@@ -1847,14 +1511,18 @@ mod tests {
         match typecheck_expr(
             &expr,
             None,
-            None,
-            &mut env,
-            &type_env,
-            module.registry(),
-            &mut annotations,
-            &mut definition_links,
-            &mut asset_references,
-            &mut type_errors,
+            &mut Context {
+                type_env: &type_env,
+                registry: module.registry(),
+                enclosing_rest: None,
+                scope: &mut env,
+                surroundings: &mut Surroundings::new(Mode::Outside(Position::PureFn)),
+                generic_calls: &mut Vec::new(),
+                errors: &mut type_errors,
+                annotations: &mut annotations,
+                definition_links: &mut definition_links,
+                asset_references: &mut asset_references,
+            },
         ) {
             Some(typed_expr) if type_errors.is_empty() => (typed_expr.typ().to_string(), true),
             _ => (
