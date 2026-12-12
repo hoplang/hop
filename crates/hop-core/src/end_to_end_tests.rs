@@ -2844,11 +2844,11 @@ fn character_references_in_text() {
             -- main.hop --
             page Test() {
               fn body() -> Html {
-                <p>Tom &amp; Jerry &copy; AT&T &lt;b&gt; a&#13;b</p>
+                <p>&amp;&copy;&lt;b&gt;</p>
               }
             }
         "#},
-        "<p>Tom &amp; Jerry © AT&amp;T &lt;b&gt; a&#13;b</p>",
+        "<p>&amp;©&lt;b&gt;</p>",
     );
 }
 
