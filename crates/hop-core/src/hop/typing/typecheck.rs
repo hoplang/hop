@@ -5014,6 +5014,10 @@ mod tests {
                   |       ^^^^
             "#]],
         );
+    }
+
+    #[test]
+    fn rejects_an_unused_variable_in_the_second_of_two_loops() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -5036,6 +5040,10 @@ mod tests {
                    |          ^^^^
             "#]],
         );
+    }
+
+    #[test]
+    fn rejects_an_unused_variable_in_the_first_of_two_loops() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -5077,6 +5085,10 @@ mod tests {
                   |        ^
             "#]],
         );
+    }
+
+    #[test]
+    fn rejects_when_one_of_two_function_parameters_is_unused() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -8370,7 +8382,7 @@ mod tests {
     }
 
     #[test]
-    fn typechecks_other_arms_when_a_pattern_is_rejected() {
+    fn rejects_a_bad_pattern_and_still_typechecks_other_arms() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -10460,7 +10472,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_later_binding_referencing_annotated_binding_with_bad_value_once() {
+    fn rejects_a_binding_with_a_bad_value_once_when_later_bindings_reference_it() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -14882,7 +14894,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_an_undefined_function_used_inside_an_interpolation() {
+    fn rejects_an_undefined_function_used_inside_an_interpolation() {
         reject(
             indoc! {"
                 -- main.hop --
@@ -15450,7 +15462,7 @@ mod tests {
     }
 
     #[test]
-    fn infers_the_parameters_of_a_lambda_inside_another_type() {
+    fn accepts_a_lambda_whose_parameters_are_inferred_from_another_type() {
         accept(
             indoc! {r#"
                 -- main.hop --
@@ -17409,7 +17421,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_placing_a_state_fn_and_rejects_reading_one_in_a_function_that_returns_html() {
+    fn rejects_reading_a_state_fn_in_a_function_that_returns_html() {
         reject(
             indoc! {r#"
                 -- main.hop --
