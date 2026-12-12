@@ -364,7 +364,9 @@ fn format_impl_declaration<'a>(
     let mut functions_doc = arena.nil();
     for (i, function) in implementation.functions.iter().enumerate() {
         if i > 0 {
-            functions_doc = functions_doc.append(arena.hardline());
+            functions_doc = functions_doc
+                .append(arena.text("\n"))
+                .append(arena.hardline());
         }
         functions_doc =
             functions_doc.append(format_function_declaration(arena, function, comments));
@@ -6676,6 +6678,7 @@ mod tests {
                   pub fn new() -> Counter {
                     Counter {count: 0}
                   }
+
                   fn starting_at(n: Int) -> Counter {
                     Counter {count: n}
                   }
@@ -6788,6 +6791,7 @@ mod tests {
                   fn add(self, n: Int) -> Counter {
                     Counter {count: self.count + n}
                   }
+
                   fn reset(self) -> Counter {
                     Counter {...self, count: 0}
                   }

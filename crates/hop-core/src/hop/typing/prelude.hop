@@ -1,16 +1,20 @@
 impl Int {
   /// Returns the same value as a float.
   pub fn to_float(self) -> Float
+
   /// Returns the decimal representation of the integer.
   pub fn to_string(self) -> String
+
   /// Returns the larger of the integer and `other`.
   pub fn max(self, other: Int) -> Int {
     match self > other {true => self, false => other}
   }
+
   /// Returns the smaller of the integer and `other`.
   pub fn min(self, other: Int) -> Int {
     match self < other {true => self, false => other}
   }
+
   /// Returns `high` if the integer is greater than `high`, `low` if it is
   /// less than `low`, and the integer otherwise. Returns `high` if `low` is
   /// greater than `high`.
@@ -34,9 +38,11 @@ impl String {
   pub fn is_empty(self) -> Bool {
     self == ""
   }
+
   /// Returns `true` if `other` occurs in the string. Returns `true` if
   /// `other` is empty.
   pub fn contains(self, other: String) -> Bool
+
   /// Replaces each UTF-8 byte of the string other than `A`-`Z`, `a`-`z`,
   /// `0`-`9`, `-`, `.`, `_` and `~` with `%` and two uppercase hexadecimal
   /// digits.
@@ -46,19 +52,25 @@ impl String {
 impl[T] Array[T] {
   /// Returns the number of elements in the array.
   pub fn len(self) -> Int
+
   /// Returns `true` if the array is empty.
   pub fn is_empty(self) -> Bool
+
   /// Returns the element at `index`, or `None` if `index` is negative or out
   /// of bounds.
   pub fn get(self, index: Int) -> Option[T]
+
   /// Returns the elements paired with their indices, starting at 0.
   pub fn enumerate(self) -> Array[Tuple[Int, T]]
+
   /// Returns the elements of the array followed by the elements of `other`.
   pub fn concat(self, other: Array[T]) -> Array[T]
+
   /// Returns the elements of the array followed by `element`.
   pub fn append(self, element: T) -> Array[T] {
     self.concat([element])
   }
+
   /// Returns the elements from index `start` up to but not including index
   /// `end`. Both indices are clamped to the bounds of the array, and the
   /// result is empty if `start` is not less than `end`.
@@ -67,16 +79,21 @@ impl[T] Array[T] {
     start: Int,
     end: Int,
   ) -> Array[T]
+
   /// Returns the elements for which `keep` returns `true`, in order.
   pub fn filter(self, keep: Fn[T, Bool]) -> Array[T]
+
   /// Returns what `f` returns for each element, in order.
   pub fn map[U](self, f: Fn[T, U]) -> Array[U]
+
   /// Returns `true` if `predicate` returns `true` for every element. Returns
   /// `true` for an empty array.
   pub fn all(self, predicate: Fn[T, Bool]) -> Bool
+
   /// Returns `true` if `predicate` returns `true` for at least one element.
   /// Returns `false` for an empty array.
   pub fn any(self, predicate: Fn[T, Bool]) -> Bool
+
   /// Returns `Some` of the first element for which `predicate` returns
   /// `true`, or `None` if there is no such element.
   pub fn find(self, predicate: Fn[T, Bool]) -> Option[T]
@@ -87,17 +104,21 @@ impl[T] Option[T] {
   pub fn is_some(self) -> Bool {
     match self {Some(_) => true, None => false}
   }
+
   /// Returns `true` if the option is `None`.
   pub fn is_none(self) -> Bool {
     match self {Some(_) => false, None => true}
   }
+
   /// Returns the contained value, or `fallback` if the option is `None`.
   pub fn unwrap_or(self, fallback: T) -> T {
     match self {Some(value) => value, None => fallback}
   }
+
   /// Returns `Some` of what `f` returns for the contained value, or `None` if
   /// the option is `None`.
   pub fn map[U](self, f: Fn[T, U]) -> Option[U]
+
   /// Returns what `f` returns for the contained value, or `None` if the
   /// option is `None`.
   pub fn and_then[U](self, f: Fn[T, Option[U]]) -> Option[U]
@@ -117,6 +138,7 @@ impl ClickEvent {
     let prevent_default = self.prevent_default;
     prevent_default()
   }
+
   pub mut fn stop_propagation(self) -> Tuple[] {
     let stop_propagation = self.stop_propagation;
     stop_propagation()
