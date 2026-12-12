@@ -2525,10 +2525,6 @@ mod tests {
         );
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    // ARRAYS                                                                //
-    ///////////////////////////////////////////////////////////////////////////
-
     #[test]
     fn rejects_array_with_different_element_types() {
         reject(
@@ -2631,10 +2627,6 @@ mod tests {
             "#]],
         );
     }
-
-    ///////////////////////////////////////////////////////////////////////////
-    // RECORDS                                                               //
-    ///////////////////////////////////////////////////////////////////////////
 
     #[test]
     fn accepts_simple_record_expression() {
@@ -2888,10 +2880,6 @@ mod tests {
         );
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    // FUNCTIONAL RECORD UPDATE                                              //
-    ///////////////////////////////////////////////////////////////////////////
-
     #[test]
     fn accepts_record_expression_with_spread_completing_missing_fields() {
         accept(
@@ -2991,10 +2979,6 @@ mod tests {
             "#]],
         );
     }
-
-    ///////////////////////////////////////////////////////////////////////////
-    // ENUMS                                                                 //
-    ///////////////////////////////////////////////////////////////////////////
 
     #[test]
     fn accepts_enum_equality() {
@@ -3393,10 +3377,6 @@ mod tests {
         );
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    // OPTION TYPE                                                           //
-    ///////////////////////////////////////////////////////////////////////////
-
     #[test]
     fn accepts_some_with_integer_literal() {
         accept(
@@ -3708,10 +3688,6 @@ mod tests {
         );
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    // MATCH EXPRESSION - EMPTY                                              //
-    ///////////////////////////////////////////////////////////////////////////
-
     #[test]
     fn rejects_match_with_no_arms() {
         reject(
@@ -3728,10 +3704,6 @@ mod tests {
             "#]],
         );
     }
-
-    ///////////////////////////////////////////////////////////////////////////
-    // MATCH EXPRESSION - ENUM                                               //
-    ///////////////////////////////////////////////////////////////////////////
 
     #[test]
     fn accepts_match_expression_with_all_variants() {
@@ -3958,10 +3930,6 @@ mod tests {
         );
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    // MATCH EXPRESSION - BOOLEAN                                            //
-    ///////////////////////////////////////////////////////////////////////////
-
     #[test]
     fn accepts_bool_match_with_both_values() {
         accept(
@@ -4047,10 +4015,6 @@ mod tests {
             "#]],
         );
     }
-
-    ///////////////////////////////////////////////////////////////////////////
-    // MATCH EXPRESSION - OPTION                                             //
-    ///////////////////////////////////////////////////////////////////////////
 
     #[test]
     fn accepts_option_match_with_some_and_none() {
@@ -4312,10 +4276,6 @@ mod tests {
         );
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    // MATCH EXPRESSION - BINDING PATTERN                                    //
-    ///////////////////////////////////////////////////////////////////////////
-
     #[test]
     fn accepts_binding_pattern_in_bool_match() {
         accept(
@@ -4490,10 +4450,6 @@ mod tests {
             "#]],
         );
     }
-
-    ///////////////////////////////////////////////////////////////////////////
-    // MATCH EXPRESSION - RECORD                                             //
-    ///////////////////////////////////////////////////////////////////////////
 
     #[test]
     fn accepts_record_match_with_all_fields() {
@@ -4720,10 +4676,6 @@ mod tests {
         );
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    // MACROS                                                                //
-    ///////////////////////////////////////////////////////////////////////////
-
     #[test]
     fn accepts_join_macro_with_string_args() {
         accept(
@@ -4910,8 +4862,6 @@ mod tests {
         );
     }
 
-    // Asset macro tests
-
     #[test]
     fn accepts_asset_macro_with_string_literal() {
         accept(
@@ -5063,8 +5013,6 @@ mod tests {
             "#]],
         );
     }
-
-    // Method call tests
 
     #[test]
     fn accepts_len_on_array() {
@@ -5860,8 +5808,6 @@ mod tests {
         );
     }
 
-    // Int to_string tests
-
     #[test]
     fn accepts_to_string_on_int() {
         accept(
@@ -5910,8 +5856,6 @@ mod tests {
         );
     }
 
-    // Float to_int tests
-
     #[test]
     fn accepts_to_int_on_float() {
         accept(
@@ -5959,8 +5903,6 @@ mod tests {
             "#]],
         );
     }
-
-    // Int to_float tests
 
     #[test]
     fn accepts_to_float_on_int() {
@@ -6095,8 +6037,6 @@ mod tests {
             "#]],
         );
     }
-
-    // Method calls on literals
 
     #[test]
     fn accepts_to_string_on_int_literal() {
