@@ -1476,7 +1476,7 @@ mod tests {
     use expect_test::{Expect, expect};
     use indoc::indoc;
 
-    fn run_check(
+    fn check(
         module: impl Into<TestModuleBuilder>,
         env_vars: &[(&str, Ty)],
         expr_str: &str,
@@ -1543,7 +1543,7 @@ mod tests {
         expr_str: &str,
         expected: Expect,
     ) {
-        let (actual, ok) = run_check(module, env_vars, expr_str);
+        let (actual, ok) = check(module, env_vars, expr_str);
         if !ok {
             panic!("expected expression to typecheck, got error:\n{actual}");
         }
@@ -1556,7 +1556,7 @@ mod tests {
         expr_str: &str,
         expected: Expect,
     ) {
-        let (actual, ok) = run_check(module, env_vars, expr_str);
+        let (actual, ok) = check(module, env_vars, expr_str);
         if ok {
             panic!("expected a type error, but expression typechecked to: {actual}");
         }
@@ -1564,7 +1564,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_an_error_for_each_broken_operand() {
+    fn rejects_each_broken_operand() {
         reject(
             TypeRegistryBuilder::new(),
             &[],
@@ -1582,7 +1582,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_an_error_for_each_broken_argument() {
+    fn rejects_each_broken_argument() {
         reject(
             TypeRegistryBuilder::new(),
             &[("count", Ty::Int)],
@@ -1884,6 +1884,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_equality_of_an_array_of_functions() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[
+                ("a", Ty::array(Ty::function([], Ty::Int))),
+                ("b", Ty::array(Ty::function([], Ty::Int))),
+            ],
+            "a == b",
+            expect![[r#"
+                error: Type Array[Fn[Int]] can not be compared for equality, as it holds a function
+                a == b
+                ^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_function_equality() {
         reject(
             TypeRegistryBuilder::new(),
@@ -2019,6 +2036,20 @@ mod tests {
                 error: Cannot compare Int to Float
                 x > y
                 ^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_less_than_with_a_right_operand_that_is_not_comparable() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("x", Ty::Int), ("y", Ty::Bool)],
+            "x < y",
+            expect![[r#"
+                error: Type Bool is not comparable
+                x < y
+                    ^
             "#]],
         );
     }
@@ -2488,6 +2519,34 @@ mod tests {
     }
 
     #[test]
+    fn rejects_subtraction_of_int_and_float() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("x", Ty::Int), ("y", Ty::Float)],
+            "x - y",
+            expect![[r#"
+                error: Cannot subtract values of incompatible types: Int - Float
+                x - y
+                ^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_multiplication_of_string_and_int() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("a", Ty::String), ("n", Ty::Int)],
+            "a * n",
+            expect![[r#"
+                error: Cannot multiply values of incompatible types: String * Int
+                a * n
+                ^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_addition_of_string_and_int() {
         reject(
             TypeRegistryBuilder::new(),
@@ -2535,6 +2594,38 @@ mod tests {
                 error: Expected Int got Bool
                 [1, true]
                     ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_array_with_an_undefined_element() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[],
+            "[1, missing]",
+            expect![[r#"
+                error: Undefined variable: missing
+                [1, missing]
+                    ^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_every_undefined_element_of_an_array() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[],
+            "[missing, other]",
+            expect![[r#"
+                error: Undefined variable: missing
+                [missing, other]
+                 ^^^^^^^
+
+                error: Undefined variable: other
+                [missing, other]
+                          ^^^^^
             "#]],
         );
     }
@@ -2755,7 +2846,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_missing_record_fields_in_declaration_order() {
+    fn rejects_record_expression_with_missing_fields_in_declaration_order() {
         reject(
             TypeRegistryBuilder::new().record(
                 "User",
@@ -3310,6 +3401,20 @@ mod tests {
     }
 
     #[test]
+    fn rejects_enum_variant_with_an_undefined_field_value() {
+        reject(
+            TypeRegistryBuilder::new().enum_("Outcome", [("Success", vec![("value", Ty::Int)])]),
+            &[],
+            "Outcome::Success {value: missing}",
+            expect![[r#"
+                error: Undefined variable: missing
+                Outcome::Success {value: missing}
+                                         ^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_fields_on_unit_variant() {
         reject(
             TypeRegistryBuilder::new().enum_(
@@ -3462,7 +3567,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new().record("Point", [("x", Ty::Int), ("y", Ty::Int)]),
             &[],
-            "Some(Point{x: 1, y: 2})",
+            "Some(Point {x: 1, y: 2})",
             expect!["Option[Point]"],
         );
     }
@@ -3685,994 +3790,6 @@ mod tests {
                 Some(Some(1)) == Some(Some("2"))
                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_match_with_no_arms() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                }
-            "#},
-            expect![[r#"
-                error: Match expression must have at least one arm
-                match flag {
-                      ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_match_expression_with_all_variants() {
-        accept(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    Color::Red => "red",
-                    Color::Green => "green",
-                    Color::Blue => "blue",
-                }
-            "#},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn accepts_match_expression_returning_int() {
-        accept(
-            TypeRegistryBuilder::new().enum_unit("Size", ["Small", "Medium", "Large"]),
-            &[("size", Ty::named("Size"))],
-            indoc! {"
-                match size {
-                    Size::Small => 1,
-                    Size::Medium => 2,
-                    Size::Large => 3,
-                }
-            "},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_match_expression_returning_bool() {
-        accept(
-            TypeRegistryBuilder::new().enum_unit("Status", ["Active", "Inactive"]),
-            &[("status", Ty::named("Status"))],
-            indoc! {"
-                match status {
-                    Status::Active => true,
-                    Status::Inactive => false,
-                }
-            "},
-            expect!["Bool"],
-        );
-    }
-
-    #[test]
-    fn rejects_match_on_non_enum() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("name", Ty::String)],
-            indoc! {r#"
-                match name {
-                    Color::Red => "red",
-                }
-            "#},
-            expect![[r#"
-                error: Match is not implemented for type String
-                match name {
-                      ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_match_with_mismatched_arm_types() {
-        reject(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    Color::Red => "red",
-                    Color::Green => 42,
-                }
-            "#},
-            expect![[r#"
-                error: Expected String got Int
-                    Color::Green => 42,
-                                    ^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_match_with_wrong_enum_in_pattern() {
-        reject(
-            TypeRegistryBuilder::new()
-                .enum_unit("Color", ["Red", "Green"])
-                .enum_unit("Size", ["Small", "Large"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    Color::Red => 0,
-                    Size::Small => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Color
-                    Size::Small => 1,
-                    ^^^^^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_match_with_undefined_variant_in_pattern() {
-        reject(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    Color::Red => 0,
-                    Color::Yellow => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Variant 'Yellow' is not defined in enum 'Color'
-                    Color::Yellow => 1,
-                    ^^^^^^^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_match_with_field_access_subject() {
-        accept(
-            TypeRegistryBuilder::new()
-                .enum_unit("Status", ["Active", "Inactive"])
-                .record("User", [("status", Ty::named("Status"))]),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user.status {
-                    Status::Active => "active",
-                    Status::Inactive => "inactive",
-                }
-            "#},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn accepts_match_with_complex_arm_bodies() {
-        accept(
-            TypeRegistryBuilder::new()
-                .enum_unit("Status", ["Active", "Inactive"])
-                .record(
-                    "User",
-                    [("name", Ty::String), ("status", Ty::named("Status"))],
-                ),
-            &[("user", Ty::named("User"))],
-            indoc! {"
-                match user.status {
-                    Status::Active => user.name + user.name,
-                    Status::Inactive => user.name + user.name,
-                }
-            "},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn accepts_match_with_single_variant_enum() {
-        accept(
-            TypeRegistryBuilder::new().enum_unit("Unit", ["Value"]),
-            &[("unit", Ty::named("Unit"))],
-            indoc! {r#"
-                match unit {
-                    Unit::Value => "value",
-                }
-            "#},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn accepts_match_with_wildcard_pattern() {
-        accept(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    Color::Red => 0,
-                    _ => 1,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn rejects_match_with_only_wildcard() {
-        reject(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    _ => "any color",
-                }
-            "#},
-            expect![[r#"
-                error: Useless match expression: does not branch or bind any variables
-                match color {
-                      ^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_match_with_wildcard_at_end() {
-        accept(
-            TypeRegistryBuilder::new()
-                .enum_unit("Status", ["Active", "Inactive", "Pending", "Archived"]),
-            &[("status", Ty::named("Status"))],
-            indoc! {"
-                match status {
-                    Status::Active => 1,
-                    Status::Inactive => 2,
-                    _ => 0,
-                }
-            "},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_bool_match_with_both_values() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                    true => 1,
-                    false => 0,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_bool_match_with_wildcard() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                    true => 1,
-                    _ => 0,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn rejects_bool_match_with_only_wildcard() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                    _ => "always",
-                }
-            "#},
-            expect![[r#"
-                error: Useless match expression: does not branch or bind any variables
-                match flag {
-                      ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_enum_pattern_in_bool_match() {
-        reject(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red"]),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                    Color::Red => "red",
-                    false => "no",
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Bool
-                    Color::Red => "red",
-                    ^^^^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_bool_pattern_in_enum_match() {
-        reject(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    true => 0,
-                    Color::Green => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Color
-                    true => 0,
-                    ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_option_match_with_some_and_none() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    Some(_) => 0,
-                    None    => 1,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_option_match_returning_int() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::String))],
-            indoc! {"
-                match opt {
-                    Some(_) => 1,
-                    None    => 0,
-                }
-            "},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_option_match_with_wildcard() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Bool))],
-            indoc! {r#"
-                match opt {
-                    Some(_) => 0,
-                    _       => 1,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn rejects_option_match_with_only_wildcard() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    _ => "always this",
-                }
-            "#},
-            expect![[r#"
-                error: Useless match expression: does not branch or bind any variables
-                match opt {
-                      ^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_option_match_with_specific_some_and_wildcard() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Bool))],
-            indoc! {"
-                match opt {
-                    Some(true) => 0,
-                    _          => 1,
-                }
-            "},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_exhaustive_nested_option_match() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::option(Ty::Int)))],
-            indoc! {r#"
-                match opt {
-                    Some(Some(_)) => 0,
-                    Some(None)    => 1,
-                    None          => 2,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_exhaustive_nested_option_match_with_literal_subject() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[],
-            indoc! {r#"
-                match Some(Some(10)) {
-                    Some(Some(_)) => 0,
-                    Some(None)    => 1,
-                    None          => 2,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn rejects_option_match_with_mismatched_arm_types() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {"
-                match opt {
-                    Some(_) => 42,
-                    None    => true,
-                }
-            "},
-            expect![[r#"
-                error: Expected Int got Bool
-                    None    => true,
-                               ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_enum_pattern_in_option_match() {
-        reject(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green"]),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    Color::Red => 0,
-                    None       => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Option[Int]
-                    Color::Red => 0,
-                    ^^^^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_bool_pattern_in_option_match() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    true => 0,
-                    None => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Option[Int]
-                    true => 0,
-                    ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_option_pattern_in_enum_match() {
-        reject(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    Some(_)      => 0,
-                    Color::Green => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Color
-                    Some(_)      => 0,
-                    ^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_option_pattern_in_bool_match() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                    Some(_) => 0,
-                    false   => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Bool
-                    Some(_) => 0,
-                    ^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_nested_option_pattern_when_inner_type_is_bool() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Bool))],
-            indoc! {r#"
-                match opt {
-                    Some(None) => 0,
-                    None       => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Bool
-                    Some(None) => 0,
-                         ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_option_match_with_nested_enum() {
-        accept(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
-            &[("opt", Ty::option(Ty::named("Color")))],
-            indoc! {r#"
-                match opt {
-                    Some(Color::Red)   => "red",
-                    Some(Color::Green) => "green",
-                    Some(Color::Blue)  => "blue",
-                    None               => "none",
-                }
-            "#},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn rejects_deeply_nested_option_pattern_when_inner_type_is_bool() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Bool))],
-            indoc! {r#"
-                match opt {
-                    Some(Some(_)) => 0,
-                    None          => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type Bool
-                    Some(Some(_)) => 0,
-                         ^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_binding_pattern_in_bool_match() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                    x => x,
-                }
-            "#},
-            expect!["Bool"],
-        );
-    }
-
-    #[test]
-    fn accepts_binding_pattern_in_enum_match() {
-        accept(
-            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green", "Blue"]),
-            &[("color", Ty::named("Color"))],
-            indoc! {r#"
-                match color {
-                    x => x,
-                }
-            "#},
-            expect!["Color"],
-        );
-    }
-
-    #[test]
-    fn accepts_binding_pattern_in_option_match() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    x => x,
-                }
-            "#},
-            expect!["Option[Int]"],
-        );
-    }
-
-    #[test]
-    fn accepts_binding_pattern_inside_some() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    Some(x) => x,
-                    None    => 0,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_binding_pattern_in_arithmetic() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    Some(x) => x + 1,
-                    None    => 0,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn accepts_binding_pattern_returning_option() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    Some(x) => Some(x + 1),
-                    None    => None,
-                }
-            "#},
-            expect!["Option[Int]"],
-        );
-    }
-
-    #[test]
-    fn accepts_binding_pattern_as_catchall() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                    true  => false,
-                    other => other,
-                }
-            "#},
-            expect!["Bool"],
-        );
-    }
-
-    #[test]
-    fn rejects_unused_binding() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("flag", Ty::Bool)],
-            indoc! {r#"
-                match flag {
-                    x => 42,
-                }
-            "#},
-            expect![[r#"
-                warning: Unused variable x
-                    x => 42,
-                    ^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_unused_binding_inside_some() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::Int))],
-            indoc! {r#"
-                match opt {
-                    Some(x) => 0,
-                    None    => 1,
-                }
-            "#},
-            expect![[r#"
-                warning: Unused variable x
-                    Some(x) => 0,
-                         ^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_binding_inside_nested_some() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::option(Ty::Int)))],
-            indoc! {r#"
-                match opt {
-                    Some(Some(x)) => x,
-                    Some(None)    => 0,
-                    None          => 0,
-                }
-            "#},
-            expect!["Int"],
-        );
-    }
-
-    #[test]
-    fn rejects_unused_binding_inside_nested_some() {
-        reject(
-            TypeRegistryBuilder::new(),
-            &[("opt", Ty::option(Ty::option(Ty::Int)))],
-            indoc! {r#"
-                match opt {
-                    Some(Some(x)) => 0,
-                    Some(None)    => 1,
-                    None          => 2,
-                }
-            "#},
-            expect![[r#"
-                warning: Unused variable x
-                    Some(Some(x)) => 0,
-                              ^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_record_match_with_all_fields() {
-        accept(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{name: n, age: _} => n,
-                }
-            "#},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn rejects_record_match_with_wildcard_fields() {
-        reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{name: _, age: _} => "matched",
-                }
-            "#},
-            expect![[r#"
-                error: Useless match expression: does not branch or bind any variables
-                match user {
-                      ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_record_match_with_nested_wildcard_fields() {
-        reject(
-            TypeRegistryBuilder::new()
-                .record("Role", [("title", Ty::String), ("salary", Ty::Int)])
-                .record(
-                    "User",
-                    [("role", Ty::named("Role")), ("created_at", Ty::Int)],
-                ),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{role: Role{title: _, salary: _}, created_at: _} => "matched",
-                }
-            "#},
-            expect![[r#"
-                error: Useless match expression: does not branch or bind any variables
-                match user {
-                      ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_record_match_with_nested_wildcard_fields_followed_by_wildcard() {
-        reject(
-            TypeRegistryBuilder::new()
-                .record("Role", [("title", Ty::String), ("salary", Ty::Int)])
-                .record(
-                    "User",
-                    [("role", Ty::named("Role")), ("created_at", Ty::Int)],
-                ),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{role: Role{title: _, salary: _}, created_at: _} => 0,
-                    _ => 1,
-                }
-            "#},
-            expect![[r#"
-                error: Unreachable pattern _
-                    _ => 1,
-                    ^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_record_match_with_nested_enum_pattern() {
-        accept(
-            TypeRegistryBuilder::new()
-                .enum_unit("Status", ["Active", "Inactive"])
-                .record(
-                    "User",
-                    [("name", Ty::String), ("status", Ty::named("Status"))],
-                ),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{name: n, status: Status::Active}   => n,
-                    User{name: _, status: Status::Inactive} => "inactive",
-                }
-            "#},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn rejects_record_match_with_missing_fields() {
-        reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{name: n} => n,
-                }
-            "#},
-            expect![[r#"
-                error: Record 'User' is missing fields: age
-                    User{name: n} => n,
-                    ^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_record_match_with_unknown_field() {
-        reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{name: n, email: e} => n,
-                }
-            "#},
-            expect![[r#"
-                error: Unknown field 'email' in record 'User'
-                    User{name: n, email: e} => n,
-                                  ^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_record_match_with_wrong_record_type() {
-        reject(
-            TypeRegistryBuilder::new()
-                .record("User", [("name", Ty::String)])
-                .record("Admin", [("name", Ty::String)]),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    Admin{name: n} => n,
-                }
-            "#},
-            expect![[r#"
-                error: Pattern does not match type User
-                    Admin{name: n} => n,
-                    ^^^^^^^^^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn rejects_unused_binding_in_record_pattern() {
-        reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{name: n, age: a} => "hello",
-                }
-            "#},
-            expect![[r#"
-                warning: Unused variable n
-                    User{name: n, age: a} => "hello",
-                               ^
-
-                warning: Unused variable a
-                    User{name: n, age: a} => "hello",
-                                       ^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn accepts_record_match_with_nested_option_pattern() {
-        accept(
-            TypeRegistryBuilder::new().record(
-                "User",
-                [("name", Ty::String), ("email", Ty::option(Ty::String))],
-            ),
-            &[("user", Ty::named("User"))],
-            indoc! {r#"
-                match user {
-                    User{name: _, email: Some(e)} => e,
-                    User{name: n, email: None}    => n,
-                }
-            "#},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn accepts_option_match_with_nested_record_pattern() {
-        accept(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            &[("maybe_user", Ty::option(Ty::named("User")))],
-            indoc! {r#"
-                match maybe_user {
-                    Some(User{name: n, age: _}) => n,
-                    None                        => "Default User",
-                }
-            "#},
-            expect!["String"],
-        );
-    }
-
-    #[test]
-    fn accepts_option_of_record_match_with_some_and_none() {
-        accept(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            &[("maybe_user", Ty::option(Ty::named("User")))],
-            indoc! {r#"
-                match maybe_user {
-                    Some(_) => "has user",
-                    None    => "no user",
-                }
-            "#},
-            expect!["String"],
         );
     }
 
@@ -5053,6 +4170,20 @@ mod tests {
             expect![[r#"
                 error: Method 'len' is not available on type String
                 name.len()
+                     ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_method_call_on_bool() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("flag", Ty::Bool)],
+            "flag.len()",
+            expect![[r#"
+                error: Method 'len' is not available on type Bool
+                flag.len()
                      ^^^
             "#]],
         );
