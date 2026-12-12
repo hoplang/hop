@@ -199,9 +199,6 @@ pub enum TypeErrorKind {
     #[error("{typ} can not be used as a record")]
     CannotUseAsRecord { typ: Type },
 
-    #[error("Cannot compare {left} to {right}")]
-    CannotCompareTypes { left: Type, right: Type },
-
     #[error("Cannot infer type of []")]
     CannotInferEmptyArrayType,
 
@@ -593,6 +590,8 @@ pub enum TypeMismatchContext {
     MacroArgument,
     /// An argument of a function call.
     FunctionArgument,
+    Equality,
+    Comparison,
 }
 
 impl TypeErrorKind {

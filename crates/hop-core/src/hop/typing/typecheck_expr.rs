@@ -272,11 +272,12 @@ pub fn typecheck_expr(
                     };
                     if left_type != right_type {
                         cx.errors.push(TypeError::new(
-                            TypeErrorKind::CannotCompareTypes {
-                                left: left_type,
-                                right: right_type,
+                            TypeErrorKind::TypeMismatch {
+                                context: TypeMismatchContext::Equality,
+                                expected: left_type,
+                                found: right_type,
                             },
-                            parsed_expr.range().clone(),
+                            right.range().clone(),
                         ));
                         return None;
                     }
@@ -315,11 +316,12 @@ pub fn typecheck_expr(
                     };
                     if left_comparable != right_comparable {
                         cx.errors.push(TypeError::new(
-                            TypeErrorKind::CannotCompareTypes {
-                                left: left_type,
-                                right: right_type,
+                            TypeErrorKind::TypeMismatch {
+                                context: TypeMismatchContext::Comparison,
+                                expected: left_type,
+                                found: right_type,
                             },
-                            parsed_expr.range().clone(),
+                            right.range().clone(),
                         ));
                         return None;
                     }
@@ -1606,9 +1608,9 @@ mod tests {
             &[("name", Ty::String), ("count", Ty::Float)],
             "name == count",
             expect![[r#"
-                error: Cannot compare String to Float
+                error: Expected String got Float
                 name == count
-                ^^^^^^^^^^^^^
+                        ^^^^^
             "#]],
         );
     }
@@ -1620,9 +1622,9 @@ mod tests {
             &[("enabled", Ty::Bool), ("name", Ty::String)],
             "enabled == name",
             expect![[r#"
-                error: Cannot compare Bool to String
+                error: Expected Bool got String
                 enabled == name
-                ^^^^^^^^^^^^^^^
+                           ^^^^
             "#]],
         );
     }
@@ -2033,9 +2035,9 @@ mod tests {
             &[("x", Ty::Int), ("y", Ty::Float)],
             "x > y",
             expect![[r#"
-                error: Cannot compare Int to Float
+                error: Expected Int got Float
                 x > y
-                ^^^^^
+                    ^
             "#]],
         );
     }
@@ -2081,9 +2083,9 @@ mod tests {
             &[("x", Ty::Int), ("y", Ty::Float)],
             "x <= y",
             expect![[r#"
-                error: Cannot compare Int to Float
+                error: Expected Int got Float
                 x <= y
-                ^^^^^^
+                     ^
             "#]],
         );
     }
@@ -2115,9 +2117,9 @@ mod tests {
             &[("x", Ty::Int), ("y", Ty::Float)],
             "x >= y",
             expect![[r#"
-                error: Cannot compare Int to Float
+                error: Expected Int got Float
                 x >= y
-                ^^^^^^
+                     ^
             "#]],
         );
     }
@@ -3100,9 +3102,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("size", Ty::named("Size"))],
             "color == size",
             expect![[r#"
-                error: Cannot compare Color to Size
+                error: Expected Color got Size
                 color == size
-                ^^^^^^^^^^^^^
+                         ^^^^
             "#]],
         );
     }
@@ -3116,9 +3118,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("size", Ty::named("Size"))],
             "color != size",
             expect![[r#"
-                error: Cannot compare Color to Size
+                error: Expected Color got Size
                 color != size
-                ^^^^^^^^^^^^^
+                         ^^^^
             "#]],
         );
     }
@@ -3130,9 +3132,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("name", Ty::String)],
             "color == name",
             expect![[r#"
-                error: Cannot compare Color to String
+                error: Expected Color got String
                 color == name
-                ^^^^^^^^^^^^^
+                         ^^^^
             "#]],
         );
     }
@@ -3144,9 +3146,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("count", Ty::Int)],
             "color == count",
             expect![[r#"
-                error: Cannot compare Color to Int
+                error: Expected Color got Int
                 color == count
-                ^^^^^^^^^^^^^^
+                         ^^^^^
             "#]],
         );
     }
@@ -3158,9 +3160,9 @@ mod tests {
             &[("color", Ty::named("Color")), ("flag", Ty::Bool)],
             "color == flag",
             expect![[r#"
-                error: Cannot compare Color to Bool
+                error: Expected Color got Bool
                 color == flag
-                ^^^^^^^^^^^^^
+                         ^^^^
             "#]],
         );
     }
@@ -3475,9 +3477,9 @@ mod tests {
             &[],
             "Color::Red == Shade::Red",
             expect![[r#"
-                error: Cannot compare Color to Shade
+                error: Expected Color got Shade
                 Color::Red == Shade::Red
-                ^^^^^^^^^^^^^^^^^^^^^^^^
+                              ^^^^^^^^^^
             "#]],
         );
     }
@@ -3786,9 +3788,9 @@ mod tests {
             &[],
             r#"Some(Some(1)) == Some(Some("2"))"#,
             expect![[r#"
-                error: Cannot compare Option[Option[Int]] to Option[Option[String]]
+                error: Expected Option[Option[Int]] got Option[Option[String]]
                 Some(Some(1)) == Some(Some("2"))
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 ^^^^^^^^^^^^^^^
             "#]],
         );
     }

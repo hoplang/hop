@@ -6124,17 +6124,17 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Cannot compare Int to String
-                  --> main.hop (line 7, col 14)
+                error: Expected Int got String
+                  --> main.hop (line 7, col 19)
                 6 | fn Foo() -> Html {
                 7 |     <Main a={1 == ""} b={1 == ""}/>
-                  |              ^^^^^^^
+                  |                   ^^
 
-                error: Cannot compare Int to String
-                  --> main.hop (line 7, col 26)
+                error: Expected Int got String
+                  --> main.hop (line 7, col 31)
                 6 | fn Foo() -> Html {
                 7 |     <Main a={1 == ""} b={1 == ""}/>
-                  |                          ^^^^^^^
+                  |                               ^^
             "#]],
         );
     }
