@@ -111,7 +111,7 @@ module.exports = grammar({
     function_declaration: ($) =>
       seq(
         optional($.visibility_modifier),
-        optional(choice($.mutable_specifier, $.render_modifier, $.test_modifier)),
+        optional(choice($.mutable_specifier, $.state_modifier, $.test_modifier)),
         "fn",
         // A function with a capitalised name, e.g. `fn Card(...)`, can also be
         // called from markup.
@@ -215,7 +215,7 @@ module.exports = grammar({
 
     mutable_specifier: (_) => "mut",
 
-    render_modifier: (_) => "render",
+    state_modifier: (_) => "state",
 
     // Marks a function declaration as a test.
     test_modifier: (_) => "test",
@@ -334,7 +334,11 @@ module.exports = grammar({
       ),
 
     macro_invocation: ($) =>
-      seq(field("macro", $.identifier), "!", field("arguments", $.arguments)),
+      seq(
+        field("macro", choice($.identifier, alias("state", $.identifier))),
+        "!",
+        field("arguments", $.arguments),
+      ),
 
     arguments: ($) =>
       seq(
@@ -375,7 +379,7 @@ module.exports = grammar({
       prec(
         PREC.lambda,
         seq(
-          optional(choice($.mutable_specifier, $.render_modifier)),
+          optional(choice($.mutable_specifier, $.state_modifier)),
           field("parameters", $.lambda_parameters),
           choice(
             seq("->", field("return_type", $._type), field("body", $.block)),

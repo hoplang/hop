@@ -1,4 +1,4 @@
-use crate::hop::typing::Modifier;
+use crate::hop::typing::{Modifier, Type};
 use crate::symbols::type_name::TypeName;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,11 +35,12 @@ impl IrModifier {
     }
 }
 
-impl From<Modifier> for IrModifier {
-    fn from(modifier: Modifier) -> IrModifier {
+impl IrModifier {
+    pub fn of(modifier: Modifier, result: &Type) -> IrModifier {
         match modifier {
+            Modifier::Pure if *result == Type::HTML => IrModifier::Render,
             Modifier::Pure => IrModifier::Pure,
-            Modifier::Render => IrModifier::Render,
+            Modifier::State => IrModifier::Render,
             Modifier::Mut => IrModifier::Mut,
             Modifier::Test => IrModifier::Test,
         }

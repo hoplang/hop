@@ -720,16 +720,16 @@ fn Main() -> Int {
       (identifier))))
 
 ================================================================================
-render functions
+state functions
 ================================================================================
 
-render fn first(start: Int, f: RenderFn[Int, Int]) -> Int {
+state fn first(start: Int, f: StateFn[Int, Int]) -> Int {
   let (value, set_value) = state!(start);
   value
 }
 
-pub render fn Card() -> Html {
-  let count = render || -> Int { 0 };
+pub state fn Card() -> Html {
+  let count = state || -> Int { 0 };
   <p>{count().to_string()}</p>
 }
 
@@ -737,7 +737,7 @@ pub render fn Card() -> Html {
 
 (source_file
   (function_declaration
-    (render_modifier)
+    (state_modifier)
     (identifier)
     (parameters
       (parameter
@@ -763,7 +763,7 @@ pub render fn Card() -> Html {
       (identifier)))
   (function_declaration
     (visibility_modifier)
-    (render_modifier)
+    (state_modifier)
     (type_identifier)
     (parameters)
     (type_identifier)
@@ -771,7 +771,7 @@ pub render fn Card() -> Html {
       (let_statement
         (identifier)
         (lambda_expression
-          (render_modifier)
+          (state_modifier)
           (lambda_parameters)
           (type_identifier)
           (block

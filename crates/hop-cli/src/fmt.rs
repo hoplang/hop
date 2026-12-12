@@ -125,7 +125,7 @@ mod tests {
                 target = "ts"
                 output_path = "app.ts"
                 -- main.hop --
-                render fn Main(name: String, count: Int) -> Html {<div>{name}</div>}
+                fn Main(name: String, count: Int) -> Html {<div>{name}</div>}
             "#},
             expect![[r#"
                 -- hop.toml --
@@ -133,7 +133,7 @@ mod tests {
                 target = "ts"
                 output_path = "app.ts"
                 -- main.hop --
-                render fn Main(
+                fn Main(
                   name: String,
                   count: Int,
                 ) -> Html {
@@ -154,9 +154,9 @@ mod tests {
                 target = "ts"
                 output_path = "app.ts"
                 -- main.hop --
-                render fn Main() -> Html {<div>hello</div>}
+                fn Main() -> Html {<div>hello</div>}
                 -- other.hop --
-                render fn Other() -> Html {<span>world</span>}
+                fn Other() -> Html {<span>world</span>}
             "#},
             expect![[r#"
                 -- hop.toml --
@@ -164,13 +164,13 @@ mod tests {
                 target = "ts"
                 output_path = "app.ts"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     hello
                   </div>
                 }
                 -- other.hop --
-                render fn Other() -> Html {
+                fn Other() -> Html {
                   <span>
                     world
                   </span>
@@ -188,9 +188,9 @@ mod tests {
                 target = "ts"
                 output_path = "app.ts"
                 -- main.hop --
-                render fn Main() -> Html {<div>hello</div>}
+                fn Main() -> Html {<div>hello</div>}
                 -- other.hop --
-                render fn Other() -> Html {<span>world</span>}
+                fn Other() -> Html {<span>world</span>}
             "#},
             "main.hop",
             expect![[r#"
@@ -199,13 +199,13 @@ mod tests {
                 target = "ts"
                 output_path = "app.ts"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     hello
                   </div>
                 }
                 -- other.hop --
-                render fn Other() -> Html {<span>world</span>}
+                fn Other() -> Html {<span>world</span>}
             "#]],
         )
     }
@@ -219,34 +219,34 @@ mod tests {
                 target = "ts"
                 output_path = "app.ts"
                 -- main.hop --
-                render fn Main() -> Html {<div>hello</div>}
+                fn Main() -> Html {<div>hello</div>}
                 -- broken.hop --
-                render fn Broken() -> Html {
+                fn Broken() -> Html {
                   <div>
             "#},
             expect![[r#"
                 Formatting failed:
                 error: Unmatched '{'
-                  --> broken.hop (line 1, col 28)
-                1 | render fn Broken() -> Html {
-                  |                            ^
+                  --> broken.hop (line 1, col 21)
+                1 | fn Broken() -> Html {
+                  |                     ^
 
                 error: Unclosed <div>
                   --> broken.hop (line 2, col 4)
-                1 | render fn Broken() -> Html {
+                1 | fn Broken() -> Html {
                 2 |   <div>
                   |    ^^^
             "#]],
             expect![[r#"
                 -- broken.hop --
-                render fn Broken() -> Html {
+                fn Broken() -> Html {
                   <div>
                 -- hop.toml --
                 [compile]
                 target = "ts"
                 output_path = "app.ts"
                 -- main.hop --
-                render fn Main() -> Html {<div>hello</div>}
+                fn Main() -> Html {<div>hello</div>}
             "#]],
         )
     }

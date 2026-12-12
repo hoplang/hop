@@ -1295,14 +1295,14 @@ mod tests {
     fn an_interval_passes_its_scope_site_period_and_handler() {
         check(
             indoc! {r#"
-                render fn counter(step: Int) -> Int {
+                state fn counter(step: Int) -> Int {
                   let (x, set_x) = state!(1);
                   interval!(1000, mut || set_x(|old| old + step));
                   x
                 }
 
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (period, set_period) = state!(100);
                     let (on, set_on) = state!(false);
                     match on {
@@ -1503,7 +1503,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (done, set_done) = state!(false);
                     <div>
                       <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.checked)}/>
@@ -1602,7 +1602,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (text, set_text) = state!("A");
                     <div>
                       <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
@@ -2007,7 +2007,7 @@ mod tests {
     fn call_to_render_function() {
         check(
             indoc! {r#"
-                render fn Greeting(name: String) -> Html {
+                fn Greeting(name: String) -> Html {
                   <p>{name}</p>
                 }
 
@@ -2119,7 +2119,7 @@ mod tests {
     fn match_in_render_code_that_gives_data() {
         check(
             indoc! {r#"
-                render fn Label(enabled: Bool, name: String) -> Html {
+                fn Label(enabled: Bool, name: String) -> Html {
                   let label = match enabled {
                     true => "on " + name,
                     false => "off",
@@ -2201,7 +2201,7 @@ mod tests {
     fn memos_that_only_a_sink_reads_fold_into_it() {
         check(
             indoc! {r#"
-                render fn Row(enabled: Bool, name: String) -> Html {
+                fn Row(enabled: Bool, name: String) -> Html {
                   let class = match enabled {
                     true => "danger",
                     false => "",
@@ -2317,7 +2317,7 @@ mod tests {
     fn match_in_render_code_that_applies_a_render_closure_it_binds() {
         check(
             indoc! {r#"
-                render fn Count(count: Option[RenderFn[Int]]) -> Html {
+                state fn Count(count: Option[StateFn[Int]]) -> Html {
                   let n = match count {
                     Some(f) => f(),
                     None => 0,
@@ -2327,7 +2327,7 @@ mod tests {
 
                 page Test() {
                   fn body() -> Html {
-                    <Count count={Some(render || 1)}/>
+                    <Count count={Some(state || 1)}/>
                   }
                 }
             "#},
@@ -2476,7 +2476,7 @@ mod tests {
     fn keyed_loop_whose_items_are_their_own_keys() {
         check(
             indoc! {r#"
-                render fn Items(ids: Array[Int]) -> Html {
+                fn Items(ids: Array[Int]) -> Html {
                   <ul>
                     {for id in ids key id {
                       <li>{id.to_string()}</li>
@@ -2555,7 +2555,7 @@ mod tests {
     fn template_of_an_element_with_mixed_children() {
         check(
             indoc! {r#"
-                render fn Panel(title: String, open: Bool, name: String, items: Array[String]) -> Html {
+                fn Panel(title: String, open: Bool, name: String, items: Array[String]) -> Html {
                   <details title={title} open={open}>
                     <h1>Items</h1>
                     <p>{1.to_string()} of {name}</p>
@@ -2683,7 +2683,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(items: Array[Int]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (min, _) = state!(1);
                     <>{items.filter(|n| min < n).len().to_string()}</>
                   }
@@ -2796,7 +2796,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let counter = state!(0);
                     let (count, _) = counter;
                     <button on:click={mut |_| {
@@ -2884,7 +2884,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, set_count) = state!(0);
                     <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                   }
@@ -2967,7 +2967,7 @@ mod tests {
             indoc! {r#"
                 page Test(name: String) {
                   fn body() -> Html {
-                    let greet = render || <b>{name}</b>;
+                    let greet = || <b>{name}</b>;
                     <>{greet()}</>
                   }
                 }
@@ -3033,7 +3033,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                fn choose@f0(
+                render fn choose@f0(
                   enabled@v7: Bool,
                   yes@v8: Html,
                   no@v9: Html,
@@ -3066,11 +3066,20 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(v7 /*: boolean */, v8 /*: Html */, v9 /*: Html */) /*: Html */ {
-                  const v10 /*: Html */ = (
-                    v7 ? v8 :
-                    v9
-                  );
+                function f0(s /*: Scope */, v7 /*: Tracked<boolean> */, v8 /*: Html */, v9 /*: Html */) /*: Html */ {
+                  const v10a0 = (v10scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    return v8;
+                  };
+                  const v10a1 = (v10scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    return v9;
+                  };
+                  const v10 /*: Html */ = $.matchHtml(s, 10, [v7], () => {
+                    const v10s /*: boolean */ = $.read(v7);
+                    return (
+                      v10s ? $.arm(0, v10a0, []) :
+                      $.arm(1, v10a1, [])
+                    );
+                  });
                   return v10;
                 }
                 export function body(s /*: Scope */, args /*: { "enabled": boolean } */) /*: Html */ {
@@ -3079,7 +3088,7 @@ mod tests {
                   const v2 /*: Html */ = [v1];
                   const v3 /*: DomText */ = $.text("no");
                   const v4 /*: Html */ = [v3];
-                  const v5 /*: Html */ = f0(v0, v2, v4);
+                  const v5 /*: Html */ = f0($.createCallScope(s, 5), $.constant(v0), v2, v4);
                   const v6 /*: Html */ = [v5];
                   return v6;
                 }
@@ -3548,7 +3557,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(items: Array[String]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, set_count) = state!(0);
                     let picked = items.get(count);
                     <>
@@ -3725,7 +3734,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(a: Option[String], items: Array[String]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, set_count) = state!(0);
                     let picked = items.get(count);
                     <>
@@ -3856,7 +3865,7 @@ mod tests {
                 }
 
                 page Test(a: Int) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, set_count) = state!(0);
                     <>
                       <button on:click={mut |_| set_count(|n| n + 1)}>next</button>
@@ -4082,7 +4091,7 @@ mod tests {
                 }
 
                 page Test {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (store, set_store) = state!(Store {rows: [], next_id: 1});
                     let (selected, set_selected) = state!(0);
                     let create_10 = mut |_: ClickEvent| set_store(|s| Store {rows: build(s.next_id, 10), next_id: s.next_id + 10});
@@ -4319,7 +4328,7 @@ mod tests {
                 }
 
                 page Test {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (store, set_store) = state!(Store {items: [], count: 0});
                     let create = mut |_: ClickEvent| set_store(|s| Store {
                       ...s,
@@ -4405,7 +4414,7 @@ mod tests {
         check_costs(
             indoc! {r#"
                 page Test {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, set_count) = state!(0);
                     let bump = mut |_: ClickEvent| set_count(|c| c + 1);
                     <div>
@@ -4455,7 +4464,7 @@ mod tests {
         check_costs(
             indoc! {r#"
                 page Test {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (pair, set_pair) = state!(Some((0, 0)));
                     let (label, _) = state!("a");
                     let (count, set_count) = state!(0);
@@ -4464,7 +4473,7 @@ mod tests {
                       None => None,
                     });
                     let bump_count = mut |_: ClickEvent| set_count(|c| c + 1);
-                    let show = render || -> Html {
+                    let show = || -> Html {
                       <p>{label}{count.to_string()}</p>
                     };
                     <div>
@@ -4524,7 +4533,7 @@ mod tests {
                 }
 
                 page Test {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let rows = (1..=1000).map(|id| Row {id: id, label: "item " + id.to_string()});
                     let (start, set_start) = state!(0);
                     let forward_1 = mut |_: ClickEvent| set_start(|s| s + 1);
@@ -4631,7 +4640,7 @@ mod tests {
                 }
 
                 page Test {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (rows, set_rows) = state!((1..=100).map(|id| Row {id: id, level: None}));
                     let raise_first = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| match row.id == 1 {
                       true => Row {...row, level: raise(row.level)},
@@ -4639,7 +4648,7 @@ mod tests {
                     }));
                     let raise_all = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| Row {...row, level: raise(row.level)}));
                     let reset_all = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| Row {...row, level: None}));
-                    let badge = render |id: Int| -> Html {
+                    let badge = |id: Int| -> Html {
                       <em>{id.to_string()}</em>
                     };
                     <div>

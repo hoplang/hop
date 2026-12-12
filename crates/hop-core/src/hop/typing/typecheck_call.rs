@@ -272,13 +272,23 @@ pub fn typecheck_call(
                 ));
                 return None;
             }
-            if signature.modifier == Modifier::Render {
-                var_env.require(
-                    |_| false,
-                    |position| TypeErrorKind::RenderCallNotAllowed { position },
+            match signature.modifier {
+                Modifier::State if signature.return_type == Type::HTML => var_env.require_position(
+                    |position| TypeErrorKind::StateCallNotAllowed { position },
                     report_range,
                     errors,
-                );
+                ),
+                Modifier::State => var_env.require_state(
+                    |position| TypeErrorKind::StateCallNotAllowed { position },
+                    report_range,
+                    errors,
+                ),
+                Modifier::Pure if signature.return_type == Type::HTML => var_env.require_position(
+                    |position| TypeErrorKind::HtmlCallNotAllowed { position },
+                    report_range,
+                    errors,
+                ),
+                Modifier::Pure | Modifier::Mut | Modifier::Test => {}
             }
             (
                 &signature.row,

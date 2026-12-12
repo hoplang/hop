@@ -101,7 +101,7 @@ impl Display for ParsedRow {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParsedModifier {
-    Render,
+    State,
     Mut,
     /// Only a function declaration is a test, never a lambda or a type.
     Test,
@@ -110,7 +110,7 @@ pub enum ParsedModifier {
 impl ParsedModifier {
     pub fn as_str(self) -> &'static str {
         match self {
-            ParsedModifier::Render => "render",
+            ParsedModifier::State => "state",
             ParsedModifier::Mut => "mut",
             ParsedModifier::Test => "test",
         }
@@ -154,7 +154,7 @@ impl Display for ParsedType {
             } => {
                 f.write_str(match modifier {
                     None => "Fn[",
-                    Some(ParsedModifier::Render) => "RenderFn[",
+                    Some(ParsedModifier::State) => "StateFn[",
                     Some(ParsedModifier::Mut) => "MutFn[",
                     Some(ParsedModifier::Test) => {
                         unreachable!("the parser has no test function type")

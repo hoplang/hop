@@ -313,7 +313,7 @@ impl Counter {
   pub fn new() -> Counter {
     Counter::starting_at(n: 0)
   }
-  render fn show(counter: Counter) -> Html {
+  state fn show(counter: Counter) -> Html {
     <p></p>
   }
 }
@@ -339,7 +339,7 @@ impl Counter {
                 (identifier)
                 (integer_literal))))))
       (function_declaration
-        (render_modifier)
+        (state_modifier)
         (identifier)
         (parameters
           (parameter

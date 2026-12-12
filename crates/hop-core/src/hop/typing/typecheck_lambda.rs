@@ -105,11 +105,13 @@ pub fn typecheck_lambda(
     };
     let expected_result = declared_result.as_ref().or(expected_result);
 
-    let outer = var_env.enter_lambda(match declared {
-        Some(ParsedModifier::Mut) => Context::Outside(Position::MutFn),
-        Some(ParsedModifier::Render) => Context::Render,
-        Some(ParsedModifier::Test) => unreachable!("the parser has no test lambda"),
-        None => Context::Outside(Position::PureFn),
+    let outer = var_env.enter_lambda(match (declared, expected_result) {
+        (Some(ParsedModifier::Mut), _) => Context::Outside(Position::MutFn),
+        (Some(ParsedModifier::State), _) => Context::State,
+        (Some(ParsedModifier::Test), _) => unreachable!("the parser has no test lambda"),
+        (None, Some(Type::Html(_))) => Context::Placed,
+        (None, Some(Type::Data(_))) => Context::Outside(Position::PureFn),
+        (None, None) => Context::Undecided,
     });
     let mut pushed = 0;
     for (param, typ) in &typed_params {
@@ -155,7 +157,11 @@ pub fn typecheck_lambda(
             ));
         }
     }
-    var_env.exit_lambda(outer);
+    var_env.exit_lambda(
+        outer,
+        (typed_body.as_ref()).map(|typed_body| typed_body.typ() == Type::HTML),
+        errors,
+    );
 
     let typed_body = typed_body?;
     if failed {
@@ -236,13 +242,23 @@ pub fn typecheck_apply(
         ));
         return None;
     }
-    if function.modifier == Modifier::Render {
-        var_env.require(
-            |_| false,
-            |position| TypeErrorKind::RenderCallNotAllowed { position },
+    match function.modifier {
+        Modifier::State if *function.result == Type::HTML => var_env.require_position(
+            |position| TypeErrorKind::StateCallNotAllowed { position },
             report_range,
             errors,
-        );
+        ),
+        Modifier::State => var_env.require_state(
+            |position| TypeErrorKind::StateCallNotAllowed { position },
+            report_range,
+            errors,
+        ),
+        Modifier::Pure if *function.result == Type::HTML => var_env.require_position(
+            |position| TypeErrorKind::HtmlCallNotAllowed { position },
+            report_range,
+            errors,
+        ),
+        Modifier::Pure | Modifier::Mut | Modifier::Test => {}
     }
     if values.len() != function.parameters.len() {
         errors.push(TypeError::new(

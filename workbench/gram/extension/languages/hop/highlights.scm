@@ -4,7 +4,7 @@
 (type_identifier) @type
 
 ((type_identifier) @type.builtin
-  (#any-of? @type.builtin "Int" "String" "Bool" "Float" "Html" "Array" "Option" "Fn" "RenderFn" "MutFn"))
+  (#any-of? @type.builtin "Int" "String" "Bool" "Float" "Html" "Array" "Option" "Fn" "StateFn" "MutFn"))
 
 ; The Helix query also marks a bare type_identifier in expression or pattern
 ; position with (_expression/type_identifier) and (_pattern/type_identifier).

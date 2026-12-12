@@ -263,8 +263,7 @@ pub fn typecheck_state(
         ));
         return None;
     };
-    var_env.require(
-        |_| false,
+    var_env.require_state(
         |position| TypeErrorKind::StateMacroNotAllowed { position },
         subject_range,
         errors,
@@ -329,8 +328,7 @@ pub fn typecheck_interval(
         ));
         return None;
     };
-    var_env.require(
-        |_| false,
+    var_env.require_state(
         |position| TypeErrorKind::IntervalMacroNotAllowed { position },
         subject_range,
         errors,

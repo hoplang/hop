@@ -66,8 +66,8 @@ pub fn parse_type(
     let function = next_if_eq(iter, comments, errors, LangToken::TypeFn)
         .map(|range| (LangToken::TypeFn, None, range))
         .or_else(|| {
-            next_if_eq(iter, comments, errors, LangToken::TypeRenderFn)
-                .map(|range| (LangToken::TypeRenderFn, Some(ParsedModifier::Render), range))
+            next_if_eq(iter, comments, errors, LangToken::TypeStateFn)
+                .map(|range| (LangToken::TypeStateFn, Some(ParsedModifier::State), range))
         })
         .or_else(|| {
             next_if_eq(iter, comments, errors, LangToken::TypeMutFn)

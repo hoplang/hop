@@ -101,14 +101,14 @@ mod tests {
         check(
             indoc! {r#"
                 -- components.hop --
-                pub render fn HelloWorld() -> Html {
+                pub fn HelloWorld() -> Html {
                   <h1>Hello World</h1>
                 }
 
                 -- main.hop --
                 import components::HelloWorld
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <span>No usage of HelloWorld</span>
                 }
             "#},
@@ -126,14 +126,14 @@ mod tests {
     fn should_not_warn_on_used_import() {
         let session = session_from_archive(&Archive::from(indoc! {r#"
             -- components.hop --
-            pub render fn HelloWorld() -> Html {
+            pub fn HelloWorld() -> Html {
               <h1>Hello World</h1>
             }
 
             -- main.hop --
             import components::HelloWorld
 
-            render fn Main() -> Html {
+            fn Main() -> Html {
               <HelloWorld />
             }
         "#}));
@@ -155,7 +155,7 @@ mod tests {
         check(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                   <span>unclosed span
                 }

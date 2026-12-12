@@ -95,7 +95,7 @@ pub enum LangToken {
     In,
     Let,
     Mut,
-    Render,
+    State,
     Import,
     Record,
     Match,
@@ -119,7 +119,7 @@ pub enum LangToken {
     TypeOption,
     TypeTuple,
     TypeFn,
-    TypeRenderFn,
+    TypeStateFn,
     TypeMutFn,
 }
 
@@ -312,7 +312,7 @@ impl fmt::Display for LangToken {
             LangToken::In => write!(f, "in"),
             LangToken::Let => write!(f, "let"),
             LangToken::Mut => write!(f, "mut"),
-            LangToken::Render => write!(f, "render"),
+            LangToken::State => write!(f, "state"),
             LangToken::True => write!(f, "true"),
             LangToken::False => write!(f, "false"),
             LangToken::Import => write!(f, "import"),
@@ -337,7 +337,7 @@ impl fmt::Display for LangToken {
             LangToken::TypeOption => write!(f, "Option"),
             LangToken::TypeTuple => write!(f, "Tuple"),
             LangToken::TypeFn => write!(f, "Fn"),
-            LangToken::TypeRenderFn => write!(f, "RenderFn"),
+            LangToken::TypeStateFn => write!(f, "StateFn"),
             LangToken::TypeMutFn => write!(f, "MutFn"),
         }
     }

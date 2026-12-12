@@ -71,7 +71,7 @@ impl Ty {
 
     pub fn render_function(parameters: impl IntoIterator<Item = Ty>, result: Ty) -> Ty {
         Ty::Function {
-            modifier: Modifier::Render,
+            modifier: Modifier::State,
             parameters: parameters.into_iter().collect(),
             result: Box::new(result),
         }

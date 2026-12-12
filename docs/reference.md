@@ -63,7 +63,7 @@ Using any of the words below as an identifier is a compile error.
 ```
 enum    false   fn      for     impl    import
 in      let     match   mut     page    pub
-record  render  self    test    true
+record  self    state   test    true
 
 None    Some
 
@@ -1135,7 +1135,7 @@ other type is a compile error.
 accept is a compile error.
 
 ```hop
-render fn Badge(
+fn Badge(
   label: String,
   children: Html,
 ) -> Html {
@@ -1145,7 +1145,7 @@ render fn Badge(
   </span>
 }
 
-render fn Dot() -> Html {
+fn Dot() -> Html {
   <i></i>
 }
 
@@ -1285,7 +1285,7 @@ caller gives them, placed as if written at the end of the start tag or the
 arguments, in the order the caller wrote them, wherever the spread is written.
 
 ```hop
-render fn Button(
+fn Button(
   kind: String,
   ...rest: Omit[HtmlButtonParams, "class", "children"],
 ) -> Html {
@@ -1294,11 +1294,11 @@ render fn Button(
   </button>
 }
 
-render fn PrimaryButton(...rest: Omit[Params[Button], "kind"]) -> Html {
+fn PrimaryButton(...rest: Omit[Params[Button], "kind"]) -> Html {
   <Button kind="primary" ...rest/>
 }
 
-render fn SecondaryButton(...rest: Omit[Params[Button], "kind"]) -> Html {
+fn SecondaryButton(...rest: Omit[Params[Button], "kind"]) -> Html {
   Button(kind: "secondary", ...rest)
 }
 
@@ -1318,7 +1318,7 @@ Since the spread places its arguments at the end, a spread written before an
 attribute renders after it:
 
 ```hop
-render fn Link(...rest: Omit[HtmlAParams, "href", "children"]) -> Html {
+fn Link(...rest: Omit[HtmlAParams, "href", "children"]) -> Html {
   <a ...rest href="/">Home</a>
 }
 
@@ -1554,7 +1554,7 @@ record Item {
   children: Array[Item],
 }
 
-render fn Tree(item: Item) -> Html {
+fn Tree(item: Item) -> Html {
   <li>
     {item.label}
     <ul>

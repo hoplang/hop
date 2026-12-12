@@ -354,7 +354,7 @@ impl Display for ParsedFunctionDeclaration {
             "{}{}fn {}",
             pub_prefix(&self.pub_range),
             match &self.modifier {
-                Some((ParsedModifier::Render, _)) => "render ",
+                Some((ParsedModifier::State, _)) => "state ",
                 Some((ParsedModifier::Mut, _)) => "mut ",
                 Some((ParsedModifier::Test, _)) => "test ",
                 None => "",

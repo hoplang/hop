@@ -244,7 +244,7 @@ fn function_declaration(
             ws(u, out)?;
         }
         5 => {
-            out.push_str("render");
+            out.push_str("state");
             ws(u, out)?;
         }
         _ => {}
@@ -368,7 +368,7 @@ fn type_(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Result<()>
         P::Function => {
             out.push_str(match u.int_in_range(0..=5)? {
                 4 => "MutFn[",
-                5 => "RenderFn[",
+                5 => "StateFn[",
                 _ => "Fn[",
             });
             list(u, 1..=4, out, |u, _, out| type_(u, depth - 1, out))?;
@@ -711,7 +711,7 @@ fn primary(
                     ws(u, out)?;
                 }
                 5 => {
-                    out.push_str("render");
+                    out.push_str("state");
                     ws(u, out)?;
                 }
                 _ => {}

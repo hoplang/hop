@@ -528,7 +528,7 @@ mod tests {
     fn drops_a_newline_beside_a_fragment_valued_expression() {
         check(
             indoc! {"
-                render fn Wrap(children: Html) -> Html {
+                fn Wrap(children: Html) -> Html {
                   <div>
                     hello
                     {children}
@@ -549,7 +549,7 @@ mod tests {
     fn keeps_a_space_beside_a_fragment_valued_expression_on_the_same_line() {
         check(
             indoc! {"
-                render fn Wrap(children: Html) -> Html {
+                fn Wrap(children: Html) -> Html {
                   <div>hello {children}</div>
                 }
 
@@ -581,7 +581,7 @@ mod tests {
     fn drops_line_breaks_in_markup_written_in_expression_position() {
         check(
             indoc! {"
-                render fn card() -> Html {
+                fn card() -> Html {
                   <div>
                     hello
                   </div>
@@ -601,7 +601,7 @@ mod tests {
     fn keeps_a_line_break_between_two_texts_in_expression_position() {
         check(
             indoc! {"
-                render fn card() -> Html {
+                fn card() -> Html {
                   <div>
                     hello
                     world
@@ -641,7 +641,7 @@ mod tests {
     fn adds_no_whitespace_to_markup_laid_out_inline() {
         check(
             indoc! {"
-                render fn Card(slot: Html) -> Html {
+                fn Card(slot: Html) -> Html {
                   <div>{slot}</div>
                 }
 
@@ -659,7 +659,7 @@ mod tests {
     fn keeps_significant_whitespace_in_markup_laid_out_inline() {
         check(
             indoc! {"
-                render fn Card(slot: Html) -> Html {
+                fn Card(slot: Html) -> Html {
                   <div>{slot}</div>
                 }
 
@@ -677,7 +677,7 @@ mod tests {
     fn keeps_significant_whitespace_in_markup_inside_broken_match_arms() {
         check(
             indoc! {r#"
-                render fn badge(on: Bool) -> Html {
+                fn badge(on: Bool) -> Html {
                   match on {true => <span class="a-fairly-long-class">yes <b>indeed</b></span>, false => <i>no</i>}
                 }
 
@@ -695,7 +695,7 @@ mod tests {
     fn keeps_significant_whitespace_in_markup_passed_as_call_arguments() {
         check(
             indoc! {r#"
-                render fn pair(a: Html, b: Html) -> Html {
+                fn pair(a: Html, b: Html) -> Html {
                   <div>{a}{b}</div>
                 }
 

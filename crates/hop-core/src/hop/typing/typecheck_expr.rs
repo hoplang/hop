@@ -104,14 +104,13 @@ pub fn typecheck_expr(
             errors,
         ),
         ParsedExpr::Markup { markup } => {
-            var_env.require(
-                |_| false,
+            var_env.require_position(
                 |position| TypeErrorKind::MarkupNotAllowed { position },
                 markup.range(),
                 errors,
             );
             // Markup reported once is not reported again for its parts.
-            let outer = var_env.set_context(Context::Render);
+            let outer = var_env.enter_markup();
             let typed = typecheck_markup(
                 markup,
                 enclosing_rest,
@@ -1226,13 +1225,12 @@ pub fn typecheck_expr(
                 }
                 Some(typed_key)
             });
-            var_env.require(
-                |_| false,
+            var_env.require_position(
                 |position| TypeErrorKind::MarkupNotAllowed { position },
                 parsed_expr.range(),
                 errors,
             );
-            let outer = var_env.set_context(Context::Render);
+            let outer = var_env.enter_markup();
             var_env.enter_loop();
             let typed_body = typecheck_block(
                 body,
@@ -1579,7 +1577,7 @@ pub fn typecheck_block(
         let binding = match statement {
             ParsedStatement::Let(binding) => binding,
             ParsedStatement::Expr { expr, range } => {
-                if !var_env.mutates() && !var_env.tests() && !var_env.renders() {
+                if !var_env.mutates() && !var_env.tests() && !var_env.holds_state() {
                     errors.push(TypeError::new(
                         TypeErrorKind::StatementWithoutEffect,
                         range.clone(),
@@ -3251,9 +3249,9 @@ mod tests {
         accept(
             TypeRegistryBuilder::new()
                 .record("State", [("query", Ty::String), ("num", Ty::Int)])
-                .record("App", [("state", Ty::named("State"))]),
+                .record("App", [("inner", Ty::named("State"))]),
             &[("app", Ty::named("App"))],
-            "State {...app.state, num: 1}",
+            "State {...app.inner, num: 1}",
             expect!["State"],
         );
     }
@@ -5835,11 +5833,25 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("items", Ty::array(Ty::Int))],
-            "items.map(render |n| <b>{n.to_string()}</b>)",
+            "items.map(state |n| <b>{n.to_string()}</b>)",
             expect![[r#"
-                error: Expected Fn[T, U] got RenderFn[Int, Html]
-                items.map(render |n| <b>{n.to_string()}</b>)
-                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                error: Expected Fn[T, U] got StateFn[Int, Html]
+                items.map(state |n| <b>{n.to_string()}</b>)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_map_to_html_with_a_lambda_without_modifier() {
+        reject(
+            TypeRegistryBuilder::new(),
+            &[("items", Ty::array(Ty::Int))],
+            "items.map(|n| <b>{n.to_string()}</b>)",
+            expect![[r#"
+                error: Expected Fn[T, U] got Fn[Int, Html]
+                items.map(|n| <b>{n.to_string()}</b>)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -5941,11 +5953,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[("found", Ty::option(Ty::Int))],
-            "found.map(render |n| <b>{n.to_string()}</b>)",
+            "found.map(state |n| <b>{n.to_string()}</b>)",
             expect![[r#"
-                error: Expected Fn[T, U] got RenderFn[Int, Html]
-                found.map(render |n| <b>{n.to_string()}</b>)
-                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                error: Expected Fn[T, U] got StateFn[Int, Html]
+                found.map(state |n| <b>{n.to_string()}</b>)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }

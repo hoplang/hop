@@ -5,7 +5,7 @@ use crate::document::{CheapString, DocumentRange};
 use crate::document_id::DocumentId;
 use crate::hop::parsing::{
     ParsedBlock, ParsedDeclaration, ParsedEnumDeclaration, ParsedExpr, ParsedFunctionDeclaration,
-    ParsedImplDeclaration, ParsedImportDeclaration, ParsedMarkup, ParsedModule,
+    ParsedImplDeclaration, ParsedImportDeclaration, ParsedMarkup, ParsedModifier, ParsedModule,
     ParsedPageDeclaration, ParsedParameter, ParsedPattern, ParsedRecordDeclaration, ParsedRow,
     ParsedType,
 };
@@ -751,7 +751,7 @@ fn typecheck_fallback_value(
     // reference anything from the environment. The only markup among the
     // constants is the empty fragment, which renders nothing.
     let mut var_env = VariableScope::new();
-    var_env.set_context(Context::Render);
+    var_env.set_context(Context::Placed);
     let typed_fallback = typecheck_expr(
         fallback_expr,
         Some(param_type),
@@ -877,23 +877,13 @@ fn typecheck_page_declaration(
         });
     }
 
-    let outer = var_env.set_context(Context::Render);
     let typed_head = head.as_ref().and_then(|head| {
-        typecheck_block(
-            head.body.as_ref()?,
-            None,
-            None,
-            var_env,
-            type_env,
-            registry,
-            annotations,
-            definition_links,
-            asset_references,
-            errors,
-        )
-    });
-    let typed_body = body.body.as_ref().and_then(|block| {
-        typecheck_block(
+        let block = head.body.as_ref()?;
+        let outer = var_env.set_context(match head.modifier {
+            Some((ParsedModifier::State, _)) => Context::State,
+            _ => Context::Placed,
+        });
+        let typed = typecheck_block(
             block,
             None,
             None,
@@ -904,9 +894,30 @@ fn typecheck_page_declaration(
             definition_links,
             asset_references,
             errors,
-        )
+        );
+        var_env.set_context(outer);
+        typed
     });
-    var_env.set_context(outer);
+    let typed_body = body.body.as_ref().and_then(|block| {
+        let outer = var_env.set_context(match body.modifier {
+            Some((ParsedModifier::State, _)) => Context::State,
+            _ => Context::Placed,
+        });
+        let typed = typecheck_block(
+            block,
+            None,
+            None,
+            var_env,
+            type_env,
+            registry,
+            annotations,
+            definition_links,
+            asset_references,
+            errors,
+        );
+        var_env.set_context(outer);
+        typed
+    });
 
     for _ in 0..pushed_params {
         let (name, entry) = var_env.pop();
@@ -1237,8 +1248,9 @@ fn typecheck_function_body(
     }
 
     let outer = var_env.set_context(match modifier {
+        Modifier::Pure if return_type == Type::HTML => Context::Placed,
         Modifier::Pure => Context::Outside(Position::PureFn),
-        Modifier::Render => Context::Render,
+        Modifier::State => Context::State,
         Modifier::Mut => Context::Outside(Position::MutFn),
         Modifier::Test => Context::Outside(Position::TestFn),
     });
@@ -1633,14 +1645,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <div>{"bad\qescape"}</div>
                 }
             "#},
             expect![[r#"
                 error: Invalid escape sequence '\q'
                   --> main.hop (line 2, col 13)
-                1 | render fn Foo() -> Html {
+                1 | fn Foo() -> Html {
                 2 |   <div>{"bad\qescape"}</div>
                   |             ^^
             "#]],
@@ -1652,26 +1664,26 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <div>&foo; &amp &#0;</div>
                 }
             "#},
             expect![[r#"
                 error: Invalid character reference '&foo;'
                   --> main.hop (line 2, col 8)
-                1 | render fn Foo() -> Html {
+                1 | fn Foo() -> Html {
                 2 |   <div>&foo; &amp &#0;</div>
                   |        ^^^^^
 
                 error: Invalid character reference '&amp'
                   --> main.hop (line 2, col 14)
-                1 | render fn Foo() -> Html {
+                1 | fn Foo() -> Html {
                 2 |   <div>&foo; &amp &#0;</div>
                   |              ^^^^
 
                 error: Invalid character reference '&#0;'
                   --> main.hop (line 2, col 19)
-                1 | render fn Foo() -> Html {
+                1 | fn Foo() -> Html {
                 2 |   <div>&foo; &amp &#0;</div>
                   |                   ^^^^
             "#]],
@@ -1683,13 +1695,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <div>&amp; &copy; &#x1F600;</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1707,13 +1719,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <div>{"tab\there and \"quotes\" and back\\slash"}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -1731,11 +1743,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Label(text: String) -> Html {
+                fn Label(text: String) -> Html {
                   <span>{text}</span>
                 }
 
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <>
                     <input pattern="\d+"/>
                     <Label text="bad\qescape"/>
@@ -1763,13 +1775,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <div title="tab\there and \"quotes\" and back\\slash"></div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -1787,7 +1799,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(x: Int, x: Int) -> Html {
+                fn Foo(x: Int, x: Int) -> Html {
                   <>
                     {x.to_string()}
                   </>
@@ -1795,9 +1807,9 @@ mod tests {
             "#},
             expect![[r#"
                 error: Duplicate parameter 'x'
-                  --> main.hop (line 1, col 23)
-                1 | render fn Foo(x: Int, x: Int) -> Html {
-                  |                       ^
+                  --> main.hop (line 1, col 16)
+                1 | fn Foo(x: Int, x: Int) -> Html {
+                  |                ^
             "#]],
         );
     }
@@ -1807,7 +1819,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(x: Int, x: String) -> Html {
+                fn Foo(x: Int, x: String) -> Html {
                   <>
                     {x.to_string()}
                   </>
@@ -1815,9 +1827,9 @@ mod tests {
             "#},
             expect![[r#"
                 error: Duplicate parameter 'x'
-                  --> main.hop (line 1, col 23)
-                1 | render fn Foo(x: Int, x: String) -> Html {
-                  |                       ^
+                  --> main.hop (line 1, col 16)
+                1 | fn Foo(x: Int, x: String) -> Html {
+                  |                ^
             "#]],
         );
     }
@@ -1891,7 +1903,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(
+                fn Main(
                   items: Array[Html],
                   footer: Option[Html],
                   pair: Tuple[String, Html],
@@ -1902,7 +1914,7 @@ mod tests {
             expect![[r#"
                 error: Html is not allowed inside another type
                   --> main.hop (line 2, col 16)
-                1 | render fn Main(
+                1 | fn Main(
                 2 |   items: Array[Html],
                   |                ^^^^
 
@@ -1957,15 +1969,15 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Badge() -> Html {
+                fn Badge() -> Html {
                   let badge = Some(<b>new</b>);
                   <></>
                 }
-                render fn Rows() -> Html {
+                fn Rows() -> Html {
                   let rows = [<li>a</li>, <li>b</li>];
                   <></>
                 }
-                render fn Pair() -> Html {
+                fn Pair() -> Html {
                   let pair = (1, <i>c</i>);
                   <></>
                 }
@@ -1973,19 +1985,19 @@ mod tests {
             expect![[r#"
                 error: Html is not allowed inside another type
                   --> main.hop (line 2, col 20)
-                 1 | render fn Badge() -> Html {
+                 1 | fn Badge() -> Html {
                  2 |   let badge = Some(<b>new</b>);
                    |                    ^^^^^^^^^^
 
                 error: Html is not allowed inside another type
                   --> main.hop (line 6, col 15)
-                 5 | render fn Rows() -> Html {
+                 5 | fn Rows() -> Html {
                  6 |   let rows = [<li>a</li>, <li>b</li>];
                    |               ^^^^^^^^^^
 
                 error: Html is not allowed inside another type
                   --> main.hop (line 10, col 18)
-                 9 | render fn Pair() -> Html {
+                 9 | fn Pair() -> Html {
                 10 |   let pair = (1, <i>c</i>);
                    |                  ^^^^^^^^
             "#]],
@@ -2007,19 +2019,19 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn B() -> Html {
+                fn B() -> Html {
                   <div></div>
                 }
-                render fn Inner(child: B) -> Html {
+                fn Inner(child: B) -> Html {
                   <div></div>
                 }
             "#},
             expect![[r#"
                 error: 'B' is a function and cannot be used as a type
-                  --> main.hop (line 4, col 24)
+                  --> main.hop (line 4, col 17)
                 3 | }
-                4 | render fn Inner(child: B) -> Html {
-                  |                        ^
+                4 | fn Inner(child: B) -> Html {
+                  |                 ^
             "#]],
         );
     }
@@ -2029,7 +2041,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn B() -> Html {
+                fn B() -> Html {
                   <div></div>
                 }
                 record R {
@@ -2051,7 +2063,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(first: String, last: String) -> Html {
+                fn Greeting(first: String, last: String) -> Html {
                   let name = first + " " + last;
                   let greeting: String = "Hello " + name;
                   <h1>{greeting}</h1>
@@ -2059,7 +2071,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Greeting(first: String, last: String) -> Html {
+                fn Greeting(first: String, last: String) -> Html {
                   let name = string_concat(string_concat(first, " "), last) in let greeting = string_concat("Hello ", name) in element(
                     tag: "h1",
                     attrs: [],
@@ -2167,7 +2179,7 @@ mod tests {
                  2 |   let (a, set_a) = state!(0);
                    |           ^^^^^
 
-                error: state! needs a render fn
+                error: state! needs a state fn
                   --> main.hop (line 2, col 20)
                  1 | fn missing_value() -> Int {
                  2 |   let (a, set_a) = state!(0);
@@ -2185,7 +2197,7 @@ mod tests {
                  7 |   let (c, set_c) = state!(0);
                    |           ^^^^^
 
-                error: state! needs a render fn
+                error: state! needs a state fn
                   --> main.hop (line 7, col 20)
                  6 | fn clash() -> Int {
                  7 |   let (c, set_c) = state!(0);
@@ -2246,7 +2258,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(items: Array[Int]) -> Html {
+                fn Main(items: Array[Int]) -> Html {
                   let x = 1;
                   for item in items {
                     <div class={ let item = x; item }>{ let x = item; x }</div>
@@ -2277,7 +2289,7 @@ mod tests {
                 fn label(text: String) -> String {
                   text
                 }
-                render fn Main(label: String) -> Html {
+                fn Main(label: String) -> Html {
                   <></>
                 }
                 page Home(label: String) {
@@ -2288,10 +2300,10 @@ mod tests {
             "#},
             expect![[r#"
                 error: Variable label is already defined
-                  --> main.hop (line 4, col 16)
+                  --> main.hop (line 4, col 9)
                  3 | }
-                 4 | render fn Main(label: String) -> Html {
-                   |                ^^^^^
+                 4 | fn Main(label: String) -> Html {
+                   |         ^^^^^
 
                 error: Variable label is already defined
                   --> main.hop (line 7, col 11)
@@ -2312,7 +2324,7 @@ mod tests {
                 }
                 -- main.hop --
                 import other::shout
-                render fn Main(items: Array[String], name: Option[String]) -> Html {
+                fn Main(items: Array[String], name: Option[String]) -> Html {
                   let greeting = shout("hi");
                   for shout in items {
                     match name {
@@ -2449,7 +2461,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     <div>
                         {children}
                     </div>
@@ -2457,7 +2469,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2475,7 +2487,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card() -> Html {
+                fn Card() -> Html {
                     <div>
                         <><b>x</b><i>y</i></>
                     </div>
@@ -2483,7 +2495,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card() -> Html {
+                fn Card() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2516,17 +2528,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     <div>{children}</div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <Card>hello</Card>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2536,7 +2548,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Card(children: concat(
                     text("hello"),
                   ))
@@ -2554,7 +2566,7 @@ mod tests {
                   name + "!"
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p><Label name="a < b"/></p>
                 }
             "#},
@@ -2564,7 +2576,7 @@ mod tests {
                   string_concat(name, "!")
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -2586,7 +2598,7 @@ mod tests {
                   name + "!"
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Label(name: "a < b")}</p>
                 }
             "#},
@@ -2596,7 +2608,7 @@ mod tests {
                   string_concat(name, "!")
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -2618,7 +2630,7 @@ mod tests {
                   a + b
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Count(1, 2).to_string()}</p>
                 }
             "#},
@@ -2628,7 +2640,7 @@ mod tests {
                   add(a, b)
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -2646,17 +2658,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   <div>{children}</div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Card(children: <p>hi</p>)
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2666,7 +2678,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Card(children: element(
                     tag: "p",
                     attrs: [],
@@ -2686,14 +2698,14 @@ mod tests {
                 -- main.hop --
                 record User {name: String}
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{User(name: "x")}</p>
                 }
             "#},
             expect![[r#"
                 error: Function User is not defined
                   --> main.hop (line 4, col 7)
-                3 | render fn Main() -> Html {
+                3 | fn Main() -> Html {
                 4 |   <p>{User(name: "x")}</p>
                   |       ^^^^
             "#]],
@@ -2709,14 +2721,14 @@ mod tests {
                   name
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Label(name: 1)}</p>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Int
                   --> main.hop (line 6, col 19)
-                5 | render fn Main() -> Html {
+                5 | fn Main() -> Html {
                 6 |   <p>{Label(name: 1)}</p>
                   |                   ^
             "#]],
@@ -2732,14 +2744,14 @@ mod tests {
                   1
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p><Count/></p>
                 }
             "#},
             expect![[r#"
                 error: Expected String or Html got Int
                   --> main.hop (line 6, col 7)
-                5 | render fn Main() -> Html {
+                5 | fn Main() -> Html {
                 6 |   <p><Count/></p>
                   |       ^^^^^
             "#]],
@@ -2753,7 +2765,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Badge(
+                fn Badge(
                   label: String,
                   children: Html,
                 ) -> Html {
@@ -2763,7 +2775,7 @@ mod tests {
                   </span>
                 }
 
-                render fn Dot() -> Html {
+                fn Dot() -> Html {
                   <i></i>
                 }
 
@@ -2774,7 +2786,7 @@ mod tests {
                   }
                 }
 
-                render fn Main(name: String) -> Html {
+                fn Main(name: String) -> Html {
                   <div>
                     <Badge label="new"><b>!</b></Badge>
                     {Badge(label: "new", children: <><b>!</b></>)}
@@ -2789,7 +2801,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Badge(label: String, children: Html) -> Html {
+                fn Badge(label: String, children: Html) -> Html {
                   element(
                     tag: "span",
                     attrs: [],
@@ -2800,7 +2812,7 @@ mod tests {
                   )
                 }
 
-                render fn Dot() -> Html {
+                fn Dot() -> Html {
                   element(
                     tag: "i",
                     attrs: [],
@@ -2815,7 +2827,7 @@ mod tests {
                   }
                 }
 
-                render fn Main(name: String) -> Html {
+                fn Main(name: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -2857,7 +2869,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Badge(
+                fn Badge(
                   label: String,
                   children: Html,
                 ) -> Html {
@@ -2867,7 +2879,7 @@ mod tests {
                   </span>
                 }
 
-                render fn Dot() -> Html {
+                fn Dot() -> Html {
                   <i></i>
                 }
 
@@ -2875,7 +2887,7 @@ mod tests {
                   1
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Badge label="new"/>
                     {Badge(label: "new")}
@@ -2975,7 +2987,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Badge(
+                fn Badge(
                   label: String,
                   children: Html,
                 ) -> Html {
@@ -2985,13 +2997,13 @@ mod tests {
                   </span>
                 }
 
-                render fn Card(children?: Html = <></>) -> Html {
+                fn Card(children?: Html = <></>) -> Html {
                   <div>
                     {children}
                   </div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Badge label="say \"hi\" \\o/"></Badge>
                     {Badge(label: "say \"hi\" \\o/", children: <></>)}
@@ -3008,7 +3020,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Badge(label: String, children: Html) -> Html {
+                fn Badge(label: String, children: Html) -> Html {
                   element(
                     tag: "span",
                     attrs: [],
@@ -3019,7 +3031,7 @@ mod tests {
                   )
                 }
 
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3029,7 +3041,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3089,7 +3101,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Badge(
+                fn Badge(
                   label: String,
                   children: Html,
                 ) -> Html {
@@ -3099,11 +3111,11 @@ mod tests {
                   </span>
                 }
 
-                render fn Text(children: String) -> Html {
+                fn Text(children: String) -> Html {
                   <p>{children}</p>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Badge label={true}><b>!</b></Badge>
                     {Badge(label: true, children: <><b>!</b></>)}
@@ -3188,11 +3200,11 @@ mod tests {
                   n.to_string()
                 }
 
-                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest></button>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <input required/>
                     <div hidden></div>
@@ -3262,7 +3274,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(
+                fn Button(
                   kind: String,
                   ...rest: Omit[HtmlButtonParams, "class", "children"],
                 ) -> Html {
@@ -3271,15 +3283,15 @@ mod tests {
                   </button>
                 }
 
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   <div>{title}</div>
                 }
 
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                   <Card ...rest/>
                 }
 
-                render fn Main(name: String) -> Html {
+                fn Main(name: String) -> Html {
                   <div>
                     <Button kind="k" id="x" type={name}/>
                     {Button(kind: "k", id: "x", type: name)}
@@ -3292,7 +3304,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Button(kind: String, ...rest) -> Html {
+                fn Button(kind: String, ...rest) -> Html {
                   element(
                     tag: "button",
                     attrs: [
@@ -3305,7 +3317,7 @@ mod tests {
                   )
                 }
 
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3315,7 +3327,7 @@ mod tests {
                   )
                 }
 
-                render fn Main(name: String) -> Html {
+                fn Main(name: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3342,7 +3354,7 @@ mod tests {
                   )
                 }
 
-                render fn Wrapper(title: String, ...rest) -> Html {
+                fn Wrapper(title: String, ...rest) -> Html {
                   Card(title: title)
                 }
             "#]],
@@ -3354,7 +3366,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(
+                fn Button(
                   kind: String,
                   ...rest: Omit[HtmlButtonParams, "class", "children"],
                 ) -> Html {
@@ -3363,7 +3375,7 @@ mod tests {
                   </button>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Button kind="k" href="/"/>
                     {Button(kind: "k", href: "/")}
@@ -3419,7 +3431,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(
+                fn Button(
                   kind: String,
                   ...rest: Omit[HtmlButtonParams, "class", "children"],
                 ) -> Html {
@@ -3428,7 +3440,7 @@ mod tests {
                   </button>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     {Button(kind: "k", id: "a", "ID": "b")}
                     <Button kind="k" Class="c"/>
@@ -3465,13 +3477,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Badge(label: String) -> Html {
+                fn Badge(label: String) -> Html {
                   <span>
                     {label}
                   </span>
                 }
 
-                render fn Card(
+                fn Card(
                   title?: String = "untitled",
                   ...rest: Omit[HtmlDivParams, "children", "title"],
                 ) -> Html {
@@ -3480,7 +3492,7 @@ mod tests {
                   </div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Badge Label="a"/>
                     {Badge("LABEL": "b")}
@@ -3491,7 +3503,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Badge(label: String) -> Html {
+                fn Badge(label: String) -> Html {
                   element(
                     tag: "span",
                     attrs: [],
@@ -3501,7 +3513,7 @@ mod tests {
                   )
                 }
 
-                render fn Card(title: String, ...rest) -> Html {
+                fn Card(title: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -3513,7 +3525,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3536,7 +3548,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(
+                fn Card(
                   title: String,
                   ...rest: Omit[HtmlDivParams, "children", "title"],
                 ) -> Html {
@@ -3545,17 +3557,17 @@ mod tests {
                   </div>
                 }
 
-                render fn Wrapper(...rest: Omit[Params[Card], "Title"]) -> Html {
+                fn Wrapper(...rest: Omit[Params[Card], "Title"]) -> Html {
                   <Card Title="w" ...rest/>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Wrapper data-x="y"/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(title: String, ...rest) -> Html {
+                fn Card(title: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -3567,13 +3579,13 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Wrapper(rest: [
                     data-x: escape("y"),
                   ])
                 }
 
-                render fn Wrapper(...rest) -> Html {
+                fn Wrapper(...rest) -> Html {
                   Card(title: "w", rest: [
                     ...rest,
                   ])
@@ -3590,7 +3602,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(
+                fn Button(
                   kind: String,
                   ...rest: Omit[HtmlButtonParams, "class", "children"],
                 ) -> Html {
@@ -3599,15 +3611,15 @@ mod tests {
                   </button>
                 }
 
-                render fn Primary(...rest: Omit[Params[Button], "kind"]) -> Html {
+                fn Primary(...rest: Omit[Params[Button], "kind"]) -> Html {
                   <Button kind="primary" ...rest/>
                 }
 
-                render fn Secondary(...rest: Omit[Params[Button], "kind"]) -> Html {
+                fn Secondary(...rest: Omit[Params[Button], "kind"]) -> Html {
                   Button(kind: "secondary", ...rest)
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Primary type="submit"/>
                     {Secondary(type: "submit")}
@@ -3616,7 +3628,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Button(kind: String, ...rest) -> Html {
+                fn Button(kind: String, ...rest) -> Html {
                   element(
                     tag: "button",
                     attrs: [
@@ -3629,7 +3641,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3644,13 +3656,13 @@ mod tests {
                   )
                 }
 
-                render fn Primary(...rest) -> Html {
+                fn Primary(...rest) -> Html {
                   Button(kind: "primary", rest: [
                     ...rest,
                   ])
                 }
 
-                render fn Secondary(...rest) -> Html {
+                fn Secondary(...rest) -> Html {
                   Button(kind: "secondary", rest: [
                     ...rest,
                   ])
@@ -3664,15 +3676,15 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   <div>{title}</div>
                 }
 
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                   Card(...rest)
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Wrapper title="hi"/>
                     {Wrapper(title: "hi")}
@@ -3681,7 +3693,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3691,7 +3703,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3702,7 +3714,7 @@ mod tests {
                   )
                 }
 
-                render fn Wrapper(title: String, ...rest) -> Html {
+                fn Wrapper(title: String, ...rest) -> Html {
                   Card(title: title)
                 }
             "#]],
@@ -3714,22 +3726,22 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   <div>{title}</div>
                 }
 
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                   Card(...rest)
                 }
 
-                render fn Twice(...rest: Params[Card]) -> Html {
+                fn Twice(...rest: Params[Card]) -> Html {
                   <div>
                     {Card(...rest)}
                     <Card ...rest/>
                   </div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Wrapper/>
                     {Wrapper()}
@@ -3781,15 +3793,15 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   <div>{title}</div>
                 }
 
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                   <Card ...rest/>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     {Wrapper(title: "hi")}
                     {Wrapper("hi")}
@@ -3811,25 +3823,25 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn A(...rest: Params[B]) -> Html {
+                fn A(...rest: Params[B]) -> Html {
                   B(...rest)
                 }
 
-                render fn B(...rest: Params[A]) -> Html {
+                fn B(...rest: Params[A]) -> Html {
                   <A ...rest/>
                 }
             "#},
             expect![[r#"
                 error: The row of the rest parameter of A depends on itself
-                  --> main.hop (line 1, col 22)
-                1 | render fn A(...rest: Params[B]) -> Html {
-                  |                      ^^^^^^^^^
+                  --> main.hop (line 1, col 15)
+                1 | fn A(...rest: Params[B]) -> Html {
+                  |               ^^^^^^^^^
 
                 error: The row of the rest parameter of B depends on itself
-                  --> main.hop (line 5, col 22)
+                  --> main.hop (line 5, col 15)
                 4 | 
-                5 | render fn B(...rest: Params[A]) -> Html {
-                  |                      ^^^^^^^^^
+                5 | fn B(...rest: Params[A]) -> Html {
+                  |               ^^^^^^^^^
             "#]],
         );
     }
@@ -3839,18 +3851,18 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     <div>{children}</div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <Card />
                 }
             "#},
             expect![[r#"
                 error: Function Card requires arguments: children
                   --> main.hop (line 6, col 6)
-                5 | render fn Main() -> Html {
+                5 | fn Main() -> Html {
                 6 |     <Card />
                   |      ^^^^
             "#]],
@@ -3862,11 +3874,11 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children?: Html = <></>) -> Html {
+                fn Card(children?: Html = <></>) -> Html {
                     <div>{children}</div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <>
                         <Card/>
                         <Card></Card>
@@ -3875,7 +3887,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3885,7 +3897,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat(
                     Card(children: concat()),
                     Card(children: concat()),
@@ -3900,17 +3912,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     <div>{children}</div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <Card></Card>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3920,7 +3932,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Card(children: concat())
                 }
             "#]],
@@ -3932,11 +3944,11 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     <div>{children}</div>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <Card>
                         <!-- nothing yet -->
                     </Card>
@@ -3944,7 +3956,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3954,7 +3966,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Card(children: concat())
                 }
             "#]],
@@ -3966,17 +3978,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     <div>{children}</div>
                 }
 
-                render fn Main(children: Html) -> Html {
+                fn Main(children: Html) -> Html {
                     <Card children={children} />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -3986,7 +3998,7 @@ mod tests {
                   )
                 }
 
-                render fn Main(children: Html) -> Html {
+                fn Main(children: Html) -> Html {
                   Card(children: children)
                 }
             "#]],
@@ -4021,7 +4033,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Tree(children: Html) -> Html {
+                fn Tree(children: Html) -> Html {
                 	<div>
                 		<Tree>{children}</Tree>
                 	</div>
@@ -4029,7 +4041,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Tree(children: Html) -> Html {
+                fn Tree(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4049,14 +4061,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     <div class={children}></div>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Html
                   --> main.hop (line 2, col 17)
-                1 | render fn Card(children: Html) -> Html {
+                1 | fn Card(children: Html) -> Html {
                 2 |     <div class={children}></div>
                   |                 ^^^^^^^^
             "#]],
@@ -4068,7 +4080,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     let content: Html = children;
                     <div></div>
                 }
@@ -4076,7 +4088,7 @@ mod tests {
             expect![[r#"
                 warning: Unused variable content
                   --> main.hop (line 2, col 9)
-                1 | render fn Card(children: Html) -> Html {
+                1 | fn Card(children: Html) -> Html {
                 2 |     let content: Html = children;
                   |         ^^^^^^^
             "#]],
@@ -4088,18 +4100,18 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                     <div>{children}</div>
                 }
 
-                render fn Main(children: Html) -> Html {
+                fn Main(children: Html) -> Html {
                     <Card children={children}>children</Card>
                 }
             "#},
             expect![[r#"
                 error: Argument 'children' is supplied more than once
                   --> main.hop (line 6, col 31)
-                5 | render fn Main(children: Html) -> Html {
+                5 | fn Main(children: Html) -> Html {
                 6 |     <Card children={children}>children</Card>
                   |                               ^^^^^^^^
             "#]],
@@ -4111,11 +4123,11 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat()
                 }
             "#]],
@@ -4127,7 +4139,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                 	<h1>Hello,
                         <Bar>
                             <div></div>
@@ -4150,13 +4162,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                 	<h1>Hello, <Main/>!</h1>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "h1",
                     attrs: [],
@@ -4178,7 +4190,7 @@ mod tests {
                 -- main.hop --
                 import other::Foo
 
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 error: Module other was not found
@@ -4194,11 +4206,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- other.hop --
-                render fn Bar() -> Html {<></>}
+                fn Bar() -> Html {<></>}
                 -- main.hop --
                 import other::Foo
 
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 error: Module other does not declare Foo
@@ -4217,7 +4229,7 @@ mod tests {
                 -- main.hop --
                 import other::Foo
 
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 error: Module other does not declare Foo
@@ -4233,11 +4245,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- other.hop --
-                render fn Foo() -> Html {<></>}
+                fn Foo() -> Html {<></>}
                 -- main.hop --
                 import other::Foo
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Foo/>
                 }
             "#},
@@ -4249,7 +4261,7 @@ mod tests {
 
                 error: Function Foo is not defined
                   --> main.hop (line 4, col 4)
-                3 | render fn Main() -> Html {
+                3 | fn Main() -> Html {
                 4 |   <Foo/>
                   |    ^^^
             "#]],
@@ -4267,7 +4279,7 @@ mod tests {
                 -- main.hop --
                 import other::Foo
 
-                render fn Main(foo: Foo) -> Html {
+                fn Main(foo: Foo) -> Html {
                   <div>{foo.name}</div>
                 }
             "#},
@@ -4278,14 +4290,14 @@ mod tests {
                   |               ^^^
 
                 error: Type 'Foo' is not defined
-                  --> main.hop (line 3, col 21)
+                  --> main.hop (line 3, col 14)
                 2 | 
-                3 | render fn Main(foo: Foo) -> Html {
-                  |                     ^^^
+                3 | fn Main(foo: Foo) -> Html {
+                  |              ^^^
 
                 error: Undefined variable: foo
                   --> main.hop (line 4, col 9)
-                3 | render fn Main(foo: Foo) -> Html {
+                3 | fn Main(foo: Foo) -> Html {
                 4 |   <div>{foo.name}</div>
                   |         ^^^
             "#]],
@@ -4304,7 +4316,7 @@ mod tests {
                 -- main.hop --
                 import other::Color
 
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                   <div>{match color {
                     Color::Red => "red",
                     Color::Green => "green",
@@ -4318,14 +4330,14 @@ mod tests {
                   |               ^^^^^
 
                 error: Type 'Color' is not defined
-                  --> main.hop (line 3, col 23)
+                  --> main.hop (line 3, col 16)
                 2 | 
-                3 | render fn Main(color: Color) -> Html {
-                  |                       ^^^^^
+                3 | fn Main(color: Color) -> Html {
+                  |                ^^^^^
 
                 error: Undefined variable: color
                   --> main.hop (line 4, col 15)
-                3 | render fn Main(color: Color) -> Html {
+                3 | fn Main(color: Color) -> Html {
                 4 |   <div>{match color {
                   |               ^^^^^
             "#]],
@@ -4337,19 +4349,19 @@ mod tests {
         accept(
             indoc! {r#"
                 -- other.hop --
-                pub render fn Foo() -> Html {
+                pub fn Foo() -> Html {
                   <span>hi</span>
                 }
                 -- main.hop --
                 import other::Foo
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Foo/>
                 }
             "#},
             expect![[r#"
                 -- other.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   element(
                     tag: "span",
                     attrs: [],
@@ -4360,7 +4372,7 @@ mod tests {
                 }
 
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Foo()
                 }
             "#]],
@@ -4378,7 +4390,7 @@ mod tests {
                 -- main.hop --
                 import other::Foo
 
-                render fn Main(foo: Foo) -> Html {
+                fn Main(foo: Foo) -> Html {
                   <div>{foo.name}</div>
                 }
             "#},
@@ -4386,7 +4398,7 @@ mod tests {
                 -- other.hop --
 
                 -- main.hop --
-                render fn Main(foo: Foo) -> Html {
+                fn Main(foo: Foo) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4416,7 +4428,7 @@ mod tests {
                 -- main.hop --
                 import other::Color
 
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                   <div>{match color {
                     Color::Red => "red",
                     Color::Green => "green",
@@ -4427,7 +4439,7 @@ mod tests {
                 -- other.hop --
 
                 -- main.hop --
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -4454,12 +4466,12 @@ mod tests {
         reject(
             indoc! {r#"
                 -- other.hop --
-                pub render fn Foo() -> Html {<></>}
+                pub fn Foo() -> Html {<></>}
 
                 -- main.hop --
                 import other::Foo
 
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 warning: Unused import 'Foo'
@@ -4475,22 +4487,22 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(a: Int) -> Html {
+                fn Foo(a: Int) -> Html {
                   <>{a.to_string()}</>
                 }
-                render fn Foo(b: String) -> Html {
+                fn Foo(b: String) -> Html {
                   <>{b}</>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Foo a={1}/>
                 }
             "#},
             expect![[r#"
                 error: Foo is already defined
-                  --> main.hop (line 4, col 11)
+                  --> main.hop (line 4, col 4)
                 3 | }
-                4 | render fn Foo(b: String) -> Html {
-                  |           ^^^
+                4 | fn Foo(b: String) -> Html {
+                  |    ^^^
             "#]],
         );
     }
@@ -4505,7 +4517,7 @@ mod tests {
                 -- main.hop --
                 import other::Account
                 import other::User
-                render fn Main(account: Account) -> Html {
+                fn Main(account: Account) -> Html {
                   match account.user {
                     User {name: n} => <>{n}</>,
                   }
@@ -4515,7 +4527,7 @@ mod tests {
                 -- other.hop --
 
                 -- main.hop --
-                render fn Main(account: Account) -> Html {
+                fn Main(account: Account) -> Html {
                   match account.user {
                     User {name: n} => concat(
                       escape(n),
@@ -4540,7 +4552,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(pair: Tuple[Bool, String]) -> Html {
+                fn Main(pair: Tuple[Bool, String]) -> Html {
                   match pair {
                     (true, name) => <>{name}</>,
                     (false, _) => <>none</>,
@@ -4549,7 +4561,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(pair: Tuple[Bool, String]) -> Html {
+                fn Main(pair: Tuple[Bool, String]) -> Html {
                   match pair {
                     (true, name) => concat(
                       escape(name),
@@ -4568,7 +4580,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(admin: Bool, name: Option[String]) -> Html {
+                fn Main(admin: Bool, name: Option[String]) -> Html {
                   match (admin, name) {
                     (true, Some(n)) => <>admin {n}</>,
                     (true, None) => <>admin</>,
@@ -4578,7 +4590,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(admin: Bool, name: Option[String]) -> Html {
+                fn Main(admin: Bool, name: Option[String]) -> Html {
                   match (admin, name) {
                     (true, Some(n)) => concat(
                       text("admin "),
@@ -4601,18 +4613,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Cell(pair: Tuple[String, Int]) -> Html {
+                fn Cell(pair: Tuple[String, Int]) -> Html {
                   match pair {
                     (label, _) => <>{label}</>,
                   }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Cell pair={("a", 1)}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Cell(pair: Tuple[String, Int]) -> Html {
+                fn Cell(pair: Tuple[String, Int]) -> Html {
                   match pair {
                     (label, _) => concat(
                       escape(label),
@@ -4620,7 +4632,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Cell(pair: ("a", 1))
                 }
             "#]],
@@ -4632,7 +4644,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Cell(pair: Tuple[Option[String], Array[Int]]) -> Html {
+                fn Cell(pair: Tuple[Option[String], Array[Int]]) -> Html {
                   match pair {
                     (label, _) => match label {
                       Some(l) => <>{l}</>,
@@ -4640,13 +4652,13 @@ mod tests {
                     },
                   }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Cell pair={(None, [])}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Cell(pair: Tuple[Option[String], Array[Int]]) -> Html {
+                fn Cell(pair: Tuple[Option[String], Array[Int]]) -> Html {
                   match pair {
                     (label, _) => match label {
                       Some(l) => concat(
@@ -4657,7 +4669,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Cell(pair: (None, []))
                 }
             "#]],
@@ -4669,18 +4681,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Cell(pair?: Tuple[String, Int] = ("a", 1)) -> Html {
+                fn Cell(pair?: Tuple[String, Int] = ("a", 1)) -> Html {
                   match pair {
                     (label, _) => <>{label}</>,
                   }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Cell/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Cell(pair: Tuple[String, Int]) -> Html {
+                fn Cell(pair: Tuple[String, Int]) -> Html {
                   match pair {
                     (label, _) => concat(
                       escape(label),
@@ -4688,7 +4700,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Cell(pair: ("a", 1))
                 }
             "#]],
@@ -4700,19 +4712,19 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Cell(pair: Tuple[String, Int]) -> Html {
+                fn Cell(pair: Tuple[String, Int]) -> Html {
                   match pair {
                     (label, _) => <>{label}</>,
                   }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Cell pair={("a", "b")}/>
                 }
             "#},
             expect![[r#"
                 error: Expected Tuple[String, Int] got Tuple[String, String]
                   --> main.hop (line 7, col 15)
-                6 | render fn Main() -> Html {
+                6 | fn Main() -> Html {
                 7 |   <Cell pair={("a", "b")}/>
                   |               ^^^^^^^^^^
             "#]],
@@ -4724,19 +4736,19 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Cell(pair: Tuple[String, Int]) -> Html {
+                fn Cell(pair: Tuple[String, Int]) -> Html {
                   match pair {
                     (label, _) => <>{label}</>,
                   }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Cell pair={("a", 1, true)}/>
                 }
             "#},
             expect![[r#"
                 error: Expected Tuple[String, Int] got Tuple[String, Int, Bool]
                   --> main.hop (line 7, col 15)
-                6 | render fn Main() -> Html {
+                6 | fn Main() -> Html {
                 7 |   <Cell pair={("a", 1, true)}/>
                   |               ^^^^^^^^^^^^^^
             "#]],
@@ -4748,7 +4760,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let pair = (1, []);
                   match pair {
                     (n, _) => <>{n.to_string()}</>,
@@ -4758,7 +4770,7 @@ mod tests {
             expect![[r#"
                 error: Cannot infer type of []
                   --> main.hop (line 2, col 18)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let pair = (1, []);
                   |                  ^^
             "#]],
@@ -4770,14 +4782,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>{("a", "b")}</div>
                 }
             "#},
             expect![[r#"
                 error: Expected String or Html got Tuple[String, String]
                   --> main.hop (line 2, col 9)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   <div>{("a", "b")}</div>
                   |         ^^^^^^^^^^
             "#]],
@@ -4792,14 +4804,14 @@ mod tests {
                 pub record User {name: String}
                 -- main.hop --
                 import other::User
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>{missing(User {name: "x"})}</>
                 }
             "#},
             expect![[r#"
                 error: Function missing is not defined
                   --> main.hop (line 3, col 6)
-                2 | render fn Main() -> Html {
+                2 | fn Main() -> Html {
                 3 |   <>{missing(User {name: "x"})}</>
                   |      ^^^^^^^
             "#]],
@@ -4810,19 +4822,19 @@ mod tests {
         accept(
             indoc! {r#"
                 -- other.hop --
-                render fn Foo() -> Html {<></>}
+                fn Foo() -> Html {<></>}
 
                 -- main.hop --
-                render fn Foo() -> Html {<></>}
+                fn Foo() -> Html {<></>}
             "#},
             expect![[r#"
                 -- other.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   concat()
                 }
 
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   concat()
                 }
             "#]],
@@ -4834,11 +4846,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <strong>No children parameter here</strong>
                 }
 
-                render fn Bar() -> Html {
+                fn Bar() -> Html {
                     <Main>
                         This function has no children parameter
                     </Main>
@@ -4859,11 +4871,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <strong>No children parameter here</strong>
                 }
 
-                render fn Bar() -> Html {
+                fn Bar() -> Html {
                     <>
                         <Main></Main>
                         <Main>
@@ -4892,11 +4904,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(children: String) -> Html {
+                fn Main(children: String) -> Html {
                     <strong>{children}</strong>
                 }
 
-                render fn Bar() -> Html {
+                fn Bar() -> Html {
                     <Main>
                         text
                     </Main>
@@ -4917,13 +4929,13 @@ mod tests {
         reject(
             indoc! {r#"
                 -- other.hop --
-                pub render fn Foo() -> Html {
+                pub fn Foo() -> Html {
                     <strong>No children parameter here</strong>
                 }
                 -- main.hop --
                 import other::Foo
 
-                render fn Bar() -> Html {
+                fn Bar() -> Html {
                     <Foo>
                         This function has no children parameter
                     </Foo>
@@ -4948,7 +4960,7 @@ mod tests {
                   foo: Array[String],
                 }
 
-                render fn Main(items: Items) -> Html {
+                fn Main(items: Items) -> Html {
                   for items in items.foo {
                     <></>
                   }
@@ -4957,7 +4969,7 @@ mod tests {
             expect![[r#"
                 error: Variable items is already defined
                   --> main.hop (line 6, col 7)
-                5 | render fn Main(items: Items) -> Html {
+                5 | fn Main(items: Items) -> Html {
                 6 |   for items in items.foo {
                   |       ^^^^^
             "#]],
@@ -4974,7 +4986,7 @@ mod tests {
                   b: Array[String],
                 }
 
-                render fn Main(items: Items) -> Html {
+                fn Main(items: Items) -> Html {
                   for item in items.a {
                     for item in items.b {
                       <div>{item}</div>
@@ -5001,7 +5013,7 @@ mod tests {
                   active: Bool,
                 }
 
-                render fn Main(params: Array[Item]) -> Html {
+                fn Main(params: Array[Item]) -> Html {
                   <>
                   	{for item in params {
                   	  match item.active {
@@ -5031,7 +5043,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(items: Array[String]) -> Html {
+                fn Main(items: Array[String]) -> Html {
                   for item in items {
                     <></>
                   }
@@ -5040,7 +5052,7 @@ mod tests {
             expect![[r#"
                 warning: Unused variable item
                   --> main.hop (line 2, col 7)
-                1 | render fn Main(items: Array[String]) -> Html {
+                1 | fn Main(items: Array[String]) -> Html {
                 2 |   for item in items {
                   |       ^^^^
             "#]],
@@ -5048,7 +5060,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(items: Array[String]) -> Html {
+                fn Main(items: Array[String]) -> Html {
                   <>
                     {for item in items {
                       <div>{item}</div>
@@ -5070,7 +5082,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(items: Array[String]) -> Html {
+                fn Main(items: Array[String]) -> Html {
                   <>
                     {for item in items {
                       <></>
@@ -5096,22 +5108,22 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Bar(p: String) -> Html {
+                fn Bar(p: String) -> Html {
                   <div>
                   </div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable p
-                  --> main.hop (line 1, col 15)
-                1 | render fn Bar(p: String) -> Html {
-                  |               ^
+                  --> main.hop (line 1, col 8)
+                1 | fn Bar(p: String) -> Html {
+                  |        ^
             "#]],
         );
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Bar(p: String, s: String) -> Html {
+                fn Bar(p: String, s: String) -> Html {
                   <div>
                   	{s}
                   </div>
@@ -5119,9 +5131,9 @@ mod tests {
             "#},
             expect![[r#"
                 warning: Unused variable p
-                  --> main.hop (line 1, col 15)
-                1 | render fn Bar(p: String, s: String) -> Html {
-                  |               ^
+                  --> main.hop (line 1, col 8)
+                1 | fn Bar(p: String, s: String) -> Html {
+                  |        ^
             "#]],
         );
     }
@@ -5131,23 +5143,23 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(a: Bool, b: String) -> Html {
+                fn Main(a: Bool, b: String) -> Html {
                   match a {
                     true => <div>{b}</div>,
                     false => <></>,
                   }
                 }
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <Main b="foo" a={true}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   Main(a: true, b: "foo")
                 }
 
-                render fn Main(a: Bool, b: String) -> Html {
+                fn Main(a: Bool, b: String) -> Html {
                   match a {
                     true => element(
                       tag: "div",
@@ -5168,20 +5180,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(a: Bool, b: String) -> Html {
+                fn Main(a: Bool, b: String) -> Html {
                   match a {
                     true => <div>{b}</div>,
                     false => <></>,
                   }
                 }
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <Main b="foo"/>
                 }
             "#},
             expect![[r#"
                 error: Function Main requires arguments: a
                   --> main.hop (line 8, col 4)
-                7 | render fn Foo() -> Html {
+                7 | fn Foo() -> Html {
                 8 |   <Main b="foo"/>
                   |    ^^^^
             "#]],
@@ -5193,19 +5205,19 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(a: String) -> Html {
+                fn Main(a: String) -> Html {
                   <>
                     {a}
                   </>
                 }
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                     <Main a="" b={1}/>
                 }
             "#},
             expect![[r#"
                 error: Function Main does not accept argument 'b'
                   --> main.hop (line 7, col 16)
-                6 | render fn Foo() -> Html {
+                6 | fn Foo() -> Html {
                 7 |     <Main a="" b={1}/>
                   |                ^
             "#]],
@@ -5217,20 +5229,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(a: Bool, b: String) -> Html {
+                fn Main(a: Bool, b: String) -> Html {
                   match a {
                     true => <div>{b}</div>,
                     false => <></>,
                   }
                 }
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <Main />
                 }
             "#},
             expect![[r#"
                 error: Function Main requires arguments: a, b
                   --> main.hop (line 8, col 4)
-                7 | render fn Foo() -> Html {
+                7 | fn Foo() -> Html {
                 8 |   <Main />
                   |    ^^^^
             "#]],
@@ -5242,19 +5254,19 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>
                     hello world
                   </>
                 }
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <Main a="foo" />
                 }
             "#},
             expect![[r#"
                 error: Function Main does not accept argument 'a'
                   --> main.hop (line 7, col 9)
-                6 | render fn Foo() -> Html {
+                6 | fn Foo() -> Html {
                 7 |   <Main a="foo" />
                   |         ^
             "#]],
@@ -5269,7 +5281,7 @@ mod tests {
                 record Item {
                   k: Bool
                 }
-                render fn Main(params: Array[Item]) -> Html {
+                fn Main(params: Array[Item]) -> Html {
                   <>
                   	{for item in params {
                   		match item.k {
@@ -5300,13 +5312,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(params: String) -> Html {
+                fn Main(params: String) -> Html {
                 	<div>{params}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(params: String) -> Html {
+                fn Main(params: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -5324,7 +5336,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn ToggleComp(enabled: Bool) -> Html {
+                fn ToggleComp(enabled: Bool) -> Html {
                   match enabled {
                     true => <div>Enabled</div>,
                     false => <></>,
@@ -5333,7 +5345,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn ToggleComp(enabled: Bool) -> Html {
+                fn ToggleComp(enabled: Bool) -> Html {
                   match enabled {
                     true => element(
                       tag: "div",
@@ -5354,7 +5366,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn CounterComp(count: Float) -> Html {
+                fn CounterComp(count: Float) -> Html {
                   match count < 1.0 {
                     true => <div>Zero</div>,
                     false => <></>,
@@ -5363,7 +5375,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn CounterComp(count: Float) -> Html {
+                fn CounterComp(count: Float) -> Html {
                   match lt(count, 1) {
                     true => element(
                       tag: "div",
@@ -5392,7 +5404,7 @@ mod tests {
                   items: Array[Item],
                 }
 
-                render fn Main(params: Settings) -> Html {
+                fn Main(params: Settings) -> Html {
                 	for item in params.items {
                 		<>
                 		{match item.active {
@@ -5409,7 +5421,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(params: Settings) -> Html {
+                fn Main(params: Settings) -> Html {
                   for item in params.items {
                     concat(
                       match item.active {
@@ -5442,7 +5454,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn ListComp(items: Array[String]) -> Html {
+                fn ListComp(items: Array[String]) -> Html {
                 	for item in items {
                 		<div>{item}</div>
                 	}
@@ -5450,7 +5462,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn ListComp(items: Array[String]) -> Html {
+                fn ListComp(items: Array[String]) -> Html {
                   for item in items {
                     element(
                       tag: "div",
@@ -5475,7 +5487,7 @@ mod tests {
                   y: String,
                 }
 
-                render fn Main(params: Settings) -> Html {
+                fn Main(params: Settings) -> Html {
                   match params.x == params.y {
                     true => <div>Values are equal</div>,
                     false => <></>,
@@ -5484,7 +5496,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(params: Settings) -> Html {
+                fn Main(params: Settings) -> Html {
                   match eq(params.x, params.y) {
                     true => element(
                       tag: "div",
@@ -5516,7 +5528,7 @@ mod tests {
                   b: Bool,
                 }
 
-                render fn Main(params: Array[Item]) -> Html {
+                fn Main(params: Array[Item]) -> Html {
                   <>
                   	{for j in params {
                   		match j.a {
@@ -5535,7 +5547,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(params: Array[Item]) -> Html {
+                fn Main(params: Array[Item]) -> Html {
                   concat(
                     for j in params {
                       match j.a {
@@ -5566,7 +5578,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(i: Array[Bool]) -> Html {
+                fn Main(i: Array[Bool]) -> Html {
                 	for j in i {
                 		match j {
                 		  true => <></>,
@@ -5577,7 +5589,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(i: Array[Bool]) -> Html {
+                fn Main(i: Array[Bool]) -> Html {
                   for j in i {
                     match j {
                       true => concat(),
@@ -5594,7 +5606,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(i: Array[Array[Bool]]) -> Html {
+                fn Main(i: Array[Array[Bool]]) -> Html {
                 	for j in i {
                 		for k in j {
                 			match k {
@@ -5607,7 +5619,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(i: Array[Array[Bool]]) -> Html {
+                fn Main(i: Array[Array[Bool]]) -> Html {
                   for j in i {
                     for k in j {
                       match k {
@@ -5633,7 +5645,7 @@ mod tests {
                   title: String,
                 }
 
-                pub render fn WidgetComp(config: Config) -> Html {
+                pub fn WidgetComp(config: Config) -> Html {
                   match config.enabled {
                     true => <div>{config.title}</div>,
                     false => <></>,
@@ -5648,7 +5660,7 @@ mod tests {
                   items: Array[Config],
                 }
 
-                pub render fn PanelComp(data: Data) -> Html {
+                pub fn PanelComp(data: Data) -> Html {
                   for item in data.items {
                     <WidgetComp config={item}/>
                   }
@@ -5665,13 +5677,13 @@ mod tests {
                   dashboard: Data,
                 }
 
-                render fn Main(settings: Settings) -> Html {
+                fn Main(settings: Settings) -> Html {
                   <PanelComp data={settings.dashboard}/>
                 }
             "#},
             expect![[r#"
                 -- a/bar.hop --
-                render fn WidgetComp(config: Config) -> Html {
+                fn WidgetComp(config: Config) -> Html {
                   match config.enabled {
                     true => element(
                       tag: "div",
@@ -5685,14 +5697,14 @@ mod tests {
                 }
 
                 -- foo.hop --
-                render fn PanelComp(data: Data) -> Html {
+                fn PanelComp(data: Data) -> Html {
                   for item in data.items {
                     WidgetComp(config: item)
                   }
                 }
 
                 -- main.hop --
-                render fn Main(settings: Settings) -> Html {
+                fn Main(settings: Settings) -> Html {
                   PanelComp(data: settings.dashboard)
                 }
 
@@ -5726,7 +5738,7 @@ mod tests {
                     name: String,
                 }
 
-                pub render fn FooComp(user: User) -> Html {
+                pub fn FooComp(user: User) -> Html {
                     <div>{user.name}</div>
                 }
 
@@ -5735,7 +5747,7 @@ mod tests {
                     email: String,
                 }
 
-                pub render fn BarComp(user: User) -> Html {
+                pub fn BarComp(user: User) -> Html {
                     <div>{user.email}</div>
                 }
 
@@ -5744,7 +5756,7 @@ mod tests {
                 import bar::BarComp
                 import foo::User
 
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   <>
                       <FooComp user={user}/>
                       <BarComp user={user}/>
@@ -5771,7 +5783,7 @@ mod tests {
                     age: Int,
                 }
 
-                pub render fn FooComp(user: User) -> Html {
+                pub fn FooComp(user: User) -> Html {
                     <div>{user.name}</div>
                 }
 
@@ -5781,7 +5793,7 @@ mod tests {
                     age: Int,
                 }
 
-                pub render fn BarComp(user: User) -> Html {
+                pub fn BarComp(user: User) -> Html {
                     <div>{user.name}</div>
                 }
 
@@ -5790,7 +5802,7 @@ mod tests {
                 import bar::BarComp
                 import foo::User
 
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   <>
                       <FooComp user={user}/>
                       <BarComp user={user}/>
@@ -5821,7 +5833,7 @@ mod tests {
                     name: String,
                 }
 
-                pub render fn BarComp(users: Array[User]) -> Html {
+                pub fn BarComp(users: Array[User]) -> Html {
                     for user in users { <>{user.name}</> }
                 }
 
@@ -5829,14 +5841,14 @@ mod tests {
                 import bar::BarComp
                 import foo::User
 
-                render fn Main(users: Array[User]) -> Html {
+                fn Main(users: Array[User]) -> Html {
                   <BarComp users={users}/>
                 }
             "#},
             expect![[r#"
                 error: Expected Array[User] got Array[User] (these are different types with the same name)
                   --> main.hop (line 5, col 19)
-                4 | render fn Main(users: Array[User]) -> Html {
+                4 | fn Main(users: Array[User]) -> Html {
                 5 |   <BarComp users={users}/>
                   |                   ^^^^^
             "#]],
@@ -5857,7 +5869,7 @@ mod tests {
                     name: String,
                 }
 
-                pub render fn BarComp(user: Option[User]) -> Html {
+                pub fn BarComp(user: Option[User]) -> Html {
                     match user {
                         Some(u) => <>{u.name}</>,
                         None => <>nobody</>,
@@ -5868,14 +5880,14 @@ mod tests {
                 import bar::BarComp
                 import foo::User
 
-                render fn Main(users: Array[User]) -> Html {
+                fn Main(users: Array[User]) -> Html {
                   <BarComp user={users}/>
                 }
             "#},
             expect![[r#"
                 error: Expected Option[User] got Array[User]
                   --> main.hop (line 5, col 18)
-                4 | render fn Main(users: Array[User]) -> Html {
+                4 | fn Main(users: Array[User]) -> Html {
                 5 |   <BarComp user={users}/>
                   |                  ^^^^^
             "#]],
@@ -5888,13 +5900,13 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User {url: String, theme: String}
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   <a href={user.url} class={user.theme}>Link</a>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   element(
                     tag: "a",
                     attrs: [
@@ -5921,13 +5933,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(children: Html) -> Html {
+                fn Main(children: Html) -> Html {
                     <strong>
                         {children}
                     </strong>
                 }
 
-                render fn Bar() -> Html {
+                fn Bar() -> Html {
                     <Main>
                         Here's the content for the children
                     </Main>
@@ -5935,13 +5947,13 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Bar() -> Html {
+                fn Bar() -> Html {
                   Main(children: concat(
                     text("Here's the content for the children"),
                   ))
                 }
 
-                render fn Main(children: Html) -> Html {
+                fn Main(children: Html) -> Html {
                   element(
                     tag: "strong",
                     attrs: [],
@@ -5959,7 +5971,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(params: Array[String]) -> Html {
+                fn Main(params: Array[String]) -> Html {
                   <>
                   	{for x in params {
                   		<>{x}</>
@@ -5988,7 +6000,7 @@ mod tests {
                 record Settings {
                   foo: String,
                 }
-                render fn Main(p1: Settings, p2: Settings) -> Html {
+                fn Main(p1: Settings, p2: Settings) -> Html {
                   match p1 == p2 {
                     true => <>eq 2</>,
                     false => <></>,
@@ -5997,7 +6009,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(p1: Settings, p2: Settings) -> Html {
+                fn Main(p1: Settings, p2: Settings) -> Html {
                   match eq(p1, p2) {
                     true => concat(
                       text("eq 2"),
@@ -6019,7 +6031,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(xs: Array[Int]) -> Html {
+                fn Main(xs: Array[Int]) -> Html {
                   match xs != [] {
                     true => <>nonempty</>,
                     false => <></>,
@@ -6028,7 +6040,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(xs: Array[Int]) -> Html {
+                fn Main(xs: Array[Int]) -> Html {
                   match not_eq(xs, []) {
                     true => concat(
                       text("nonempty"),
@@ -6045,7 +6057,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   match a == b {
                     true => <>eq</>,
                     false => <></>,
@@ -6055,13 +6067,13 @@ mod tests {
             expect![[r#"
                 error: Undefined variable: a
                   --> main.hop (line 2, col 9)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   match a == b {
                   |         ^
 
                 error: Undefined variable: b
                   --> main.hop (line 2, col 14)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   match a == b {
                   |              ^
             "#]],
@@ -6073,17 +6085,17 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn StringComp(message: String) -> Html {
+                fn StringComp(message: String) -> Html {
                 	<div>{message}</div>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                 	<StringComp message={42}/>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Int
                   --> main.hop (line 5, col 23)
-                4 | render fn Main() -> Html {
+                4 | fn Main() -> Html {
                 5 |     <StringComp message={42}/>
                   |                          ^^
             "#]],
@@ -6095,20 +6107,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn ToggleComp(enabled: Bool) -> Html {
+                fn ToggleComp(enabled: Bool) -> Html {
                   match enabled {
                     true => <div>Enabled</div>,
                     false => <></>,
                   }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                 	<ToggleComp enabled=""/>
                 }
             "#},
             expect![[r#"
                 error: Expected Bool got String
                   --> main.hop (line 8, col 22)
-                7 | render fn Main() -> Html {
+                7 | fn Main() -> Html {
                 8 |     <ToggleComp enabled=""/>
                   |                         ^^
             "#]],
@@ -6120,20 +6132,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn ToggleComp(enabled: Bool) -> Html {
+                fn ToggleComp(enabled: Bool) -> Html {
                   match enabled {
                     true => <div>Enabled</div>,
                     false => <></>,
                   }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                 	<ToggleComp enabled="not a boolean"/>
                 }
             "#},
             expect![[r#"
                 error: Expected Bool got String
                   --> main.hop (line 8, col 22)
-                7 | render fn Main() -> Html {
+                7 | fn Main() -> Html {
                 8 |     <ToggleComp enabled="not a boolean"/>
                   |                         ^^^^^^^^^^^^^^^
             "#]],
@@ -6145,25 +6157,25 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(a: String, b: String) -> Html {
+                fn Main(a: String, b: String) -> Html {
                   <>
                     {a} {b}
                   </>
                 }
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                     <Main a={1 == ""} b={1 == ""}/>
                 }
             "#},
             expect![[r#"
                 error: Cannot compare Int to String
                   --> main.hop (line 7, col 14)
-                6 | render fn Foo() -> Html {
+                6 | fn Foo() -> Html {
                 7 |     <Main a={1 == ""} b={1 == ""}/>
                   |              ^^^^^^^
 
                 error: Cannot compare Int to String
                   --> main.hop (line 7, col 26)
-                6 | render fn Foo() -> Html {
+                6 | fn Foo() -> Html {
                 7 |     <Main a={1 == ""} b={1 == ""}/>
                   |                          ^^^^^^^
             "#]],
@@ -6175,7 +6187,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     for x in [] {
                       <>not ok</>
                     }
@@ -6184,7 +6196,7 @@ mod tests {
             expect![[r#"
                 error: Cannot infer type of []
                   --> main.hop (line 2, col 14)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |     for x in [] {
                   |              ^^
             "#]],
@@ -6196,18 +6208,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn ListItems(items: Array[String]) -> Html {
+                fn ListItems(items: Array[String]) -> Html {
                     for item in items {
                         <li>{item}</li>
                     }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <ListItems items={[]}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn ListItems(items: Array[String]) -> Html {
+                fn ListItems(items: Array[String]) -> Html {
                   for item in items {
                     element(
                       tag: "li",
@@ -6219,7 +6231,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   ListItems(items: [])
                 }
             "#]],
@@ -6231,7 +6243,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>
                       {false}
                   </>
@@ -6252,15 +6264,15 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 error: Type 'User' is not defined
-                  --> main.hop (line 1, col 22)
-                1 | render fn Main(user: User) -> Html {
-                  |                      ^^^^
+                  --> main.hop (line 1, col 15)
+                1 | fn Main(user: User) -> Html {
+                  |               ^^^^
             "#]],
         );
     }
@@ -6270,15 +6282,15 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(users: Array[User]) -> Html {
+                fn Main(users: Array[User]) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 error: Type 'User' is not defined
-                  --> main.hop (line 1, col 29)
-                1 | render fn Main(users: Array[User]) -> Html {
-                  |                             ^^^^
+                  --> main.hop (line 1, col 22)
+                1 | fn Main(users: Array[User]) -> Html {
+                  |                      ^^^^
             "#]],
         );
     }
@@ -6293,11 +6305,11 @@ mod tests {
                   friend: User,
                 }
 
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat()
                 }
 
@@ -6322,11 +6334,11 @@ mod tests {
                   city: String,
                 }
 
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat()
                 }
 
@@ -6348,13 +6360,13 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User {name: String}
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                     <div>{user.name}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6379,13 +6391,13 @@ mod tests {
                 -- main.hop --
                 record Address {city: String}
                 record User {name: String, address: Address}
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                     <div>{user.address.city}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6422,7 +6434,7 @@ mod tests {
                 record Database {connection: Connection}
                 record App {ui: UI, api: API, database: Database}
                 record Settings {app: App}
-                render fn Main(params: Settings) -> Html {
+                fn Main(params: Settings) -> Html {
                   <>
                   	{match params.app.ui.theme.dark {
                   	  true => <>ok!</>,
@@ -6441,7 +6453,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(params: Settings) -> Html {
+                fn Main(params: Settings) -> Html {
                   concat(
                     match params.app.ui.theme.dark {
                       true => concat(
@@ -6512,14 +6524,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User {name: String}
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                     <div>{user.email}</div>
                 }
             "#},
             expect![[r#"
                 error: Field 'email' not found in record 'User'
                   --> main.hop (line 3, col 11)
-                2 | render fn Main(user: User) -> Html {
+                2 | fn Main(user: User) -> Html {
                 3 |     <div>{user.email}</div>
                   |           ^^^^^^^^^^
             "#]],
@@ -6532,15 +6544,15 @@ mod tests {
             indoc! {r#"
                 -- foo.hop --
                 pub record User {name: String}
-                render fn Foo() -> Html {<></>}
+                fn Foo() -> Html {<></>}
 
                 -- bar.hop --
                 import foo::User
-                render fn Bar() -> Html {<></>}
+                fn Bar() -> Html {<></>}
 
                 -- baz.hop --
                 import bar::User
-                render fn Baz() -> Html {<></>}
+                fn Baz() -> Html {<></>}
             "#},
             expect![[r#"
                 warning: Unused import 'User'
@@ -6565,7 +6577,7 @@ mod tests {
                   city: String,
                 }
 
-                render fn Foo() -> Html {<></>}
+                fn Foo() -> Html {<></>}
                 -- bar.hop --
                 import foo::Address
 
@@ -6574,25 +6586,25 @@ mod tests {
                   address: Address,
                 }
 
-                pub render fn Bar(user: User) -> Html {
+                pub fn Bar(user: User) -> Html {
                     <div>{user.address.city}</div>
                 }
                 -- baz.hop --
                 import bar::Bar
                 import bar::User
                 import foo::Address
-                render fn Baz() -> Html {
+                fn Baz() -> Html {
                     <Bar user={User{name: "Alice", address: Address{city: "NYC"}}} />
                 }
             "#},
             expect![[r#"
                 -- foo.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   concat()
                 }
 
                 -- bar.hop --
-                render fn Bar(user: User) -> Html {
+                fn Bar(user: User) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6603,7 +6615,7 @@ mod tests {
                 }
 
                 -- baz.hop --
-                render fn Baz() -> Html {
+                fn Baz() -> Html {
                   Bar(user: User {name: "Alice", address: Address {city: "NYC"}})
                 }
 
@@ -6631,7 +6643,7 @@ mod tests {
                     Blue,
                 }
 
-                pub render fn ColorDisplay(color: Color) -> Html {
+                pub fn ColorDisplay(color: Color) -> Html {
                     <div>{match color {
                         Color::Red => "red",
                         Color::Green => "green",
@@ -6643,13 +6655,13 @@ mod tests {
                 import colors::Color
                 import colors::ColorDisplay
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <ColorDisplay color={Color::Red}/>
                 }
             "#},
             expect![[r#"
                 -- colors.hop --
-                render fn ColorDisplay(color: Color) -> Html {
+                fn ColorDisplay(color: Color) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6664,7 +6676,7 @@ mod tests {
                 }
 
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   ColorDisplay(color: Color::Red)
                 }
 
@@ -6688,7 +6700,7 @@ mod tests {
                     good: String,
                 }
 
-                render fn Main(b: Broken) -> Html {
+                fn Main(b: Broken) -> Html {
                     <div>{b.good}</div>
                 }
             "#},
@@ -6712,7 +6724,7 @@ mod tests {
                     Good{label: String},
                 }
 
-                render fn Main(s: Status) -> Html {
+                fn Main(s: Status) -> Html {
                     match s {
                         Status::Bad{} => <>bad</>,
                         Status::Good{label} => <>{label}</>,
@@ -6734,9 +6746,9 @@ mod tests {
         reject(
             indoc! {r#"
                 -- hop/button.hop --
-                pub render fn Button() -> Html {<></>}
+                pub fn Button() -> Html {<></>}
                 -- hop/input.hop --
-                pub render fn Input() -> Html {<></>}
+                pub fn Input() -> Html {<></>}
                 -- main.hop --
                 import hop::button::Button
                 import hop::input::Input
@@ -6773,7 +6785,7 @@ mod tests {
                 -- main.hop --
                 enum Color {Red, Green, Blue}
 
-                render fn Main(a: Color, b: Color) -> Html {
+                fn Main(a: Color, b: Color) -> Html {
                     match a == b {
                       true => <></>,
                       false => <></>,
@@ -6782,7 +6794,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(a: Color, b: Color) -> Html {
+                fn Main(a: Color, b: Color) -> Html {
                   match eq(a, b) {
                     true => concat(),
                     false => concat(),
@@ -6810,7 +6822,7 @@ mod tests {
                     Blue,
                 }
 
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                     <div>{match color {
                         Color::Red => "red",
                         Color::Green => "green",
@@ -6820,7 +6832,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -6849,14 +6861,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(name: String) -> Html {
+                fn Main(name: String) -> Html {
                     <div>{match name {Color::Red => "red"}}</div>
                 }
             "#},
             expect![[r#"
                 error: Match is not implemented for type String
                   --> main.hop (line 2, col 17)
-                1 | render fn Main(name: String) -> Html {
+                1 | fn Main(name: String) -> Html {
                 2 |     <div>{match name {Color::Red => "red"}}</div>
                   |                 ^^^^
             "#]],
@@ -6873,7 +6885,7 @@ mod tests {
                     Green,
                 }
 
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                     <div>{match color {
                         Color::Red => "red",
                         Color::Green => 42,
@@ -6901,7 +6913,7 @@ mod tests {
                     Blue,
                 }
 
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                     <div>{match color {
                         Color::Red => "red",
                         Color::Green => "green",
@@ -6911,7 +6923,7 @@ mod tests {
             expect![[r#"
                 error: Missing pattern(s) Color::Blue
                   --> main.hop (line 8, col 17)
-                 7 | render fn Main(color: Color) -> Html {
+                 7 | fn Main(color: Color) -> Html {
                  8 |     <div>{match color {
                    |                 ^^^^^
             "#]],
@@ -6933,7 +6945,7 @@ mod tests {
                     Large,
                 }
 
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                     <div>{match color {
                         Color::Red => "red",
                         Size::Small => "small",
@@ -6962,7 +6974,7 @@ mod tests {
                 -- main.hop --
                 import foo::Color
                 import bar::Holder
-                render fn Main(holder: Holder, color: Color) -> Html {
+                fn Main(holder: Holder, color: Color) -> Html {
                   <>
                     {match color {Color::Red => "red", Color::Green => "green"}}
                     {match holder.color {Color::Red => "red", Color::Blue => "blue"}}
@@ -6994,20 +7006,20 @@ mod tests {
                 pub record Holder {color: Color}
                 -- main.hop --
                 import other::Holder
-                render fn Main(holder: Holder) -> Html {
+                fn Main(holder: Holder) -> Html {
                   <>{match holder.color {Color::Red => "red", Color::Blue => "blue"}}</>
                 }
             "#},
             expect![[r#"
                 error: Type 'Color' is not defined
                   --> main.hop (line 3, col 26)
-                2 | render fn Main(holder: Holder) -> Html {
+                2 | fn Main(holder: Holder) -> Html {
                 3 |   <>{match holder.color {Color::Red => "red", Color::Blue => "blue"}}</>
                   |                          ^^^^^
 
                 error: Type 'Color' is not defined
                   --> main.hop (line 3, col 47)
-                2 | render fn Main(holder: Holder) -> Html {
+                2 | fn Main(holder: Holder) -> Html {
                 3 |   <>{match holder.color {Color::Red => "red", Color::Blue => "blue"}}</>
                   |                                               ^^^^^
             "#]],
@@ -7026,7 +7038,7 @@ mod tests {
                 -- main.hop --
                 import foo::User
                 import bar::Account
-                render fn Main(account: Account, user: User) -> Html {
+                fn Main(account: Account, user: User) -> Html {
                   <>
                     {match user {User {name: n} => n}}
                     {match account.user {User {name: n} => n}}
@@ -7052,7 +7064,7 @@ mod tests {
                 pub record Account {user: User}
                 -- main.hop --
                 import other::Account
-                render fn Main(account: Account) -> Html {
+                fn Main(account: Account) -> Html {
                   match account.user {
                     User {name: n} => <>{n}</>,
                   }
@@ -7079,7 +7091,7 @@ mod tests {
                     Blue,
                 }
 
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                     match (color == Color::Red) {
                       true => <div>{match color {
                           Color::Red => "red",
@@ -7092,7 +7104,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(color: Color) -> Html {
+                fn Main(color: Color) -> Html {
                   match eq(color, Color::Red) {
                     true => element(
                       tag: "div",
@@ -7134,7 +7146,7 @@ mod tests {
                     status: Status,
                 }
 
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                     <div>{match user.status {
                         Status::Active => "active",
                         Status::Inactive => "inactive",
@@ -7143,7 +7155,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -7183,13 +7195,13 @@ mod tests {
                     value: String,
                 }
 
-                render fn Main(o: Outer) -> Html {
+                fn Main(o: Outer) -> Html {
                     <div>{o.inner.value}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(o: Outer) -> Html {
+                fn Main(o: Outer) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -7226,13 +7238,13 @@ mod tests {
                     backups: Array[Folder],
                 }
 
-                render fn Main(root: Folder) -> Html {
+                fn Main(root: Folder) -> Html {
                     <div>{root.name}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(root: Folder) -> Html {
+                fn Main(root: Folder) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -7270,7 +7282,7 @@ mod tests {
                     root: Node,
                 }
 
-                render fn Main(t: Tree) -> Html {
+                fn Main(t: Tree) -> Html {
                     match t.root {
                         Node::Leaf{label} => <>{label}</>,
                         Node::Branch{children} => {
@@ -7283,7 +7295,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(t: Tree) -> Html {
+                fn Main(t: Tree) -> Html {
                   match t.root {
                     Node::Leaf {label: label} => concat(
                       escape(label),
@@ -7325,7 +7337,7 @@ mod tests {
                     status: Status,
                 }
 
-                render fn Main(item: Item) -> Html {
+                fn Main(item: Item) -> Html {
                     match (item.status == Status::Active) {
                       true => <div>Active</div>,
                       false => <></>,
@@ -7334,7 +7346,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(item: Item) -> Html {
+                fn Main(item: Item) -> Html {
                   match eq(item.status, Status::Active) {
                     true => element(
                       tag: "div",
@@ -7367,18 +7379,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name?: String = "World") -> Html {
+                fn Greeting(name?: String = "World") -> Html {
                   <>
                     Hello, {name}!
                   </>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Greeting />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Greeting(name: String) -> Html {
+                fn Greeting(name: String) -> Html {
                   concat(
                     text("Hello, "),
                     escape(name),
@@ -7386,7 +7398,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Greeting(name: "World")
                 }
             "#]],
@@ -7398,18 +7410,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name?: String = "World") -> Html {
+                fn Greeting(name?: String = "World") -> Html {
                   <>
                     Hello, {name}!
                   </>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Greeting name="Claude" />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Greeting(name: String) -> Html {
+                fn Greeting(name: String) -> Html {
                   concat(
                     text("Hello, "),
                     escape(name),
@@ -7417,7 +7429,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Greeting(name: "Claude")
                 }
             "#]],
@@ -7429,22 +7441,22 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn UserCard(name: String, role?: String = "user") -> Html {
+                fn UserCard(name: String, role?: String = "user") -> Html {
                   <>
                     {name} ({role})
                   </>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <UserCard name="Alice" />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   UserCard(name: "Alice", role: "user")
                 }
 
-                render fn UserCard(name: String, role: String) -> Html {
+                fn UserCard(name: String, role: String) -> Html {
                   concat(
                     escape(name),
                     text(" ("),
@@ -7461,22 +7473,22 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Offset(dx?: Int = -1, scale?: Float = - 1.5) -> Html {
+                fn Offset(dx?: Int = -1, scale?: Float = - 1.5) -> Html {
                   <>
                     {dx.to_string()} {scale.to_int().to_string()}
                   </>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Offset />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Offset(dx: -1, scale: -1.5)
                 }
 
-                render fn Offset(dx: Int, scale: Float) -> Html {
+                fn Offset(dx: Int, scale: Float) -> Html {
                   concat(
                     escape(dx.to_string()),
                     text(" "),
@@ -7492,19 +7504,19 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn UserCard(name: String, role?: String = "user") -> Html {
+                fn UserCard(name: String, role?: String = "user") -> Html {
                   <>
                     {name} ({role})
                   </>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <UserCard role="admin" />
                 }
             "#},
             expect![[r#"
                 error: Function UserCard requires arguments: name
                   --> main.hop (line 7, col 4)
-                6 | render fn Main() -> Html {
+                6 | fn Main() -> Html {
                 7 |   <UserCard role="admin" />
                   |    ^^^^^^^^
             "#]],
@@ -7516,24 +7528,24 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name?: String = 42) -> Html {
+                fn Greeting(name?: String = 42) -> Html {
                   <>
                     Hello, {name}!
                   </>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Greeting />
                 }
             "#},
             expect![[r#"
                 error: Expected String got Int
-                  --> main.hop (line 1, col 36)
-                1 | render fn Greeting(name?: String = 42) -> Html {
-                  |                                    ^^
+                  --> main.hop (line 1, col 29)
+                1 | fn Greeting(name?: String = 42) -> Html {
+                  |                             ^^
 
                 error: Function Greeting requires arguments: name
                   --> main.hop (line 7, col 4)
-                6 | render fn Main() -> Html {
+                6 | fn Main() -> Html {
                 7 |   <Greeting />
                   |    ^^^^^^^^
             "#]],
@@ -7548,22 +7560,22 @@ mod tests {
                 fn greeting() -> String {
                     "hi"
                 }
-                render fn Main(msg?: String = greeting()) -> Html {
+                fn Main(msg?: String = greeting()) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable msg
-                  --> main.hop (line 4, col 16)
+                  --> main.hop (line 4, col 9)
                 3 | }
-                4 | render fn Main(msg?: String = greeting()) -> Html {
-                  |                ^^^
+                4 | fn Main(msg?: String = greeting()) -> Html {
+                  |         ^^^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 4, col 31)
+                  --> main.hop (line 4, col 24)
                 3 | }
-                4 | render fn Main(msg?: String = greeting()) -> Html {
-                  |                               ^^^^^^^^^^
+                4 | fn Main(msg?: String = greeting()) -> Html {
+                  |                        ^^^^^^^^^^
             "#]],
         );
     }
@@ -7573,20 +7585,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(msg?: String = other) -> Html {
+                fn Main(msg?: String = other) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable msg
-                  --> main.hop (line 1, col 16)
-                1 | render fn Main(msg?: String = other) -> Html {
-                  |                ^^^
+                  --> main.hop (line 1, col 9)
+                1 | fn Main(msg?: String = other) -> Html {
+                  |         ^^^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 1, col 31)
-                1 | render fn Main(msg?: String = other) -> Html {
-                  |                               ^^^^^
+                  --> main.hop (line 1, col 24)
+                1 | fn Main(msg?: String = other) -> Html {
+                  |                        ^^^^^
             "#]],
         );
     }
@@ -7596,25 +7608,25 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(a: String, b?: String = a) -> Html {
+                fn Main(a: String, b?: String = a) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable a
-                  --> main.hop (line 1, col 16)
-                1 | render fn Main(a: String, b?: String = a) -> Html {
-                  |                ^
+                  --> main.hop (line 1, col 9)
+                1 | fn Main(a: String, b?: String = a) -> Html {
+                  |         ^
 
                 warning: Unused variable b
-                  --> main.hop (line 1, col 27)
-                1 | render fn Main(a: String, b?: String = a) -> Html {
-                  |                           ^
+                  --> main.hop (line 1, col 20)
+                1 | fn Main(a: String, b?: String = a) -> Html {
+                  |                    ^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 1, col 40)
-                1 | render fn Main(a: String, b?: String = a) -> Html {
-                  |                                        ^
+                  --> main.hop (line 1, col 33)
+                1 | fn Main(a: String, b?: String = a) -> Html {
+                  |                                 ^
             "#]],
         );
     }
@@ -7624,20 +7636,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(msg?: String = "hi".to_uppercase()) -> Html {
+                fn Main(msg?: String = "hi".to_uppercase()) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable msg
-                  --> main.hop (line 1, col 16)
-                1 | render fn Main(msg?: String = "hi".to_uppercase()) -> Html {
-                  |                ^^^
+                  --> main.hop (line 1, col 9)
+                1 | fn Main(msg?: String = "hi".to_uppercase()) -> Html {
+                  |         ^^^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 1, col 31)
-                1 | render fn Main(msg?: String = "hi".to_uppercase()) -> Html {
-                  |                               ^^^^^^^^^^^^^^^^^^^
+                  --> main.hop (line 1, col 24)
+                1 | fn Main(msg?: String = "hi".to_uppercase()) -> Html {
+                  |                        ^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -7647,20 +7659,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(count?: Int = (1 + 2)) -> Html {
+                fn Main(count?: Int = (1 + 2)) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable count
-                  --> main.hop (line 1, col 16)
-                1 | render fn Main(count?: Int = (1 + 2)) -> Html {
-                  |                ^^^^^
+                  --> main.hop (line 1, col 9)
+                1 | fn Main(count?: Int = (1 + 2)) -> Html {
+                  |         ^^^^^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 1, col 31)
-                1 | render fn Main(count?: Int = (1 + 2)) -> Html {
-                  |                               ^^^^^
+                  --> main.hop (line 1, col 24)
+                1 | fn Main(count?: Int = (1 + 2)) -> Html {
+                  |                        ^^^^^
             "#]],
         );
     }
@@ -7670,20 +7682,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(src?: String = asset!("/logo.png")) -> Html {
+                fn Main(src?: String = asset!("/logo.png")) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable src
-                  --> main.hop (line 1, col 16)
-                1 | render fn Main(src?: String = asset!("/logo.png")) -> Html {
-                  |                ^^^
+                  --> main.hop (line 1, col 9)
+                1 | fn Main(src?: String = asset!("/logo.png")) -> Html {
+                  |         ^^^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 1, col 31)
-                1 | render fn Main(src?: String = asset!("/logo.png")) -> Html {
-                  |                               ^^^^^^^^^^^^^^^^^^^
+                  --> main.hop (line 1, col 24)
+                1 | fn Main(src?: String = asset!("/logo.png")) -> Html {
+                  |                        ^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -7693,20 +7705,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(msg?: String = match true { true => "y", false => "n" }) -> Html {
+                fn Main(msg?: String = match true { true => "y", false => "n" }) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable msg
-                  --> main.hop (line 1, col 16)
-                1 | render fn Main(msg?: String = match true { true => "y", false => "n" }) -> Html {
-                  |                ^^^
+                  --> main.hop (line 1, col 9)
+                1 | fn Main(msg?: String = match true { true => "y", false => "n" }) -> Html {
+                  |         ^^^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 1, col 31)
-                1 | render fn Main(msg?: String = match true { true => "y", false => "n" }) -> Html {
-                  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  --> main.hop (line 1, col 24)
+                1 | fn Main(msg?: String = match true { true => "y", false => "n" }) -> Html {
+                  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -7717,22 +7729,22 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Config { name: String }
-                render fn Main(config?: Config = Config{...base, name: "x"}) -> Html {
+                fn Main(config?: Config = Config{...base, name: "x"}) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable config
-                  --> main.hop (line 2, col 16)
+                  --> main.hop (line 2, col 9)
                 1 | record Config { name: String }
-                2 | render fn Main(config?: Config = Config{...base, name: "x"}) -> Html {
-                  |                ^^^^^^
+                2 | fn Main(config?: Config = Config{...base, name: "x"}) -> Html {
+                  |         ^^^^^^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 2, col 34)
+                  --> main.hop (line 2, col 27)
                 1 | record Config { name: String }
-                2 | render fn Main(config?: Config = Config{...base, name: "x"}) -> Html {
-                  |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+                2 | fn Main(config?: Config = Config{...base, name: "x"}) -> Html {
+                  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -7742,20 +7754,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(names?: Array[String] = ["a", other]) -> Html {
+                fn Main(names?: Array[String] = ["a", other]) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 warning: Unused variable names
-                  --> main.hop (line 1, col 16)
-                1 | render fn Main(names?: Array[String] = ["a", other]) -> Html {
-                  |                ^^^^^
+                  --> main.hop (line 1, col 9)
+                1 | fn Main(names?: Array[String] = ["a", other]) -> Html {
+                  |         ^^^^^
 
                 error: Fallback values must be constant
-                  --> main.hop (line 1, col 40)
-                1 | render fn Main(names?: Array[String] = ["a", other]) -> Html {
-                  |                                        ^^^^^^^^^^^^
+                  --> main.hop (line 1, col 33)
+                1 | fn Main(names?: Array[String] = ["a", other]) -> Html {
+                  |                                 ^^^^^^^^^^^^
             "#]],
         );
     }
@@ -7765,21 +7777,21 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Config(debug?: Bool = false, timeout?: Int = 30) -> Html {<></>}
-                render fn Main() -> Html {
+                fn Config(debug?: Bool = false, timeout?: Int = 30) -> Html {<></>}
+                fn Main() -> Html {
                   <Config />
                 }
             "#},
             expect![[r#"
                 warning: Unused variable debug
-                  --> main.hop (line 1, col 18)
-                1 | render fn Config(debug?: Bool = false, timeout?: Int = 30) -> Html {<></>}
-                  |                  ^^^^^
+                  --> main.hop (line 1, col 11)
+                1 | fn Config(debug?: Bool = false, timeout?: Int = 30) -> Html {<></>}
+                  |           ^^^^^
 
                 warning: Unused variable timeout
-                  --> main.hop (line 1, col 40)
-                1 | render fn Config(debug?: Bool = false, timeout?: Int = 30) -> Html {<></>}
-                  |                                        ^^^^^^^
+                  --> main.hop (line 1, col 33)
+                1 | fn Config(debug?: Bool = false, timeout?: Int = 30) -> Html {<></>}
+                  |                                 ^^^^^^^
             "#]],
         );
     }
@@ -7789,18 +7801,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn ItemList(items?: Array[String] = []) -> Html {
+                fn ItemList(items?: Array[String] = []) -> Html {
                   for item in items {
                     <>{item}</>
                   }
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <ItemList />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn ItemList(items: Array[String]) -> Html {
+                fn ItemList(items: Array[String]) -> Html {
                   for item in items {
                     concat(
                       escape(item),
@@ -7808,7 +7820,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   ItemList(items: [])
                 }
             "#]],
@@ -7820,18 +7832,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children?: Html = <></>) -> Html {
+                fn Card(children?: Html = <></>) -> Html {
                   <div>
                     {children}
                   </div>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Card />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -7841,7 +7853,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Card(children: concat())
                 }
             "#]],
@@ -7853,7 +7865,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children?: Html = <div></div>) -> Html {
+                fn Card(children?: Html = <div></div>) -> Html {
                   <div>
                     {children}
                   </div>
@@ -7861,9 +7873,9 @@ mod tests {
             "#},
             expect![[r#"
                 error: Fallback values must be constant
-                  --> main.hop (line 1, col 34)
-                1 | render fn Card(children?: Html = <div></div>) -> Html {
-                  |                                  ^^^^^^^^^^^
+                  --> main.hop (line 1, col 27)
+                1 | fn Card(children?: Html = <div></div>) -> Html {
+                  |                           ^^^^^^^^^^^
             "#]],
         );
     }
@@ -7874,22 +7886,22 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Config { name: String, enabled: Bool }
-                render fn Settings(config?: Config = Config{name: "default", enabled: true}) -> Html {
+                fn Settings(config?: Config = Config{name: "default", enabled: true}) -> Html {
                   <>
                     {config.name}
                   </>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Settings />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Settings(config: Config {name: "default", enabled: true})
                 }
 
-                render fn Settings(config: Config) -> Html {
+                fn Settings(config: Config) -> Html {
                   concat(
                     escape(config.name),
                   )
@@ -7910,7 +7922,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 enum Status { Active{since: Int}, Inactive, Pending }
-                render fn Badge(status?: Status = Status::Active{since: 2000}) -> Html {
+                fn Badge(status?: Status = Status::Active{since: 2000}) -> Html {
                   <>
                     {match status {
                       Status::Active{since: _} => "active",
@@ -7918,13 +7930,13 @@ mod tests {
                     }}
                   </>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Badge />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Badge(status: Status) -> Html {
+                fn Badge(status: Status) -> Html {
                   concat(
                     escape(match status {
                       Status::Active {since: _} => "active",
@@ -7933,7 +7945,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Badge(status: Status::Active {since: 2000})
                 }
 
@@ -7952,23 +7964,23 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name: Option[String]) -> Html {
+                fn Greeting(name: Option[String]) -> Html {
                   match name.is_none() {true => <></>, false => <></>,}
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Greeting name={Some("World")} />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Greeting(name: Option[String]) -> Html {
+                fn Greeting(name: Option[String]) -> Html {
                   match Option::is_none[String](self: name) {
                     true => concat(),
                     false => concat(),
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Greeting(name: Some("World"))
                 }
             "#]],
@@ -7980,23 +7992,23 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name: Option[String]) -> Html {
+                fn Greeting(name: Option[String]) -> Html {
                   match name.is_none() {true => <></>, false => <></>,}
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Greeting name={None} />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Greeting(name: Option[String]) -> Html {
+                fn Greeting(name: Option[String]) -> Html {
                   match Option::is_none[String](self: name) {
                     true => concat(),
                     false => concat(),
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Greeting(name: None)
                 }
             "#]],
@@ -8008,23 +8020,23 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name?: Option[String] = None) -> Html {
+                fn Greeting(name?: Option[String] = None) -> Html {
                   match name.is_none() {true => <></>, false => <></>,}
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Greeting />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Greeting(name: Option[String]) -> Html {
+                fn Greeting(name: Option[String]) -> Html {
                   match Option::is_none[String](self: name) {
                     true => concat(),
                     false => concat(),
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Greeting(name: None)
                 }
             "#]],
@@ -8036,23 +8048,23 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name?: Option[String] = Some("World")) -> Html {
+                fn Greeting(name?: Option[String] = Some("World")) -> Html {
                   match name.is_none() {true => <></>, false => <></>,}
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Greeting />
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Greeting(name: Option[String]) -> Html {
+                fn Greeting(name: Option[String]) -> Html {
                   match Option::is_none[String](self: name) {
                     true => concat(),
                     false => concat(),
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Greeting(name: Some("World"))
                 }
             "#]],
@@ -8064,17 +8076,17 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name: Option[String]) -> Html {
+                fn Greeting(name: Option[String]) -> Html {
                   match name.is_none() {true => <></>, false => <></>,}
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Greeting name="World" />
                 }
             "#},
             expect![[r#"
                 error: Expected Option[String] got String
                   --> main.hop (line 5, col 18)
-                4 | render fn Main() -> Html {
+                4 | fn Main() -> Html {
                 5 |   <Greeting name="World" />
                   |                  ^^^^^^^
             "#]],
@@ -8086,7 +8098,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                     match x {
                         Some(y) => <>found {y}</>,
                         None => <>nothing</>,
@@ -8095,7 +8107,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                   match x {
                     Some(y) => concat(
                       text("found "),
@@ -8116,7 +8128,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 enum Color { Red, Green, Blue }
-                render fn Main(c: Color) -> Html {
+                fn Main(c: Color) -> Html {
                     match c {
                         Color::Red => <>red</>,
                         Color::Green => <>green</>,
@@ -8126,7 +8138,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(c: Color) -> Html {
+                fn Main(c: Color) -> Html {
                   match c {
                     Color::Red => concat(
                       text("red"),
@@ -8156,7 +8168,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 enum Status { Active{name: String}, Inactive }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     match (Status::Active{name: "test"}) {
                         Status::Active{name: n} => <>{n}</>,
                         Status::Inactive => <>none</>,
@@ -8165,7 +8177,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   match Status::Active {name: "test"} {
                     Status::Active {name: n} => concat(
                       escape(n),
@@ -8190,7 +8202,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(flag: Bool) -> Html {
+                fn Main(flag: Bool) -> Html {
                     match flag {
                         true => <>yes</>,
                         false => <>no</>,
@@ -8199,7 +8211,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(flag: Bool) -> Html {
+                fn Main(flag: Bool) -> Html {
                   match flag {
                     true => concat(
                       text("yes"),
@@ -8260,7 +8272,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(flag: Bool) -> Html {
+                fn Main(flag: Bool) -> Html {
                     match flag {
                         Some(x) => <>yes</>,
                     }
@@ -8281,7 +8293,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                     match x {
                         Some(name) => <div class={name}></div>,
                         None => <>nothing</>,
@@ -8290,7 +8302,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                   match x {
                     Some(name) => element(
                       tag: "div",
@@ -8313,7 +8325,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                     match x {
                         Some(y) => <>{y}</>,
                     }
@@ -8322,7 +8334,7 @@ mod tests {
             expect![[r#"
                 error: Missing pattern(s) None
                   --> main.hop (line 2, col 11)
-                1 | render fn Main(x: Option[String]) -> Html {
+                1 | fn Main(x: Option[String]) -> Html {
                 2 |     match x {
                   |           ^
             "#]],
@@ -8334,7 +8346,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(flag: Bool) -> Html {
+                fn Main(flag: Bool) -> Html {
                     match flag {
                         true => <>yes</>,
                     }
@@ -8343,7 +8355,7 @@ mod tests {
             expect![[r#"
                 error: Missing pattern(s) false
                   --> main.hop (line 2, col 11)
-                1 | render fn Main(flag: Bool) -> Html {
+                1 | fn Main(flag: Bool) -> Html {
                 2 |     match flag {
                   |           ^^^^
             "#]],
@@ -8355,7 +8367,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                     match x {
                         Some(unused) => <>found something</>,
                         None => <>nothing</>,
@@ -8377,7 +8389,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                     match x {
                         Some(x) => <>{x}</>,
                         None => <>nothing</>,
@@ -8405,7 +8417,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                     match x {
                         Some(unused) => <>{missing}</>,
                         Colour::Red => <>red</>,
@@ -8441,7 +8453,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 enum Event { Comment {author: String} }
-                render fn Main(author: String, event: Event) -> Html {
+                fn Main(author: String, event: Event) -> Html {
                     match event {
                         Event::Comment {author} => <>{author}</>,
                     }
@@ -8463,7 +8475,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 enum Color { Red, Green, Blue }
-                render fn Main(c: Color) -> Html {
+                fn Main(c: Color) -> Html {
                     match c {
                         _ => <>any color</>,
                     }
@@ -8472,7 +8484,7 @@ mod tests {
             expect![[r#"
                 error: Useless match expression: does not branch or bind any variables
                   --> main.hop (line 3, col 11)
-                2 | render fn Main(c: Color) -> Html {
+                2 | fn Main(c: Color) -> Html {
                 3 |     match c {
                   |           ^
             "#]],
@@ -8486,7 +8498,7 @@ mod tests {
                 -- main.hop --
                 record Role { title: String, salary: Int }
                 record User { role: Role, created_at: Int }
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                     match user {
                         User{role: Role{title: _, salary: _}, created_at: _} => <>matched</>,
                         _ => <>fallback</>,
@@ -8510,7 +8522,7 @@ mod tests {
                 -- main.hop --
                 record Role { title: String, salary: Int }
                 record User { role: Role, created_at: Int }
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                     match user {
                         User{role: Role{title: _, salary: _}, created_at: _} => <>matched</>,
                     }
@@ -8519,7 +8531,7 @@ mod tests {
             expect![[r#"
                 error: Useless match expression: does not branch or bind any variables
                   --> main.hop (line 4, col 11)
-                3 | render fn Main(user: User) -> Html {
+                3 | fn Main(user: User) -> Html {
                 4 |     match user {
                   |           ^^^^
             "#]],
@@ -8531,7 +8543,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[Option[String]]) -> Html {
+                fn Main(x: Option[Option[String]]) -> Html {
                     match x {
                         Some(inner) => {
                           match inner {
@@ -8545,7 +8557,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(x: Option[Option[String]]) -> Html {
+                fn Main(x: Option[Option[String]]) -> Html {
                   match x {
                     Some(inner) => match inner {
                       Some(s) => concat(
@@ -8569,7 +8581,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(items: Array[Option[String]]) -> Html {
+                fn Main(items: Array[Option[String]]) -> Html {
                     for item in items {
                         match item {
                             Some(s) => <>{s}</>,
@@ -8580,7 +8592,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(items: Array[Option[String]]) -> Html {
+                fn Main(items: Array[Option[String]]) -> Html {
                   for item in items {
                     match item {
                       Some(s) => concat(
@@ -8601,7 +8613,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(items: Array[String]) -> Html {
+                fn Main(items: Array[String]) -> Html {
                   for item in items {
                     <li>{item}</li>
                   }
@@ -8609,7 +8621,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(items: Array[String]) -> Html {
+                fn Main(items: Array[String]) -> Html {
                   for item in items {
                     element(
                       tag: "li",
@@ -8629,7 +8641,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(n: Int) -> Html {
+                fn Main(n: Int) -> Html {
                   for i in 1..=n {
                     <span>{i.to_string()}</span>
                   }
@@ -8637,7 +8649,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(n: Int) -> Html {
+                fn Main(n: Int) -> Html {
                   for i in range_inclusive(1, n) {
                     element(
                       tag: "span",
@@ -8657,7 +8669,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(n: Int) -> Html {
+                fn Main(n: Int) -> Html {
                   for _ in 1..=n {
                     <span>.</span>
                   }
@@ -8665,7 +8677,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(n: Int) -> Html {
+                fn Main(n: Int) -> Html {
                   for _ in range_inclusive(1, n) {
                     element(
                       tag: "span",
@@ -8688,7 +8700,7 @@ mod tests {
                 record Item {
                   name: String
                 }
-                render fn Main(items: Array[Item]) -> Html {
+                fn Main(items: Array[Item]) -> Html {
                   for item in items {
                     let name = item.name;
                     <li>{name}</li>
@@ -8697,7 +8709,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(items: Array[Item]) -> Html {
+                fn Main(items: Array[Item]) -> Html {
                   for item in items {
                     let name = item.name in element(
                       tag: "li",
@@ -8725,7 +8737,7 @@ mod tests {
                 record Item {
                   name: String
                 }
-                render fn Main(n: Int) -> Html {
+                fn Main(n: Int) -> Html {
                   for _ in 1..=n {
                     <li>{Item {name: "x"}.name}</li>
                   }
@@ -8733,7 +8745,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(n: Int) -> Html {
+                fn Main(n: Int) -> Html {
                   for _ in range_inclusive(1, n) {
                     element(
                       tag: "li",
@@ -8758,7 +8770,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(flag: Bool) -> Html {
+                fn Main(flag: Bool) -> Html {
                   for item in flag {
                     <li>{item}</li>
                   }
@@ -8767,7 +8779,7 @@ mod tests {
             expect![[r#"
                 error: Expected Array[...] got Bool
                   --> main.hop (line 2, col 15)
-                1 | render fn Main(flag: Bool) -> Html {
+                1 | fn Main(flag: Bool) -> Html {
                 2 |   for item in flag {
                   |               ^^^^
             "#]],
@@ -8779,7 +8791,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(limit: String) -> Html {
+                fn Main(limit: String) -> Html {
                   for i in 1..=limit {
                     <span>{i.to_string()}</span>
                   }
@@ -8788,7 +8800,7 @@ mod tests {
             expect![[r#"
                 error: Expected Int got String
                   --> main.hop (line 2, col 16)
-                1 | render fn Main(limit: String) -> Html {
+                1 | fn Main(limit: String) -> Html {
                 2 |   for i in 1..=limit {
                   |                ^^^^^
             "#]],
@@ -8800,14 +8812,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(items: Array[String]) -> Html {
+                fn Main(items: Array[String]) -> Html {
                   <div>{for item in items { item }}</div>
                 }
             "#},
             expect![[r#"
                 error: Expected Html got String
                   --> main.hop (line 2, col 29)
-                1 | render fn Main(items: Array[String]) -> Html {
+                1 | fn Main(items: Array[String]) -> Html {
                 2 |   <div>{for item in items { item }}</div>
                   |                             ^^^^
             "#]],
@@ -8819,14 +8831,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(item: String, items: Array[String]) -> Html {
+                fn Main(item: String, items: Array[String]) -> Html {
                   <div>{item}{for item in items { <li>{item}</li> }}</div>
                 }
             "#},
             expect![[r#"
                 error: Variable item is already defined
                   --> main.hop (line 2, col 19)
-                1 | render fn Main(item: String, items: Array[String]) -> Html {
+                1 | fn Main(item: String, items: Array[String]) -> Html {
                 2 |   <div>{item}{for item in items { <li>{item}</li> }}</div>
                   |                   ^^^^
             "#]],
@@ -8838,7 +8850,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(items: Array[String]) -> Html {
+                fn Main(items: Array[String]) -> Html {
                   for item in items {
                     <li>x</li>
                   }
@@ -8847,7 +8859,7 @@ mod tests {
             expect![[r#"
                 warning: Unused variable item
                   --> main.hop (line 2, col 7)
-                1 | render fn Main(items: Array[String]) -> Html {
+                1 | fn Main(items: Array[String]) -> Html {
                 2 |   for item in items {
                   |       ^^^^
             "#]],
@@ -8859,7 +8871,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                     match x {
                         Some(_) => <>found something</>,
                         None => <>nothing</>,
@@ -8868,7 +8880,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                   match x {
                     Some(_) => concat(
                       text("found something"),
@@ -8887,7 +8899,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(r1: Option[String], r2: Option[Bool]) -> Html {
+                fn Main(r1: Option[String], r2: Option[Bool]) -> Html {
                     match r1 {
                         Some(bound) => <>{bound}</>,
                         None => {
@@ -8906,7 +8918,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(r1: Option[String], r2: Option[Bool]) -> Html {
+                fn Main(r1: Option[String], r2: Option[Bool]) -> Html {
                   match r1 {
                     Some(bound) => concat(
                       escape(bound),
@@ -8934,7 +8946,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User { name: Option[String] }
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                     match user.name {
                         Some(n) => <>{n}</>,
                         None => <>anonymous</>,
@@ -8943,7 +8955,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   match user.name {
                     Some(n) => concat(
                       escape(n),
@@ -8967,7 +8979,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(count: Int) -> Html {
+                fn Main(count: Int) -> Html {
                     match count {
                         Some(x) => <>{x}</>,
                     }
@@ -8976,7 +8988,7 @@ mod tests {
             expect![[r#"
                 error: Match is not implemented for type Int
                   --> main.hop (line 2, col 11)
-                1 | render fn Main(count: Int) -> Html {
+                1 | fn Main(count: Int) -> Html {
                 2 |     match count {
                   |           ^^^^^
             "#]],
@@ -8988,7 +9000,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(show: Bool, x: Option[String]) -> Html {
+                fn Main(show: Bool, x: Option[String]) -> Html {
                     match show {
                       true => {match x {
                           Some(v) => <>{v}</>,
@@ -9000,7 +9012,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(show: Bool, x: Option[String]) -> Html {
+                fn Main(show: Bool, x: Option[String]) -> Html {
                   match show {
                     true => match x {
                       Some(v) => concat(
@@ -9022,7 +9034,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                     <div>
                         {match x {
                             Some(v) => <span>{v}</span>,
@@ -9033,7 +9045,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(x: Option[String]) -> Html {
+                fn Main(x: Option[String]) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -9066,7 +9078,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(c: Option[String]) -> Html {
+                fn Main(c: Option[String]) -> Html {
                   match c {
                     Some(x) => {
                       <>
@@ -9095,13 +9107,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(is_required: Bool) -> Html {
+                fn Main(is_required: Bool) -> Html {
                   <input required={is_required} disabled={true} readonly={false}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(is_required: Bool) -> Html {
+                fn Main(is_required: Bool) -> Html {
                   element(
                     tag: "input",
                     attrs: [
@@ -9120,7 +9132,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(kind: String) -> Html {
+                fn Main(kind: String) -> Html {
                   <div>
                     <input required="true"/>
                     <input required={kind}/>
@@ -9155,7 +9167,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(active: Bool) -> Html {
+                fn Main(active: Bool) -> Html {
                   <div>
                     <div hidden={true}></div>
                     <div data-active={active}></div>
@@ -9183,13 +9195,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest>
                     Save
                   </button>
                 }
 
-                render fn Main(busy: Bool) -> Html {
+                fn Main(busy: Bool) -> Html {
                   <div>
                     <Button disabled={busy}/>
                     {Button(disabled: true)}
@@ -9198,7 +9210,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Button(...rest) -> Html {
+                fn Button(...rest) -> Html {
                   element(
                     tag: "button",
                     attrs: [
@@ -9210,7 +9222,7 @@ mod tests {
                   )
                 }
 
-                render fn Main(busy: Bool) -> Html {
+                fn Main(busy: Bool) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -9233,13 +9245,13 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest>
                     Save
                   </button>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <Button disabled="true"/>
                     {Button(disabled: "true")}
@@ -9267,14 +9279,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(maybe: Option[String]) -> Html {
+                fn Main(maybe: Option[String]) -> Html {
                   <div data-x={maybe}></div>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Option[String]
                   --> main.hop (line 2, col 16)
-                1 | render fn Main(maybe: Option[String]) -> Html {
+                1 | fn Main(maybe: Option[String]) -> Html {
                 2 |   <div data-x={maybe}></div>
                   |                ^^^^^
             "#]],
@@ -9286,14 +9298,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div data-x={Some("hello")}></div>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Option[String]
                   --> main.hop (line 2, col 16)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   <div data-x={Some("hello")}></div>
                   |                ^^^^^^^^^^^^^
             "#]],
@@ -9305,14 +9317,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(maybe: Option[Int]) -> Html {
+                fn Main(maybe: Option[Int]) -> Html {
                   <div data-x={maybe}></div>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Option[Int]
                   --> main.hop (line 2, col 16)
-                1 | render fn Main(maybe: Option[Int]) -> Html {
+                1 | fn Main(maybe: Option[Int]) -> Html {
                 2 |   <div data-x={maybe}></div>
                   |                ^^^^^
             "#]],
@@ -9324,14 +9336,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(maybe: Option[Bool]) -> Html {
+                fn Main(maybe: Option[Bool]) -> Html {
                   <div data-x={maybe}></div>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Option[Bool]
                   --> main.hop (line 2, col 16)
-                1 | render fn Main(maybe: Option[Bool]) -> Html {
+                1 | fn Main(maybe: Option[Bool]) -> Html {
                 2 |   <div data-x={maybe}></div>
                   |                ^^^^^
             "#]],
@@ -9343,14 +9355,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(maybe: Option[Option[String]]) -> Html {
+                fn Main(maybe: Option[Option[String]]) -> Html {
                   <div data-x={maybe}></div>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Option[Option[String]]
                   --> main.hop (line 2, col 16)
-                1 | render fn Main(maybe: Option[Option[String]]) -> Html {
+                1 | fn Main(maybe: Option[Option[String]]) -> Html {
                 2 |   <div data-x={maybe}></div>
                   |                ^^^^^
             "#]],
@@ -9362,14 +9374,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(count: Int) -> Html {
+                fn Main(count: Int) -> Html {
                   <div data-count={count}></div>
                 }
             "#},
             expect![[r#"
                 error: Expected String got Int
                   --> main.hop (line 2, col 20)
-                1 | render fn Main(count: Int) -> Html {
+                1 | fn Main(count: Int) -> Html {
                 2 |   <div data-count={count}></div>
                   |                    ^^^^^
             "#]],
@@ -9381,14 +9393,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <button onclick="alert(1)">Click</button>
                 }
             "#},
             expect![[r#"
                 error: <button> does not accept attribute 'onclick'
                   --> main.hop (line 2, col 11)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   <button onclick="alert(1)">Click</button>
                   |           ^^^^^^^
             "#]],
@@ -9400,7 +9412,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>
                     <button onClick="alert(1)">Click</button>
                     <button ONCLICK="alert(1)">Click</button>
@@ -9428,14 +9440,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div flooble="x"></div>
                 }
             "#},
             expect![[r#"
                 error: <div> does not accept attribute 'flooble'
                   --> main.hop (line 2, col 8)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   <div flooble="x"></div>
                   |        ^^^^^^^
             "#]],
@@ -9447,14 +9459,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <svg onload="alert(1)"></svg>
                 }
             "#},
             expect![[r#"
                 error: <svg> does not accept attribute 'onload'
                   --> main.hop (line 2, col 8)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   <svg onload="alert(1)"></svg>
                   |        ^^^^^^
             "#]],
@@ -9466,18 +9478,18 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Icon(...rest: Omit[HtmlSvgParams, "children"]) -> Html {
+                fn Icon(...rest: Omit[HtmlSvgParams, "children"]) -> Html {
                   <svg ...rest></svg>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Icon onclick="alert(1)"/>
                 }
             "#},
             expect![[r#"
                 error: Function Icon does not accept argument 'onclick'
                   --> main.hop (line 6, col 9)
-                5 | render fn Main() -> Html {
+                5 | fn Main() -> Html {
                 6 |   <Icon onclick="alert(1)"/>
                   |         ^^^^^^^
             "#]],
@@ -9489,14 +9501,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <button href="/"></button>
                 }
             "#},
             expect![[r#"
                 error: <button> does not accept attribute 'href'
                   --> main.hop (line 2, col 11)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   <button href="/"></button>
                   |           ^^^^
             "#]],
@@ -9508,14 +9520,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(url: String) -> Html {
+                fn Main(url: String) -> Html {
                   <meta http-equiv="refresh" content={url}/>
                 }
             "#},
             expect![[r#"
                 error: <meta> does not accept attribute 'http-equiv'
                   --> main.hop (line 2, col 9)
-                1 | render fn Main(url: String) -> Html {
+                1 | fn Main(url: String) -> Html {
                 2 |   <meta http-equiv="refresh" content={url}/>
                   |         ^^^^^^^^^^
             "#]],
@@ -9527,13 +9539,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <a href="/">link</a>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "a",
                     attrs: [
@@ -9553,18 +9565,18 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Btn(children: Html, ...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Btn(children: Html, ...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest>{children}</button>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Btn href="/">click</Btn>
                 }
             "#},
             expect![[r#"
                 error: Function Btn does not accept argument 'href'
                   --> main.hop (line 6, col 8)
-                5 | render fn Main() -> Html {
+                5 | fn Main() -> Html {
                 6 |   <Btn href="/">click</Btn>
                   |        ^^^^
             "#]],
@@ -9576,17 +9588,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Btn(children: Html, ...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Btn(children: Html, ...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest>{children}</button>
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Btn disabled={true}>click</Btn>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Btn(children: Html, ...rest) -> Html {
+                fn Btn(children: Html, ...rest) -> Html {
                   element(
                     tag: "button",
                     attrs: [
@@ -9598,7 +9610,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Btn(children: concat(
                     text("click"),
                   ), rest: [
@@ -9614,13 +9626,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div data-x="1" aria-label="hello"></div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -9639,13 +9651,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <svg viewBox="0 0 10 10"><path d="M0 0 L10 10"></path></svg>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "svg",
                     attrs: [
@@ -9671,18 +9683,18 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Separator(children?: String = "") -> Html {
+                fn Separator(children?: String = "") -> Html {
                   <li>separator</li>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Separator />
                 }
             "#},
             expect![[r#"
                 warning: Unused variable children
-                  --> main.hop (line 1, col 21)
-                1 | render fn Separator(children?: String = "") -> Html {
-                  |                     ^^^^^^^^
+                  --> main.hop (line 1, col 14)
+                1 | fn Separator(children?: String = "") -> Html {
+                  |              ^^^^^^^^
             "#]],
         );
     }
@@ -9692,14 +9704,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name: String = "World";
                   <div>Hello {name}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name = "World" in element(
                     tag: "div",
                     attrs: [],
@@ -9718,14 +9730,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name = "World";
                   <div>{name}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name = "World" in element(
                     tag: "div",
                     attrs: [],
@@ -9743,14 +9755,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let count = 42;
                   <div>{count.to_string()}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let count = 42 in element(
                     tag: "div",
                     attrs: [],
@@ -9768,14 +9780,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let price = 2.5;
                   <div>{price.to_int().to_string()}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let price = 2.5 in element(
                     tag: "div",
                     attrs: [],
@@ -9793,14 +9805,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let items = [1, 2, 3];
                   <div>{items.len().to_string()}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let items = [1, 2, 3] in element(
                     tag: "div",
                     attrs: [],
@@ -9819,14 +9831,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User { name: String, age: Int }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let user = User {name: "Alice", age: 30};
                   <div>{user.name}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let user = User {name: "Alice", age: 30} in element(
                     tag: "div",
                     attrs: [],
@@ -9851,14 +9863,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User { name: String, age: Int }
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   let updated = User {...user, name: "Jane"};
                   <div>{updated.name}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   let updated = User {...user, name: "Jane"} in element(
                     tag: "div",
                     attrs: [],
@@ -9883,16 +9895,16 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record State { query: String, num: Int }
-                record App { state: State }
-                render fn Main(app: App) -> Html {
-                  let next = State {...app.state, num: 1};
+                record App { inner: State }
+                fn Main(app: App) -> Html {
+                  let next = State {...app.inner, num: 1};
                   <div>{next.query}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(app: App) -> Html {
-                  let next = State {...app.state, num: 1} in element(
+                fn Main(app: App) -> Html {
+                  let next = State {...app.inner, num: 1} in element(
                     tag: "div",
                     attrs: [],
                     children: concat(
@@ -9903,7 +9915,7 @@ mod tests {
 
                 -- type registry --
                 record App {
-                  state: State,
+                  inner: State,
                 }
 
                 record State {
@@ -9920,14 +9932,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User { name: String, age: Int }
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   let updated = User {...user, name: "Jane", age: 30};
                   <div>{updated.name}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(user: User) -> Html {
+                fn Main(user: User) -> Html {
                   let updated = User {...user, name: "Jane", age: 30} in element(
                     tag: "div",
                     attrs: [],
@@ -9953,7 +9965,7 @@ mod tests {
                 -- main.hop --
                 record User { name: String }
                 record Admin { name: String }
-                render fn Main(admin: Admin) -> Html {
+                fn Main(admin: Admin) -> Html {
                   let user = User {...admin};
                   <div>{user.name}</div>
                 }
@@ -9961,7 +9973,7 @@ mod tests {
             expect![[r#"
                 error: Expected User got Admin
                   --> main.hop (line 4, col 23)
-                3 | render fn Main(admin: Admin) -> Html {
+                3 | fn Main(admin: Admin) -> Html {
                 4 |   let user = User {...admin};
                   |                       ^^^^^
             "#]],
@@ -9974,14 +9986,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Item { id: Int, label: String }
-                render fn Main(id: Int, label: String) -> Html {
+                fn Main(id: Int, label: String) -> Html {
                   let item = Item {id, label};
                   <div>{item.label}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(id: Int, label: String) -> Html {
+                fn Main(id: Int, label: String) -> Html {
                   let item = Item {id: id, label: label} in element(
                     tag: "div",
                     attrs: [],
@@ -10006,7 +10018,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Item { id: Int, label: String }
-                render fn Main(id: Int) -> Html {
+                fn Main(id: Int) -> Html {
                   let item = Item {id, label};
                   <div>{item.label}</div>
                 }
@@ -10014,7 +10026,7 @@ mod tests {
             expect![[r#"
                 error: Undefined variable: label
                   --> main.hop (line 3, col 24)
-                2 | render fn Main(id: Int) -> Html {
+                2 | fn Main(id: Int) -> Html {
                 3 |   let item = Item {id, label};
                   |                        ^^^^^
             "#]],
@@ -10027,7 +10039,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Item { id: Int, label: String }
-                render fn Main(id: String, label: String) -> Html {
+                fn Main(id: String, label: String) -> Html {
                   let item = Item {id, label};
                   <div>{item.label}</div>
                 }
@@ -10035,7 +10047,7 @@ mod tests {
             expect![[r#"
                 error: Expected Int got String
                   --> main.hop (line 3, col 20)
-                2 | render fn Main(id: String, label: String) -> Html {
+                2 | fn Main(id: String, label: String) -> Html {
                 3 |   let item = Item {id, label};
                   |                    ^^
             "#]],
@@ -10048,14 +10060,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 enum Event { Click {x: Int, y: Int} }
-                render fn Main(x: Int, y: Int) -> Html {
+                fn Main(x: Int, y: Int) -> Html {
                   let e = Event::Click {x, y};
                   <div>{match e { Event::Click {x: a, y: b} => (a + b).to_string() }}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(x: Int, y: Int) -> Html {
+                fn Main(x: Int, y: Int) -> Html {
                   let e = Event::Click {x: x, y: y} in element(
                     tag: "div",
                     attrs: [],
@@ -10080,7 +10092,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let first: String = "Hello";
                   let second = "World";
                   <div>{first}{second}</div>
@@ -10088,7 +10100,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let first = "Hello" in let second = "World" in element(
                     tag: "div",
                     attrs: [],
@@ -10107,7 +10119,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let greeting = "Hello";
                   let shout = greeting;
                   <div>{shout}</div>
@@ -10115,7 +10127,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let greeting = "Hello" in let shout = greeting in element(
                     tag: "div",
                     attrs: [],
@@ -10133,7 +10145,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name = "World";
                   <div>x</div>
                 }
@@ -10141,7 +10153,7 @@ mod tests {
             expect![[r#"
                 warning: Unused variable name
                   --> main.hop (line 2, col 7)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let name = "World";
                   |       ^^^^
             "#]],
@@ -10153,7 +10165,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let items = [];
                   <div>x</div>
                 }
@@ -10161,7 +10173,7 @@ mod tests {
             expect![[r#"
                 error: Cannot infer type of []
                   --> main.hop (line 2, col 15)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let items = [];
                   |               ^^
             "#]],
@@ -10173,7 +10185,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let maybe = None;
                   <div>x</div>
                 }
@@ -10181,7 +10193,7 @@ mod tests {
             expect![[r#"
                 error: Cannot infer type of None
                   --> main.hop (line 2, col 15)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let maybe = None;
                   |               ^^^^
             "#]],
@@ -10193,7 +10205,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name: String = "World";
                   <div>Hello</div>
                 }
@@ -10201,7 +10213,7 @@ mod tests {
             expect![[r#"
                 warning: Unused variable name
                   --> main.hop (line 2, col 7)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let name: String = "World";
                   |       ^^^^
             "#]],
@@ -10213,7 +10225,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name: String = "First";
                   let name: String = "Second";
                   <div>{name}</div>
@@ -10234,7 +10246,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>
                     {
                       let name: String = "First";
@@ -10249,7 +10261,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat(
                     let name = "First" in element(
                       tag: "div",
@@ -10276,7 +10288,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name: String = 42;
                   <div>{name}</div>
                 }
@@ -10284,7 +10296,7 @@ mod tests {
             expect![[r#"
                 error: Expected String got Int
                   --> main.hop (line 2, col 22)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let name: String = 42;
                   |                      ^^
             "#]],
@@ -10296,7 +10308,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let first: String = "Hello";
                   let second: String = "World";
                   <div>{first} {second}</div>
@@ -10304,7 +10316,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let first = "Hello" in let second = "World" in element(
                     tag: "div",
                     attrs: [],
@@ -10324,7 +10336,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name: String = "Hello";
                   let name: String = "World";
                   <div>{name}</div>
@@ -10345,7 +10357,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let name: String = "Hello";
                   let count: Int = 42;
                   <div>{name}</div>
@@ -10366,7 +10378,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let greeting: String = "Hello";
                   let message: String = greeting;
                   <div>{message}</div>
@@ -10374,7 +10386,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let greeting = "Hello" in let message = greeting in element(
                     tag: "div",
                     attrs: [],
@@ -10392,7 +10404,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x: Int = 0;
                   let y: Int = x + 1;
                   let z: Int = y + 2;
@@ -10404,7 +10416,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x = 0 in let y = add(x, 1) in let z = add(y, 2) in match eq(z, 3) {
                     true => element(
                       tag: "div",
@@ -10425,7 +10437,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x: Int = y + 1;
                   let y: Int = 0;
                   match x == 1 {
@@ -10437,7 +10449,7 @@ mod tests {
             expect![[r#"
                 error: Undefined variable: y
                   --> main.hop (line 2, col 16)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let x: Int = y + 1;
                   |                ^
 
@@ -10455,7 +10467,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x: Int = x;
                   <div>{x.to_string()}</div>
                 }
@@ -10463,7 +10475,7 @@ mod tests {
             expect![[r#"
                 error: Undefined variable: x
                   --> main.hop (line 2, col 16)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let x: Int = x;
                   |                ^
             "#]],
@@ -10475,7 +10487,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x = x;
                   <div>{x.to_string()}</div>
                 }
@@ -10483,7 +10495,7 @@ mod tests {
             expect![[r#"
                 error: Undefined variable: x
                   --> main.hop (line 2, col 11)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let x = x;
                   |           ^
             "#]],
@@ -10495,7 +10507,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x: Int = missing;
                   let y: Int = x + 1;
                   <div>{y.to_string()}</div>
@@ -10504,7 +10516,7 @@ mod tests {
             expect![[r#"
                 error: Undefined variable: missing
                   --> main.hop (line 2, col 16)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   let x: Int = missing;
                   |                ^^^^^^^
             "#]],
@@ -10544,7 +10556,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(name: String) -> Html {
+                fn Main(name: String) -> Html {
                   <p>
                     <br></br>
                     <br>
@@ -10557,9 +10569,9 @@ mod tests {
             "#},
             expect![[r#"
                 warning: Unused variable name
-                  --> main.hop (line 1, col 16)
-                 1 | render fn Main(name: String) -> Html {
-                   |                ^^^^
+                  --> main.hop (line 1, col 9)
+                 1 | fn Main(name: String) -> Html {
+                   |         ^^^^
 
                 error: <br> is a void element and cannot have an end tag
                   --> main.hop (line 3, col 11)
@@ -10599,7 +10611,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <div>
                     <div/>
                     <p class="a"/>
@@ -10608,7 +10620,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -10637,7 +10649,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <svg>
                     <path d="M0 0"/>
                     <circle r="1"></circle>
@@ -10646,7 +10658,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "svg",
                     attrs: [],
@@ -10739,7 +10751,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Greeting(name: String) -> Html {
+                fn Greeting(name: String) -> Html {
                   <div>Hello, {name}!</div>
                 }
 
@@ -10757,7 +10769,7 @@ mod tests {
                   }
                 }
 
-                render fn Greeting(name: String) -> Html {
+                fn Greeting(name: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -10861,11 +10873,11 @@ mod tests {
                   children: Array[TreeNode],
                 }
 
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat()
                 }
 
@@ -10888,11 +10900,11 @@ mod tests {
                   Neg{inner: Expr},
                 }
 
-                render fn Main() -> Html {<></>}
+                fn Main() -> Html {<></>}
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat()
                 }
 
@@ -10910,13 +10922,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                     <div ...rest><Foo/></div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Foo(...rest) -> Html {
+                fn Foo(...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -10936,7 +10948,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(class: String) -> Html {
+                fn Foo(class: String) -> Html {
                     <div class={class}></div>
                 }
                 page Main() {
@@ -10960,15 +10972,15 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(...rest: HtmlDivParams) -> Html {
+                fn Foo(...rest: HtmlDivParams) -> Html {
                   <div></div>
                 }
             "#},
             expect![[r#"
                 error: Function Foo declares rest parameter 'rest' but never spreads it
-                  --> main.hop (line 1, col 15)
-                1 | render fn Foo(...rest: HtmlDivParams) -> Html {
-                  |               ^^^^^^^
+                  --> main.hop (line 1, col 8)
+                1 | fn Foo(...rest: HtmlDivParams) -> Html {
+                  |        ^^^^^^^
             "#]],
         );
     }
@@ -10978,14 +10990,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <div ...rest></div>
                 }
             "#},
             expect![[r#"
                 error: Spread '...rest' does not refer to a declared rest parameter
                   --> main.hop (line 2, col 8)
-                1 | render fn Foo() -> Html {
+                1 | fn Foo() -> Html {
                 2 |   <div ...rest></div>
                   |        ^^^^^^^
             "#]],
@@ -10997,20 +11009,20 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                   <div ...rest><span ...rest></span></div>
                 }
             "#},
             expect![[r#"
                 error: Rest parameter 'rest' is spread more than once
                   --> main.hop (line 2, col 22)
-                1 | render fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                1 | fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                 2 |   <div ...rest><span ...rest></span></div>
                   |                      ^^^^^^^
 
                 error: The rest has the parameters of <div> but is spread into <span>, write ...rest: Omit[HtmlSpanParams, "children"]
                   --> main.hop (line 2, col 22)
-                1 | render fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                1 | fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                 2 |   <div ...rest><span ...rest></span></div>
                   |                      ^^^^^^^
             "#]],
@@ -11065,7 +11077,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(show: Bool) -> Html {
+                fn Foo(show: Bool) -> Html {
                   match show {
                     true => <div ...rest></div>,
                     false => <></>,
@@ -11087,7 +11099,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(class: String, children: Html, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
+                fn Button(class: String, children: Html, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
                     <button class={class} ...rest>{children}</button>
                 }
                 page Main() {
@@ -11108,7 +11120,7 @@ mod tests {
                   }
                 }
 
-                render fn Button(class: String, children: Html, ...rest) -> Html {
+                fn Button(class: String, children: Html, ...rest) -> Html {
                   element(
                     tag: "button",
                     attrs: [
@@ -11129,7 +11141,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(children: Html, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
+                fn Button(children: Html, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
                     <button class="builtin" ...rest>{children}</button>
                 }
                 page Main() {
@@ -11150,7 +11162,7 @@ mod tests {
                   }
                 }
 
-                render fn Button(children: Html, ...rest) -> Html {
+                fn Button(children: Html, ...rest) -> Html {
                   element(
                     tag: "button",
                     attrs: [
@@ -11171,7 +11183,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(children: Html, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
+                fn Button(children: Html, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
                     <button class="builtin" ...rest>{children}</button>
                 }
                 page Main() {
@@ -11195,7 +11207,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(class: String, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
+                fn Button(class: String, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
                     <button class={class} ...rest></button>
                 }
                 page Main() {
@@ -11219,7 +11231,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Svg(...rest: HtmlSvgParams) -> Html {
+                fn Svg(...rest: HtmlSvgParams) -> Html {
                     <svg ...rest/>
                 }
                 page Main() {
@@ -11238,7 +11250,7 @@ mod tests {
                   }
                 }
 
-                render fn Svg(children: Html, ...rest) -> Html {
+                fn Svg(children: Html, ...rest) -> Html {
                   element(
                     tag: "svg",
                     attrs: [
@@ -11256,10 +11268,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                     <div>{title}</div>
                 }
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                     <Card ...rest/>
                 }
                 page Main() {
@@ -11276,7 +11288,7 @@ mod tests {
                   }
                 }
 
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -11286,7 +11298,7 @@ mod tests {
                   )
                 }
 
-                render fn Wrapper(title: String, ...rest) -> Html {
+                fn Wrapper(title: String, ...rest) -> Html {
                   Card(title: title)
                 }
             "#]],
@@ -11298,10 +11310,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                     <div>{title}</div>
                 }
-                render fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
+                fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
                     <Card title="explicit" ...rest/>
                 }
                 page Main() {
@@ -11318,7 +11330,7 @@ mod tests {
                   }
                 }
 
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -11328,7 +11340,7 @@ mod tests {
                   )
                 }
 
-                render fn Wrapper(...rest) -> Html {
+                fn Wrapper(...rest) -> Html {
                   Card(title: "explicit")
                 }
             "#]],
@@ -11340,10 +11352,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                     <div>{title}</div>
                 }
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                     <Card ...rest/>
                 }
                 page Main() {
@@ -11367,13 +11379,13 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(count: Int) -> Html {
+                fn Card(count: Int) -> Html {
                     match count > 0 {
                       true => <div>positive</div>,
                       false => <></>,
                     }
                 }
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                     <Card ...rest/>
                 }
                 page Main() {
@@ -11397,10 +11409,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Inner(class: String, ...rest: Omit[HtmlSpanParams, "class", "children"]) -> Html {
+                fn Inner(class: String, ...rest: Omit[HtmlSpanParams, "class", "children"]) -> Html {
                     <span class={class} ...rest></span>
                 }
-                render fn Outer(class: String, ...rest: Params[Inner]) -> Html {
+                fn Outer(class: String, ...rest: Params[Inner]) -> Html {
                     <div class={class}>
                         <Inner ...rest/>
                     </div>
@@ -11413,10 +11425,10 @@ mod tests {
             "#},
             expect![[r#"
                 error: Parameter class is also a parameter of the rest, omit it: Omit[Params[Inner], "class"]
-                  --> main.hop (line 4, col 17)
+                  --> main.hop (line 4, col 10)
                  3 | }
-                 4 | render fn Outer(class: String, ...rest: Params[Inner]) -> Html {
-                   |                 ^^^^^
+                 4 | fn Outer(class: String, ...rest: Params[Inner]) -> Html {
+                   |          ^^^^^
             "#]],
         );
     }
@@ -11426,12 +11438,12 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Tree(x: Int) -> Html {
+                fn Tree(x: Int) -> Html {
                     <div>
                         <Tree x={x}/>
                     </div>
                 }
-                render fn Wrapper(...rest: Params[Tree]) -> Html {
+                fn Wrapper(...rest: Params[Tree]) -> Html {
                     <Tree ...rest/>
                 }
                 page Main() {
@@ -11448,7 +11460,7 @@ mod tests {
                   }
                 }
 
-                render fn Tree(x: Int) -> Html {
+                fn Tree(x: Int) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -11458,7 +11470,7 @@ mod tests {
                   )
                 }
 
-                render fn Wrapper(x: Int, ...rest) -> Html {
+                fn Wrapper(x: Int, ...rest) -> Html {
                   Tree(x: x)
                 }
             "#]],
@@ -11473,19 +11485,19 @@ mod tests {
                 record User {
                     name: String,
                 }
-                render fn Card(user: User) -> Html {
+                fn Card(user: User) -> Html {
                     <div>{user.name}</div>
                 }
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                     <Card ...rest/>
                 }
-                render fn Page(user: User) -> Html {
+                fn Page(user: User) -> Html {
                     <Wrapper user={user}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(user: User) -> Html {
+                fn Card(user: User) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -11495,11 +11507,11 @@ mod tests {
                   )
                 }
 
-                render fn Page(user: User) -> Html {
+                fn Page(user: User) -> Html {
                   Wrapper(user: user, rest: [])
                 }
 
-                render fn Wrapper(user: User, ...rest) -> Html {
+                fn Wrapper(user: User, ...rest) -> Html {
                   Card(user: user)
                 }
 
@@ -11516,16 +11528,16 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                     <div>{title}</div>
                 }
-                render fn Bar(name: String, ...rest: Params[Card]) -> Html {
+                fn Bar(name: String, ...rest: Params[Card]) -> Html {
                     <div>
                         {name}
                         <Card ...rest/>
                     </div>
                 }
-                render fn Baz(...rest: Params[Bar]) -> Html {
+                fn Baz(...rest: Params[Bar]) -> Html {
                     <Bar ...rest/>
                 }
                 page Main() {
@@ -11542,7 +11554,7 @@ mod tests {
                   }
                 }
 
-                render fn Bar(name: String, title: String, ...rest) -> Html {
+                fn Bar(name: String, title: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -11553,13 +11565,13 @@ mod tests {
                   )
                 }
 
-                render fn Baz(name: String, title: String, ...rest) -> Html {
+                fn Baz(name: String, title: String, ...rest) -> Html {
                   Bar(name: name, title: title, rest: [
                     ...rest,
                   ])
                 }
 
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -11577,16 +11589,16 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                     <div>{title}</div>
                 }
-                render fn Bar(name: String, ...rest: Params[Card]) -> Html {
+                fn Bar(name: String, ...rest: Params[Card]) -> Html {
                     <div>
                         {name}
                         <Card ...rest/>
                     </div>
                 }
-                render fn Baz(...rest: Params[Bar]) -> Html {
+                fn Baz(...rest: Params[Bar]) -> Html {
                     <Bar ...rest/>
                 }
                 page Main() {
@@ -11610,10 +11622,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn A(id: String, ...rest: Omit[HtmlDivParams, "id", "children"]) -> Html {
+                fn A(id: String, ...rest: Omit[HtmlDivParams, "id", "children"]) -> Html {
                     <div id={id} ...rest></div>
                 }
-                render fn B(...rest: Params[A]) -> Html {
+                fn B(...rest: Params[A]) -> Html {
                     <A ...rest/>
                 }
                 page Main() {
@@ -11637,13 +11649,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(count: Int) -> Html {
+                fn Card(count: Int) -> Html {
                     match count > 0 {
                       true => <div>positive</div>,
                       false => <></>,
                     }
                 }
-                render fn Wrapper(...rest: Params[Card]) -> Html {
+                fn Wrapper(...rest: Params[Card]) -> Html {
                     <Card ...rest/>
                 }
                 page Main() {
@@ -11660,7 +11672,7 @@ mod tests {
                   }
                 }
 
-                render fn Card(count: Int) -> Html {
+                fn Card(count: Int) -> Html {
                   match gt(count, 0) {
                     true => element(
                       tag: "div",
@@ -11673,7 +11685,7 @@ mod tests {
                   }
                 }
 
-                render fn Wrapper(count: Int, ...rest) -> Html {
+                fn Wrapper(count: Int, ...rest) -> Html {
                   Card(count: count)
                 }
             "#]],
@@ -11685,7 +11697,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn A(count: Int, ...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                fn A(count: Int, ...rest: Omit[HtmlDivParams, "children"]) -> Html {
                     <div ...rest>
                         {match count > 0 {
                           true => <>positive</>,
@@ -11693,7 +11705,7 @@ mod tests {
                         }}
                     </div>
                 }
-                render fn B(...rest: Params[A]) -> Html {
+                fn B(...rest: Params[A]) -> Html {
                     <A ...rest/>
                 }
                 page Main() {
@@ -11712,7 +11724,7 @@ mod tests {
                   }
                 }
 
-                render fn A(count: Int, ...rest) -> Html {
+                fn A(count: Int, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -11729,7 +11741,7 @@ mod tests {
                   )
                 }
 
-                render fn B(count: Int, ...rest) -> Html {
+                fn B(count: Int, ...rest) -> Html {
                   A(count: count, rest: [
                     ...rest,
                   ])
@@ -11743,13 +11755,13 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(class: String) -> Html {
+                fn Foo(class: String) -> Html {
                     <div class={class}></div>
                 }
-                render fn Bar(...rest: Params[Foo]) -> Html {
+                fn Bar(...rest: Params[Foo]) -> Html {
                     <Foo ...rest/>
                 }
-                render fn Baz(...rest: Params[Bar]) -> Html {
+                fn Baz(...rest: Params[Bar]) -> Html {
                     <Bar ...rest/>
                 }
                 page Main() {
@@ -11773,10 +11785,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(class: String) -> Html {
+                fn Foo(class: String) -> Html {
                     <div class={class}></div>
                 }
-                render fn Bar(...rest: Params[Foo]) -> Html {
+                fn Bar(...rest: Params[Foo]) -> Html {
                     <Foo ...rest/>
                 }
                 page Main() {
@@ -11800,10 +11812,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(children: Html) -> Html {
+                fn Foo(children: Html) -> Html {
                     <div>{children}</div>
                 }
-                render fn Wrapper(...rest: Params[Foo]) -> Html {
+                fn Wrapper(...rest: Params[Foo]) -> Html {
                     <Foo ...rest/>
                 }
                 page Main() {
@@ -11827,13 +11839,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(children: Html) -> Html {
+                fn Foo(children: Html) -> Html {
                     <div>{children}</div>
                 }
-                render fn Bar(...rest: Params[Foo]) -> Html {
+                fn Bar(...rest: Params[Foo]) -> Html {
                     <Foo ...rest/>
                 }
-                render fn Baz(...rest: Params[Bar]) -> Html {
+                fn Baz(...rest: Params[Bar]) -> Html {
                     <Bar ...rest/>
                 }
                 page Main() {
@@ -11852,17 +11864,17 @@ mod tests {
                   }
                 }
 
-                render fn Bar(children: Html, ...rest) -> Html {
+                fn Bar(children: Html, ...rest) -> Html {
                   Foo(children: children)
                 }
 
-                render fn Baz(children: Html, ...rest) -> Html {
+                fn Baz(children: Html, ...rest) -> Html {
                   Bar(children: children, rest: [
                     ...rest,
                   ])
                 }
 
-                render fn Foo(children: Html) -> Html {
+                fn Foo(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -11880,10 +11892,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(children: Html, class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
+                fn Foo(children: Html, class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                     <div class={class} ...rest>{children}</div>
                 }
-                render fn Card(...rest: Omit[Params[Foo], "children"]) -> Html {
+                fn Card(...rest: Omit[Params[Foo], "children"]) -> Html {
                     <Foo ...rest></Foo>
                 }
                 page Main() {
@@ -11907,10 +11919,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(children: Html, class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
+                fn Foo(children: Html, class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                     <div class={class} ...rest>{children}</div>
                 }
-                render fn Card(...rest: Params[Foo]) -> Html {
+                fn Card(...rest: Params[Foo]) -> Html {
                     <Foo ...rest/>
                 }
                 page Main() {
@@ -11929,13 +11941,13 @@ mod tests {
                   }
                 }
 
-                render fn Card(children: Html, class: String, ...rest) -> Html {
+                fn Card(children: Html, class: String, ...rest) -> Html {
                   Foo(children: children, class: class, rest: [
                     ...rest,
                   ])
                 }
 
-                render fn Foo(children: Html, class: String, ...rest) -> Html {
+                fn Foo(children: Html, class: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -11956,10 +11968,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(children: Html, class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
+                fn Foo(children: Html, class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                     <div class={class} ...rest>{children}</div>
                 }
-                render fn Card(...rest: Omit[Params[Foo], "children"]) -> Html {
+                fn Card(...rest: Omit[Params[Foo], "children"]) -> Html {
                     <Foo ...rest>inner</Foo>
                 }
                 page Main() {
@@ -11983,13 +11995,13 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(children: Html, ...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                fn Foo(children: Html, ...rest: Omit[HtmlDivParams, "children"]) -> Html {
                     <div ...rest>{children}</div>
                 }
-                render fn ByTag(...rest: Omit[Params[Foo], "children"]) -> Html {
+                fn ByTag(...rest: Omit[Params[Foo], "children"]) -> Html {
                     <Foo ...rest>inner</Foo>
                 }
-                render fn ByCall(...rest: Omit[Params[Foo], "children"]) -> Html {
+                fn ByCall(...rest: Omit[Params[Foo], "children"]) -> Html {
                     Foo(children: <>inner</>, ...rest)
                 }
                 page Main() {
@@ -12022,10 +12034,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Inner(class?: String = "x", ...rest: Omit[HtmlSpanParams, "class", "children"]) -> Html {
+                fn Inner(class?: String = "x", ...rest: Omit[HtmlSpanParams, "class", "children"]) -> Html {
                     <span class={class} ...rest></span>
                 }
-                render fn Outer(class: String, ...rest: Omit[Params[Inner], "class"]) -> Html {
+                fn Outer(class: String, ...rest: Omit[Params[Inner], "class"]) -> Html {
                     <div class={class}>
                         <Inner ...rest/>
                     </div>
@@ -12044,7 +12056,7 @@ mod tests {
                   }
                 }
 
-                render fn Inner(class: String, ...rest) -> Html {
+                fn Inner(class: String, ...rest) -> Html {
                   element(
                     tag: "span",
                     attrs: [
@@ -12055,7 +12067,7 @@ mod tests {
                   )
                 }
 
-                render fn Outer(class: String, ...rest) -> Html {
+                fn Outer(class: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -12077,12 +12089,12 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(children: Html, class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
+                fn Foo(children: Html, class: String, ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                     <div class={class} ...rest>
                         {children}
                     </div>
                 }
-                render fn Button(children: Html, class?: String = "", ...rest: Omit[Params[Foo], "class", "children"]) -> Html {
+                fn Button(children: Html, class?: String = "", ...rest: Omit[Params[Foo], "class", "children"]) -> Html {
                     <Foo class={class} ...rest>
                         {children}
                     </Foo>
@@ -12103,7 +12115,7 @@ mod tests {
                   }
                 }
 
-                render fn Button(children: Html, class: String, ...rest) -> Html {
+                fn Button(children: Html, class: String, ...rest) -> Html {
                   Foo(children: concat(
                     children,
                   ), class: class, rest: [
@@ -12111,7 +12123,7 @@ mod tests {
                   ])
                 }
 
-                render fn Foo(children: Html, class: String, ...rest) -> Html {
+                fn Foo(children: Html, class: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -12132,10 +12144,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Inner(class?: String = "x", ...rest: Omit[HtmlSpanParams, "class", "children"]) -> Html {
+                fn Inner(class?: String = "x", ...rest: Omit[HtmlSpanParams, "class", "children"]) -> Html {
                     <span class={class} ...rest></span>
                 }
-                render fn Wrapper(...rest: Params[Inner]) -> Html {
+                fn Wrapper(...rest: Params[Inner]) -> Html {
                     <Inner ...rest/>
                 }
                 page Main() {
@@ -12152,7 +12164,7 @@ mod tests {
                   }
                 }
 
-                render fn Inner(class: String, ...rest) -> Html {
+                fn Inner(class: String, ...rest) -> Html {
                   element(
                     tag: "span",
                     attrs: [
@@ -12163,7 +12175,7 @@ mod tests {
                   )
                 }
 
-                render fn Wrapper(class: String, ...rest) -> Html {
+                fn Wrapper(class: String, ...rest) -> Html {
                   Inner(class: class, rest: [
                     ...rest,
                   ])
@@ -12177,10 +12189,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn A(class?: String = "", ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
+                fn A(class?: String = "", ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                     <div class={class} ...rest></div>
                 }
-                render fn B(class?: String = "", ...rest: Omit[Params[A], "class"]) -> Html {
+                fn B(class?: String = "", ...rest: Omit[Params[A], "class"]) -> Html {
                     <A class={class} ...rest/>
                 }
                 page Main() {
@@ -12197,7 +12209,7 @@ mod tests {
                   }
                 }
 
-                render fn A(class: String, ...rest) -> Html {
+                fn A(class: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -12208,7 +12220,7 @@ mod tests {
                   )
                 }
 
-                render fn B(class: String, ...rest) -> Html {
+                fn B(class: String, ...rest) -> Html {
                   A(class: class, rest: [
                     ...rest,
                   ])
@@ -12222,10 +12234,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn A(class?: String = "a", ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
+                fn A(class?: String = "a", ...rest: Omit[HtmlDivParams, "class", "children"]) -> Html {
                     <div class={class} ...rest></div>
                 }
-                render fn B(class?: String = "b", ...rest: Omit[Params[A], "class"]) -> Html {
+                fn B(class?: String = "b", ...rest: Omit[Params[A], "class"]) -> Html {
                     <A class={class} ...rest/>
                 }
                 page Main() {
@@ -12242,7 +12254,7 @@ mod tests {
                   }
                 }
 
-                render fn A(class: String, ...rest) -> Html {
+                fn A(class: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -12253,7 +12265,7 @@ mod tests {
                   )
                 }
 
-                render fn B(class: String, ...rest) -> Html {
+                fn B(class: String, ...rest) -> Html {
                   A(class: class, rest: [
                     ...rest,
                   ])
@@ -12267,10 +12279,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn A(label?: String = "x", ...rest: Omit[HtmlSpanParams, "children"]) -> Html {
+                fn A(label?: String = "x", ...rest: Omit[HtmlSpanParams, "children"]) -> Html {
                     <span ...rest>{label}</span>
                 }
-                render fn B(...rest: Params[A]) -> Html {
+                fn B(...rest: Params[A]) -> Html {
                     <A ...rest/>
                 }
                 page Main() {
@@ -12287,7 +12299,7 @@ mod tests {
                   }
                 }
 
-                render fn A(label: String, ...rest) -> Html {
+                fn A(label: String, ...rest) -> Html {
                   element(
                     tag: "span",
                     attrs: [
@@ -12299,7 +12311,7 @@ mod tests {
                   )
                 }
 
-                render fn B(label: String, ...rest) -> Html {
+                fn B(label: String, ...rest) -> Html {
                   A(label: label, rest: [
                     ...rest,
                   ])
@@ -12313,13 +12325,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Leaf(label?: String = "x", ...rest: Omit[HtmlSpanParams, "children"]) -> Html {
+                fn Leaf(label?: String = "x", ...rest: Omit[HtmlSpanParams, "children"]) -> Html {
                     <span ...rest>{label}</span>
                 }
-                render fn Mid(...rest: Params[Leaf]) -> Html {
+                fn Mid(...rest: Params[Leaf]) -> Html {
                     <Leaf ...rest/>
                 }
-                render fn Top(...rest: Params[Mid]) -> Html {
+                fn Top(...rest: Params[Mid]) -> Html {
                     <Mid ...rest/>
                 }
                 page Main() {
@@ -12336,7 +12348,7 @@ mod tests {
                   }
                 }
 
-                render fn Leaf(label: String, ...rest) -> Html {
+                fn Leaf(label: String, ...rest) -> Html {
                   element(
                     tag: "span",
                     attrs: [
@@ -12348,13 +12360,13 @@ mod tests {
                   )
                 }
 
-                render fn Mid(label: String, ...rest) -> Html {
+                fn Mid(label: String, ...rest) -> Html {
                   Leaf(label: label, rest: [
                     ...rest,
                   ])
                 }
 
-                render fn Top(label: String, ...rest) -> Html {
+                fn Top(label: String, ...rest) -> Html {
                   Mid(label: label, rest: [
                     ...rest,
                   ])
@@ -12368,10 +12380,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
+                fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
                     <span ...rest></span>
                 }
-                render fn Wrapper(...rest: Omit[Params[Inner], "title"]) -> Html {
+                fn Wrapper(...rest: Omit[Params[Inner], "title"]) -> Html {
                     <Inner title="a" ...rest/>
                 }
                 page Main() {
@@ -12395,10 +12407,10 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
+                fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
                     <span ...rest></span>
                 }
-                render fn Wrapper(...rest: Omit[Params[Inner], "data-foo"]) -> Html {
+                fn Wrapper(...rest: Omit[Params[Inner], "data-foo"]) -> Html {
                     <Inner data-foo="a" ...rest/>
                 }
                 page Main() {
@@ -12425,13 +12437,13 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String, ...rest: Omit[HtmlDivParams, "children", "title"]) -> Html {
+                fn Card(title: String, ...rest: Omit[HtmlDivParams, "children", "title"]) -> Html {
                     <div ...rest>{title}</div>
                 }
-                render fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
+                fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
                     <Card title="w" ...rest/>
                 }
-                render fn CallWrapper(...rest: Omit[Params[Card], "title"]) -> Html {
+                fn CallWrapper(...rest: Omit[Params[Card], "title"]) -> Html {
                     Card(title: "w", ...rest)
                 }
                 page Main() {
@@ -12464,10 +12476,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
+                fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
                     <span ...rest></span>
                 }
-                render fn Wrapper(...rest: Omit[Params[Inner], "title"]) -> Html {
+                fn Wrapper(...rest: Omit[Params[Inner], "title"]) -> Html {
                     <Inner title="a" ...rest/>
                 }
                 page Main() {
@@ -12486,7 +12498,7 @@ mod tests {
                   }
                 }
 
-                render fn Inner(...rest) -> Html {
+                fn Inner(...rest) -> Html {
                   element(
                     tag: "span",
                     attrs: [
@@ -12496,7 +12508,7 @@ mod tests {
                   )
                 }
 
-                render fn Wrapper(...rest) -> Html {
+                fn Wrapper(...rest) -> Html {
                   Inner(rest: [
                     title: escape("a"),
                     ...rest,
@@ -12511,13 +12523,13 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
+                fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
                     <span ...rest></span>
                 }
-                render fn Mid(...rest: Omit[Params[Inner], "title"]) -> Html {
+                fn Mid(...rest: Omit[Params[Inner], "title"]) -> Html {
                     <Inner title="a" ...rest/>
                 }
-                render fn Outer(...rest: Params[Mid]) -> Html {
+                fn Outer(...rest: Params[Mid]) -> Html {
                     <Mid ...rest/>
                 }
                 page Main() {
@@ -12541,7 +12553,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn A(tabindex: Int, ...rest: Omit[HtmlDivParams, "children", "tabindex"]) -> Html {
+                fn A(tabindex: Int, ...rest: Omit[HtmlDivParams, "children", "tabindex"]) -> Html {
                     <div ...rest>
                         {match tabindex > 0 {
                           true => <>focusable</>,
@@ -12549,7 +12561,7 @@ mod tests {
                         }}
                     </div>
                 }
-                render fn B(...rest: Params[A]) -> Html {
+                fn B(...rest: Params[A]) -> Html {
                     <A ...rest/>
                 }
                 page Main() {
@@ -12573,7 +12585,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn A(tabindex: Int, ...rest: Omit[HtmlDivParams, "children", "tabindex"]) -> Html {
+                fn A(tabindex: Int, ...rest: Omit[HtmlDivParams, "children", "tabindex"]) -> Html {
                     <div ...rest>
                         {match tabindex > 0 {
                           true => <>focusable</>,
@@ -12581,7 +12593,7 @@ mod tests {
                         }}
                     </div>
                 }
-                render fn B(...rest: Params[A]) -> Html {
+                fn B(...rest: Params[A]) -> Html {
                     <A ...rest/>
                 }
                 page Main() {
@@ -12600,7 +12612,7 @@ mod tests {
                   }
                 }
 
-                render fn A(tabindex: Int, ...rest) -> Html {
+                fn A(tabindex: Int, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -12617,7 +12629,7 @@ mod tests {
                   )
                 }
 
-                render fn B(tabindex: Int, ...rest) -> Html {
+                fn B(tabindex: Int, ...rest) -> Html {
                   A(tabindex: tabindex, rest: [
                     ...rest,
                   ])
@@ -12631,14 +12643,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Ping(n: Int) -> Html {
+                fn Ping(n: Int) -> Html {
                     match n > 0 {
                       true => <Pong n={n - 1}/>,
                       false => <></>,
                     }
                 }
 
-                render fn Pong(n: Int) -> Html {
+                fn Pong(n: Int) -> Html {
                     match n > 0 {
                       true => <Ping n={n - 1}/>,
                       false => <></>,
@@ -12647,14 +12659,14 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Ping(n: Int) -> Html {
+                fn Ping(n: Int) -> Html {
                   match gt(n, 0) {
                     true => Pong(n: sub(n, 1)),
                     false => concat(),
                   }
                 }
 
-                render fn Pong(n: Int) -> Html {
+                fn Pong(n: Int) -> Html {
                   match gt(n, 0) {
                     true => Ping(n: sub(n, 1)),
                     false => concat(),
@@ -12669,35 +12681,35 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn A(n: Int) -> Html {
+                fn A(n: Int) -> Html {
                     match n > 0 {true => <B n={n - 1}/>, false => <></>,}
                 }
 
-                render fn B(n: Int) -> Html {
+                fn B(n: Int) -> Html {
                     match n > 0 {true => <C n={n - 1}/>, false => <></>,}
                 }
 
-                render fn C(n: Int) -> Html {
+                fn C(n: Int) -> Html {
                     match n > 0 {true => <A n={n - 1}/>, false => <></>,}
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn A(n: Int) -> Html {
+                fn A(n: Int) -> Html {
                   match gt(n, 0) {
                     true => B(n: sub(n, 1)),
                     false => concat(),
                   }
                 }
 
-                render fn B(n: Int) -> Html {
+                fn B(n: Int) -> Html {
                   match gt(n, 0) {
                     true => C(n: sub(n, 1)),
                     false => concat(),
                   }
                 }
 
-                render fn C(n: Int) -> Html {
+                fn C(n: Int) -> Html {
                   match gt(n, 0) {
                     true => A(n: sub(n, 1)),
                     false => concat(),
@@ -12712,17 +12724,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                     <Later/>
                 }
 
-                render fn Later() -> Html {
+                fn Later() -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Later() -> Html {
+                fn Later() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -12730,7 +12742,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Later()
                 }
             "#]],
@@ -12748,7 +12760,7 @@ mod tests {
                   }
                 }
 
-                render fn Later() -> Html {
+                fn Later() -> Html {
                     <div></div>
                 }
             "#},
@@ -12760,7 +12772,7 @@ mod tests {
                   }
                 }
 
-                render fn Later() -> Html {
+                fn Later() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -12776,20 +12788,20 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Render(item: Option[Int]) -> Html {
+                fn Render(item: Option[Int]) -> Html {
                     match item {
                         Some(n) => <Wrap n={n}/>,
                         None => <>done</>,
                     }
                 }
 
-                render fn Wrap(n: Int) -> Html {
+                fn Wrap(n: Int) -> Html {
                     <Render item={Some(n)}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Render(item: Option[Int]) -> Html {
+                fn Render(item: Option[Int]) -> Html {
                   match item {
                     Some(n) => Wrap(n: n),
                     None => concat(
@@ -12798,7 +12810,7 @@ mod tests {
                   }
                 }
 
-                render fn Wrap(n: Int) -> Html {
+                fn Wrap(n: Int) -> Html {
                   Render(item: Some(n))
                 }
             "#]],
@@ -12810,15 +12822,15 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(...rest: Params[Foo]) -> Html {
+                fn Foo(...rest: Params[Foo]) -> Html {
                     <Foo ...rest/>
                 }
             "#},
             expect![[r#"
                 error: The row of the rest parameter of Foo depends on itself
-                  --> main.hop (line 1, col 24)
-                1 | render fn Foo(...rest: Params[Foo]) -> Html {
-                  |                        ^^^^^^^^^^^
+                  --> main.hop (line 1, col 17)
+                1 | fn Foo(...rest: Params[Foo]) -> Html {
+                  |                 ^^^^^^^^^^^
             "#]],
         );
     }
@@ -12831,40 +12843,40 @@ mod tests {
                 record Item {
                   a: String,
                 }
-                render fn C(...rest: Params[Item]) -> Html {
+                fn C(...rest: Params[Item]) -> Html {
                   <div ...rest/>
                 }
-                render fn D(...rest: Params[Missing]) -> Html {
+                fn D(...rest: Params[Missing]) -> Html {
                   <div ...rest/>
                 }
-                render fn E(...rest: Omit[HtmlDivParams, "href", "class", "CLASS"]) -> Html {
+                fn E(...rest: Omit[HtmlDivParams, "href", "class", "CLASS"]) -> Html {
                   <div ...rest/>
                 }
             "#},
             expect![[r#"
                 error: Item is not a function
-                  --> main.hop (line 4, col 29)
+                  --> main.hop (line 4, col 22)
                  3 | }
-                 4 | render fn C(...rest: Params[Item]) -> Html {
-                   |                             ^^^^
+                 4 | fn C(...rest: Params[Item]) -> Html {
+                   |                      ^^^^
 
                 error: Function Missing is not defined
-                  --> main.hop (line 7, col 29)
+                  --> main.hop (line 7, col 22)
                  6 | }
-                 7 | render fn D(...rest: Params[Missing]) -> Html {
-                   |                             ^^^^^^^
+                 7 | fn D(...rest: Params[Missing]) -> Html {
+                   |                      ^^^^^^^
 
                 error: HtmlDivParams has no parameter 'href'
-                  --> main.hop (line 10, col 42)
+                  --> main.hop (line 10, col 35)
                  9 | }
-                10 | render fn E(...rest: Omit[HtmlDivParams, "href", "class", "CLASS"]) -> Html {
-                   |                                          ^^^^^^
+                10 | fn E(...rest: Omit[HtmlDivParams, "href", "class", "CLASS"]) -> Html {
+                   |                                   ^^^^^^
 
                 error: HtmlDivParams has no parameter 'CLASS'
-                  --> main.hop (line 10, col 59)
+                  --> main.hop (line 10, col 52)
                  9 | }
-                10 | render fn E(...rest: Omit[HtmlDivParams, "href", "class", "CLASS"]) -> Html {
-                   |                                                           ^^^^^^^
+                10 | fn E(...rest: Omit[HtmlDivParams, "href", "class", "CLASS"]) -> Html {
+                   |                                                    ^^^^^^^
             "#]],
         );
     }
@@ -12874,35 +12886,35 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String, ...rest: Omit[HtmlDivParams, "children", "title"]) -> Html {
+                fn Card(title: String, ...rest: Omit[HtmlDivParams, "children", "title"]) -> Html {
                   <div ...rest>{title}</div>
                 }
-                render fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                   <Card title="a" ...rest/>
                 }
-                render fn B(...rest: Params[Card]) -> Html {
+                fn B(...rest: Params[Card]) -> Html {
                   <div ...rest/>
                 }
-                render fn C(...rest: HtmlSpanParams) -> Html {
+                fn C(...rest: HtmlSpanParams) -> Html {
                   <div id="c" ...rest></div>
                 }
             "#},
             expect![[r#"
                 error: The rest has the parameters of <div> but is spread into Card, write ...rest: Omit[Params[Card], "title"]
                   --> main.hop (line 5, col 19)
-                 4 | render fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                 4 | fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                  5 |   <Card title="a" ...rest/>
                    |                   ^^^^^^^
 
                 error: The rest has the parameters of Card but is spread into <div>, write ...rest: HtmlDivParams
                   --> main.hop (line 8, col 8)
-                 7 | render fn B(...rest: Params[Card]) -> Html {
+                 7 | fn B(...rest: Params[Card]) -> Html {
                  8 |   <div ...rest/>
                    |        ^^^^^^^
 
                 error: The rest has the parameters of <span> but is spread into <div>, write ...rest: Omit[HtmlDivParams, "id", "children"]
                   --> main.hop (line 11, col 15)
-                10 | render fn C(...rest: HtmlSpanParams) -> Html {
+                10 | fn C(...rest: HtmlSpanParams) -> Html {
                 11 |   <div id="c" ...rest></div>
                    |               ^^^^^^^
             "#]],
@@ -12914,35 +12926,35 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String) -> Html {
+                fn Card(title: String) -> Html {
                   <div>{title}</div>
                 }
-                render fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                   <div id="a" ...rest></div>
                 }
-                render fn B(...rest: Omit[HtmlDivParams, "id"]) -> Html {
+                fn B(...rest: Omit[HtmlDivParams, "id"]) -> Html {
                   <div id="b" ...rest>b</div>
                 }
-                render fn C(...rest: Params[Card]) -> Html {
+                fn C(...rest: Params[Card]) -> Html {
                   <Card title="c" ...rest/>
                 }
             "#},
             expect![[r#"
                 error: 'id' is written here and is also in the rest, omit it: Omit[HtmlDivParams, "children", "id"]
                   --> main.hop (line 5, col 15)
-                 4 | render fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                 4 | fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                  5 |   <div id="a" ...rest></div>
                    |               ^^^^^^^
 
                 error: 'children' is written here and is also in the rest, omit it: Omit[HtmlDivParams, "id", "children"]
                   --> main.hop (line 8, col 15)
-                 7 | render fn B(...rest: Omit[HtmlDivParams, "id"]) -> Html {
+                 7 | fn B(...rest: Omit[HtmlDivParams, "id"]) -> Html {
                  8 |   <div id="b" ...rest>b</div>
                    |               ^^^^^^^
 
                 error: 'title' is written here and is also in the rest, omit it: Omit[Params[Card], "title"]
                   --> main.hop (line 11, col 19)
-                10 | render fn C(...rest: Params[Card]) -> Html {
+                10 | fn C(...rest: Params[Card]) -> Html {
                 11 |   <Card title="c" ...rest/>
                    |                   ^^^^^^^
             "#]],
@@ -12954,17 +12966,17 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(title: String, note?: String = "") -> Html {
+                fn Card(title: String, note?: String = "") -> Html {
                   <div>{title}{note}</div>
                 }
-                render fn A(...rest: Omit[Params[Card], "title", "note"]) -> Html {
+                fn A(...rest: Omit[Params[Card], "title", "note"]) -> Html {
                   <Card ...rest/>
                 }
             "#},
             expect![[r#"
                 error: Function Card requires arguments: title
                   --> main.hop (line 5, col 4)
-                4 | render fn A(...rest: Omit[Params[Card], "title", "note"]) -> Html {
+                4 | fn A(...rest: Omit[Params[Card], "title", "note"]) -> Html {
                 5 |   <Card ...rest/>
                   |    ^^^^
             "#]],
@@ -12976,10 +12988,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Frame(...rest: HtmlDivParams) -> Html {
+                fn Frame(...rest: HtmlDivParams) -> Html {
                   <div ...rest/>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>
                     <Frame id="a"><p>a</p></Frame>
                     <Frame/>
@@ -12988,7 +13000,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Frame(children: Html, ...rest) -> Html {
+                fn Frame(children: Html, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -12998,7 +13010,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat(
                     Frame(children: concat(
                       element(
@@ -13023,7 +13035,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Frames(count: Int, ...rest: HtmlDivParams) -> Html {
+                fn Frames(count: Int, ...rest: HtmlDivParams) -> Html {
                   for _ in 1..=count {
                     <div ...rest/>
                   }
@@ -13044,13 +13056,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                fn Foo(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                     <div ...rest><Foo id="x"/></div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Foo(...rest) -> Html {
+                fn Foo(...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [
@@ -13075,13 +13087,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Leaf(title?: String = "d") -> Html {
+                fn Leaf(title?: String = "d") -> Html {
                     <div>{title}</div>
                 }
-                render fn First(...rest: Params[Second]) -> Html {
+                fn First(...rest: Params[Second]) -> Html {
                     <Second ...rest/>
                 }
-                render fn Second(...rest: Params[Leaf]) -> Html {
+                fn Second(...rest: Params[Leaf]) -> Html {
                   <>
                       <Leaf ...rest/>
                       <First/>
@@ -13101,13 +13113,13 @@ mod tests {
                   }
                 }
 
-                render fn First(title: String, ...rest) -> Html {
+                fn First(title: String, ...rest) -> Html {
                   Second(title: title, rest: [
                     ...rest,
                   ])
                 }
 
-                render fn Leaf(title: String) -> Html {
+                fn Leaf(title: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -13117,7 +13129,7 @@ mod tests {
                   )
                 }
 
-                render fn Second(title: String, ...rest) -> Html {
+                fn Second(title: String, ...rest) -> Html {
                   concat(
                     Leaf(title: title),
                     First(title: "d", rest: []),
@@ -13132,21 +13144,21 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn First(n: Int, ...rest: Omit[Params[Second], "n"]) -> Html {
+                fn First(n: Int, ...rest: Omit[Params[Second], "n"]) -> Html {
                     <Second n={n} ...rest/>
                 }
 
-                render fn Second(n: Int) -> Html {
+                fn Second(n: Int) -> Html {
                     <First n={n}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn First(n: Int, ...rest) -> Html {
+                fn First(n: Int, ...rest) -> Html {
                   Second(n: n)
                 }
 
-                render fn Second(n: Int) -> Html {
+                fn Second(n: Int) -> Html {
                   First(n: n, rest: [])
                 }
             "#]],
@@ -13158,29 +13170,29 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Outer(...rest: Params[First]) -> Html {
+                fn Outer(...rest: Params[First]) -> Html {
                     <First ...rest/>
                 }
 
-                render fn First(n: Int) -> Html {
+                fn First(n: Int) -> Html {
                     <Second n={n}/>
                 }
 
-                render fn Second(n: Int) -> Html {
+                fn Second(n: Int) -> Html {
                     <First n={n}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn First(n: Int) -> Html {
+                fn First(n: Int) -> Html {
                   Second(n: n)
                 }
 
-                render fn Outer(n: Int, ...rest) -> Html {
+                fn Outer(n: Int, ...rest) -> Html {
                   First(n: n)
                 }
 
-                render fn Second(n: Int) -> Html {
+                fn Second(n: Int) -> Html {
                   First(n: n)
                 }
             "#]],
@@ -13196,7 +13208,7 @@ mod tests {
                     part: Widget,
                 }
 
-                render fn Widget() -> Html {
+                fn Widget() -> Html {
                     <div></div>
                 }
             "#},
@@ -13215,12 +13227,12 @@ mod tests {
         reject(
             indoc! {r#"
                 -- other.hop --
-                pub render fn Foo() -> Html {<></>}
+                pub fn Foo() -> Html {<></>}
                 -- main.hop --
                 import other::Foo
                 import other::Foo
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                 	<Foo/>
                 }
             "#},
@@ -13239,16 +13251,16 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Foo() -> Html {<></>}
+                fn Foo() -> Html {<></>}
 
-                render fn Foo() -> Html {<></>}
+                fn Foo() -> Html {<></>}
             "#},
             expect![[r#"
                 error: Foo is already defined
-                  --> main.hop (line 3, col 11)
+                  --> main.hop (line 3, col 4)
                 2 | 
-                3 | render fn Foo() -> Html {<></>}
-                  |           ^^^
+                3 | fn Foo() -> Html {<></>}
+                  |    ^^^
             "#]],
         );
     }
@@ -13258,23 +13270,23 @@ mod tests {
         reject(
             indoc! {r#"
                 -- other.hop --
-                pub render fn Foo() -> Html {<></>
+                pub fn Foo() -> Html {<></>
                 }
                 -- main.hop --
                 import other::Foo
 
-                render fn Foo() -> Html {<></>}
+                fn Foo() -> Html {<></>}
 
-                render fn Bar() -> Html {
+                fn Bar() -> Html {
                 	<Foo/>
                 }
             "#},
             expect![[r#"
                 error: Foo is already defined
-                  --> main.hop (line 3, col 11)
+                  --> main.hop (line 3, col 4)
                 2 | 
-                3 | render fn Foo() -> Html {<></>}
-                  |           ^^^
+                3 | fn Foo() -> Html {<></>}
+                  |    ^^^
             "#]],
         );
     }
@@ -13288,14 +13300,14 @@ mod tests {
                   name: String,
                 }
 
-                render fn User() -> Html {<></>}
+                fn User() -> Html {<></>}
             "#},
             expect![[r#"
                 error: User is already defined
-                  --> main.hop (line 5, col 11)
+                  --> main.hop (line 5, col 4)
                 4 | 
-                5 | render fn User() -> Html {<></>}
-                  |           ^^^^
+                5 | fn User() -> Html {<></>}
+                  |    ^^^^
             "#]],
         );
     }
@@ -13379,14 +13391,14 @@ mod tests {
                 -- main.hop --
                 enum Color {Red, Green, Blue}
 
-                render fn Color() -> Html {<></>}
+                fn Color() -> Html {<></>}
             "#},
             expect![[r#"
                 error: Color is already defined
-                  --> main.hop (line 3, col 11)
+                  --> main.hop (line 3, col 4)
                 2 | 
-                3 | render fn Color() -> Html {<></>}
-                  |           ^^^^^
+                3 | fn Color() -> Html {<></>}
+                  |    ^^^^^
             "#]],
         );
     }
@@ -13449,7 +13461,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Index() -> Html {
+                fn Index() -> Html {
                     <div>Function</div>
                 }
 
@@ -13556,14 +13568,14 @@ mod tests {
                   }
                 }
 
-                render fn Index() -> Html {<></>}
+                fn Index() -> Html {<></>}
             "#},
             expect![[r#"
                 error: Index is already defined
-                  --> main.hop (line 7, col 11)
+                  --> main.hop (line 7, col 4)
                 6 | 
-                7 | render fn Index() -> Html {<></>}
-                  |           ^^^^^
+                7 | fn Index() -> Html {<></>}
+                  |    ^^^^^
             "#]],
         );
     }
@@ -13604,16 +13616,16 @@ mod tests {
                   }
                 }
 
-                render fn Main(x: Index) -> Html {
+                fn Main(x: Index) -> Html {
                     <div></div>
                 }
             "#},
             expect![[r#"
                 error: 'Index' is a page and cannot be used as a type
-                  --> main.hop (line 7, col 19)
+                  --> main.hop (line 7, col 12)
                 6 | 
-                7 | render fn Main(x: Index) -> Html {
-                  |                   ^^^^^
+                7 | fn Main(x: Index) -> Html {
+                  |            ^^^^^
             "#]],
         );
     }
@@ -13715,7 +13727,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(kind: String, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
+                fn Button(kind: String, ...rest: Omit[HtmlButtonParams, "class", "children"]) -> Html {
                   <button class={kind} ...rest></button>
                 }
 
@@ -13763,7 +13775,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Repeat(children: Html) -> Html {
+                fn Repeat(children: Html) -> Html {
                   <>
                     <div class="first">
                       {children}
@@ -13822,7 +13834,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Countdown(n: Int) -> Html {
+                fn Countdown(n: Int) -> Html {
                   match n > 0 {
                     true => {
                       <>
@@ -13917,7 +13929,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Pick(flag: Bool, children: Html) -> Html {
+                fn Pick(flag: Bool, children: Html) -> Html {
                   <>
                     {match flag {
                       true => children,
@@ -13942,7 +13954,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x = <input/>;
                   let y = x;
                   <div>
@@ -13966,7 +13978,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x = <input/>;
                   let y = {
                     x
@@ -13992,12 +14004,12 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(children: Html) -> Html {
+                fn Card(children: Html) -> Html {
                   <section>
                     {children}
                   </section>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x = <input/>;
                   let a = Card(children: x);
                   let b = Card(children: x);
@@ -14022,9 +14034,9 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let x = <input/>;
-                  let id = render |h: Html| -> Html { h };
+                  let id = |h: Html| -> Html { h };
                   let y = id(x);
                   <div>
                     {x}
@@ -14047,7 +14059,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(is_empty: Fn[Html, Bool], children: Html) -> Html {
+                fn Main(is_empty: Fn[Html, Bool], children: Html) -> Html {
                   match is_empty(children) {
                     true => <></>,
                     false => children,
@@ -14069,7 +14081,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Pick(a: Bool, b: Bool, children: Html) -> Html {
+                fn Pick(a: Bool, b: Bool, children: Html) -> Html {
                   match a {
                     true => {
                       let inner = match b {
@@ -14100,12 +14112,12 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Callout(children: Html) -> Html {
+                fn Callout(children: Html) -> Html {
                   <aside>
                     {children}
                   </aside>
                 }
-                render fn Tip(children: Html, ...rest: Omit[Params[Callout], "children"]) -> Html {
+                fn Tip(children: Html, ...rest: Omit[Params[Callout], "children"]) -> Html {
                   <>
                     <Callout children={children} ...rest/>
                     {children}
@@ -14127,12 +14139,12 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Callout(children: Html) -> Html {
+                fn Callout(children: Html) -> Html {
                   <aside>
                     {children}
                   </aside>
                 }
-                render fn Tips(count: Int, ...rest: Params[Callout]) -> Html {
+                fn Tips(count: Int, ...rest: Params[Callout]) -> Html {
                   for _ in 1..=count {
                     <Callout ...rest/>
                   }
@@ -14153,15 +14165,15 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Callout(children: Html) -> Html {
+                fn Callout(children: Html) -> Html {
                   <aside>
                     {children}
                   </aside>
                 }
-                render fn Tip(...rest: Params[Callout]) -> Html {
+                fn Tip(...rest: Params[Callout]) -> Html {
                   <Callout ...rest/>
                 }
-                render fn Links(count: Int, ...rest: Omit[HtmlAParams, "children"]) -> Html {
+                fn Links(count: Int, ...rest: Omit[HtmlAParams, "children"]) -> Html {
                   for _ in 1..=count {
                     <a ...rest>
                       x
@@ -14171,7 +14183,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Callout(children: Html) -> Html {
+                fn Callout(children: Html) -> Html {
                   element(
                     tag: "aside",
                     attrs: [],
@@ -14181,7 +14193,7 @@ mod tests {
                   )
                 }
 
-                render fn Links(count: Int, ...rest) -> Html {
+                fn Links(count: Int, ...rest) -> Html {
                   for _ in range_inclusive(1, count) {
                     element(
                       tag: "a",
@@ -14195,7 +14207,7 @@ mod tests {
                   }
                 }
 
-                render fn Tip(children: Html, ...rest) -> Html {
+                fn Tip(children: Html, ...rest) -> Html {
                   Callout(children: children)
                 }
             "#]],
@@ -14207,13 +14219,13 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Pick(flag: Bool, children: Html) -> Html {
+                fn Pick(flag: Bool, children: Html) -> Html {
                   match flag {
                     true => <b>{children}</b>,
                     false => <i>{children}</i>,
                   }
                 }
-                render fn Stars(count: Int) -> Html {
+                fn Stars(count: Int) -> Html {
                   for _ in 1..=count {
                     let star = <b>*</b>;
                     star
@@ -14222,7 +14234,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Pick(flag: Bool, children: Html) -> Html {
+                fn Pick(flag: Bool, children: Html) -> Html {
                   match flag {
                     true => element(
                       tag: "b",
@@ -14241,7 +14253,7 @@ mod tests {
                   }
                 }
 
-                render fn Stars(count: Int) -> Html {
+                fn Stars(count: Int) -> Html {
                   for _ in range_inclusive(1, count) {
                     let star = element(
                       tag: "b",
@@ -14586,7 +14598,7 @@ mod tests {
                   x + 10
                 }
 
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   <div>
                     {for x in 0..=add_ten(10) {
                       <>{x.to_string()}</>
@@ -14596,7 +14608,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Foo() -> Html {
+                fn Foo() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -14753,13 +14765,13 @@ mod tests {
                   x
                 }
 
-                render fn NavBar() -> Html {
+                fn NavBar() -> Html {
                   <div></div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn NavBar() -> Html {
+                fn NavBar() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -14798,7 +14810,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn card(label: String) -> Html {
+                fn card(label: String) -> Html {
                   <div>{label}</div>
                 }
 
@@ -14820,7 +14832,7 @@ mod tests {
                   }
                 }
 
-                render fn card(label: String) -> Html {
+                fn card(label: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -14851,7 +14863,7 @@ mod tests {
                 }
             "},
             expect![[r#"
-                error: Markup needs a render fn
+                error: Markup needs a function that returns Html
                   --> main.hop (line 2, col 3)
                  1 | fn card() -> String {
                  2 |   <div></div>
@@ -14871,7 +14883,7 @@ mod tests {
         accept(
             indoc! {"
                 -- main.hop --
-                render fn wrap(children: Html) -> Html {
+                fn wrap(children: Html) -> Html {
                   <div>{children}</div>
                 }
 
@@ -14899,7 +14911,7 @@ mod tests {
                   }
                 }
 
-                render fn wrap(children: Html) -> Html {
+                fn wrap(children: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -14938,17 +14950,17 @@ mod tests {
         accept(
             indoc! {"
                 -- main.hop --
-                pub render fn Inner(a: String) -> Html {
+                pub fn Inner(a: String) -> Html {
                   <div>{a}</div>
                 }
 
-                pub render fn Outer(...rest: Params[Inner]) -> Html {
+                pub fn Outer(...rest: Params[Inner]) -> Html {
                   <div>{<Inner ...rest/>}</div>
                 }
             "},
             expect![[r#"
                 -- main.hop --
-                render fn Inner(a: String) -> Html {
+                fn Inner(a: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -14958,7 +14970,7 @@ mod tests {
                   )
                 }
 
-                render fn Outer(a: String, ...rest) -> Html {
+                fn Outer(a: String, ...rest) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -14976,21 +14988,21 @@ mod tests {
         accept(
             indoc! {"
                 -- main.hop --
-                pub render fn Inner(a: String) -> Html {
+                pub fn Inner(a: String) -> Html {
                   <div>{a}</div>
                 }
 
-                pub render fn Slot(slot: Html) -> Html {
+                pub fn Slot(slot: Html) -> Html {
                   <div>{slot}</div>
                 }
 
-                pub render fn Outer(...rest: Params[Inner]) -> Html {
+                pub fn Outer(...rest: Params[Inner]) -> Html {
                   <Slot slot={<Inner ...rest/>}/>
                 }
             "},
             expect![[r#"
                 -- main.hop --
-                render fn Inner(a: String) -> Html {
+                fn Inner(a: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -15000,11 +15012,11 @@ mod tests {
                   )
                 }
 
-                render fn Outer(a: String, ...rest) -> Html {
+                fn Outer(a: String, ...rest) -> Html {
                   Slot(slot: Inner(a: a))
                 }
 
-                render fn Slot(slot: Html) -> Html {
+                fn Slot(slot: Html) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -15022,30 +15034,30 @@ mod tests {
         reject(
             indoc! {"
                 -- main.hop --
-                pub render fn Inner(a: String) -> Html {
+                pub fn Inner(a: String) -> Html {
                   <div>{a}</div>
                 }
 
-                pub render fn Outer(...rest: Omit[HtmlDivParams, \"children\"]) -> Html {
+                pub fn Outer(...rest: Omit[HtmlDivParams, \"children\"]) -> Html {
                   <div ...rest>{<Inner ...rest/>}</div>
                 }
             "},
             expect![[r#"
                 error: Function Inner requires arguments: a
                   --> main.hop (line 6, col 18)
-                5 | pub render fn Outer(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                5 | pub fn Outer(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                 6 |   <div ...rest>{<Inner ...rest/>}</div>
                   |                  ^^^^^
 
                 error: Rest parameter 'rest' is spread more than once
                   --> main.hop (line 6, col 24)
-                5 | pub render fn Outer(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                5 | pub fn Outer(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                 6 |   <div ...rest>{<Inner ...rest/>}</div>
                   |                        ^^^^^^^
 
                 error: The rest has the parameters of <div> but is spread into Inner, write ...rest: Params[Inner]
                   --> main.hop (line 6, col 24)
-                5 | pub render fn Outer(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                5 | pub fn Outer(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                 6 |   <div ...rest>{<Inner ...rest/>}</div>
                   |                        ^^^^^^^
             "#]],
@@ -15057,17 +15069,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                pub render fn Outer() -> Html {
+                pub fn Outer() -> Html {
                   <div>{<Inner a="x"/>}</div>
                 }
 
-                pub render fn Inner(a: String) -> Html {
+                pub fn Inner(a: String) -> Html {
                   <div>{a}</div>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Inner(a: String) -> Html {
+                fn Inner(a: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -15077,7 +15089,7 @@ mod tests {
                   )
                 }
 
-                render fn Outer() -> Html {
+                fn Outer() -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -15095,7 +15107,7 @@ mod tests {
         accept(
             indoc! {"
                 -- main.hop --
-                pub render fn Outer(flag: Bool, ...rest: Omit[HtmlDivParams, \"children\"]) -> Html {
+                pub fn Outer(flag: Bool, ...rest: Omit[HtmlDivParams, \"children\"]) -> Html {
                   match flag {
                     true => <div ...rest></div>,
                     false => <span></span>,
@@ -15104,7 +15116,7 @@ mod tests {
             "},
             expect![[r#"
                 -- main.hop --
-                render fn Outer(flag: Bool, ...rest) -> Html {
+                fn Outer(flag: Bool, ...rest) -> Html {
                   match flag {
                     true => element(
                       tag: "div",
@@ -15129,21 +15141,21 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn card(label: String) -> Html {
+                fn card(label: String) -> Html {
                   <div>{label}</div>
                 }
 
-                pub render fn Outer() -> Html {
+                pub fn Outer() -> Html {
                   card("hello")
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Outer() -> Html {
+                fn Outer() -> Html {
                   card(label: "hello")
                 }
 
-                render fn card(label: String) -> Html {
+                fn card(label: String) -> Html {
                   element(
                     tag: "div",
                     attrs: [],
@@ -15161,13 +15173,13 @@ mod tests {
         accept(
             indoc! {"
                 -- main.hop --
-                pub render fn Outer(children: Html) -> Html {
+                pub fn Outer(children: Html) -> Html {
                   children
                 }
             "},
             expect![[r#"
                 -- main.hop --
-                render fn Outer(children: Html) -> Html {
+                fn Outer(children: Html) -> Html {
                   children
                 }
             "#]],
@@ -15179,14 +15191,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                pub render fn Outer() -> Html {
+                pub fn Outer() -> Html {
                   "hello"
                 }
             "#},
             expect![[r#"
                 error: Expected Html got String
                   --> main.hop (line 2, col 3)
-                1 | pub render fn Outer() -> Html {
+                1 | pub fn Outer() -> Html {
                 2 |   "hello"
                   |   ^^^^^^^
             "#]],
@@ -15243,11 +15255,11 @@ mod tests {
         reject(
             indoc! {"
                 -- main.hop --
-                pub render fn Inner(a: String) -> Html {
+                pub fn Inner(a: String) -> Html {
                   <div>{a}</div>
                 }
 
-                render fn f() -> Html {
+                fn f() -> Html {
                   <Inner ...rest/>
                 }
 
@@ -15260,13 +15272,13 @@ mod tests {
             expect![[r#"
                 error: Function Inner requires arguments: a
                   --> main.hop (line 6, col 4)
-                 5 | render fn f() -> Html {
+                 5 | fn f() -> Html {
                  6 |   <Inner ...rest/>
                    |    ^^^^^
 
                 error: Spread '...rest' does not refer to a declared rest parameter
                   --> main.hop (line 6, col 10)
-                 5 | render fn f() -> Html {
+                 5 | fn f() -> Html {
                  6 |   <Inner ...rest/>
                    |          ^^^^^^^
             "#]],
@@ -15278,7 +15290,7 @@ mod tests {
         reject(
             indoc! {"
                 -- main.hop --
-                render fn f() -> Html {
+                fn f() -> Html {
                   <div ...rest></div>
                 }
 
@@ -15291,7 +15303,7 @@ mod tests {
             expect![[r#"
                 error: Spread '...rest' does not refer to a declared rest parameter
                   --> main.hop (line 2, col 8)
-                1 | render fn f() -> Html {
+                1 | fn f() -> Html {
                 2 |   <div ...rest></div>
                   |        ^^^^^^^
             "#]],
@@ -15330,7 +15342,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Rows(labels: Array[String], row: RenderFn[String, Int, Html]) -> Html {
+                fn Rows(labels: Array[String], row: Fn[String, Int, Html]) -> Html {
                   <ul>
                     {for label in labels {
                       row(label, 1)
@@ -15340,17 +15352,17 @@ mod tests {
                 fn total(weight: Fn[Int, Int]) -> Int {
                   weight(2)
                 }
-                render fn Main(labels: Array[String]) -> Html {
+                fn Main(labels: Array[String]) -> Html {
                   let double = |n: Int| -> Int { n * 2 };
-                  <Rows labels={labels} row={render |label, depth| <li>{label}{total(|n| double(n) + depth).to_string()}</li>}/>
+                  <Rows labels={labels} row={|label, depth| <li>{label}{total(|n| double(n) + depth).to_string()}</li>}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(labels: Array[String]) -> Html {
+                fn Main(labels: Array[String]) -> Html {
                   let double = |n: Int| -> Int {
                     mul(n, 2)
-                  } in Rows(labels: labels, row: render |label: String, depth: Int| -> Html {
+                  } in Rows(labels: labels, row: |label: String, depth: Int| -> Html {
                     element(
                       tag: "li",
                       attrs: [],
@@ -15364,7 +15376,7 @@ mod tests {
                   })
                 }
 
-                render fn Rows(labels: Array[String], row: RenderFn[String, Int, Html]) -> Html {
+                fn Rows(labels: Array[String], row: Fn[String, Int, Html]) -> Html {
                   element(
                     tag: "ul",
                     attrs: [],
@@ -15409,14 +15421,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Row {
-                  redraw: RenderFn[Html],
+                  redraw: Fn[Html],
                 }
                 enum Step {
                   Apply { run: Fn[Int, Int] },
                   Skip,
                 }
-                render fn Main(rows: Array[Fn[Int, Int]], step: Step) -> Html {
-                  let row = Row { redraw: render || <b></b> };
+                fn Main(rows: Array[Fn[Int, Int]], step: Step) -> Html {
+                  let row = Row { redraw: || <b></b> };
                   let pair = (|n: Int| n, Some(|n: Int| n + 1));
                   let redraw = row.redraw;
                   let (first, second) = pair;
@@ -15436,8 +15448,8 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(rows: Array[Fn[Int, Int]], step: Step) -> Html {
-                  let row = Row {redraw: render || -> Html {
+                fn Main(rows: Array[Fn[Int, Int]], step: Step) -> Html {
+                  let row = Row {redraw: || -> Html {
                     element(
                       tag: "b",
                       attrs: [],
@@ -15469,7 +15481,7 @@ mod tests {
 
                 -- type registry --
                 record Row {
-                  redraw: RenderFn[Html],
+                  redraw: Fn[Html],
                 }
 
                 enum Step {
@@ -15487,13 +15499,13 @@ mod tests {
                 -- main.hop --
                 record Column {
                   title: String,
-                  cell: RenderFn[Int, Html],
+                  cell: Fn[Int, Html],
                 }
                 enum Step {
                   Apply { run: Fn[Int, Int] },
                 }
-                render fn Main() -> Html {
-                  let columns = [Column { title: "n", cell: render |n| <b>{n.to_string()}</b> }];
+                fn Main() -> Html {
+                  let columns = [Column { title: "n", cell: |n| <b>{n.to_string()}</b> }];
                   let steps: Array[Fn[Int, Int]] = [|n| n + 1];
                   let pair: Tuple[Fn[Int, Int], Option[Fn[String, String]]] =
                     (|n| n, Some(|s| s));
@@ -15517,8 +15529,8 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
-                  let columns = [Column {title: "n", cell: render |n: Int| -> Html {
+                fn Main() -> Html {
+                  let columns = [Column {title: "n", cell: |n: Int| -> Html {
                     element(
                       tag: "b",
                       attrs: [],
@@ -15562,7 +15574,7 @@ mod tests {
                 -- type registry --
                 record Column {
                   title: String,
-                  cell: RenderFn[Int, Html],
+                  cell: Fn[Int, Html],
                 }
 
                 enum Step {
@@ -15578,21 +15590,21 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Column {
-                  cell: RenderFn[Int, Html],
+                  cell: Fn[Int, Html],
                 }
                 enum Tree {
                   Leaf,
-                  Node { children: Array[Tree], draw: RenderFn[Html] },
+                  Node { children: Array[Tree], draw: Fn[Html] },
                 }
-                render fn A() -> Html {
+                state fn A() -> Html {
                   let (a, set_a) = state!((1, |n: Int| n));
                   <></>
                 }
-                render fn B() -> Html {
-                  let (b, set_b) = state!([Column { cell: render |n| <b></b> }]);
+                state fn B() -> Html {
+                  let (b, set_b) = state!([Column { cell: |n| <b></b> }]);
                   <></>
                 }
-                render fn C() -> Html {
+                state fn C() -> Html {
                   let (c, set_c) = state!(Tree::Leaf);
                   <></>
                 }
@@ -15600,25 +15612,25 @@ mod tests {
             expect![[r#"
                 error: state! cannot hold Tuple[Int, Fn[Int, Int]]
                   --> main.hop (line 9, col 27)
-                 8 | render fn A() -> Html {
+                 8 | state fn A() -> Html {
                  9 |   let (a, set_a) = state!((1, |n: Int| n));
                    |                           ^^^^^^^^^^^^^^^
 
                 error: state! cannot hold Array[Column]
                   --> main.hop (line 13, col 27)
-                12 | render fn B() -> Html {
-                13 |   let (b, set_b) = state!([Column { cell: render |n| <b></b> }]);
-                   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                12 | state fn B() -> Html {
+                13 |   let (b, set_b) = state!([Column { cell: |n| <b></b> }]);
+                   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 warning: Unused variable n
-                  --> main.hop (line 13, col 51)
-                12 | render fn B() -> Html {
-                13 |   let (b, set_b) = state!([Column { cell: render |n| <b></b> }]);
-                   |                                                   ^
+                  --> main.hop (line 13, col 44)
+                12 | state fn B() -> Html {
+                13 |   let (b, set_b) = state!([Column { cell: |n| <b></b> }]);
+                   |                                            ^
 
                 error: state! cannot hold Tree
                   --> main.hop (line 17, col 27)
-                16 | render fn C() -> Html {
+                16 | state fn C() -> Html {
                 17 |   let (c, set_c) = state!(Tree::Leaf);
                    |                           ^^^^^^^^^^
             "#]],
@@ -15631,7 +15643,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Column {
-                  cell: RenderFn[Int, Html],
+                  cell: Fn[Int, Html],
                 }
                 page Main(columns: Array[Column], pair: Tuple[Int, Option[Fn[Int]]]) {
                   fn body() -> Html {
@@ -15673,12 +15685,12 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record Column {
-                  cell: RenderFn[Int, Html],
+                  cell: Fn[Int, Html],
                 }
                 mut fn columns() -> Array[Column] {
                   []
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let pair = mut || (1, |n: Int| n);
                   <></>
                 }
@@ -15692,7 +15704,7 @@ mod tests {
 
                 error: A mut fn can not return Tuple[Int, Fn[Int, Int]]
                   --> main.hop (line 8, col 21)
-                 7 | render fn Main() -> Html {
+                 7 | fn Main() -> Html {
                  8 |   let pair = mut || (1, |n: Int| n);
                    |                     ^^^^^^^^^^^^^^^
             "#]],
@@ -15729,7 +15741,7 @@ mod tests {
                 fn curry() -> Fn[Int, Int] {
                   |n: Int| n
                 }
-                render fn Main(make: RenderFn[RenderFn[Html]]) -> Html {
+                state fn Main(make: StateFn[StateFn[Html]]) -> Html {
                   let add = |a: Int| |b: Int| a + b;
                   let row = make();
                   let add_one = add(1);
@@ -15739,7 +15751,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(make: RenderFn[RenderFn[Html]]) -> Html {
+                state fn Main(make: StateFn[StateFn[Html]]) -> Html {
                   let add = |a: Int| -> Fn[Int, Int] {
                     |b: Int| -> Int {
                       add(a, b)
@@ -15764,18 +15776,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(measure: Fn[RenderFn[Html, Html], Int, Int]) -> Html {
-                  let count = |_: RenderFn[Html], n: Int| n + 1;
-                  <>{measure(render |content| <b>{content}</b>, count(render || <i></i>, 1)).to_string()}</>
+                fn Main(measure: Fn[Fn[Html, Html], Int, Int]) -> Html {
+                  let count = |_: Fn[Html], n: Int| n + 1;
+                  <>{measure(|content| <b>{content}</b>, count(|| <i></i>, 1)).to_string()}</>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(measure: Fn[RenderFn[Html, Html], Int, Int]) -> Html {
-                  let count = |_: RenderFn[Html], n: Int| -> Int {
+                fn Main(measure: Fn[Fn[Html, Html], Int, Int]) -> Html {
+                  let count = |_: Fn[Html], n: Int| -> Int {
                     add(n, 1)
                   } in concat(
-                    escape(measure(render |content: Html| -> Html {
+                    escape(measure(|content: Html| -> Html {
                       element(
                         tag: "b",
                         attrs: [],
@@ -15783,7 +15795,7 @@ mod tests {
                           content,
                         ),
                       )
-                    }, count(render || -> Html {
+                    }, count(|| -> Html {
                       element(
                         tag: "i",
                         attrs: [],
@@ -15801,14 +15813,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(measure: Fn[Html, Int]) -> Html {
+                fn Main(measure: Fn[Html, Int]) -> Html {
                   let count = |_: Html, n: Int| n + 1;
                   <>{measure(<b></b>).to_string()}{count(<i></i>, 1).to_string()}</>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(measure: Fn[Html, Int]) -> Html {
+                fn Main(measure: Fn[Html, Int]) -> Html {
                   let count = |_: Html, n: Int| -> Int {
                     add(n, 1)
                   } in concat(
@@ -15833,39 +15845,39 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                page Home(redraw: RenderFn[Html]) {
+                page Home(redraw: StateFn[Html]) {
                   fn body() -> Html {
                     redraw()
                   }
                 }
             "#},
             expect![[r#"
-                error: RenderFn[Html] is not allowed in page parameters
+                error: StateFn[Html] is not allowed in page parameters
                   --> main.hop (line 1, col 19)
-                1 | page Home(redraw: RenderFn[Html]) {
-                  |                   ^^^^^^^^^^^^^^
+                1 | page Home(redraw: StateFn[Html]) {
+                  |                   ^^^^^^^^^^^^^
             "#]],
         );
     }
 
     #[test]
-    fn accepts_a_match_that_produces_a_render_fn() {
+    fn accepts_a_match_that_produces_a_state_fn() {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(bold: Bool) -> Html {
+                fn Main(bold: Bool) -> Html {
                   let wrap = match bold {
-                    true => render |s: String| <b>{s}</b>,
-                    false => render |s: String| <i>{s}</i>,
+                    true => |s: String| <b>{s}</b>,
+                    false => |s: String| <i>{s}</i>,
                   };
                   wrap("x")
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(bold: Bool) -> Html {
+                fn Main(bold: Bool) -> Html {
                   let wrap = match bold {
-                    true => render |s: String| -> Html {
+                    true => |s: String| -> Html {
                       element(
                         tag: "b",
                         attrs: [],
@@ -15874,7 +15886,7 @@ mod tests {
                         ),
                       )
                     },
-                    false => render |s: String| -> Html {
+                    false => |s: String| -> Html {
                       element(
                         tag: "i",
                         attrs: [],
@@ -15890,14 +15902,14 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_match_that_produces_a_function_that_returns_a_render_fn() {
+    fn accepts_a_match_that_produces_a_function_that_returns_a_state_fn() {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(bold: Bool) -> Html {
+                fn Main(bold: Bool) -> Html {
                   let pick = match bold {
-                    true => render || render |s: String| <b>{s}</b>,
-                    false => render || render |s: String| <i>{s}</i>,
+                    true => || |s: String| <b>{s}</b>,
+                    false => || |s: String| <i>{s}</i>,
                   };
                   let wrap = pick();
                   wrap("x")
@@ -15905,10 +15917,10 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(bold: Bool) -> Html {
+                fn Main(bold: Bool) -> Html {
                   let pick = match bold {
-                    true => render || -> RenderFn[String, Html] {
-                      render |s: String| -> Html {
+                    true => || -> Fn[String, Html] {
+                      |s: String| -> Html {
                         element(
                           tag: "b",
                           attrs: [],
@@ -15918,8 +15930,8 @@ mod tests {
                         )
                       }
                     },
-                    false => render || -> RenderFn[String, Html] {
-                      render |s: String| -> Html {
+                    false => || -> Fn[String, Html] {
+                      |s: String| -> Html {
                         element(
                           tag: "i",
                           attrs: [],
@@ -15963,7 +15975,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(flag: Bool) -> Html {
+                state fn Main(flag: Bool) -> Html {
                   let (count, set_count) = state!(0);
                   let step = match flag {
                     true => mut || set_count(|curr| curr + 1),
@@ -15975,7 +15987,7 @@ mod tests {
             expect![[r#"
                 warning: Unused variable count
                   --> main.hop (line 2, col 8)
-                1 | render fn Main(flag: Bool) -> Html {
+                1 | state fn Main(flag: Bool) -> Html {
                 2 |   let (count, set_count) = state!(0);
                   |        ^^^^^
 
@@ -16021,7 +16033,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let star = <b>*</b>;
                   let stars = || star;
                   stars()
@@ -16042,15 +16054,15 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
-                  let wrap = render |content: Html| <p>{content}</p>;
+                fn Main() -> Html {
+                  let wrap = |content: Html| <p>{content}</p>;
                   wrap(<b>*</b>)
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
-                  let wrap = render |content: Html| -> Html {
+                fn Main() -> Html {
+                  let wrap = |content: Html| -> Html {
                     element(
                       tag: "p",
                       attrs: [],
@@ -16075,22 +16087,22 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Callout(children: Html) -> Html {
+                fn Callout(children: Html) -> Html {
                   <aside>
                     {children}
                   </aside>
                 }
-                render fn Tip(...rest: Params[Callout]) -> Html {
-                  let callout = render || <Callout ...rest/>;
+                fn Tip(...rest: Params[Callout]) -> Html {
+                  let callout = || <Callout ...rest/>;
                   callout()
                 }
             "#},
             expect![[r#"
                 error: Html value children is bound outside the lambda it is used in
-                  --> main.hop (line 7, col 28)
-                6 | render fn Tip(...rest: Params[Callout]) -> Html {
-                7 |   let callout = render || <Callout ...rest/>;
-                  |                            ^^^^^^^
+                  --> main.hop (line 7, col 21)
+                6 | fn Tip(...rest: Params[Callout]) -> Html {
+                7 |   let callout = || <Callout ...rest/>;
+                  |                     ^^^^^^^
             "#]],
         );
     }
@@ -16100,7 +16112,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(redraw: RenderFn[String, Int, Html]) -> Html {
+                fn Main(redraw: Fn[String, Int, Html]) -> Html {
                   <>
                     {redraw(label: "a", depth: 1)}
                     {redraw("a")}
@@ -16141,27 +16153,27 @@ mod tests {
                 pub record Item {
                   tag: Tag,
                 }
-                pub render fn Show(redraw: Fn[Item, Tag]) -> Html {
+                pub fn Show(redraw: Fn[Item, Tag]) -> Html {
                   <>{redraw(Item {tag: Tag {name: "x"}}).name}</>
                 }
                 -- main.hop --
                 import other::Item
                 import other::Tag
                 import other::Show
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Show redraw={|item: Item| -> Tag { item.tag }}/>
                 }
             "#},
             expect![[r#"
                 -- other.hop --
-                render fn Show(redraw: Fn[Item, Tag]) -> Html {
+                fn Show(redraw: Fn[Item, Tag]) -> Html {
                   concat(
                     escape(redraw(Item {tag: Tag {name: "x"}}).name),
                   )
                 }
 
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Show(redraw: |item: Item| -> Tag {
                     item.tag
                   })
@@ -16208,7 +16220,7 @@ mod tests {
                   first();
                   second()
                 }
-                render fn Main(ids: Array[Int]) -> Html {
+                state fn Main(ids: Array[Int]) -> Html {
                   let (count, set_count) = state!(0);
                   let (on, set_on) = state!(false);
                   let bump = mut || set_count(|old| old + 1);
@@ -16225,7 +16237,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(ids: Array[Int]) -> Html {
+                state fn Main(ids: Array[Int]) -> Html {
                   let (count, set_count) = state!(0) in let (on, set_on) = state!(false) in let bump = mut || -> Tuple[] {
                     set_count(|old: Int| -> Int {
                       add(old, 1)
@@ -16274,7 +16286,7 @@ mod tests {
                   let (count, set_count) = state!(0);
                   count
                 }
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   <button on:click={mut |_| {
                     let (last, set_last) = state!(count);
@@ -16289,7 +16301,7 @@ mod tests {
                  2 |   let (count, set_count) = state!(0);
                    |               ^^^^^^^^^
 
-                error: state! needs a render fn
+                error: state! needs a state fn
                   --> main.hop (line 2, col 28)
                  1 | fn counter() -> Int {
                  2 |   let (count, set_count) = state!(0);
@@ -16311,11 +16323,11 @@ mod tests {
     }
 
     #[test]
-    fn accepts_an_interval_in_a_render_fn_that_returns_data() {
+    fn accepts_an_interval_in_a_state_fn_that_returns_data() {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn counter() -> Int {
+                state fn counter() -> Int {
                   let (x, set_x) = state!(1);
                   interval!(1000, mut || set_x(|old| old * 2));
                   x
@@ -16323,7 +16335,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn counter() -> Int {
+                state fn counter() -> Int {
                   let (x, set_x) = state!(1) in interval!(1000, mut || -> Tuple[] {
                     set_x(|old: Int| -> Int {
                       mul(old, 2)
@@ -16335,7 +16347,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_an_interval_outside_a_render_fn() {
+    fn rejects_an_interval_outside_a_state_fn() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -16349,12 +16361,12 @@ mod tests {
                 test fn ticks() -> Tuple[] {
                   interval!(1000, mut || ())
                 }
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   <button on:click={mut |_| interval!(1000, mut || ())}></button>
                 }
             "#},
             expect![[r#"
-                error: interval! needs a render fn
+                error: interval! needs a state fn
                   --> main.hop (line 2, col 3)
                  1 | fn pure() -> Int {
                  2 |   interval!(1000, mut || ());
@@ -16380,7 +16392,7 @@ mod tests {
 
                 error: interval! in a mut fn
                   --> main.hop (line 12, col 29)
-                11 | render fn Main() -> Html {
+                11 | state fn Main() -> Html {
                 12 |   <button on:click={mut |_| interval!(1000, mut || ())}></button>
                    |                             ^^^^^^^^^
             "#]],
@@ -16392,7 +16404,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   interval!(1000);
                   interval!("1000", mut || ());
                   interval!(1000, mut |n: Int| ());
@@ -16403,7 +16415,7 @@ mod tests {
             expect![[r#"
                 error: interval! takes exactly two arguments, got 1
                   --> main.hop (line 2, col 3)
-                1 | render fn Main() -> Html {
+                1 | state fn Main() -> Html {
                 2 |   interval!(1000);
                   |   ^^^^^^^^^^^^^^^
 
@@ -16439,18 +16451,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   let row = {
                     let (open, set_open) = state!(false);
-                    render |label: String| <li on:click={mut |_| set_open(|_| !open)}>{label}</li>
+                    |label: String| <li on:click={mut |_| set_open(|_| !open)}>{label}</li>
                   };
                   <ul>{row("a")}{row("b")}</ul>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
-                  let row = let (open, set_open) = state!(false) in render |label: String| -> Html {
+                state fn Main() -> Html {
+                  let row = let (open, set_open) = state!(false) in |label: String| -> Html {
                     element(
                       tag: "li",
                       attrs: [
@@ -16482,7 +16494,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(open: Bool) -> Html {
+                state fn Main(open: Bool) -> Html {
                   match open {
                     true => {
                       let (count, set_count) = state!(0);
@@ -16494,7 +16506,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main(open: Bool) -> Html {
+                state fn Main(open: Bool) -> Html {
                   match open {
                     true => let (count, set_count) = state!(0) in element(
                       tag: "button",
@@ -16527,8 +16539,8 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
-                  let row = render |label: String| {
+                state fn Main() -> Html {
+                  let row = state |label: String| {
                     let (open, set_open) = state!(false);
                     <li on:click={mut |_| set_open(|_| !open)}>{label}</li>
                   };
@@ -16537,8 +16549,8 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
-                  let row = render |label: String| -> Html {
+                state fn Main() -> Html {
+                  let row = state |label: String| -> Html {
                     let (open, set_open) = state!(false) in element(
                       tag: "li",
                       attrs: [
@@ -16570,7 +16582,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Seen(ids: Array[Int]) -> Html {
+                state fn Seen(ids: Array[Int]) -> Html {
                   for id in ids key {
                     let (seen, set_seen) = state!(id);
                     seen
@@ -16578,7 +16590,7 @@ mod tests {
                     <b>{id.to_string()}</b>
                   }
                 }
-                render fn Positive(ids: Array[Int]) -> Html {
+                fn Positive(ids: Array[Int]) -> Html {
                   for id in ids key id > 0 {
                     <b>{id.to_string()}</b>
                   }
@@ -16599,7 +16611,7 @@ mod tests {
 
                 error: Expected Int or String got Bool
                   --> main.hop (line 10, col 21)
-                 9 | render fn Positive(ids: Array[Int]) -> Html {
+                 9 | fn Positive(ids: Array[Int]) -> Html {
                 10 |   for id in ids key id > 0 {
                    |                     ^^^^^^
             "#]],
@@ -16611,7 +16623,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   <>
                     <button on:click={|| count + 1}>{count.to_string()}</button>
@@ -16623,7 +16635,7 @@ mod tests {
             expect![[r#"
                 warning: Unused variable set_count
                   --> main.hop (line 2, col 15)
-                1 | render fn Main() -> Html {
+                1 | state fn Main() -> Html {
                 2 |   let (count, set_count) = state!(0);
                   |               ^^^^^^^^^
 
@@ -16653,14 +16665,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest></button>
                 }
-                render fn Tracked(...rest: Omit[HtmlButtonParams, "on:click", "children"]) -> Html {
+                state fn Tracked(...rest: Omit[HtmlButtonParams, "on:click", "children"]) -> Html {
                   let (count, set_count) = state!(0);
                   <button on:click={mut |_| set_count(|n| n + 1)} ...rest>{count.to_string()}</button>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>
                     <Button on:click="go()"/>
                     <Button on:click={|| 1}/>
@@ -16695,16 +16707,16 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Button(children: Html) -> Html {
+                fn Button(children: Html) -> Html {
                   <button>{children}</button>
                 }
-                render fn Twice() -> Html {
+                state fn Twice() -> Html {
                   let (count, set_count) = state!(0);
                   <button on:click={mut |_| set_count(|_| 1)} on:click={mut |_| set_count(|_| 2)}>
                     {count.to_string()}
                   </button>
                 }
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   <Button on:click={mut |_| set_count(|old| old + 1)}>{count.to_string()}</Button>
                 }
@@ -16718,7 +16730,7 @@ mod tests {
 
                 warning: Unused variable set_count
                   --> main.hop (line 11, col 15)
-                10 | render fn Main() -> Html {
+                10 | state fn Main() -> Html {
                 11 |   let (count, set_count) = state!(0);
                    |               ^^^^^^^^^
 
@@ -16736,7 +16748,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Listed() -> Html {
+                state fn Listed() -> Html {
                   let (count, set_count) = state!(0);
                   let writes = [mut |_: ClickEvent| set_count(|_| 1)];
                   <>
@@ -16747,7 +16759,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Listed() -> Html {
+                state fn Listed() -> Html {
                   let (count, set_count) = state!(0) in let writes = [mut |_: ClickEvent| -> Tuple[] {
                     set_count(|_: Int| -> Int {
                       1
@@ -16784,7 +16796,7 @@ mod tests {
                   press();
                   press()
                 }
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   let (count, set_count) = state!(0);
                   let bump = mut || set_count(|old| old + 1);
                   <button on:click={mut |_| {
@@ -16795,7 +16807,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   let (count, set_count) = state!(0) in let bump = mut || -> Tuple[] {
                     set_count(|old: Int| -> Int {
                       add(old, 1)
@@ -16844,19 +16856,19 @@ mod tests {
     }
 
     #[test]
-    fn accepts_render_on_functions_that_return_html() {
+    fn accepts_state_on_functions_that_return_html() {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(content: RenderFn[Html]) -> Html {
-                  let row = render |label: String| -> Html { <li>{label}</li> };
+                fn Card(content: Fn[Html]) -> Html {
+                  let row = |label: String| -> Html { <li>{label}</li> };
                   <ul>{content()}{row("a")}</ul>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(content: RenderFn[Html]) -> Html {
-                  let row = render |label: String| -> Html {
+                fn Card(content: Fn[Html]) -> Html {
+                  let row = |label: String| -> Html {
                     element(
                       tag: "li",
                       attrs: [],
@@ -16878,20 +16890,20 @@ mod tests {
     }
 
     #[test]
-    fn rejects_calls_of_render_functions_outside_what_renders() {
+    fn rejects_calls_of_state_functions_outside_what_renders() {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn first(start: Int) -> Int {
+                state fn first(start: Int) -> Int {
                   let (value, set_value) = state!(start);
                   value
                 }
                 fn pure(n: Int) -> Int {
                   first(n)
                 }
-                render fn Main(items: Array[Int]) -> Html {
+                state fn Main(items: Array[Int]) -> Html {
                   let (a, set_a) = state!(first(1));
-                  let later = render || -> Int { 2 };
+                  let later = state || -> Int { 2 };
                   let f = || -> Int { first(3) };
                   let g = || later();
                   <>
@@ -16906,41 +16918,41 @@ mod tests {
             expect![[r#"
                 warning: Unused variable set_value
                   --> main.hop (line 2, col 15)
-                 1 | render fn first(start: Int) -> Int {
+                 1 | state fn first(start: Int) -> Int {
                  2 |   let (value, set_value) = state!(start);
                    |               ^^^^^^^^^
 
-                error: Render fn called from a non-render fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 6, col 3)
                  5 | fn pure(n: Int) -> Int {
                  6 |   first(n)
                    |   ^^^^^^^^
 
-                error: Render fn called in an initial value
+                error: State fn called in an initial value
                   --> main.hop (line 9, col 27)
-                 8 | render fn Main(items: Array[Int]) -> Html {
+                 8 | state fn Main(items: Array[Int]) -> Html {
                  9 |   let (a, set_a) = state!(first(1));
                    |                           ^^^^^^^^
 
-                error: Render fn called from a non-render fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 11, col 23)
-                10 |   let later = render || -> Int { 2 };
+                10 |   let later = state || -> Int { 2 };
                 11 |   let f = || -> Int { first(3) };
                    |                       ^^^^^^^^
 
-                error: Render fn called from a non-render fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 12, col 14)
                 11 |   let f = || -> Int { first(3) };
                 12 |   let g = || later();
                    |              ^^^^^^^
 
-                error: Render fn called in a key
+                error: State fn called in a key
                   --> main.hop (line 15, col 28)
                 14 |     {f().to_string()}{g().to_string()}
                 15 |     {for item in items key first(item) {
                    |                            ^^^^^^^^^^^
 
-                error: Render fn called from a mut fn
+                error: State fn called from a mut fn
                   --> main.hop (line 18, col 39)
                 17 |     }}
                 18 |     <b on:click={mut |_| { let next = first(4); set_a(|_| next) }}>x</b>
@@ -16954,17 +16966,17 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Show(count: RenderFn[Int]) -> Html {
+                state fn Show(count: StateFn[Int]) -> Html {
                   <p>{count().to_string()}</p>
                 }
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   <Show count={|| -> Int { 1 }}/>
                 }
             "#},
             expect![[r#"
-                error: Expected RenderFn[Int] got Fn[Int]
+                error: Expected StateFn[Int] got Fn[Int]
                   --> main.hop (line 5, col 16)
-                4 | render fn Main() -> Html {
+                4 | state fn Main() -> Html {
                 5 |   <Show count={|| -> Int { 1 }}/>
                   |                ^^^^^^^^^^^^^^^
             "#]],
@@ -16976,8 +16988,8 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
-                  let rows = render || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                state fn Main() -> Html {
+                  let rows = state || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
                   let count = || {
                     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
                     1
@@ -16987,10 +16999,10 @@ mod tests {
             "#},
             expect![[r#"
                 warning: Unused variable set_c
-                  --> main.hop (line 2, col 50)
-                1 | render fn Main() -> Html {
-                2 |   let rows = render || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
-                  |                                                  ^^^^^
+                  --> main.hop (line 2, col 49)
+                1 | state fn Main() -> Html {
+                2 |   let rows = state || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                  |                                                 ^^^^^
 
                 warning: Unused variable shown
                   --> main.hop (line 4, col 9)
@@ -16998,7 +17010,7 @@ mod tests {
                 4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
                   |         ^^^^^
 
-                error: Markup needs a render fn
+                error: Markup needs a function that returns Html
                   --> main.hop (line 4, col 17)
                 3 |   let count = || {
                 4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
@@ -17009,6 +17021,12 @@ mod tests {
                 3 |   let count = || {
                 4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
                   |                                           ^^^^^
+
+                error: state! needs a state fn
+                  --> main.hop (line 4, col 52)
+                3 |   let count = || {
+                4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                  |                                                    ^^^^^^
             "#]],
         );
     }
@@ -17041,14 +17059,14 @@ mod tests {
                 mut fn seven() -> Int {
                   7
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <b>{seven().to_string()}</b>
                 }
             "#},
             expect![[r#"
                 error: Call to a mut fn from a non-mut fn
                   --> main.hop (line 5, col 7)
-                4 | render fn Main() -> Html {
+                4 | fn Main() -> Html {
                 5 |   <b>{seven().to_string()}</b>
                   |       ^^^^^^^
             "#]],
@@ -17060,14 +17078,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(next: MutFn[Int]) -> Html {
+                fn Main(next: MutFn[Int]) -> Html {
                   <b>{next().to_string()}</b>
                 }
             "#},
             expect![[r#"
                 error: Call to a mut fn from a non-mut fn
                   --> main.hop (line 2, col 7)
-                1 | render fn Main(next: MutFn[Int]) -> Html {
+                1 | fn Main(next: MutFn[Int]) -> Html {
                 2 |   <b>{next().to_string()}</b>
                   |       ^^^^^^
             "#]],
@@ -17079,7 +17097,7 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let (count, set_count) = state!(0);
                   <button on:click={mut |_| set_count(|curr| curr + 1)}>
                     {count.to_string()}
@@ -17088,7 +17106,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let (count, set_count) = state!(0) in element(
                     tag: "button",
                     attrs: [
@@ -17108,7 +17126,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_state_outside_a_render_fn() {
+    fn rejects_a_state_outside_a_state_fn() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -17128,7 +17146,7 @@ mod tests {
                 2 |   let (count, set_count) = state!(0);
                   |               ^^^^^^^^^
 
-                error: state! needs a render fn
+                error: state! needs a state fn
                   --> main.hop (line 2, col 28)
                 1 | fn plain() -> Int {
                 2 |   let (count, set_count) = state!(0);
@@ -17144,7 +17162,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_markup_outside_a_render_fn() {
+    fn rejects_markup_outside_a_state_fn() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -17157,7 +17175,7 @@ mod tests {
                   let note = <>saved</>;
                   ()
                 }
-                render fn Counter(names: Array[String]) -> Html {
+                state fn Counter(names: Array[String]) -> Html {
                   let (count, set_count) = state!({ let zero = <i></i>; 0 });
                   <>{for name in names key { let k = <b></b>; name } { <>{name}{count.to_string()}</> }}</>
                 }
@@ -17169,7 +17187,7 @@ mod tests {
                  2 |   let list = <ul>{for name in names { <li>{name}</li> }}</ul>;
                    |       ^^^^
 
-                error: Markup needs a render fn
+                error: Markup needs a function that returns Html
                   --> main.hop (line 2, col 14)
                  1 | fn plain(names: Array[String]) -> Int {
                  2 |   let list = <ul>{for name in names { <li>{name}</li> }}</ul>;
@@ -17181,7 +17199,7 @@ mod tests {
                  3 |   let rows = for name in names { <>{name}</> };
                    |       ^^^^
 
-                error: Markup needs a render fn
+                error: Markup needs a function that returns Html
                   --> main.hop (line 3, col 14)
                  2 |   let list = <ul>{for name in names { <li>{name}</li> }}</ul>;
                  3 |   let rows = for name in names { <>{name}</> };
@@ -17201,19 +17219,19 @@ mod tests {
 
                 warning: Unused variable set_count
                   --> main.hop (line 11, col 15)
-                10 | render fn Counter(names: Array[String]) -> Html {
+                10 | state fn Counter(names: Array[String]) -> Html {
                 11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
                    |               ^^^^^^^^^
 
                 warning: Unused variable zero
                   --> main.hop (line 11, col 41)
-                10 | render fn Counter(names: Array[String]) -> Html {
+                10 | state fn Counter(names: Array[String]) -> Html {
                 11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
                    |                                         ^^^^
 
                 error: Markup in an initial value
                   --> main.hop (line 11, col 48)
-                10 | render fn Counter(names: Array[String]) -> Html {
+                10 | state fn Counter(names: Array[String]) -> Html {
                 11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
                    |                                                ^^^^^^^
 
@@ -17237,15 +17255,15 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn width(label: String) -> Int {
+                state fn width(label: String) -> Int {
                   let badge = <b>{label}</b>;
                   weigh(badge, 1)
                 }
                 fn weigh(icon: Html, n: Int) -> Int {
-                  let again = render || <i>{n.to_string()}</i>;
+                  let again = state || <i>{n.to_string()}</i>;
                   count(icon, again, n)
                 }
-                fn count(icon: Html, mark: RenderFn[Html], n: Int) -> Int {
+                fn count(icon: Html, mark: StateFn[Html], n: Int) -> Int {
                   match n <= 0 {
                     true => 0,
                     false => count(icon, mark, n - 1) + 1,
@@ -17254,7 +17272,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                fn count(icon: Html, mark: RenderFn[Html], n: Int) -> Int {
+                fn count(icon: Html, mark: StateFn[Html], n: Int) -> Int {
                   match lt_eq(n, 0) {
                     true => 0,
                     false => add(count(icon: icon, mark: mark, n: sub(n, 1)), 1),
@@ -17262,7 +17280,7 @@ mod tests {
                 }
 
                 fn weigh(icon: Html, n: Int) -> Int {
-                  let again = render || -> Html {
+                  let again = state || -> Html {
                     element(
                       tag: "i",
                       attrs: [],
@@ -17273,7 +17291,7 @@ mod tests {
                   } in count(icon: icon, mark: again, n: n)
                 }
 
-                render fn width(label: String) -> Int {
+                state fn width(label: String) -> Int {
                   let badge = element(
                     tag: "b",
                     attrs: [],
@@ -17287,8 +17305,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_markup_in_a_function_that_returns_html_without_render_modifier() {
-        reject(
+    fn accepts_markup_in_a_function_that_returns_html() {
+        accept(
             indoc! {r#"
                 -- main.hop --
                 fn Card() -> Html {
@@ -17296,59 +17314,392 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Markup needs a render fn
-                  --> main.hop (line 2, col 3)
-                1 | fn Card() -> Html {
-                2 |   <div></div>
-                  |   ^^^^^^^^^^^
+                -- main.hop --
+                fn Card() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: concat(),
+                  )
+                }
             "#]],
         );
     }
 
     #[test]
-    fn rejects_markup_in_a_lambda_without_render_modifier_where_a_render_fn_is_expected() {
+    fn accepts_markup_loops_and_calls_in_functions_and_lambdas_that_return_html() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                fn Item(label: String) -> Html {
+                  <li>{label}</li>
+                }
+                fn Rows(labels: Array[String], footer: Fn[String, Html]) -> Html {
+                  let row = |label: String| <b>{label}</b>;
+                  <ul>
+                    {for label in labels { <Item label={label}/> }}
+                    {row("A")}
+                    {footer("B")}
+                  </ul>
+                }
+                fn Main() -> Html {
+                  <Rows labels={["A"]} footer={|label| <i>{label}</i>}/>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn Item(label: String) -> Html {
+                  element(
+                    tag: "li",
+                    attrs: [],
+                    children: concat(
+                      escape(label),
+                    ),
+                  )
+                }
+
+                fn Main() -> Html {
+                  Rows(labels: ["A"], footer: |label: String| -> Html {
+                    element(
+                      tag: "i",
+                      attrs: [],
+                      children: concat(
+                        escape(label),
+                      ),
+                    )
+                  })
+                }
+
+                fn Rows(labels: Array[String], footer: Fn[String, Html]) -> Html {
+                  let row = |label: String| -> Html {
+                    element(
+                      tag: "b",
+                      attrs: [],
+                      children: concat(
+                        escape(label),
+                      ),
+                    )
+                  } in element(
+                    tag: "ul",
+                    attrs: [],
+                    children: concat(
+                      for label in labels {
+                        Item(label: label)
+                      },
+                      row("A"),
+                      footer("B"),
+                    ),
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_state_and_intervals_in_what_returns_html_without_the_state_modifier() {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Rows(row: RenderFn[String, Html]) -> Html {
+                fn Counter() -> Html {
+                  let (count, set_count) = state!(0);
+                  interval!(1000, mut || set_count(|n| n + 1));
+                  <b>{count.to_string()}</b>
+                }
+                fn Main() -> Html {
+                  let row = || {
+                    let (n, set_n) = state!(0);
+                    <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
+                  };
+                  let cell: Fn[Html] = || {
+                    let (n, set_n) = state!(0);
+                    <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
+                  };
+                  <>{row()}{cell()}</>
+                }
+            "#},
+            expect![[r#"
+                error: state! needs a state fn
+                  --> main.hop (line 2, col 28)
+                 1 | fn Counter() -> Html {
+                 2 |   let (count, set_count) = state!(0);
+                   |                            ^^^^^^
+
+                error: interval! needs a state fn
+                  --> main.hop (line 3, col 3)
+                 2 |   let (count, set_count) = state!(0);
+                 3 |   interval!(1000, mut || set_count(|n| n + 1));
+                   |   ^^^^^^^^^
+
+                error: This statement has no effect here
+                  --> main.hop (line 3, col 3)
+                 2 |   let (count, set_count) = state!(0);
+                 3 |   interval!(1000, mut || set_count(|n| n + 1));
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+                error: state! needs a state fn
+                  --> main.hop (line 8, col 22)
+                 7 |   let row = || {
+                 8 |     let (n, set_n) = state!(0);
+                   |                      ^^^^^^
+
+                error: state! needs a state fn
+                  --> main.hop (line 12, col 22)
+                11 |   let cell: Fn[Html] = || {
+                12 |     let (n, set_n) = state!(0);
+                   |                      ^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_placing_a_state_fn_and_rejects_reading_one_in_a_function_that_returns_html() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                state fn Counter(start: Int) -> Html {
+                  let (count, set_count) = state!(start);
+                  <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
+                }
+                state fn use_count() -> Int {
+                  let (count, set_count) = state!(0);
+                  interval!(1000, mut || set_count(|n| n + 1));
+                  count
+                }
+                fn Board(rows: StateFn[Int, Html], count: StateFn[Int]) -> Html {
+                  let row = || <Counter start={3}/>;
+                  <>
+                    <Counter start={1}/>
+                    {rows(2)}
+                    {row()}
+                    {use_count().to_string()}
+                    {count().to_string()}
+                  </>
+                }
+            "#},
+            expect![[r#"
+                error: State fn called from a non-state fn
+                  --> main.hop (line 16, col 6)
+                15 |     {row()}
+                16 |     {use_count().to_string()}
+                   |      ^^^^^^^^^^^
+
+                error: State fn called from a non-state fn
+                  --> main.hop (line 17, col 6)
+                16 |     {use_count().to_string()}
+                17 |     {count().to_string()}
+                   |      ^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_calls_of_what_returns_html_outside_what_returns_html() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Badge(label: String) -> Html {
+                  <b>{label}</b>
+                }
+                fn width(row: Fn[String, Html]) -> Int {
+                  let badge = Badge("A");
+                  let cell = row("B");
+                  let count = || { let inner = Badge("C"); 1 };
+                  count()
+                }
+                mut fn press() -> Tuple[] {
+                  let badge = Badge("A");
+                  ()
+                }
+                state fn Main(items: Array[Int]) -> Html {
+                  let (a, set_a) = state!({ let badge = Badge("A"); 0 });
+                  <b on:click={mut |_| set_a(|n| n + 1)}>
+                    {for item in items key { let badge = Badge("A"); item } { <i>{a.to_string()}</i> }}
+                  </b>
+                }
+            "#},
+            expect![[r#"
+                warning: Unused variable badge
+                  --> main.hop (line 5, col 7)
+                 4 | fn width(row: Fn[String, Html]) -> Int {
+                 5 |   let badge = Badge("A");
+                   |       ^^^^^
+
+                error: A function that returns Html called from one that does not
+                  --> main.hop (line 5, col 15)
+                 4 | fn width(row: Fn[String, Html]) -> Int {
+                 5 |   let badge = Badge("A");
+                   |               ^^^^^^^^^^
+
+                warning: Unused variable cell
+                  --> main.hop (line 6, col 7)
+                 5 |   let badge = Badge("A");
+                 6 |   let cell = row("B");
+                   |       ^^^^
+
+                error: A function that returns Html called from one that does not
+                  --> main.hop (line 6, col 14)
+                 5 |   let badge = Badge("A");
+                 6 |   let cell = row("B");
+                   |              ^^^^^^^^
+
+                warning: Unused variable inner
+                  --> main.hop (line 7, col 24)
+                 6 |   let cell = row("B");
+                 7 |   let count = || { let inner = Badge("C"); 1 };
+                   |                        ^^^^^
+
+                error: A function that returns Html called from one that does not
+                  --> main.hop (line 7, col 32)
+                 6 |   let cell = row("B");
+                 7 |   let count = || { let inner = Badge("C"); 1 };
+                   |                                ^^^^^^^^^^
+
+                warning: Unused variable badge
+                  --> main.hop (line 11, col 7)
+                10 | mut fn press() -> Tuple[] {
+                11 |   let badge = Badge("A");
+                   |       ^^^^^
+
+                error: A function that returns Html called from a mut fn
+                  --> main.hop (line 11, col 15)
+                10 | mut fn press() -> Tuple[] {
+                11 |   let badge = Badge("A");
+                   |               ^^^^^^^^^^
+
+                warning: Unused variable badge
+                  --> main.hop (line 15, col 33)
+                14 | state fn Main(items: Array[Int]) -> Html {
+                15 |   let (a, set_a) = state!({ let badge = Badge("A"); 0 });
+                   |                                 ^^^^^
+
+                error: A function that returns Html called in an initial value
+                  --> main.hop (line 15, col 41)
+                14 | state fn Main(items: Array[Int]) -> Html {
+                15 |   let (a, set_a) = state!({ let badge = Badge("A"); 0 });
+                   |                                         ^^^^^^^^^^
+
+                warning: Unused variable badge
+                  --> main.hop (line 17, col 34)
+                16 |   <b on:click={mut |_| set_a(|n| n + 1)}>
+                17 |     {for item in items key { let badge = Badge("A"); item } { <i>{a.to_string()}</i> }}
+                   |                                  ^^^^^
+
+                error: A function that returns Html called in a key
+                  --> main.hop (line 17, col 42)
+                16 |   <b on:click={mut |_| set_a(|n| n + 1)}>
+                17 |     {for item in items key { let badge = Badge("A"); item } { <i>{a.to_string()}</i> }}
+                   |                                          ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_a_page_whose_body_has_the_state_modifier() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                page Home() {
+                  fn head() -> Html {
+                    <title>A</title>
+                  }
+                  state fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                page Home() {
+                  fn head() -> Html {
+                    element(
+                      tag: "title",
+                      attrs: [],
+                      children: concat(
+                        text("A"),
+                      ),
+                    )
+                  }
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0) in element(
+                      tag: "button",
+                      attrs: [
+                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                          set_count(|n: Int| -> Int {
+                            add(n, 1)
+                          })
+                        },
+                      ],
+                      children: concat(
+                        escape(count.to_string()),
+                      ),
+                    )
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_state_in_a_page_body_without_the_state_modifier() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                page Home() {
+                  fn body() -> Html {
+                    let (count, set_count) = state!(0);
+                    <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
+                  }
+                }
+            "#},
+            expect![[r#"
+                error: state! needs a state fn
+                  --> main.hop (line 3, col 30)
+                2 |   fn body() -> Html {
+                3 |     let (count, set_count) = state!(0);
+                  |                              ^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_lambda_of_markup_without_state_modifier_where_a_state_fn_is_expected() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Rows(row: StateFn[String, Html]) -> Html {
                   row("a")
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Rows row={|label| <li>{label}</li>}/>
                 }
             "#},
             expect![[r#"
-                error: Expected RenderFn[String, Html] got Fn[String, Html]
+                error: Expected StateFn[String, Html] got Fn[String, Html]
                   --> main.hop (line 5, col 14)
-                4 | render fn Main() -> Html {
+                4 | fn Main() -> Html {
                 5 |   <Rows row={|label| <li>{label}</li>}/>
                   |              ^^^^^^^^^^^^^^^^^^^^^^^^
-
-                error: Markup needs a render fn
-                  --> main.hop (line 5, col 22)
-                4 | render fn Main() -> Html {
-                5 |   <Rows row={|label| <li>{label}</li>}/>
-                  |                      ^^^^^^^^^^^^^^^^
             "#]],
         );
     }
 
     #[test]
-    fn rejects_a_lambda_without_render_modifier_where_a_render_fn_is_expected() {
+    fn rejects_a_lambda_without_state_modifier_where_a_state_fn_is_expected() {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Wrap(wrap: RenderFn[Html, Html]) -> Html {
+                fn Wrap(wrap: StateFn[Html, Html]) -> Html {
                   wrap(<b></b>)
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Wrap wrap={|content| content}/>
                 }
             "#},
             expect![[r#"
-                error: Expected RenderFn[Html, Html] got Fn[Html, Html]
+                error: Expected StateFn[Html, Html] got Fn[Html, Html]
                   --> main.hop (line 5, col 15)
-                4 | render fn Main() -> Html {
+                4 | fn Main() -> Html {
                 5 |   <Wrap wrap={|content| content}/>
                   |               ^^^^^^^^^^^^^^^^^
             "#]],
@@ -17356,21 +17707,21 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_function_without_render_modifier_that_returns_the_html_it_takes() {
+    fn accepts_a_function_without_state_modifier_that_returns_the_html_it_takes() {
         accept(
             indoc! {r#"
                 -- main.hop --
                 fn pass(content: Html) -> Html {
                   content
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let wrap = |content: Html| pass(content);
                   wrap(<b></b>)
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let wrap = |content: Html| -> Html {
                     pass(content: content)
                   } in wrap(element(
@@ -17388,14 +17739,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_call_of_what_renders_html_outside_a_render_fn() {
+    fn rejects_a_call_of_what_renders_html_outside_a_state_fn() {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Badge(label: String) -> Html {
+                state fn Badge(label: String) -> Html {
                   <b>{label}</b>
                 }
-                fn plain(row: RenderFn[String, Html]) -> Int {
+                fn plain(row: StateFn[String, Html]) -> Int {
                   let badge = Badge("a");
                   let cell = row("b");
                   0
@@ -17404,13 +17755,13 @@ mod tests {
             expect![[r#"
                 warning: Unused variable badge
                   --> main.hop (line 5, col 7)
-                4 | fn plain(row: RenderFn[String, Html]) -> Int {
+                4 | fn plain(row: StateFn[String, Html]) -> Int {
                 5 |   let badge = Badge("a");
                   |       ^^^^^
 
-                error: Render fn called from a non-render fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 5, col 15)
-                4 | fn plain(row: RenderFn[String, Html]) -> Int {
+                4 | fn plain(row: StateFn[String, Html]) -> Int {
                 5 |   let badge = Badge("a");
                   |               ^^^^^^^^^^
 
@@ -17420,7 +17771,7 @@ mod tests {
                 6 |   let cell = row("b");
                   |       ^^^^
 
-                error: Render fn called from a non-render fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 6, col 14)
                 5 |   let badge = Badge("a");
                 6 |   let cell = row("b");
@@ -17434,7 +17785,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn first() -> Int {
+                state fn first() -> Int {
                   let (count, set_count) = state!({
                     let (inner, set_inner) = state!(0);
                     inner
@@ -17445,7 +17796,7 @@ mod tests {
             expect![[r#"
                 warning: Unused variable set_count
                   --> main.hop (line 2, col 15)
-                1 | render fn first() -> Int {
+                1 | state fn first() -> Int {
                 2 |   let (count, set_count) = state!({
                   |               ^^^^^^^^^
 
@@ -17469,18 +17820,18 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let pair = state!(0);
                   let (count, set_count) = pair;
                   <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                 }
-                render fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
+                state fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
                   state!(start)
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let pair = state!(0) in let (count, set_count) = pair in element(
                     tag: "button",
                     attrs: [
@@ -17496,7 +17847,7 @@ mod tests {
                   )
                 }
 
-                render fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
+                state fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
                   state!(start)
                 }
             "#]],
@@ -17513,7 +17864,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: state! needs a render fn
+                error: state! needs a state fn
                   --> main.hop (line 2, col 3)
                 1 | fn counter() -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
                 2 |   state!(0)
@@ -17527,14 +17878,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                fn Counter() -> Html {
                   let (a, b) = (1, 2);
                   <p>{a.to_string()}{b.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                fn Counter() -> Html {
                   let (a, b) = (1, 2) in element(
                     tag: "p",
                     attrs: [],
@@ -17554,14 +17905,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 record User { name: String, age: Int }
-                render fn Card(user: User) -> Html {
+                fn Card(user: User) -> Html {
                   let (User {name: n, age: _}, (count, _)): Tuple[User, Tuple[Int, Bool]] = (user, (1, true));
                   <p>{n}{count.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Card(user: User) -> Html {
+                fn Card(user: User) -> Html {
                   let (User {name: n, age: _}, (count, _)) = (user, (1, true)) in element(
                     tag: "p",
                     attrs: [],
@@ -17586,14 +17937,14 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let (count, _) = state!(0);
                   <p>{count.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let (count, _) = state!(0) in element(
                     tag: "p",
                     attrs: [],
@@ -17611,11 +17962,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card(name: Option[String]) -> Html {
+                fn Card(name: Option[String]) -> Html {
                   let Some(n) = name;
                   <p>{n}</p>
                 }
-                render fn Flag() -> Html {
+                fn Flag() -> Html {
                   let (true, n) = (true, 1);
                   <p>{n.to_string()}</p>
                 }
@@ -17623,13 +17974,13 @@ mod tests {
             expect![[r#"
                 error: A let pattern must match every value
                   --> main.hop (line 2, col 7)
-                1 | render fn Card(name: Option[String]) -> Html {
+                1 | fn Card(name: Option[String]) -> Html {
                 2 |   let Some(n) = name;
                   |       ^^^^^^^
 
                 error: A let pattern must match every value
                   --> main.hop (line 6, col 8)
-                5 | render fn Flag() -> Html {
+                5 | fn Flag() -> Html {
                 6 |   let (true, n) = (true, 1);
                   |        ^^^^
             "#]],
@@ -17641,15 +17992,15 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card() -> Html {
+                fn Card() -> Html {
                   let _ = 1;
                   <p>x</p>
                 }
-                render fn Pair() -> Html {
+                fn Pair() -> Html {
                   let (_, _) = (1, 2);
                   <p>x</p>
                 }
-                render fn state() -> Int {
+                state fn first() -> Int {
                   let (_, _) = state!(0);
                   1
                 }
@@ -17657,19 +18008,19 @@ mod tests {
             expect![[r#"
                 error: A let must bind a name
                   --> main.hop (line 2, col 7)
-                 1 | render fn Card() -> Html {
+                 1 | fn Card() -> Html {
                  2 |   let _ = 1;
                    |       ^
 
                 error: A let must bind a name
                   --> main.hop (line 6, col 7)
-                 5 | render fn Pair() -> Html {
+                 5 | fn Pair() -> Html {
                  6 |   let (_, _) = (1, 2);
                    |       ^^^^^^
 
                 error: A let must bind a name
                   --> main.hop (line 10, col 7)
-                 9 | render fn state() -> Int {
+                 9 | state fn first() -> Int {
                 10 |   let (_, _) = state!(0);
                    |       ^^^^^^
             "#]],
@@ -17681,7 +18032,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card() -> Html {
+                fn Card() -> Html {
                   let (a, b) = <p>x</p>;
                   <p>{a}{b}</p>
                 }
@@ -17689,7 +18040,7 @@ mod tests {
             expect![[r#"
                 error: Pattern does not match type Html
                   --> main.hop (line 2, col 7)
-                1 | render fn Card() -> Html {
+                1 | fn Card() -> Html {
                 2 |   let (a, b) = <p>x</p>;
                   |       ^^^^^^
             "#]],
@@ -17701,11 +18052,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card() -> Html {
+                fn Card() -> Html {
                   let (a, a) = (1, 2);
                   <p>{a.to_string()}</p>
                 }
-                render fn Pair() -> Html {
+                fn Pair() -> Html {
                   let (a, b) = (1, 2);
                   <p>{a.to_string()}</p>
                 }
@@ -17713,13 +18064,13 @@ mod tests {
             expect![[r#"
                 error: Variable a is bound more than once in the pattern
                   --> main.hop (line 2, col 11)
-                1 | render fn Card() -> Html {
+                1 | fn Card() -> Html {
                 2 |   let (a, a) = (1, 2);
                   |           ^
 
                 warning: Unused variable b
                   --> main.hop (line 6, col 11)
-                5 | render fn Pair() -> Html {
+                5 | fn Pair() -> Html {
                 6 |   let (a, b) = (1, 2);
                   |           ^
             "#]],
@@ -17731,7 +18082,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Card() -> Html {
+                fn Card() -> Html {
                   let (a, b): Tuple[Int, Int] = (1, "two");
                   <p>{a.to_string()}{b.to_string()}</p>
                 }
@@ -17739,7 +18090,7 @@ mod tests {
             expect![[r#"
                 error: Expected Tuple[Int, Int] got Tuple[Int, String]
                   --> main.hop (line 2, col 33)
-                1 | render fn Card() -> Html {
+                1 | fn Card() -> Html {
                 2 |   let (a, b): Tuple[Int, Int] = (1, "two");
                   |                                 ^^^^^^^^^^
             "#]],
@@ -17751,7 +18102,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let (count, set_count) = state!(0, 1);
                   <p>{count.to_string()}</p>
                 }
@@ -17759,7 +18110,7 @@ mod tests {
             expect![[r#"
                 error: state! takes exactly one argument, got 2
                   --> main.hop (line 2, col 28)
-                1 | render fn Counter() -> Html {
+                1 | state fn Counter() -> Html {
                 2 |   let (count, set_count) = state!(0, 1);
                   |                            ^^^^^^^^^^^^
             "#]],
@@ -17771,7 +18122,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let (shown, set_shown) = state!(<p>x</p>);
                   <button on:click={mut |_| set_shown(|old| old)}>{shown}</button>
                 }
@@ -17779,13 +18130,13 @@ mod tests {
             expect![[r#"
                 error: Markup in an initial value
                   --> main.hop (line 2, col 35)
-                1 | render fn Counter() -> Html {
+                1 | state fn Counter() -> Html {
                 2 |   let (shown, set_shown) = state!(<p>x</p>);
                   |                                   ^^^^^^^^
 
                 error: state! cannot hold Html
                   --> main.hop (line 2, col 35)
-                1 | render fn Counter() -> Html {
+                1 | state fn Counter() -> Html {
                 2 |   let (shown, set_shown) = state!(<p>x</p>);
                   |                                   ^^^^^^^^
             "#]],
@@ -17797,7 +18148,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Counter() -> Html {
+                state fn Counter() -> Html {
                   let (count, count) = state!(0);
                   <p>{count.to_string()}</p>
                 }
@@ -17805,7 +18156,7 @@ mod tests {
             expect![[r#"
                 error: Variable count is bound more than once in the pattern
                   --> main.hop (line 2, col 15)
-                1 | render fn Counter() -> Html {
+                1 | state fn Counter() -> Html {
                 2 |   let (count, count) = state!(0);
                   |               ^^^^^
             "#]],
@@ -18050,11 +18401,11 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Badge(label: String) -> Html {
+                fn Badge(label: String) -> Html {
                   <span>{label}</span>
                 }
 
-                render fn use_count() -> Int {
+                state fn use_count() -> Int {
                   let (count, _) = state!(0);
                   count
                 }
@@ -18077,7 +18428,7 @@ mod tests {
                 15 |   let (count, _) = state!(0);
                    |                    ^^^^^^
 
-                error: Render fn called from a test fn
+                error: State fn called from a test fn
                   --> main.hop (line 16, col 21)
                 15 |   let (count, _) = state!(0);
                 16 |   assert_eq!(count, use_count());
@@ -18142,7 +18493,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let shade = match Shade::flipped(Shade::Light) {
                     Shade::Light => "light",
                     Shade::Dark => "dark",
@@ -18152,7 +18503,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let shade = match Shade::flipped(shade: Shade::Light) {
                     Shade::Light => "light",
                     Shade::Dark => "dark",
@@ -18212,13 +18563,13 @@ mod tests {
                   1
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Counter::new().count.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -18257,22 +18608,22 @@ mod tests {
                   fn starting_at(n: Int, step?: Int = 1) -> Counter {
                     Counter {count: n + step}
                   }
-                  render fn show(counter: Counter) -> Html {
+                  fn show(counter: Counter) -> Html {
                     <p>{counter.count.to_string()}</p>
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Counter::show(counter: Counter::starting_at(n: 2))
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Counter::show(counter: Counter::starting_at(n: 2, step: 1))
                 }
 
-                render fn Counter::show(counter: Counter) -> Html {
+                fn Counter::show(counter: Counter) -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -18312,7 +18663,7 @@ mod tests {
                 -- main.hop --
                 import other::Counter
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Counter::new().count.to_string()}</p>
                 }
             "#},
@@ -18323,7 +18674,7 @@ mod tests {
                 }
 
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -18359,14 +18710,14 @@ mod tests {
                 -- main.hop --
                 import other::Counter
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Counter::new().count.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 error: Counter::new is not public
                   --> main.hop (line 4, col 16)
-                3 | render fn Main() -> Html {
+                3 | fn Main() -> Html {
                 4 |   <p>{Counter::new().count.to_string()}</p>
                   |                ^^^
             "#]],
@@ -18418,7 +18769,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <></>
                 }
             "#},
@@ -18446,14 +18797,14 @@ mod tests {
                   count: Int,
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Counter::new().count.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 error: Counter has no associated function new
                   --> main.hop (line 6, col 16)
-                5 | render fn Main() -> Html {
+                5 | fn Main() -> Html {
                 6 |   <p>{Counter::new().count.to_string()}</p>
                   |                ^^^
             "#]],
@@ -18465,14 +18816,14 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Counter::new().count.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 error: Type 'Counter' is not defined
                   --> main.hop (line 2, col 7)
-                1 | render fn Main() -> Html {
+                1 | fn Main() -> Html {
                 2 |   <p>{Counter::new().count.to_string()}</p>
                   |       ^^^^^^^
             "#]],
@@ -18500,7 +18851,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{Counter::new().count.to_string()}</p>
                 }
             "#},
@@ -18953,11 +19304,11 @@ mod tests {
                   T::copy(a)
                 }
 
-                render fn Show[T](a: T) -> Html {
+                fn Show[T](a: T) -> Html {
                   <p>{a}</p>
                 }
 
-                render fn Keep[T](a: T) -> Html {
+                state fn Keep[T](a: T) -> Html {
                   let (kept, _) = state!(a);
                   <p>{kept}</p>
                 }
@@ -19013,13 +19364,13 @@ mod tests {
 
                 error: Expected String or Html got T
                   --> main.hop (line 32, col 7)
-                31 | render fn Show[T](a: T) -> Html {
+                31 | fn Show[T](a: T) -> Html {
                 32 |   <p>{a}</p>
                    |       ^
 
                 error: state! cannot hold T
                   --> main.hop (line 36, col 26)
-                35 | render fn Keep[T](a: T) -> Html {
+                35 | state fn Keep[T](a: T) -> Html {
                 36 |   let (kept, _) = state!(a);
                    |                          ^
             "#]],
@@ -19270,26 +19621,26 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Rows[T](items: Array[T], row: RenderFn[T, Html]) -> Html {
+                fn Rows[T](items: Array[T], row: Fn[T, Html]) -> Html {
                   <ul>
                     {for item in items { <li>{row(item)}</li> }}
                   </ul>
                 }
 
-                render fn Wide(...rest: Params[Rows]) -> Html {
+                fn Wide(...rest: Params[Rows]) -> Html {
                   <Rows ...rest/>
                 }
             "#},
             expect![[r#"
                 error: Params of the generic function Rows is not supported
-                  --> main.hop (line 7, col 32)
+                  --> main.hop (line 7, col 25)
                 6 | 
-                7 | render fn Wide(...rest: Params[Rows]) -> Html {
-                  |                                ^^^^
+                7 | fn Wide(...rest: Params[Rows]) -> Html {
+                  |                         ^^^^
 
                 error: Function Rows requires arguments: items, row
                   --> main.hop (line 8, col 4)
-                7 | render fn Wide(...rest: Params[Rows]) -> Html {
+                7 | fn Wide(...rest: Params[Rows]) -> Html {
                 8 |   <Rows ...rest/>
                   |    ^^^^
             "#]],
@@ -19465,7 +19816,7 @@ mod tests {
                 }
 
                 impl Counter {
-                  render fn show(counter: Counter) -> Html {
+                  fn show(counter: Counter) -> Html {
                     <p ...rest>{counter.count.to_string()}</p>
                   }
                 }
@@ -19473,7 +19824,7 @@ mod tests {
             expect![[r#"
                 error: Spread '...rest' does not refer to a declared rest parameter
                   --> main.hop (line 7, col 8)
-                6 |   render fn show(counter: Counter) -> Html {
+                6 |   fn show(counter: Counter) -> Html {
                 7 |     <p ...rest>{counter.count.to_string()}</p>
                   |        ^^^^^^^
             "#]],
@@ -19518,7 +19869,7 @@ mod tests {
                   }
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let counter = Counter::new().twice().add(3);
                   let shade = match Shade::Light.flipped() {
                     Shade::Light => "light",
@@ -19529,7 +19880,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   let counter = Counter::add(self: Counter::twice(self: Counter::new()), n: 3, step: 1) in let shade = match Shade::flipped(self: Shade::Light) {
                     Shade::Light => "light",
                     Shade::Dark => "dark",
@@ -19600,7 +19951,7 @@ mod tests {
                 -- main.hop --
                 import counter::start
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{start().inc().count.to_string()}</p>
                 }
             "#},
@@ -19615,7 +19966,7 @@ mod tests {
                 }
 
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   element(
                     tag: "p",
                     attrs: [],
@@ -19655,14 +20006,14 @@ mod tests {
                 -- main.hop --
                 import counter::start
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <p>{start().inc().count.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 error: Counter::inc is not public
                   --> main.hop (line 4, col 15)
-                3 | render fn Main() -> Html {
+                3 | fn Main() -> Html {
                 4 |   <p>{start().inc().count.to_string()}</p>
                   |               ^^^
             "#]],
@@ -19923,17 +20274,17 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Field(text: String, ...rest: Omit[HtmlInputParams, "value"]) -> Html {
+                fn Field(text: String, ...rest: Omit[HtmlInputParams, "value"]) -> Html {
                   <input value={text} ...rest/>
                 }
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   let (latest, set_latest) = state!(InputEvent {value: "", checked: false});
                   <Field text={latest.value} on:input={mut |event| set_latest(|_| event)}/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Field(text: String, ...rest) -> Html {
+                fn Field(text: String, ...rest) -> Html {
                   element(
                     tag: "input",
                     attrs: [
@@ -19943,7 +20294,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                state fn Main() -> Html {
                   let (latest, set_latest) = state!(InputEvent {value: "", checked: false}) in Field(text: latest.value, rest: [
                     on:input: mut |event: InputEvent| -> Tuple[] {
                       set_latest(|_: InputEvent| -> InputEvent {
@@ -19961,16 +20312,16 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Field(...rest: HtmlInputParams) -> Html {
+                fn Field(...rest: HtmlInputParams) -> Html {
                   <input ...rest/>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <Field value="A" placeholder="B"/>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Field(...rest) -> Html {
+                fn Field(...rest) -> Html {
                   element(
                     tag: "input",
                     attrs: [
@@ -19979,7 +20330,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   Field(rest: [
                     value: escape("A"),
                     placeholder: escape("B"),
@@ -19994,7 +20345,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>
                     <input value="" on:input={mut |_: ClickEvent| ()}/>
                     <input value="" on:input={|| 1}/>
@@ -20036,10 +20387,10 @@ mod tests {
         accept(
             indoc! {r#"
                 -- main.hop --
-                render fn Field(...rest: HtmlInputParams) -> Html {
+                fn Field(...rest: HtmlInputParams) -> Html {
                   <input ...rest/>
                 }
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   <>
                     <input/>
                     <input on:input={mut |_| ()}/>
@@ -20049,7 +20400,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                render fn Field(...rest) -> Html {
+                fn Field(...rest) -> Html {
                   element(
                     tag: "input",
                     attrs: [
@@ -20058,7 +20409,7 @@ mod tests {
                   )
                 }
 
-                render fn Main() -> Html {
+                fn Main() -> Html {
                   concat(
                     element(
                       tag: "input",
@@ -20102,7 +20453,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                render fn Main(event: ClickEvent) -> Html {
+                state fn Main(event: ClickEvent) -> Html {
                   let (latest, set_latest) = state!(event);
                   <p>{latest.shift}</p>
                 }
@@ -20110,7 +20461,7 @@ mod tests {
             expect![[r#"
                 error: state! cannot hold ClickEvent
                   --> main.hop (line 2, col 37)
-                1 | render fn Main(event: ClickEvent) -> Html {
+                1 | state fn Main(event: ClickEvent) -> Html {
                 2 |   let (latest, set_latest) = state!(event);
                   |                                     ^^^^^
             "#]],

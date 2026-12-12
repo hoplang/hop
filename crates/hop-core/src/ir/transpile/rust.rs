@@ -2549,8 +2549,8 @@ mod tests {
     fn function_that_returns_a_closure() {
         check(
             indoc! {r#"
-                render fn Decorate(suffix: String) -> RenderFn[String, Html] {
-                  render |label| <b>{label}{suffix}</b>
+                fn Decorate(suffix: String) -> Fn[String, Html] {
+                  |label| <b>{label}{suffix}</b>
                 }
 
                 fn adder(n: Int) -> Fn[Int, Int] {
@@ -2640,7 +2640,7 @@ mod tests {
     fn html_passed_to_a_recursive_function() {
         check(
             indoc! {r#"
-                render fn Nest(depth: Int, children: Html) -> Html {
+                fn Nest(depth: Int, children: Html) -> Html {
                   match depth > 0 {
                     true => <div><Nest depth={depth - 1}>{children}</Nest></div>,
                     false => children,
@@ -4151,7 +4151,7 @@ mod tests {
                   Blue,
                 }
 
-                render fn Badge(color: Color) -> Html {
+                fn Badge(color: Color) -> Html {
                   match color {
                     Color::Red => <>red</>,
                     Color::Green => <>green</>,
@@ -4229,7 +4229,7 @@ mod tests {
                   views: Int,
                 }
 
-                render fn Card(p: Post, tags: Array[String]) -> Html {
+                fn Card(p: Post, tags: Array[String]) -> Html {
                   <>{p.title}{p.views.to_string()}{tags.len().to_string()}</>
                 }
 
@@ -4318,7 +4318,7 @@ mod tests {
                   tag: Tag,
                 }
 
-                render fn Show(t: Tag) -> Html {
+                fn Show(t: Tag) -> Html {
                   let w = Wrap {tag: t};
                   <>{w.tag.name}</>
                 }
@@ -4471,7 +4471,7 @@ mod tests {
     fn string_equality_compares_str_slices() {
         check(
             indoc! {r#"
-                render fn Role(role: String) -> Html {
+                fn Role(role: String) -> Html {
                   match role == "admin" {
                     true => <>yes</>,
                     false => <>no</>,
@@ -4534,7 +4534,7 @@ mod tests {
     fn function_with_option_param_takes_it_by_value() {
         check(
             indoc! {r#"
-                render fn Label(text: Option[String]) -> Html {
+                fn Label(text: Option[String]) -> Html {
                   match text {
                     Some(value) => <>{value}</>,
                     None => <>none</>,
@@ -4611,7 +4611,7 @@ mod tests {
     fn fragment_returning_function_called_in_value_position() {
         check(
             indoc! {r#"
-                render fn Frag() -> Html {
+                fn Frag() -> Html {
                   <b>hi</b>
                 }
 

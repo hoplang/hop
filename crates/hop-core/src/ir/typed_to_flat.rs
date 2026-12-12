@@ -305,7 +305,7 @@ impl<'a> Compiler<'a> {
             parameters.push(IrParameter { name, binder });
         }
 
-        let modifier = IrModifier::from(decl.modifier);
+        let modifier = IrModifier::of(decl.modifier, &decl.return_type);
         let outer = std::mem::replace(&mut self.context, modifier);
         let body = match &decl.return_type {
             Type::Html(_) => self.compile_html_block(&decl.body),
@@ -1177,8 +1177,10 @@ impl<'a> Compiler<'a> {
                 let Type::Data(DataType::Function(function)) = &typ else {
                     unreachable!("a lambda has a function type");
                 };
-                let outer =
-                    std::mem::replace(&mut self.context, IrModifier::from(function.modifier));
+                let outer = std::mem::replace(
+                    &mut self.context,
+                    IrModifier::of(function.modifier, &function.result),
+                );
                 self.push_scope();
                 let parameters: Vec<IrBinder<FlatType>> = params
                     .iter()
@@ -1201,7 +1203,7 @@ impl<'a> Compiler<'a> {
                 self.pop_scope();
                 self.context = outer;
                 self.close_lambda(
-                    IrModifier::from(function.modifier),
+                    IrModifier::of(function.modifier, &function.result),
                     parameters,
                     lower_type(self.registry, &self.type_args, &function.result),
                     body,
@@ -1457,7 +1459,7 @@ fn lower_data_type(
             None => panic!("type parameter `{name}` must have an argument"),
         },
         DataType::Function(function) => FlatDataType::Function(FlatSignature {
-            modifier: IrModifier::from(function.modifier),
+            modifier: IrModifier::of(function.modifier, &function.result),
             parameters: (function.parameters.iter())
                 .map(|parameter| lower_type(registry, type_args, parameter))
                 .collect(),
@@ -1921,12 +1923,12 @@ mod tests {
                 }
 
                 record App {
-                  state: State,
+                  inner: State,
                 }
 
                 page Test(app: App) {
                   fn body() -> Html {
-                    <>{(State {...app.state, num: 1}).query}</>
+                    <>{(State {...app.inner, num: 1}).query}</>
                   }
                 }
             "#},
@@ -1934,7 +1936,7 @@ mod tests {
                 entrypoint body@e0(
                   app@v0: App,
                 ) -> Html {
-                  let v1: State = v0.state
+                  let v1: State = v0.inner
                   let v2: String = v1.query
                   let v3: Int = 1
                   let v4: State = {query: v2, num: v3}
@@ -1952,7 +1954,7 @@ mod tests {
     fn should_specialize_a_function_for_each_attribute_list_it_is_called_with() {
         check(
             indoc! {r#"
-                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest>
                     Go
                   </button>
@@ -2070,7 +2072,7 @@ mod tests {
     fn should_forward_a_rest_through_a_function_into_an_element() {
         check(
             indoc! {r#"
-                render fn Card(
+                fn Card(
                   title: String,
                   ...rest: Omit[HtmlDivParams, "children", "title"],
                 ) -> Html {
@@ -2079,7 +2081,7 @@ mod tests {
                   </div>
                 }
 
-                render fn Panel(...rest: Omit[Params[Card], "id"]) -> Html {
+                fn Panel(...rest: Omit[Params[Card], "id"]) -> Html {
                   <Card id="panel" ...rest/>
                 }
 
@@ -2123,12 +2125,12 @@ mod tests {
     fn should_forward_a_click_handler_through_a_rest() {
         check(
             indoc! {r#"
-                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest></button>
                 }
 
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, set_count) = state!(0);
                     <>
                       <Button on:click={mut |_| set_count(|n| n + 1)} class="a"/>
@@ -2193,7 +2195,7 @@ mod tests {
     fn should_specialize_a_recursive_function_with_a_rest() {
         check(
             indoc! {r#"
-                render fn Nest(
+                fn Nest(
                   depth: Int,
                   ...rest: Omit[HtmlDivParams, "children"],
                 ) -> Html {
@@ -2273,7 +2275,7 @@ mod tests {
     fn should_name_a_parameter_after_the_attribute_it_receives() {
         check(
             indoc! {r#"
-                render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+                fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
                   <button ...rest>
                     Go
                   </button>
@@ -2310,15 +2312,15 @@ mod tests {
     fn should_compile_only_the_functions_the_pages_reach() {
         check(
             indoc! {r#"
-                render fn Used() -> Html {
+                fn Used() -> Html {
                   <p>used</p>
                 }
 
-                render fn Unused() -> Html {
+                fn Unused() -> Html {
                   <p>unused</p>
                 }
 
-                render fn Uncalled(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+                fn Uncalled(...rest: Omit[HtmlDivParams, "children"]) -> Html {
                   <div ...rest>
                   </div>
                 }
@@ -2356,14 +2358,14 @@ mod tests {
                   }
                 }
 
-                render fn label(icon: Html, name: String) -> String {
+                state fn label(icon: Html, name: String) -> String {
                   let badge = <b>{icon}</b>;
                   let n = width(badge, 3);
                   format!("{} {}", name, n.to_string())
                 }
 
                 page Test(name: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <p>{label(<i>*</i>, name)}</p>
                   }
                 }
@@ -2425,7 +2427,7 @@ mod tests {
     fn should_compile_lambdas_and_their_applications() {
         check(
             indoc! {r#"
-                render fn Rows(labels: Array[String], row: RenderFn[String, Html]) -> Html {
+                fn Rows(labels: Array[String], row: Fn[String, Html]) -> Html {
                   <ul>
                     {for label in labels {
                       row(label)
@@ -2436,7 +2438,7 @@ mod tests {
                 page Test(labels: Array[String], scale: Int) {
                   fn body() -> Html {
                     let times = |n: Int| n * scale;
-                    <Rows labels={labels} row={render |label| <li>{label}{times(2).to_string()}</li>}/>
+                    <Rows labels={labels} row={|label| <li>{label}{times(2).to_string()}</li>}/>
                   }
                 }
             "#},
@@ -2534,7 +2536,7 @@ mod tests {
     }
 
     #[test]
-    fn should_compile_a_function_without_render_modifier_that_returns_the_html_it_takes() {
+    fn should_compile_a_function_without_state_modifier_that_returns_the_html_it_takes() {
         check(
             indoc! {r#"
                 fn pass(content: Html) -> Html {
@@ -2549,19 +2551,19 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                fn pass@f0(
+                render fn pass@f0(
                   content@v6: Html,
                 ) -> Html {
                   v6
                 }
-                lambda l0[](
+                render lambda l0[](
                   v0: Html,
                 ) -> Html {
                   let v1: Html = f0(v0)
                   v1
                 }
                 entrypoint body@e0() -> Html {
-                  let v2: Fn[Html, Html] = l0[]
+                  let v2: RenderFn[Html, Html] = l0[]
                   let v3: Html = concat()
                   let v4: Html = element("b", {}, v3)
                   let v5: Html = v2(v4)
@@ -2576,17 +2578,17 @@ mod tests {
     fn should_keep_the_html_lambdas_of_a_function_that_returns_a_value() {
         check(
             indoc! {r#"
-                fn width(icon: RenderFn[Html], scale: Fn[Int, Int], n: Int) -> Int {
-                  let wrap = render |content: Html| <b>{content}{icon()}</b>;
+                fn width(icon: Fn[Html], scale: Fn[Int, Int], n: Int) -> Int {
+                  let wrap = |content: Html| <b>{content}{icon()}</b>;
                   match n <= 0 {
                     true => scale(2),
-                    false => width(render || wrap(<i>*</i>), scale, n - 1),
+                    false => width(|| wrap(<i>*</i>), scale, n - 1),
                   }
                 }
 
                 page Test(n: Int) {
                   fn body() -> Html {
-                    <p>{width(render || <i>*</i>, |m| m + n, 3).to_string()}</p>
+                    <p>{width(|| <i>*</i>, |m| m + n, 3).to_string()}</p>
                   }
                 }
             "#},
@@ -2677,24 +2679,24 @@ mod tests {
                   }
                 }
 
-                fn count(mark: RenderFn[Html], n: Int) -> Int {
+                fn count(mark: StateFn[Html], n: Int) -> Int {
                   match n <= 0 {
                     true => 0,
                     false => count(mark, n - 1) + 1,
                   }
                 }
 
-                render fn label(star: Html, name: String) -> String {
+                state fn label(star: Html, name: String) -> String {
                   let mark = {
                     let badge = <b>{star}</b>;
                     let weight = weigh(badge, 1);
-                    render || <i>{weight.to_string()}</i>
+                    state || <i>{weight.to_string()}</i>
                   };
                   format!("{} {}", name, count(mark, 3).to_string())
                 }
 
                 page Test(name: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <p>{label(<i>*</i>, name)}</p>
                   }
                 }
@@ -2866,14 +2868,14 @@ mod tests {
     fn should_forward_children_through_a_rest_and_read_html_once_in_each_arm() {
         check(
             indoc! {r#"
-                render fn Callout(open: Bool, children: Html) -> Html {
+                fn Callout(open: Bool, children: Html) -> Html {
                   match open {
                     true => <aside>{children}</aside>,
                     false => <details>{children}</details>,
                   }
                 }
 
-                render fn Tip(...rest: Params[Callout]) -> Html {
+                fn Tip(...rest: Params[Callout]) -> Html {
                   <Callout ...rest/>
                 }
 
@@ -2934,7 +2936,7 @@ mod tests {
                   id: Int,
                   label: String,
                 }
-                render fn Counter(label: String) -> Html {
+                state fn Counter(label: String) -> Html {
                   let (count, set_count) = state!(0);
                   <button on:click={mut |_| set_count(|old| old + 1)}>
                     {label} {count.to_string()}
@@ -3021,11 +3023,11 @@ mod tests {
     fn should_pass_a_handler_to_an_element_through_a_parameter() {
         check(
             indoc! {r#"
-                render fn Button(on_press: MutFn[ClickEvent, Tuple[]], children: Html) -> Html {
+                fn Button(on_press: MutFn[ClickEvent, Tuple[]], children: Html) -> Html {
                   <button on:click={on_press}>{children}</button>
                 }
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (on, set_on) = state!(false);
                     <Button on_press={mut |_| set_on(|old| !old)}>
                       {match on {true => "on", false => "off"}}
@@ -3091,7 +3093,7 @@ mod tests {
             indoc! {r#"
                 record User { name: String, age: Int }
                 page Test(user: User) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, _) = state!(0);
                     let ((n, _), User {name: _, age: a}) = ((count, true), user);
                     <p>{n.to_string()}{a.to_string()}</p>
@@ -3132,10 +3134,10 @@ mod tests {
         check(
             indoc! {r#"
                 page Test {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let row = {
                       let (shown, set_shown) = state!(false);
-                      render |label: String| <li on:click={mut |_| set_shown(|_| !shown)}>{label}</li>
+                      |label: String| <li on:click={mut |_| set_shown(|_| !shown)}>{label}</li>
                     };
                     <ul>{row("a")}{row("b")}</ul>
                   }
@@ -3202,7 +3204,7 @@ mod tests {
                   press()
                 }
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, set_count) = state!(0);
                     let rendered = count;
                     <button on:click={mut |_| {
@@ -3288,7 +3290,7 @@ mod tests {
     fn should_compile_the_checked_of_an_input_apart_from_its_attributes() {
         check(
             indoc! {r#"
-                render fn Field(...rest: Omit[HtmlInputParams, "type"]) -> Html {
+                fn Field(...rest: Omit[HtmlInputParams, "type"]) -> Html {
                   <input type="checkbox" ...rest/>
                 }
                 page Test(done: Bool) {
@@ -3330,7 +3332,7 @@ mod tests {
     fn should_compile_the_value_of_an_input_apart_from_its_attributes() {
         check(
             indoc! {r#"
-                render fn Field(...rest: Omit[HtmlInputParams, "class"]) -> Html {
+                fn Field(...rest: Omit[HtmlInputParams, "class"]) -> Html {
                   <input class="a" ...rest/>
                 }
                 page Test() {

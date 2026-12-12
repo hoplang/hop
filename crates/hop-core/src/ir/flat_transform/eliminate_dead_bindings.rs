@@ -21,7 +21,7 @@ use crate::ir::value_id::ValueId;
 /// never shown, so the state of its node is never seen. A click reads its
 /// handler, and a handler nothing applies goes away. A loop variable or binding of a
 /// pattern that nothing reads any more goes away too, and becomes `_`. A
-/// render fn promises nothing about purity, so a call of one, an apply of a
+/// state fn promises nothing about purity, so a call of one, an apply of a
 /// render closure and an interval stay, and so does an op whose blocks keep
 /// one, even when nothing reads them.
 pub fn eliminate_dead_bindings(program: FlatProgram) -> FlatProgram {

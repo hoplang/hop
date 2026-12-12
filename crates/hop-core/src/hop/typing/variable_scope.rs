@@ -32,16 +32,20 @@ pub struct GenericCall {
 }
 
 /// A loop or lambda body around the code being checked.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Body {
     Loop,
-    Lambda,
+    Lambda {
+        needs_position: Option<Vec<TypeError>>,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
 pub enum Context {
-    Render,
+    State,
+    Placed,
     Outside(Position),
+    Undecided,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,24 +135,62 @@ impl VariableScope {
         matches!(self.context, Context::Outside(Position::TestFn))
     }
 
-    pub fn renders(&self) -> bool {
-        matches!(self.context, Context::Render)
+    pub fn holds_state(&self) -> bool {
+        matches!(self.context, Context::State)
     }
 
     pub fn set_context(&mut self, context: Context) -> Context {
         std::mem::replace(&mut self.context, context)
     }
 
-    pub fn require(
+    pub fn enter_markup(&mut self) -> Context {
+        match self.context {
+            Context::State => Context::State,
+            outer @ (Context::Placed | Context::Outside(_) | Context::Undecided) => {
+                self.context = Context::Placed;
+                outer
+            }
+        }
+    }
+
+    pub fn require_position(
         &mut self,
-        allowed: impl FnOnce(Position) -> bool,
         error: impl FnOnce(Position) -> TypeErrorKind,
         range: &DocumentRange,
         errors: &mut Vec<TypeError>,
     ) {
         match self.context {
-            Context::Render => {}
-            Context::Outside(position) if allowed(position) => {}
+            Context::State | Context::Placed => {}
+            Context::Outside(position) => {
+                errors.push(TypeError::new(error(position), range.clone()));
+            }
+            Context::Undecided => {
+                let Some(Body::Lambda {
+                    needs_position: Some(needs_position),
+                }) = self
+                    .bodies
+                    .iter_mut()
+                    .rev()
+                    .find(|body| matches!(body, Body::Lambda { .. }))
+                else {
+                    unreachable!("an undecided context is the body of an undecided lambda");
+                };
+                needs_position.push(TypeError::new(error(Position::PureFn), range.clone()));
+            }
+        }
+    }
+
+    pub fn require_state(
+        &mut self,
+        error: impl FnOnce(Position) -> TypeErrorKind,
+        range: &DocumentRange,
+        errors: &mut Vec<TypeError>,
+    ) {
+        match self.context {
+            Context::State => {}
+            Context::Placed | Context::Undecided => {
+                errors.push(TypeError::new(error(Position::PureFn), range.clone()));
+            }
             Context::Outside(position) => {
                 errors.push(TypeError::new(error(position), range.clone()));
             }
@@ -229,16 +271,26 @@ impl VariableScope {
     /// of a lambda, which runs any number of times, in `context`. Returns
     /// the context around the lambda.
     pub fn enter_lambda(&mut self, context: Context) -> Context {
-        self.bodies.push(Body::Lambda);
+        self.bodies.push(Body::Lambda {
+            needs_position: matches!(context, Context::Undecided).then(Vec::new),
+        });
         self.set_context(context)
     }
 
     /// Leave the body of a lambda, back to the context `outer` around it.
-    pub fn exit_lambda(&mut self, outer: Context) {
+    pub fn exit_lambda(
+        &mut self,
+        outer: Context,
+        is_html: Option<bool>,
+        errors: &mut Vec<TypeError>,
+    ) {
         self.context = outer;
-        let Some(Body::Lambda) = self.bodies.pop() else {
+        let Some(Body::Lambda { needs_position }) = self.bodies.pop() else {
             panic!("exit_lambda without a matching enter_lambda");
         };
+        if let (Some(needs_position), Some(false)) = (needs_position, is_html) {
+            errors.extend(needs_position);
+        }
     }
 
     /// The outermost loop or lambda body around the code being checked, in
@@ -247,7 +299,7 @@ impl VariableScope {
     pub fn outermost_body(&self) -> Option<RepeatedBody> {
         self.bodies.first().map(|body| match body {
             Body::Loop => RepeatedBody::Loop,
-            Body::Lambda => RepeatedBody::Lambda,
+            Body::Lambda { .. } => RepeatedBody::Lambda,
         })
     }
 
@@ -260,7 +312,7 @@ impl VariableScope {
         if let Some(body) = self.bodies.get(entry.bodies) {
             return Err(HtmlMisuse::Outside(match body {
                 Body::Loop => RepeatedBody::Loop,
-                Body::Lambda => RepeatedBody::Lambda,
+                Body::Lambda { .. } => RepeatedBody::Lambda,
             }));
         }
         if entry.used {

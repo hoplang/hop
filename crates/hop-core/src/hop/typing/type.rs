@@ -25,7 +25,7 @@ pub struct FunctionType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modifier {
     Pure,
-    Render,
+    State,
     Mut,
     /// Only a declared function is a test, so no function type has it.
     Test,
@@ -34,7 +34,7 @@ pub enum Modifier {
 impl Modifier {
     pub fn of(declared: Option<ParsedModifier>) -> Modifier {
         match declared {
-            Some(ParsedModifier::Render) => Modifier::Render,
+            Some(ParsedModifier::State) => Modifier::State,
             Some(ParsedModifier::Mut) => Modifier::Mut,
             Some(ParsedModifier::Test) => Modifier::Test,
             None => Modifier::Pure,
@@ -44,7 +44,7 @@ impl Modifier {
     pub fn prefix(self) -> &'static str {
         match self {
             Modifier::Pure => "",
-            Modifier::Render => "render ",
+            Modifier::State => "state ",
             Modifier::Mut => "mut ",
             Modifier::Test => "test ",
         }
@@ -320,7 +320,7 @@ impl fmt::Display for DataType {
             DataType::Function(function) => {
                 f.write_str(match function.modifier {
                     Modifier::Pure => "Fn[",
-                    Modifier::Render => "RenderFn[",
+                    Modifier::State => "StateFn[",
                     Modifier::Mut => "MutFn[",
                     Modifier::Test => unreachable!("no function type is a test"),
                 })?;

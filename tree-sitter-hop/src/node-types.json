@@ -901,7 +901,7 @@
           "named": true
         },
         {
-          "type": "render_modifier",
+          "type": "state_modifier",
           "named": true
         },
         {
@@ -1050,7 +1050,7 @@
           "named": true
         },
         {
-          "type": "render_modifier",
+          "type": "state_modifier",
           "named": true
         }
       ]
@@ -1754,6 +1754,11 @@
     }
   },
   {
+    "type": "state_modifier",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "string_literal",
     "named": true,
     "fields": {},
@@ -2103,11 +2108,11 @@
     "named": false
   },
   {
-    "type": "render_modifier",
-    "named": true
+    "type": "self",
+    "named": false
   },
   {
-    "type": "self",
+    "type": "state",
     "named": false
   },
   {

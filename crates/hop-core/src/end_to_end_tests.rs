@@ -600,7 +600,7 @@ fn functions_and_methods_with_type_parameters_are_called_at_several_types() {
 
 #[test]
 #[ignore]
-fn render_function_with_a_type_parameter_renders_rows_of_several_types() {
+fn function_with_a_type_parameter_renders_rows_of_several_types() {
     check(
         indoc! {r#"
             -- main.hop --
@@ -608,16 +608,12 @@ fn render_function_with_a_type_parameter_renders_rows_of_several_types() {
               label: String,
             }
 
-            render fn Rows[T](
+            fn Rows[T](
               items: Array[T],
-              row: RenderFn[T, Html],
+              row: Fn[T, Html],
               ...rest: Omit[HtmlUlParams, "children"],
             ) -> Html {
-              let (clicks, set_clicks) = state!(0);
               <ul ...rest>
-                <li>
-                  <button on:click={mut |_| set_clicks(|curr| curr + 1)}>{clicks.to_string()}</button>
-                </li>
                 {for item in items { <li>{row(item)}</li> }}
               </ul>
             }
@@ -625,13 +621,13 @@ fn render_function_with_a_type_parameter_renders_rows_of_several_types() {
             page Test() {
               fn body() -> Html {
                 <>
-                  <Rows class="items" items={[Item {label: "A"}]} row={render |item| <b>{item.label}</b>}/>
-                  <Rows items={[1, 2]} row={render |n| <i>{n.to_string()}</i>}/>
+                  <Rows class="items" items={[Item {label: "A"}]} row={|item| <b>{item.label}</b>}/>
+                  <Rows items={[1, 2]} row={|n| <i>{n.to_string()}</i>}/>
                 </>
               }
             }
         "#},
-        "<ul class=\"items\"><li><button>0</button></li><li><b>A</b></li></ul><ul><li><button>0</button></li><li><i>1</i></li><li><i>2</i></li></ul>",
+        "<ul class=\"items\"><li><b>A</b></li></ul><ul><li><i>1</i></li><li><i>2</i></li></ul>",
     );
 }
 
@@ -697,7 +693,7 @@ fn let_pattern_takes_apart_a_parameter_of_a_recursive_function() {
             -- main.hop --
             record Step { label: String, count: Int }
 
-            render fn Countdown(pair: Tuple[Step, Bool]) -> Html {
+            fn Countdown(pair: Tuple[Step, Bool]) -> Html {
               let (Step {label: l, count: n}, loud) = pair;
               let shown = match loud {
                 true => format!("{}!", l),
@@ -725,7 +721,7 @@ fn tuple_literal_as_match_subject() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Badge(admin: Bool, name: Option[String]) -> Html {
+            fn Badge(admin: Bool, name: Option[String]) -> Html {
               match (admin, name) {
                 (true, Some(n)) => <p>admin {n}</p>,
                 (true, None) => <p>admin</p>,
@@ -753,7 +749,7 @@ fn nested_tuple_literal_argument_destructured_by_match() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Row(cell: Tuple[Tuple[String, Int], Tuple[Bool]]) -> Html {
+            fn Row(cell: Tuple[Tuple[String, Int], Tuple[Bool]]) -> Html {
               match cell {
                 ((label, count), (true,)) => <p>{label}: {count.to_string()}</p>,
                 ((label, _), (false,)) => <p>{label}</p>,
@@ -858,7 +854,7 @@ fn rest_spread_forwards_attribute_to_html() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Button(
+            fn Button(
               label: String,
               ...rest: Omit[HtmlButtonParams, "class", "children"],
             ) -> Html {
@@ -883,20 +879,20 @@ fn rest_chains_past_a_call_cycle() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Leaf(title?: String = "d") -> Html {
+            fn Leaf(title?: String = "d") -> Html {
               <div>
                 {title}
               </div>
             }
 
-            render fn First(
+            fn First(
               n: Int,
               ...rest: Omit[Params[Second], "n"],
             ) -> Html {
               <Second n={n} ...rest/>
             }
 
-            render fn Second(
+            fn Second(
               n: Int,
               ...rest: Params[Leaf],
             ) -> Html {
@@ -925,12 +921,12 @@ fn rest_chains_through_a_function_to_an_element() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Base(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+            fn Base(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
 
-            render fn Card(
+            fn Card(
               title: String,
               ...rest: Omit[Params[Base], "title"],
             ) -> Html {
@@ -958,7 +954,7 @@ fn rest_named_after_a_parameter_it_forwards() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(
+            fn Card(
               title: String,
               ...rest: Omit[HtmlDivParams, "children", "title"],
             ) -> Html {
@@ -967,7 +963,7 @@ fn rest_named_after_a_parameter_it_forwards() {
               </div>
             }
 
-            render fn Panel(...title: Params[Card]) -> Html {
+            fn Panel(...title: Params[Card]) -> Html {
               <Card ...title/>
             }
 
@@ -987,13 +983,13 @@ fn rest_named_after_the_only_parameter_it_forwards() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title: String) -> Html {
+            fn Card(title: String) -> Html {
               <div>
                 {title}
               </div>
             }
 
-            render fn Panel(...title: Params[Card]) -> Html {
+            fn Panel(...title: Params[Card]) -> Html {
               <Card ...title/>
             }
 
@@ -1013,11 +1009,11 @@ fn bool_attribute_is_present_when_true_and_absent_when_false() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Field(required: Bool) -> Html {
+            fn Field(required: Bool) -> Html {
               <input required={required}/>
             }
 
-            render fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
+            fn Button(...rest: Omit[HtmlButtonParams, "children"]) -> Html {
               <button ...rest>
               </button>
             }
@@ -1043,7 +1039,7 @@ fn rest_reaches_a_spread_target_nested_in_match() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Wrapper(
+            fn Wrapper(
               show: Bool,
               ...rest: Omit[HtmlDivParams, "children"],
             ) -> Html {
@@ -1072,7 +1068,7 @@ fn rest_escapes_attribute_values() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Panel(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+            fn Panel(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
@@ -1112,7 +1108,7 @@ fn rest_escapes_quoted_attribute_values() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Panel(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+            fn Panel(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
@@ -1133,7 +1129,7 @@ fn rest_reaches_a_void_element() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Icon(...rest: HtmlImgParams) -> Html {
+            fn Icon(...rest: HtmlImgParams) -> Html {
               <img ...rest/>
             }
 
@@ -1153,7 +1149,7 @@ fn empty_rest_contributes_no_attributes() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+            fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
@@ -1174,7 +1170,7 @@ fn call_expression_passes_empty_rest() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+            fn A(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               <div ...rest>
               </div>
             }
@@ -1195,7 +1191,7 @@ fn call_expression_forwards_rest_attributes_and_spread() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Button(
+            fn Button(
               kind: String,
               ...rest: Omit[HtmlButtonParams, "class", "children"],
             ) -> Html {
@@ -1204,7 +1200,7 @@ fn call_expression_forwards_rest_attributes_and_spread() {
               </button>
             }
 
-            render fn Secondary(...rest: Omit[Params[Button], "kind"]) -> Html {
+            fn Secondary(...rest: Omit[Params[Button], "kind"]) -> Html {
               Button(kind: "secondary", ...rest)
             }
 
@@ -1224,7 +1220,7 @@ fn accepts_extra_attrs_when_rest_reaches_html() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Button(
+            fn Button(
               class: String,
               children: Html,
               ...rest: Omit[HtmlButtonParams, "class", "children"],
@@ -1252,7 +1248,7 @@ fn accepts_forwarded_attr_not_set_on_element() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Button(
+            fn Button(
               children: Html,
               ...rest: Omit[HtmlButtonParams, "class", "children"],
             ) -> Html {
@@ -1297,7 +1293,7 @@ fn accepts_svg_attributes_on_forwarded_svg() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Svg(...rest: Omit[HtmlSvgParams, "children"]) -> Html {
+            fn Svg(...rest: Omit[HtmlSvgParams, "children"]) -> Html {
               <svg ...rest>
               </svg>
             }
@@ -1318,13 +1314,13 @@ fn accepts_required_arg_forwarded_through_rest() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title: String) -> Html {
+            fn Card(title: String) -> Html {
               <div>
                 {title}
               </div>
             }
 
-            render fn Wrapper(...rest: Params[Card]) -> Html {
+            fn Wrapper(...rest: Params[Card]) -> Html {
               <Card ...rest/>
             }
 
@@ -1344,13 +1340,13 @@ fn accepts_explicit_arg_supplied_alongside_rest_spread() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title: String) -> Html {
+            fn Card(title: String) -> Html {
               <div>
                 {title}
               </div>
             }
 
-            render fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
+            fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
               <Card title="explicit" ...rest/>
             }
 
@@ -1374,13 +1370,13 @@ fn accepts_record_param_forwarded_through_rest() {
               name: String,
             }
 
-            render fn Card(user: User) -> Html {
+            fn Card(user: User) -> Html {
               <div>
                 {user.name}
               </div>
             }
 
-            render fn Wrapper(...rest: Params[Card]) -> Html {
+            fn Wrapper(...rest: Params[Card]) -> Html {
               <Card ...rest/>
             }
 
@@ -1431,13 +1427,13 @@ fn accepts_required_args_forwarded_transitively() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title: String) -> Html {
+            fn Card(title: String) -> Html {
               <div>
                 {title}
               </div>
             }
 
-            render fn Bar(
+            fn Bar(
               name: String,
               ...rest: Params[Card],
             ) -> Html {
@@ -1447,7 +1443,7 @@ fn accepts_required_args_forwarded_transitively() {
               </div>
             }
 
-            render fn Baz(...rest: Params[Bar]) -> Html {
+            fn Baz(...rest: Params[Bar]) -> Html {
               <Bar ...rest/>
             }
 
@@ -1467,7 +1463,7 @@ fn accepts_int_param_forwarded_through_rest() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(count: Int) -> Html {
+            fn Card(count: Int) -> Html {
               match count > 0 {
                 true => {
                   <div>
@@ -1478,7 +1474,7 @@ fn accepts_int_param_forwarded_through_rest() {
               }
             }
 
-            render fn Wrapper(...rest: Params[Card]) -> Html {
+            fn Wrapper(...rest: Params[Card]) -> Html {
               <Card ...rest/>
             }
 
@@ -1498,7 +1494,7 @@ fn accepts_typed_field_and_open_html_tail_in_one_forward() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(
+            fn A(
               count: Int,
               ...rest: Omit[HtmlDivParams, "children"],
             ) -> Html {
@@ -1510,7 +1506,7 @@ fn accepts_typed_field_and_open_html_tail_in_one_forward() {
               </div>
             }
 
-            render fn B(...rest: Params[A]) -> Html {
+            fn B(...rest: Params[A]) -> Html {
               <A ...rest/>
             }
 
@@ -1530,17 +1526,17 @@ fn accepts_children_forwarded_transitively_through_rest() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Foo(children: Html) -> Html {
+            fn Foo(children: Html) -> Html {
               <div>
                 {children}
               </div>
             }
 
-            render fn Bar(...rest: Params[Foo]) -> Html {
+            fn Bar(...rest: Params[Foo]) -> Html {
               <Foo ...rest/>
             }
 
-            render fn Baz(...rest: Params[Bar]) -> Html {
+            fn Baz(...rest: Params[Bar]) -> Html {
               <Bar ...rest/>
             }
 
@@ -1562,7 +1558,7 @@ fn accepts_param_reserved_out_of_rest_when_callee_param_is_optional() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Inner(
+            fn Inner(
               class?: String = "x",
               ...rest: Omit[HtmlSpanParams, "class", "children"],
             ) -> Html {
@@ -1570,7 +1566,7 @@ fn accepts_param_reserved_out_of_rest_when_callee_param_is_optional() {
               </span>
             }
 
-            render fn Outer(
+            fn Outer(
               class: String,
               ...rest: Omit[Params[Inner], "class"],
             ) -> Html {
@@ -1595,7 +1591,7 @@ fn accepts_intercept_and_merge_wrapper() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Foo(
+            fn Foo(
               children: Html,
               class: String,
               ...rest: Omit[HtmlDivParams, "class", "children"],
@@ -1605,7 +1601,7 @@ fn accepts_intercept_and_merge_wrapper() {
               </div>
             }
 
-            render fn Button(
+            fn Button(
               children: Html,
               class?: String = "",
               ...rest: Omit[Params[Foo], "class", "children"],
@@ -1633,7 +1629,7 @@ fn accepts_optional_param_forwarded_and_overridden_through_rest() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Inner(
+            fn Inner(
               class?: String = "x",
               ...rest: Omit[HtmlSpanParams, "class", "children"],
             ) -> Html {
@@ -1641,7 +1637,7 @@ fn accepts_optional_param_forwarded_and_overridden_through_rest() {
               </span>
             }
 
-            render fn Wrapper(...rest: Params[Inner]) -> Html {
+            fn Wrapper(...rest: Params[Inner]) -> Html {
               <Inner ...rest/>
             }
 
@@ -1661,7 +1657,7 @@ fn accepts_optional_param_chain_with_caller_value() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(
+            fn A(
               class?: String = "",
               ...rest: Omit[HtmlDivParams, "class", "children"],
             ) -> Html {
@@ -1669,7 +1665,7 @@ fn accepts_optional_param_chain_with_caller_value() {
               </div>
             }
 
-            render fn B(
+            fn B(
               class?: String = "",
               ...rest: Omit[Params[A], "class"],
             ) -> Html {
@@ -1692,7 +1688,7 @@ fn accepts_optional_param_chain_uses_outer_fallback() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(
+            fn A(
               class?: String = "a",
               ...rest: Omit[HtmlDivParams, "class", "children"],
             ) -> Html {
@@ -1700,7 +1696,7 @@ fn accepts_optional_param_chain_uses_outer_fallback() {
               </div>
             }
 
-            render fn B(
+            fn B(
               class?: String = "b",
               ...rest: Omit[Params[A], "class"],
             ) -> Html {
@@ -1723,7 +1719,7 @@ fn accepts_forwarded_optional_param_through_rest() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(
+            fn A(
               label?: String = "x",
               ...rest: Omit[HtmlSpanParams, "children"],
             ) -> Html {
@@ -1732,7 +1728,7 @@ fn accepts_forwarded_optional_param_through_rest() {
               </span>
             }
 
-            render fn B(...rest: Params[A]) -> Html {
+            fn B(...rest: Params[A]) -> Html {
               <A ...rest/>
             }
 
@@ -1752,12 +1748,12 @@ fn accepts_forwarded_attr_distinct_from_pinned() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
+            fn Inner(...rest: Omit[HtmlSpanParams, "children"]) -> Html {
               <span ...rest>
               </span>
             }
 
-            render fn Wrapper(...rest: Omit[Params[Inner], "title"]) -> Html {
+            fn Wrapper(...rest: Omit[Params[Inner], "title"]) -> Html {
               <Inner title="a" ...rest/>
             }
 
@@ -1777,13 +1773,13 @@ fn forwarded_param_is_not_captured_by_let() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title: String) -> Html {
+            fn Card(title: String) -> Html {
               <div>
                 {title}
               </div>
             }
 
-            render fn Wrapper(...rest: Params[Card]) -> Html {
+            fn Wrapper(...rest: Params[Card]) -> Html {
               let title = "local";
               <section>
                 {title}
@@ -1807,13 +1803,13 @@ fn forwarded_param_is_not_captured_by_for_variable() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title: String) -> Html {
+            fn Card(title: String) -> Html {
               <div>
                 {title}
               </div>
             }
 
-            render fn Wrapper(...rest: Params[Card]) -> Html {
+            fn Wrapper(...rest: Params[Card]) -> Html {
               for title in ["a", "b"] {
                 <p>
                   {title}
@@ -1838,13 +1834,13 @@ fn forwarded_param_is_not_captured_by_match_binding() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title: String) -> Html {
+            fn Card(title: String) -> Html {
               <div>
                 {title}
               </div>
             }
 
-            render fn Wrapper(...rest: Params[Card]) -> Html {
+            fn Wrapper(...rest: Params[Card]) -> Html {
               match Some("m") {
                 Some(title) => {
                   <p>
@@ -1872,7 +1868,7 @@ fn rest_spread_on_element_is_not_captured_by_let() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Wrapper(...rest: Omit[HtmlDivParams, "children"]) -> Html {
+            fn Wrapper(...rest: Omit[HtmlDivParams, "children"]) -> Html {
               let rest = <b>x</b>;
               <div ...rest>
                 {rest}
@@ -1895,7 +1891,7 @@ fn rest_spread_into_function_is_not_captured_by_let() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(
+            fn Card(
               title: String,
               ...rest: Omit[HtmlDivParams, "children", "title"],
             ) -> Html {
@@ -1904,7 +1900,7 @@ fn rest_spread_into_function_is_not_captured_by_let() {
               </div>
             }
 
-            render fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
+            fn Wrapper(...rest: Omit[Params[Card], "title"]) -> Html {
               let rest = "local";
               <section>
                 {rest}
@@ -1928,7 +1924,7 @@ fn accepts_param_named_like_html_attr_alongside_tail_attr() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn A(
+            fn A(
               tabindex: Int,
               ...rest: Omit[HtmlDivParams, "children", "tabindex"],
             ) -> Html {
@@ -1940,7 +1936,7 @@ fn accepts_param_named_like_html_attr_alongside_tail_attr() {
               </div>
             }
 
-            render fn B(...rest: Params[A]) -> Html {
+            fn B(...rest: Params[A]) -> Html {
               <A ...rest/>
             }
 
@@ -2064,7 +2060,7 @@ fn function_arguments_are_bound_simultaneously() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Swap(
+            fn Swap(
               a: String,
               b: String,
             ) -> Html {
@@ -2091,7 +2087,7 @@ fn rest_spread_attributes_are_evaluated_in_caller_scope() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Rows(
+            fn Rows(
               items: Array[String],
               ...rest: Omit[HtmlDivParams, "children"],
             ) -> Html {
@@ -3457,7 +3453,7 @@ fn enum_match_in_function_prop() {
               Blue,
             }
 
-            render fn Badge(color: Color) -> Html {
+            fn Badge(color: Color) -> Html {
               match color {
                 Color::Red => <>red</>,
                 Color::Green => <>green</>,
@@ -5067,7 +5063,7 @@ fn delete_as_recursive_function_parameter_name() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Countdown(delete: Int) -> Html {
+            fn Countdown(delete: Int) -> Html {
               <>
                 {delete.to_string()}
                 {match 0 < delete {
@@ -5093,7 +5089,7 @@ fn type_as_recursive_function_parameter_name() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Countdown(type: Int) -> Html {
+            fn Countdown(type: Int) -> Html {
               <>
                 {type.to_string()}
                 {match 0 < type {
@@ -6138,7 +6134,7 @@ fn simple_function_call() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Greeting(name: String) -> Html {
+            fn Greeting(name: String) -> Html {
               <>Hello, {name}!</>
             }
 
@@ -6158,7 +6154,7 @@ fn function_with_children() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(
+            fn Card(
               title: String,
               children: Html,
             ) -> Html {
@@ -6190,13 +6186,13 @@ fn function_children_forwarded_to_another_function() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Inner(children: Html) -> Html {
+            fn Inner(children: Html) -> Html {
               <div class="inner">
                 {children}
               </div>
             }
 
-            render fn Outer(children: Html) -> Html {
+            fn Outer(children: Html) -> Html {
               <div class="outer">
                 <Inner>
                   {children}
@@ -6224,7 +6220,7 @@ fn function_children_with_function_calls() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Header(title: String) -> Html {
+            fn Header(title: String) -> Html {
               <header>
                 <h1>
                   {title}
@@ -6232,7 +6228,7 @@ fn function_children_with_function_calls() {
               </header>
             }
 
-            render fn Footer() -> Html {
+            fn Footer() -> Html {
               <footer>
                 <p>
                   Copyright 2024
@@ -6240,7 +6236,7 @@ fn function_children_with_function_calls() {
               </footer>
             }
 
-            render fn Layout(children: Html) -> Html {
+            fn Layout(children: Html) -> Html {
               <div class="layout">
                 {children}
               </div>
@@ -6297,13 +6293,13 @@ fn recursive_function_with_non_recursive_sibling() {
               next: Option[Node],
             }
 
-            render fn Badge(text: String) -> Html {
+            fn Badge(text: String) -> Html {
               <strong>
                 {text}
               </strong>
             }
 
-            render fn NodeView(node: Node) -> Html {
+            fn NodeView(node: Node) -> Html {
               <>
                 <Badge text={node.value}/>
                 {match node.next {
@@ -6340,7 +6336,7 @@ fn recursive_function_with_linked_list() {
               next: Option[Node],
             }
 
-            render fn NodeView(node: Node) -> Html {
+            fn NodeView(node: Node) -> Html {
               <>
                 <span>
                   {node.value}
@@ -6379,7 +6375,7 @@ fn function_with_optional_parameter() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title?: String = "New card") -> Html {
+            fn Card(title?: String = "New card") -> Html {
               <div>
                 {title}
               </div>
@@ -6401,7 +6397,7 @@ fn function_with_negative_fallback_values() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Offset(dx?: Int = -1, scale?: Float = -2.5) -> Html {
+            fn Offset(dx?: Int = -1, scale?: Float = -2.5) -> Html {
               <div>
                 {(dx * 3).to_string()} {(scale * 2.0).to_int().to_string()}
               </div>
@@ -6423,7 +6419,7 @@ fn function_with_optional_parameter_overridden() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(title?: String = "New card") -> Html {
+            fn Card(title?: String = "New card") -> Html {
               <div>
                 {title}
               </div>
@@ -6445,7 +6441,7 @@ fn function_with_mixed_optional_and_required_parameters() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(
+            fn Card(
               title: String,
               subtitle?: String = "No subtitle",
             ) -> Html {
@@ -6470,7 +6466,7 @@ fn function_with_mixed_optional_and_required_parameters_all_provided() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(
+            fn Card(
               title: String,
               subtitle?: String = "No subtitle",
             ) -> Html {
@@ -6495,7 +6491,7 @@ fn function_with_multiple_optional_parameters() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(
+            fn Card(
               title?: String = "Default",
               subtitle?: String = "Sub",
               footer?: String = "End",
@@ -6521,7 +6517,7 @@ fn function_with_optional_children() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(
+            fn Card(
               title: String,
               children?: Html = <></>,
             ) -> Html {
@@ -6549,7 +6545,7 @@ fn function_with_optional_children_called_with_and_without_argument() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(
+            fn Card(
               title: String,
               children?: Html = <></>,
             ) -> Html {
@@ -6741,7 +6737,7 @@ fn option_unwrap_or_none() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Greeting(name: Option[String]) -> Html {
+            fn Greeting(name: Option[String]) -> Html {
               <>{name.unwrap_or("anonymous")}</>
             }
 
@@ -6824,7 +6820,7 @@ fn enum_bool_field_destructured_in_function() {
               },
             }
 
-            render fn RenderItem(item: Item) -> Html {
+            fn RenderItem(item: Item) -> Html {
               match item {
                 Item::Todo {label: l, done: d} => {
                   <>
@@ -6875,7 +6871,7 @@ fn enum_int_field_compared_in_function() {
               },
             }
 
-            render fn Render(time: TimeAgo) -> Html {
+            fn Render(time: TimeAgo) -> Html {
               match time {
                 TimeAgo::MinutesAgo {count: c} => {
                   match c == 1 {
@@ -6921,7 +6917,7 @@ fn enum_wildcard_field_in_function() {
               },
             }
 
-            render fn RenderCode(block: CodeBlock) -> Html {
+            fn RenderCode(block: CodeBlock) -> Html {
               match block {
                 CodeBlock::Snippet {language: _, code: c} => {
                   <code>{c}</code>
@@ -6957,7 +6953,7 @@ fn enum_field_named_type_in_function() {
               },
             }
 
-            render fn Render(el: ButtonElement) -> Html {
+            fn Render(el: ButtonElement) -> Html {
               match el {
                 ButtonElement::Link {href: h} => {
                   <a href={h}>
@@ -7080,7 +7076,7 @@ fn recursive_function_with_children_renders() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Nest(
+            fn Nest(
               depth: Int,
               children: Html,
             ) -> Html {
@@ -7116,7 +7112,7 @@ fn children_can_be_bound_to_a_variable() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Foo(children: Html) -> Html {
+            fn Foo(children: Html) -> Html {
               let x = children;
               <div>
                 {x}
@@ -7143,7 +7139,7 @@ fn recursive_function_carries_a_rest() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Nest(
+            fn Nest(
               n: Int,
               ...rest: Omit[HtmlDivParams, "children"],
             ) -> Html {
@@ -7171,7 +7167,7 @@ fn recursive_function_with_int_param() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Countdown(n: Int) -> Html {
+            fn Countdown(n: Int) -> Html {
               <>
                 {n.to_string()}
                 {match 0 < n {
@@ -7197,7 +7193,7 @@ fn recursive_function_with_option_param() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Loop(
+            fn Loop(
               n: Int,
               label: Option[String],
             ) -> Html {
@@ -7229,7 +7225,7 @@ fn recursive_function_with_option_arg_used_twice() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn C(x: Option[String]) -> Html {
+            fn C(x: Option[String]) -> Html {
               match x.is_none() {
                 true => <C x={x}/>,
                 false => <></>,
@@ -7256,7 +7252,7 @@ fn mutually_recursive_functions() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Even(n: Int) -> Html {
+            fn Even(n: Int) -> Html {
               <>
                 {match n == 0 {
                   true => <>even</>,
@@ -7269,7 +7265,7 @@ fn mutually_recursive_functions() {
               </>
             }
 
-            render fn Odd(n: Int) -> Html {
+            fn Odd(n: Int) -> Html {
               <>
                 {match n == 0 {
                   true => <>odd</>,
@@ -7321,7 +7317,7 @@ fn recursive_function_with_empty_array_arg() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn C(p: Array[String]) -> Html {
+            fn C(p: Array[String]) -> Html {
               for _ in p {
                 <C p={[]}/>
               }
@@ -7347,7 +7343,7 @@ fn field_access_on_record_literal_from_arg_as_match_subject() {
               f: Array[String],
             }
 
-            render fn C(p: Array[String]) -> Html {
+            fn C(p: Array[String]) -> Html {
               match (R {f: p}.f.is_empty()) {
                 true => <C p={[]}/>,
                 false => <></>,
@@ -7370,7 +7366,7 @@ fn option_bool_match_in_function() {
     check(
         indoc! {r#"
             -- main.hop --
-            pub render fn OptBool(checked: Option[Bool]) -> Html {
+            pub fn OptBool(checked: Option[Bool]) -> Html {
               match checked {
                 Some(true) => {
                   <span>
@@ -7508,7 +7504,7 @@ fn for_loop_string_used_by_value_and_by_ref() {
     check(
         indoc! {r#"
             -- main.hop --
-            pub render fn Show(label: String) -> Html {
+            pub fn Show(label: String) -> Html {
               <span>
                 {label}
               </span>
@@ -7756,7 +7752,7 @@ fn record_spread_in_match_arm_passed_as_function_prop() {
               selected: Bool,
             }
 
-            render fn Row(item: Item) -> Html {
+            fn Row(item: Item) -> Html {
               <div>
                 {item.label}
               </div>
@@ -7797,7 +7793,7 @@ fn record_spread_nested_update() {
               settings: Settings,
             }
 
-            render fn Dark(s: State) -> Html {
+            fn Dark(s: State) -> Html {
               let t = Settings {...s.settings, theme: "dark"};
               let next = State {...s, settings: t};
               <>
@@ -7898,7 +7894,7 @@ fn function_called_in_range_bound_and_interpolation() {
               x + 10
             }
 
-            render fn Wrapper() -> Html {
+            fn Wrapper() -> Html {
               <div>
                 {for x in 0..=foo(-7) {
                   <>
@@ -7926,7 +7922,7 @@ fn markup_as_a_function_body() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn card(label: String) -> Html {
+            fn card(label: String) -> Html {
               <div>{label}</div>
             }
 
@@ -7962,7 +7958,7 @@ fn markup_passed_as_a_function_argument() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn wrap(children: Html) -> Html {
+            fn wrap(children: Html) -> Html {
               <div>{children}</div>
             }
 
@@ -7982,7 +7978,7 @@ fn markup_passed_as_a_function_attribute() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card(slot: Html) -> Html {
+            fn Card(slot: Html) -> Html {
               <div>{slot}</div>
             }
 
@@ -8002,7 +7998,7 @@ fn markup_in_the_arms_of_a_match_expression() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn badge(on: Bool) -> Html {
+            fn badge(on: Bool) -> Html {
               match on {true => <b>yes</b>, false => <i>no</i>}
             }
 
@@ -8022,11 +8018,11 @@ fn a_call_as_a_function_body() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn card(label: String) -> Html {
+            fn card(label: String) -> Html {
               <div>{label}</div>
             }
 
-            render fn Outer() -> Html {
+            fn Outer() -> Html {
               card("hello")
             }
 
@@ -8144,7 +8140,7 @@ fn same_named_functions_in_different_modules() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Card() -> Html {
+            fn Card() -> Html {
               <span>A</span>
             }
 
@@ -8154,7 +8150,7 @@ fn same_named_functions_in_different_modules() {
               }
             }
             -- other.hop --
-            render fn Card() -> Html {
+            fn Card() -> Html {
               <span>B</span>
             }
 
@@ -8178,7 +8174,7 @@ fn functions_whose_names_differ_only_by_case() {
               x
             }
 
-            render fn NavBar() -> Html {
+            fn NavBar() -> Html {
               <b>nav</b>
             }
 
@@ -8217,7 +8213,7 @@ fn lambda_renders_each_row_with_a_captured_value() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Rows(labels: Array[String], row: RenderFn[String, Html, Html]) -> Html {
+            fn Rows(labels: Array[String], row: Fn[String, Html, Html]) -> Html {
               <ul>
                 {for label in labels {
                   row(label, <i>{label}</i>)
@@ -8228,7 +8224,7 @@ fn lambda_renders_each_row_with_a_captured_value() {
             page Test() {
               fn body() -> Html {
                 let suffix = "!";
-                <Rows labels={["a", "b"]} row={render |label, icon| <li>{icon}{label}{suffix}</li>}/>
+                <Rows labels={["a", "b"]} row={|label, icon| <li>{icon}{label}{suffix}</li>}/>
               }
             }
         "#},
@@ -8249,7 +8245,7 @@ fn lambda_passed_through_a_recursive_function() {
               }
             }
 
-            render fn Countdown(n: Int, item: RenderFn[Int, Html]) -> Html {
+            fn Countdown(n: Int, item: Fn[Int, Html]) -> Html {
               match n <= 0 {
                 true => <></>,
                 false => <>{item(n)}<Countdown n={n - 1} item={item}/></>,
@@ -8261,7 +8257,7 @@ fn lambda_passed_through_a_recursive_function() {
                 let scale = 10;
                 <>
                   {sum(3, |n| n * scale).to_string()}
-                  <Countdown n={3} item={render |n| <b>{n.to_string()}</b>}/>
+                  <Countdown n={3} item={|n| <b>{n.to_string()}</b>}/>
                 </>
               }
             }
@@ -8276,7 +8272,7 @@ fn lambda_that_renders_html_passed_to_what_computes_a_value() {
     check(
         indoc! {r#"
             -- main.hop --
-            fn depth(n: Int, item: RenderFn[Int, Html], measure: Fn[RenderFn[Int, Html], Int, Int]) -> Int {
+            fn depth(n: Int, item: Fn[Int, Html], measure: Fn[Fn[Int, Html], Int, Int]) -> Int {
               match n <= 0 {
                 true => measure(item, 0),
                 false => 1 + depth(n - 1, item, measure),
@@ -8286,10 +8282,10 @@ fn lambda_that_renders_html_passed_to_what_computes_a_value() {
             page Test() {
               fn body() -> Html {
                 let scale = 10;
-                let item = render |n: Int| <b>{n.to_string()}</b>;
+                let item = |n: Int| <b>{n.to_string()}</b>;
                 let total = match scale > 5 {
                   true => {
-                    let measure = |_: RenderFn[Int, Html], n: Int| n + scale;
+                    let measure = |_: Fn[Int, Html], n: Int| n + scale;
                     depth(3, item, measure)
                   },
                   false => 0,
@@ -8315,15 +8311,10 @@ fn html_passed_to_what_computes_a_value() {
               }
             }
 
-            render fn width(label: String) -> Int {
-              let badge = <b>{label}</b>;
-              weigh(badge, 3)
-            }
-
             page Test() {
               fn body() -> Html {
                 let measure = |_: Html, n: Int| n * 10;
-                <>{width("a").to_string()}<b>{measure(<i></i>, 2).to_string()}</b></>
+                <>{weigh(<b>a</b>, 3).to_string()}<b>{measure(<i></i>, 2).to_string()}</b></>
               }
             }
         "#},
@@ -8337,23 +8328,23 @@ fn lambda_through_a_rest_specialization() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Item(
+            fn Item(
               label: String,
-              mark: RenderFn[String, Html],
+              mark: Fn[String, Html],
               ...rest: Omit[HtmlLiParams, "children"],
             ) -> Html {
               <li ...rest>{mark(label)}</li>
             }
 
-            render fn Bullet(...rest: Params[Item]) -> Html {
+            fn Bullet(...rest: Params[Item]) -> Html {
               <Item ...rest/>
             }
 
             page Test() {
               fn body() -> Html {
                 <ul>
-                  <Bullet label="x" class="a" mark={render |text| <em>{text}</em>}/>
-                  <Bullet label="y" mark={render |text| <>{text}</>}/>
+                  <Bullet label="x" class="a" mark={|text| <em>{text}</em>}/>
+                  <Bullet label="y" mark={|text| <>{text}</>}/>
                 </ul>
               }
             }
@@ -8370,7 +8361,7 @@ fn lambda_bound_by_let_and_applied_in_a_loop() {
             -- main.hop --
             page Test() {
               fn body() -> Html {
-                let wrap = render |content: Html, n: Int| -> Html {
+                let wrap = |content: Html, n: Int| -> Html {
                   <p class={n.to_string()}>{content}</p>
                 };
                 <div>
@@ -8413,8 +8404,8 @@ fn closure_that_renders_html_returned_by_a_function() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Decorate(suffix: String) -> RenderFn[String, Html] {
-              render |label| <b>{label}{suffix}</b>
+            fn Decorate(suffix: String) -> Fn[String, Html] {
+              |label| <b>{label}{suffix}</b>
             }
 
             page Test() {
@@ -8517,10 +8508,10 @@ fn closure_that_renders_html_that_a_match_produces() {
     check(
         indoc! {r#"
             -- main.hop --
-            render fn Wrapped(bold: Bool, text: String) -> Html {
+            fn Wrapped(bold: Bool, text: String) -> Html {
               let wrap = match bold {
-                true => render |s: String| <b>{s}</b>,
-                false => render |s: String| <i>{s}</i>,
+                true => |s: String| <b>{s}</b>,
+                false => |s: String| <i>{s}</i>,
               };
               wrap(text)
             }
@@ -8552,10 +8543,10 @@ fn closures_in_the_fields_of_records_in_an_array() {
 
             record Column {
               title: String,
-              cell: RenderFn[Item, Html],
+              cell: Fn[Item, Html],
             }
 
-            render fn Table(columns: Array[Column], items: Array[Item]) -> Html {
+            fn Table(columns: Array[Column], items: Array[Item]) -> Html {
               <table>
                 <tr>
                   {for column in columns {
@@ -8579,11 +8570,11 @@ fn closures_in_the_fields_of_records_in_an_array() {
                 let columns = [
                   Column {
                     title: "X",
-                    cell: render |item| <b>{item.label}{suffix}</b>,
+                    cell: |item| <b>{item.label}{suffix}</b>,
                   },
                   Column {
                     title: "Y",
-                    cell: render |item| <>{item.count.to_string()}</>,
+                    cell: |item| <>{item.count.to_string()}</>,
                   },
                 ];
                 let items = [
@@ -8607,12 +8598,12 @@ fn closures_in_the_fields_of_enum_variants_that_a_match_takes_out() {
         indoc! {r#"
             -- main.hop --
             enum Action {
-              Link { href: String, label: RenderFn[Html] },
+              Link { href: String, label: Fn[Html] },
               Compute { run: Fn[Int, Int] },
               Nothing,
             }
 
-            render fn Show(action: Action, n: Int) -> Html {
+            fn Show(action: Action, n: Int) -> Html {
               match action {
                 Action::Link { href, label } => {
                   <a href={href}>{label()}</a>
@@ -8630,7 +8621,7 @@ fn closures_in_the_fields_of_enum_variants_that_a_match_takes_out() {
               match kind == 0 {
                 true => Action::Link {
                   href: "/x",
-                  label: render || <em>{k.to_string()}</em>,
+                  label: || <em>{k.to_string()}</em>,
                 },
                 false => match kind == 1 {
                   true => Action::Compute {
@@ -8710,7 +8701,7 @@ fn closures_in_an_array_that_a_loop_and_a_get_take_out() {
               ]
             }
 
-            render fn Nth(index: Int) -> Html {
+            fn Nth(index: Int) -> Html {
               match steps(2).get(index) {
                 Some(step) => {
                   <i>{step(10).to_string()}</i>
@@ -8751,24 +8742,24 @@ fn closure_that_takes_and_returns_records_of_closures() {
         indoc! {r#"
             -- main.hop --
             record Theme {
-              heading: RenderFn[String, Html],
-              emphasis: RenderFn[Html, Html],
+              heading: Fn[String, Html],
+              emphasis: Fn[Html, Html],
             }
 
             fn pick(loud: Bool) -> Theme {
               match loud {
                 true => Theme {
-                  heading: render |text| <h1>{text}!</h1>,
-                  emphasis: render |content| <strong>{content}</strong>,
+                  heading: |text| <h1>{text}!</h1>,
+                  emphasis: |content| <strong>{content}</strong>,
                 },
                 false => Theme {
-                  heading: render |text| <h2>{text}</h2>,
-                  emphasis: render |content| <em>{content}</em>,
+                  heading: |text| <h2>{text}</h2>,
+                  emphasis: |content| <em>{content}</em>,
                 },
               }
             }
 
-            render fn Article(theme: Theme, title: String) -> Html {
+            fn Article(theme: Theme, title: String) -> Html {
               let Theme { heading, emphasis } = theme;
               <article>
                 {heading(title)}
@@ -8782,7 +8773,7 @@ fn closure_that_takes_and_returns_records_of_closures() {
                   let heading = theme.heading;
                   Theme {
                     ...theme,
-                    emphasis: render |content| <del>{content}</del>,
+                    emphasis: |content| <del>{content}</del>,
                     heading: heading,
                   }
                 };
@@ -8811,11 +8802,11 @@ fn closure_in_a_field_of_a_recursive_enum() {
         indoc! {r#"
             -- main.hop --
             enum Tree {
-              Leaf { label: RenderFn[Html] },
-              Node { label: RenderFn[Html], children: Array[Tree] },
+              Leaf { label: Fn[Html] },
+              Node { label: Fn[Html], children: Array[Tree] },
             }
 
-            render fn Show(tree: Tree) -> Html {
+            fn Show(tree: Tree) -> Html {
               match tree {
                 Tree::Leaf { label } => {
                   <li>{label()}</li>
@@ -8835,18 +8826,18 @@ fn closure_in_a_field_of_a_recursive_enum() {
 
             fn leaf(text: String) -> Tree {
               Tree::Leaf {
-                label: render || <i>{text}</i>,
+                label: || <i>{text}</i>,
               }
             }
 
             page Test() {
               fn body() -> Html {
                 let tree = Tree::Node {
-                  label: render || <b>root</b>,
+                  label: || <b>root</b>,
                   children: [
                     leaf("a"),
                     Tree::Node {
-                      label: render || <b>b</b>,
+                      label: || <b>b</b>,
                       children: [leaf("c")],
                     },
                   ],

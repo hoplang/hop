@@ -390,14 +390,24 @@ pub fn parse_primary(
             restrictions,
             Some((ParsedModifier::Mut, mut_range)),
         )?
-    } else if let Some(render_range) = next_if_eq(iter, comments, errors, LangToken::Render) {
-        parse_lambda(
-            iter,
-            comments,
-            errors,
-            restrictions,
-            Some((ParsedModifier::Render, render_range)),
-        )?
+    } else if let Some(state_range) = next_if_eq(iter, comments, errors, LangToken::State) {
+        if let Some(bang_range) = next_if_eq(iter, comments, errors, LangToken::Not) {
+            parse_macro(
+                iter,
+                comments,
+                errors,
+                state_range.to_cheap_string(),
+                state_range.to(bang_range),
+            )?
+        } else {
+            parse_lambda(
+                iter,
+                comments,
+                errors,
+                restrictions,
+                Some((ParsedModifier::State, state_range)),
+            )?
+        }
     } else if let Some(some_range) = next_if_eq(iter, comments, errors, LangToken::Some) {
         let left_paren = expect_token(iter, comments, errors, &LangToken::LeftParen)?;
         let (value, parens) = parse_delimited(
@@ -1329,9 +1339,9 @@ mod tests {
     #[test]
     fn accepts_record_expression_with_spread_of_field_access() {
         accept(
-            "State {...app.state, num: 1}",
+            "State {...app.inner, num: 1}",
             expect![[r#"
-                State {...app.state, num: 1}
+                State {...app.inner, num: 1}
             "#]],
         );
     }

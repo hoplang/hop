@@ -6,7 +6,7 @@
 (type_identifier) @type
 
 ((type_identifier) @type.builtin
-  (#any-of? @type.builtin "Int" "String" "Bool" "Float" "Html" "Array" "Option" "Tuple" "Fn" "RenderFn" "MutFn"))
+  (#any-of? @type.builtin "Int" "String" "Bool" "Float" "Html" "Array" "Option" "Tuple" "Fn" "StateFn" "MutFn"))
 
 (_expression/type_identifier) @constructor
 (_pattern/type_identifier) @constructor
@@ -115,7 +115,7 @@
 
 (visibility_modifier) @keyword.storage.modifier
 (mutable_specifier) @keyword.storage.modifier
-(render_modifier) @keyword.storage.modifier
+(state_modifier) @keyword.storage.modifier
 (test_modifier) @keyword.storage.modifier
 
 [

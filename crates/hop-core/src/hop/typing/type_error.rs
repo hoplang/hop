@@ -441,7 +441,7 @@ pub enum TypeErrorKind {
     #[error(
         "{}",
         match position {
-            Position::PureFn => "state! needs a render fn",
+            Position::PureFn => "state! needs a state fn",
             Position::MutFn => "state! in a mut fn",
             Position::TestFn => "state! in a test fn",
             Position::InitialValue => "state! in an initial value",
@@ -453,7 +453,7 @@ pub enum TypeErrorKind {
     #[error(
         "{}",
         match position {
-            Position::PureFn => "Markup needs a render fn",
+            Position::PureFn => "Markup needs a function that returns Html",
             Position::MutFn => "Markup in a mut fn",
             Position::TestFn => "Markup in a test fn",
             Position::InitialValue => "Markup in an initial value",
@@ -471,7 +471,7 @@ pub enum TypeErrorKind {
     #[error(
         "{}",
         match position {
-            Position::PureFn => "interval! needs a render fn",
+            Position::PureFn => "interval! needs a state fn",
             Position::MutFn => "interval! in a mut fn",
             Position::TestFn => "interval! in a test fn",
             Position::InitialValue => "interval! in an initial value",
@@ -492,14 +492,26 @@ pub enum TypeErrorKind {
     #[error(
         "{}",
         match position {
-            Position::PureFn => "Render fn called from a non-render fn",
-            Position::MutFn => "Render fn called from a mut fn",
-            Position::TestFn => "Render fn called from a test fn",
-            Position::InitialValue => "Render fn called in an initial value",
-            Position::Key => "Render fn called in a key",
+            Position::PureFn => "State fn called from a non-state fn",
+            Position::MutFn => "State fn called from a mut fn",
+            Position::TestFn => "State fn called from a test fn",
+            Position::InitialValue => "State fn called in an initial value",
+            Position::Key => "State fn called in a key",
         }
     )]
-    RenderCallNotAllowed { position: Position },
+    StateCallNotAllowed { position: Position },
+
+    #[error(
+        "{}",
+        match position {
+            Position::PureFn => "A function that returns Html called from one that does not",
+            Position::MutFn => "A function that returns Html called from a mut fn",
+            Position::TestFn => "A function that returns Html called from a test fn",
+            Position::InitialValue => "A function that returns Html called in an initial value",
+            Position::Key => "A function that returns Html called in a key",
+        }
+    )]
+    HtmlCallNotAllowed { position: Position },
 
     #[error("This statement has no effect here")]
     StatementWithoutEffect,
