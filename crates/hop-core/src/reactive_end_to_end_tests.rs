@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 enum Event {
     Click(usize),
+    Tick(usize),
     Input(usize, &'static str),
     Reload,
 }
@@ -82,6 +83,23 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
                     });
                 continue;
             }
+            Event::Tick(label) => {
+                let (_, path, var, _) = (runtime.interval_paths().into_iter())
+                    .find(|(found, ..)| *found == label)
+                    .unwrap_or_else(|| panic!("i{label} is not declared"));
+                if runtime.tick(label).is_err() {
+                    return;
+                }
+                (worker.tick(&path, var))
+                    .and_then(|()| worker.check(&runtime))
+                    .unwrap_or_else(|error| {
+                        panic!(
+                            "after events {steps:?} and a tick of i{label}: {error}\n\n{}",
+                            context()
+                        )
+                    });
+                continue;
+            }
             Event::Reload => {
                 runtime.reload();
                 (worker.load(program, page.body, true))
@@ -113,7 +131,14 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
 
 fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
     let mut runtime = PageRuntime::open(program, page.body, HashMap::new()).unwrap();
-    let mut out = format!("-- render --\n{runtime}");
+    let describe = |runtime: &PageRuntime<'_>| {
+        let mut out = runtime.to_string();
+        for (label, period) in runtime.intervals() {
+            out.push_str(&format!("interval i{label} every {period}ms\n"));
+        }
+        out
+    };
+    let mut out = format!("-- render --\n{}", describe(&runtime));
     for event in events {
         match *event {
             Event::Click(label) => {
@@ -139,12 +164,19 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
                     break;
                 }
             }
+            Event::Tick(label) => {
+                out.push_str(&format!("-- tick i{label} --\n"));
+                if let Err(error) = runtime.tick(label) {
+                    out.push_str(&format!("error: {error}\n"));
+                    break;
+                }
+            }
             Event::Reload => {
                 runtime.reload();
                 out.push_str("-- reload --\n");
             }
         }
-        out.push_str(&runtime.to_string());
+        out.push_str(&describe(&runtime));
     }
     out
 }
@@ -5989,6 +6021,315 @@ fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
               <input@e3 type="checkbox" {checked: true}>
               <p@e4>on</p>
             </div>
+        "#]],
+    );
+}
+
+#[test]
+fn a_tick_runs_the_handler_of_an_interval() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (count, set_count) = state!(0);
+                interval!(1000, mut || set_count(|curr| curr + 1));
+                <b>{count.to_string()}</b>
+              }
+            }
+        "#},
+        &[Event::Tick(1), Event::Tick(1)],
+        expect![[r#"
+            -- render --
+            <b@e1>0</b>
+            interval i1 every 1000ms
+            -- tick i1 --
+            <b@e1>1</b>
+            interval i1 every 1000ms
+            -- tick i1 --
+            <b@e1>2</b>
+            interval i1 every 1000ms
+        "#]],
+    );
+}
+
+#[test]
+fn an_interval_in_an_arm_is_declared_only_while_the_match_takes_the_arm() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (running, set_running) = state!(false);
+                let (count, set_count) = state!(0);
+                match running {
+                  true => interval!(100, mut || set_count(|curr| curr + 1)),
+                  false => (),
+                };
+                <button on:click={mut |_| set_running(|on| !on)}>
+                  {count.to_string()}
+                </button>
+              }
+            }
+        "#},
+        &[
+            Event::Click(1),
+            Event::Tick(1),
+            Event::Click(1),
+            Event::Click(1),
+            Event::Tick(2),
+        ],
+        expect![[r#"
+            -- render --
+            <button@e1>0</button>
+            -- click button@e1 --
+            <button@e1>0</button>
+            interval i1 every 100ms
+            -- tick i1 --
+            <button@e1>1</button>
+            interval i1 every 100ms
+            -- click button@e1 --
+            <button@e1>1</button>
+            -- click button@e1 --
+            <button@e1>1</button>
+            interval i2 every 100ms
+            -- tick i2 --
+            <button@e1>2</button>
+            interval i2 every 100ms
+        "#]],
+    );
+}
+
+#[test]
+fn a_render_fn_that_returns_data_keeps_its_interval() {
+    check(
+        indoc! {r#"
+            render fn counter() -> Int {
+              let (x, set_x) = state!(1);
+              interval!(1000, mut || set_x(|old| old * 2));
+              x
+            }
+
+            page Test {
+              fn body() -> Html {
+                <b>{counter().to_string()}</b>
+              }
+            }
+        "#},
+        &[Event::Tick(1), Event::Tick(1)],
+        expect![[r#"
+            -- render --
+            <b@e1>1</b>
+            interval i1 every 1000ms
+            -- tick i1 --
+            <b@e1>2</b>
+            interval i1 every 1000ms
+            -- tick i1 --
+            <b@e1>4</b>
+            interval i1 every 1000ms
+        "#]],
+    );
+}
+
+#[test]
+fn a_render_fn_keeps_its_interval_whether_or_not_its_result_is_shown() {
+    check(
+        indoc! {r#"
+            render fn use_ticker(set_y: MutFn[Fn[Int, Int], Tuple[]]) -> Tuple[] {
+              interval!(1000, mut || set_y(|y| y + 1))
+            }
+
+            render fn Hidden() -> Html {
+              let (z, set_z) = state!(0);
+              interval!(500, mut || set_z(|curr| curr + 1));
+              <i>{z.to_string()}</i>
+            }
+
+            page Test {
+              fn body() -> Html {
+                let (y, set_y) = state!(0);
+                let (shown, set_shown) = state!(false);
+                use_ticker(set_y);
+                let hidden = <Hidden/>;
+                <b on:click={mut |_| set_shown(|on| !on)}>
+                  {y.to_string()}
+                  {match shown {
+                    true => hidden,
+                    false => <></>,
+                  }}
+                </b>
+              }
+            }
+        "#},
+        &[Event::Tick(1), Event::Tick(2), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <b@e1>0</b>
+            interval i1 every 1000ms
+            interval i2 every 500ms
+            -- tick i1 --
+            <b@e1>1</b>
+            interval i1 every 1000ms
+            interval i2 every 500ms
+            -- tick i2 --
+            <b@e1>1</b>
+            interval i1 every 1000ms
+            interval i2 every 500ms
+            -- click b@e1 --
+            <b@e1>
+              1
+              <i@e2>1</i>
+            </b>
+            interval i1 every 1000ms
+            interval i2 every 500ms
+        "#]],
+    );
+}
+
+#[test]
+fn the_handler_of_an_interval_sees_the_latest_render() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (a, set_a) = state!(0);
+                let (b, set_b) = state!(0);
+                interval!(1000, mut || set_b(|_| a));
+                <button on:click={mut |_| set_a(|curr| curr + 1)}>
+                  {a.to_string() + " " + b.to_string()}
+                </button>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1), Event::Tick(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>0 0</button>
+            interval i1 every 1000ms
+            -- click button@e1 --
+            <button@e1>1 0</button>
+            interval i1 every 1000ms
+            -- click button@e1 --
+            <button@e1>2 0</button>
+            interval i1 every 1000ms
+            -- tick i1 --
+            <button@e1>2 2</button>
+            interval i1 every 1000ms
+        "#]],
+    );
+}
+
+#[test]
+fn the_intervals_of_a_keyed_loop_follow_their_keys() {
+    check(
+        indoc! {r#"
+            render fn Row(label: String) -> Html {
+              let (count, set_count) = state!(0);
+              interval!(1000, mut || set_count(|curr| curr + 1));
+              <li>{label + count.to_string()}</li>
+            }
+
+            page Test {
+              fn body() -> Html {
+                let (items, set_items) = state!(["A", "B"]);
+                <ul>
+                  <button on:click={mut |_| set_items(|_| ["B", "A"])}>flip</button>
+                  {for item in items key item {
+                    <Row label={item}/>
+                  }}
+                </ul>
+              }
+            }
+        "#},
+        &[Event::Tick(1), Event::Click(2), Event::Tick(1)],
+        expect![[r#"
+            -- render --
+            <ul@e1>
+              <button@e2>flip</button>
+              <li@e3>A0</li>
+              <li@e4>B0</li>
+            </ul>
+            interval i1 every 1000ms
+            interval i2 every 1000ms
+            -- tick i1 --
+            <ul@e1>
+              <button@e2>flip</button>
+              <li@e3>A1</li>
+              <li@e4>B0</li>
+            </ul>
+            interval i1 every 1000ms
+            interval i2 every 1000ms
+            -- click button@e2 --
+            <ul@e1>
+              <button@e2>flip</button>
+              <li@e4>B0</li>
+              <li@e3>A1</li>
+            </ul>
+            interval i2 every 1000ms
+            interval i1 every 1000ms
+            -- tick i1 --
+            <ul@e1>
+              <button@e2>flip</button>
+              <li@e4>B0</li>
+              <li@e3>A2</li>
+            </ul>
+            interval i2 every 1000ms
+            interval i1 every 1000ms
+        "#]],
+    );
+}
+
+#[test]
+fn an_interval_takes_the_period_of_the_latest_render() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (period, set_period) = state!(100);
+                interval!(period, mut || set_period(|curr| curr * 2));
+                <b>{period.to_string()}</b>
+              }
+            }
+        "#},
+        &[Event::Tick(1), Event::Tick(1)],
+        expect![[r#"
+            -- render --
+            <b@e1>100</b>
+            interval i1 every 100ms
+            -- tick i1 --
+            <b@e1>200</b>
+            interval i1 every 200ms
+            -- tick i1 --
+            <b@e1>400</b>
+            interval i1 every 400ms
+        "#]],
+    );
+}
+
+#[test]
+fn an_interval_keeps_ticking_after_a_reload() {
+    check(
+        indoc! {r#"
+            page Test {
+              fn body() -> Html {
+                let (count, set_count) = state!(0);
+                interval!(1000, mut || set_count(|curr| curr + 1));
+                <b>{count.to_string()}</b>
+              }
+            }
+        "#},
+        &[Event::Tick(1), Event::Reload, Event::Tick(1)],
+        expect![[r#"
+            -- render --
+            <b@e1>0</b>
+            interval i1 every 1000ms
+            -- tick i1 --
+            <b@e1>1</b>
+            interval i1 every 1000ms
+            -- reload --
+            <b@e1>1</b>
+            interval i1 every 1000ms
+            -- tick i1 --
+            <b@e1>2</b>
+            interval i1 every 1000ms
         "#]],
     );
 }

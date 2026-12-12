@@ -249,9 +249,10 @@ impl<'a> Checker<'a> {
         modifier: IrModifier,
     ) -> Result<(), FlatTypeError> {
         let allowed = match binding.op {
-            FlatOp::Cell(_) | FlatOp::HtmlElement(_) | FlatOp::HtmlFor(_) => {
-                modifier == IrModifier::Render
-            }
+            FlatOp::Cell(_)
+            | FlatOp::Interval(..)
+            | FlatOp::HtmlElement(_)
+            | FlatOp::HtmlFor(_) => modifier == IrModifier::Render,
             FlatOp::AssertEq(..) => modifier == IrModifier::Test,
             _ => true,
         };
@@ -321,6 +322,19 @@ impl<'a> Checker<'a> {
                 }
                 _ => false,
             },
+            FlatOp::Interval(period, handler) => {
+                let handler = match self.read(*handler)? {
+                    BoundType::Data(FlatDataType::Function(signature)) => {
+                        signature.modifier == IrModifier::Mut
+                            && signature.parameters.is_empty()
+                            && *signature.result == FlatType::Data(FlatDataType::UNIT)
+                    }
+                    _ => false,
+                };
+                declared == BoundType::Data(&FlatDataType::UNIT)
+                    && self.read(*period)?.is(&FlatType::INT)
+                    && handler
+            }
             FlatOp::HtmlText(_) => html,
             FlatOp::HtmlEscape(name) => html && self.read(*name)?.is(&FlatType::STRING),
             FlatOp::HtmlConcat(parts) => {

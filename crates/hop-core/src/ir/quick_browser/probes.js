@@ -13,3 +13,5 @@ export function ASSERT(cond /*: boolean */, msg /*: string */) /*: asserts cond 
 }
 
 export function ROOT(scope /*: unknown */) /*: void */ {}
+
+export function REGISTER_INTERVAL(scope /*: unknown */, site /*: number */, id /*: unknown */) /*: void */ {}

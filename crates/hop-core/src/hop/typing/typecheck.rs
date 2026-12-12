@@ -16311,6 +16311,130 @@ mod tests {
     }
 
     #[test]
+    fn accepts_an_interval_in_a_render_fn_that_returns_data() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                render fn counter() -> Int {
+                  let (x, set_x) = state!(1);
+                  interval!(1000, mut || set_x(|old| old * 2));
+                  x
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                render fn counter() -> Int {
+                  let (x, set_x) = state!(1) in interval!(1000, mut || -> Tuple[] {
+                    set_x(|old: Int| -> Int {
+                      mul(old, 2)
+                    })
+                  }); x
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_interval_outside_a_render_fn() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn pure() -> Int {
+                  interval!(1000, mut || ());
+                  1
+                }
+                mut fn effect() -> Tuple[] {
+                  interval!(1000, mut || ())
+                }
+                test fn ticks() -> Tuple[] {
+                  interval!(1000, mut || ())
+                }
+                render fn Main() -> Html {
+                  <button on:click={mut |_| interval!(1000, mut || ())}></button>
+                }
+            "#},
+            expect![[r#"
+                error: interval! needs a render fn
+                  --> main.hop (line 2, col 3)
+                 1 | fn pure() -> Int {
+                 2 |   interval!(1000, mut || ());
+                   |   ^^^^^^^^^
+
+                error: This statement has no effect here
+                  --> main.hop (line 2, col 3)
+                 1 | fn pure() -> Int {
+                 2 |   interval!(1000, mut || ());
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+                error: interval! in a mut fn
+                  --> main.hop (line 6, col 3)
+                 5 | mut fn effect() -> Tuple[] {
+                 6 |   interval!(1000, mut || ())
+                   |   ^^^^^^^^^
+
+                error: interval! in a test fn
+                  --> main.hop (line 9, col 3)
+                 8 | test fn ticks() -> Tuple[] {
+                 9 |   interval!(1000, mut || ())
+                   |   ^^^^^^^^^
+
+                error: interval! in a mut fn
+                  --> main.hop (line 12, col 29)
+                11 | render fn Main() -> Html {
+                12 |   <button on:click={mut |_| interval!(1000, mut || ())}></button>
+                   |                             ^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_an_interval_with_the_wrong_arguments() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                render fn Main() -> Html {
+                  interval!(1000);
+                  interval!("1000", mut || ());
+                  interval!(1000, mut |n: Int| ());
+                  interval!(1000, || ());
+                  <b></b>
+                }
+            "#},
+            expect![[r#"
+                error: interval! takes exactly two arguments, got 1
+                  --> main.hop (line 2, col 3)
+                1 | render fn Main() -> Html {
+                2 |   interval!(1000);
+                  |   ^^^^^^^^^^^^^^^
+
+                error: Expected Int got String
+                  --> main.hop (line 3, col 13)
+                2 |   interval!(1000);
+                3 |   interval!("1000", mut || ());
+                  |             ^^^^^^
+
+                error: Expected MutFn[Tuple[]] got MutFn[Int, Tuple[]]
+                  --> main.hop (line 4, col 19)
+                3 |   interval!("1000", mut || ());
+                4 |   interval!(1000, mut |n: Int| ());
+                  |                   ^^^^^^^^^^^^^^^
+
+                warning: Unused variable n
+                  --> main.hop (line 4, col 24)
+                3 |   interval!("1000", mut || ());
+                4 |   interval!(1000, mut |n: Int| ());
+                  |                        ^
+
+                error: Expected MutFn[Tuple[]] got Fn[Tuple[]]
+                  --> main.hop (line 5, col 19)
+                4 |   interval!(1000, mut |n: Int| ());
+                5 |   interval!(1000, || ());
+                  |                   ^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_a_state_in_a_block_that_returns_a_lambda_that_renders_html() {
         accept(
             indoc! {r#"
@@ -16900,7 +17024,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: A statement has no effect outside a mut fn or a test fn
+                error: This statement has no effect here
                   --> main.hop (line 2, col 3)
                 1 | fn double(n: Int) -> Int {
                 2 |   n + 1;

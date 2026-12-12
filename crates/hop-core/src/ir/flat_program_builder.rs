@@ -823,6 +823,13 @@ impl<'a> FlatBlockBuilder<'a> {
         self.push(typ, FlatOp::Cell(initial.into_block()))
     }
 
+    pub fn interval(&self, period: ValueId, handler: ValueId) -> ValueId {
+        self.push(
+            FlatType::Data(FlatDataType::UNIT),
+            FlatOp::Interval(period, handler),
+        )
+    }
+
     pub fn attr_value(&self, name: &str, value: ValueId) -> (AttributeName, FlatAttribute) {
         (
             AttributeName::parse(name).unwrap(),

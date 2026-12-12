@@ -8,8 +8,8 @@ use super::type_registry::{ResolvedType, TypeRegistry};
 use super::typecheck_call::{Argument, CallArguments, Callee, NamedArgument, typecheck_call};
 use super::typecheck_lambda::typecheck_lambda;
 use super::typecheck_macro::{
-    typecheck_assert, typecheck_assert_eq, typecheck_asset, typecheck_format, typecheck_join,
-    typecheck_state,
+    typecheck_assert, typecheck_assert_eq, typecheck_asset, typecheck_format, typecheck_interval,
+    typecheck_join, typecheck_state,
 };
 use super::typecheck_markup::typecheck_markup;
 use super::typecheck_match::typecheck_match;
@@ -1344,6 +1344,21 @@ pub fn typecheck_expr(
                         errors,
                     );
                 }
+                "interval" => {
+                    return typecheck_interval(
+                        args,
+                        subject_range,
+                        range,
+                        enclosing_rest,
+                        var_env,
+                        type_env,
+                        registry,
+                        annotations,
+                        definition_links,
+                        asset_references,
+                        errors,
+                    );
+                }
                 "assert" => {
                     return typecheck_assert(
                         args,
@@ -1564,9 +1579,9 @@ pub fn typecheck_block(
         let binding = match statement {
             ParsedStatement::Let(binding) => binding,
             ParsedStatement::Expr { expr, range } => {
-                if !var_env.mutates() && !var_env.tests() {
+                if !var_env.mutates() && !var_env.tests() && !var_env.renders() {
                     errors.push(TypeError::new(
-                        TypeErrorKind::StatementOutsideMut,
+                        TypeErrorKind::StatementWithoutEffect,
                         range.clone(),
                     ));
                 }

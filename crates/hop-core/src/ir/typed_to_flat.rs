@@ -389,10 +389,10 @@ impl<'a> Compiler<'a> {
         let bindings = std::mem::replace(&mut self.bindings, outer)
             .into_iter()
             .inspect(|binding| {
-                let cell = matches!(binding.op, FlatOp::Cell(_));
+                let renders = matches!(binding.op, FlatOp::Cell(_) | FlatOp::Interval(..));
                 assert!(
-                    render || !cell,
-                    "a block that computes a value outside what renders binds no cell"
+                    render || !renders,
+                    "a block that computes a value outside what renders binds no cell or interval"
                 );
             })
             .collect();
@@ -1168,6 +1168,11 @@ impl<'a> Compiler<'a> {
                 FlatOp::AssertEq(assertion, left, right)
             }
             TypedExpr::State { initial, .. } => FlatOp::Cell(self.compile_value_block(initial)),
+            TypedExpr::Interval { period, handler } => {
+                let period = self.compile_expr(period);
+                let handler = self.compile_expr(handler);
+                FlatOp::Interval(period, handler)
+            }
             TypedExpr::Lambda { params, body, .. } => {
                 let Type::Data(DataType::Function(function)) = &typ else {
                     unreachable!("a lambda has a function type");

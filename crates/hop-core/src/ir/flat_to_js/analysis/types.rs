@@ -82,6 +82,7 @@ pub fn analyze(program: &FlatProgram) -> Types {
                 | FlatOp::Lambda(..)
                 | FlatOp::Apply(..)
                 | FlatOp::Cell(_)
+                | FlatOp::Interval(..)
                 | FlatOp::AssertEq(..)
                 | FlatOp::HtmlText(_)
                 | FlatOp::HtmlEscape(_)

@@ -94,6 +94,8 @@ declare var document: {
 declare var window: {
   addEventListener(type: "error", listener: (event: DomErrorEvent) => void): void,
   removeEventListener(type: "error", listener: (event: DomErrorEvent) => void): void,
+  setInterval: (callback: () => void, ms: number) => Timer,
+  clearInterval: (timer: Timer) => void,
   ...
 };
 */
@@ -127,6 +129,7 @@ type Scope = {
   readonly cells: ReadonlyArray<{ readonly site: number, ... }>,
   ...
 };
+type Timer = { readonly callback: () => void, readonly ms: number };
 type Page = {
   readonly container: DomElement,
   readonly root: Root,
@@ -201,6 +204,28 @@ function checkEvent(records /*: ReadonlyArray<DomMutationRecord> */) {
 
 let page /*: Page | null */ = null;
 let rootScope /*: Scope | null */ = null;
+const timers /*: Set<Timer> */ = new Set();
+let started /*: WeakMap<Scope, Map<number, Timer>> */ = new WeakMap();
+
+window.setInterval = (callback, ms) => {
+  const timer = { callback, ms };
+  timers.add(timer);
+  return timer;
+};
+window.clearInterval = (timer) => {
+  timers.delete(timer);
+};
+
+function declaredIntervals() /*: Array<Readonly<[ReadonlyArray<Step | null>, number, Timer]>> */ {
+  if (!rootScope) throw new Error("no root scope is made");
+  const intervals /*: Array<Readonly<[ReadonlyArray<Step | null>, number, Timer]>> */ = [];
+  const walk = (scope /*: Scope */, path /*: ReadonlyArray<Step | null> */) => {
+    for (const [site, timer] of started.get(scope) ?? []) intervals.push([path, site, timer]);
+    for (const child of scope.subScopes) walk(child, [...path, child.step]);
+  };
+  walk(rootScope, []);
+  return intervals;
+}
 
 const harness = {
   mount(
@@ -214,6 +239,8 @@ const harness = {
   ) {
     const container = document.createElement("div");
     document.body.replaceChildren(container);
+    timers.clear();
+    started = new WeakMap();
     runtime.installHotReload(null);
     const root = runtime.createRoot(container);
     root.load(runtime.program({}, body));
@@ -290,6 +317,30 @@ const harness = {
     window.removeEventListener("error", listener);
     if (errors.length > 0) throw new Error(errors.join("\n"));
     checkEvent(observer.takeRecords());
+  },
+
+  tick(index /*: number */) {
+    if (!page) throw new Error("no page is mounted");
+    const { observer } = page;
+    const timer = declaredIntervals()[index][2];
+    if (!timers.has(timer)) throw new Error("the interval has no live timer");
+    timer.callback();
+    checkEvent(observer.takeRecords());
+  },
+
+  intervals() /*: string */ {
+    const intervals = declaredIntervals().map(([path, site, timer]) => [
+      path,
+      site,
+      timers.has(timer) ? timer.ms : null,
+    ]);
+    return JSON.stringify([intervals, timers.size]);
+  },
+
+  interval(scope /*: Scope */, site /*: number */, timer /*: Timer */) {
+    const timers = started.get(scope) ?? new Map();
+    timers.set(site, timer);
+    started.set(scope, timers);
   },
 
   rootScope(scope /*: Scope */) {

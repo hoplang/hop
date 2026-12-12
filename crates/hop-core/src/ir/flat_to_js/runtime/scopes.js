@@ -18,6 +18,7 @@ export opaque type Scope = {
   readonly step: Step | null,
   readonly computations: Array<Computed<unknown>>,
   readonly cells: Array<{ readonly site: number, readonly signal: Tracked<unknown> }>,
+  readonly onDispose: Array<() => void>,
 };
 export type ScopeInfo = {
   readonly parent: Scope | null,
@@ -38,7 +39,7 @@ const ITERATION = 2;
 export const APPLY = 3;
 
 function createScope(parentScope /*: Scope | null */, step /*: Step | null */) /*: Scope */ {
-  const scope /*: Scope */ = { parentScope, subScopes: new Set(), step, computations: [], cells: [] };
+  const scope /*: Scope */ = { parentScope, subScopes: new Set(), step, computations: [], cells: [], onDispose: [] };
   parentScope?.subScopes.add(scope);
   return scope;
 }
@@ -82,6 +83,7 @@ function disposeScope(scope /*: Scope */) /*: void */ {
   scope.subScopes.forEach(disposeScope);
   const computations = scope.computations;
   for (let i = 0; i < computations.length; i++) disposeComputation(computations[i]);
+  for (let i = 0; i < scope.onDispose.length; i++) scope.onDispose[i]();
 }
 
 export function each/*:: <T, R> */(
@@ -107,6 +109,10 @@ export function state/*:: <T> */(scope /*: Scope */, site /*: number */, value /
   const stored = signal(value);
   scope.cells.push({ site, signal: stored });
   return stored;
+}
+
+export function onDispose(scope /*: Scope */, fn /*: () => void */) /*: void */ {
+  scope.onDispose.push(fn);
 }
 
 export function memo/*:: <T> */(scope /*: Scope */, sources /*: ReadonlyArray<Tracked<unknown>> */, fn /*: () => T */) /*: Tracked<T> */ {

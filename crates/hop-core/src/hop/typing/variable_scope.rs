@@ -131,6 +131,10 @@ impl VariableScope {
         matches!(self.context, Context::Outside(Position::TestFn))
     }
 
+    pub fn renders(&self) -> bool {
+        matches!(self.context, Context::Render)
+    }
+
     pub fn set_context(&mut self, context: Context) -> Context {
         std::mem::replace(&mut self.context, context)
     }

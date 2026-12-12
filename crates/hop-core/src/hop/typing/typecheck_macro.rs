@@ -309,6 +309,71 @@ pub fn typecheck_state(
     })
 }
 
+pub fn typecheck_interval(
+    args: &[ParsedExpr],
+    subject_range: &DocumentRange,
+    range: &DocumentRange,
+    enclosing_rest: Option<&EnclosingRest<'_>>,
+    var_env: &mut VariableScope,
+    type_env: &TypeEnv,
+    registry: &TypeRegistry,
+    annotations: &mut Vec<HoverAnnotation>,
+    definition_links: &mut Vec<DefinitionLink>,
+    asset_references: &mut Vec<AssetReference>,
+    errors: &mut Vec<TypeError>,
+) -> Option<TypedExpr> {
+    let [period, handler] = args else {
+        errors.push(TypeError::new(
+            TypeErrorKind::IntervalMacroArity { actual: args.len() },
+            range.clone(),
+        ));
+        return None;
+    };
+    var_env.require(
+        |_| false,
+        |position| TypeErrorKind::IntervalMacroNotAllowed { position },
+        subject_range,
+        errors,
+    );
+    let handler_type = Type::Data(DataType::Function(FunctionType {
+        modifier: Modifier::Mut,
+        parameters: Vec::new(),
+        result: Box::new(Type::UNIT),
+    }));
+    let mut check = |arg: &ParsedExpr, expected: Type| {
+        let value = typecheck_expr(
+            arg,
+            Some(&expected),
+            enclosing_rest,
+            var_env,
+            type_env,
+            registry,
+            annotations,
+            definition_links,
+            asset_references,
+            errors,
+        )?;
+        if value.typ() != expected {
+            errors.push(TypeError::new(
+                TypeErrorKind::TypeMismatch {
+                    context: TypeMismatchContext::MacroArgument,
+                    expected,
+                    found: value.typ(),
+                },
+                arg.range().clone(),
+            ));
+            return None;
+        }
+        Some(value)
+    };
+    let period = check(period, Type::INT);
+    let handler = check(handler, handler_type);
+    Some(TypedExpr::Interval {
+        period: Box::new(period?),
+        handler: Box::new(handler?),
+    })
+}
+
 /// Typecheck `assert!(condition)`, which is allowed only in a test fn. Its
 /// condition is a Bool, and its type is `Tuple[]`.
 pub fn typecheck_assert(

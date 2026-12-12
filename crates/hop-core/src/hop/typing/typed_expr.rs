@@ -380,6 +380,11 @@ pub enum TypedExpr {
         typ: Type,
     },
 
+    Interval {
+        period: Box<Self>,
+        handler: Box<Self>,
+    },
+
     /// An assertion that the condition is true, e.g. assert!(x > 0), which
     /// a test fn makes. Its value is the empty tuple, and `range` is where
     /// it is written, which a test that fails reports.
@@ -508,7 +513,9 @@ impl TypedExpr {
                 Type::array(DataType::Int)
             }
 
-            TypedExpr::Assert { .. } | TypedExpr::AssertEq { .. } => Type::UNIT,
+            TypedExpr::Assert { .. } | TypedExpr::AssertEq { .. } | TypedExpr::Interval { .. } => {
+                Type::UNIT
+            }
 
             TypedExpr::FloatLiteral { .. } | TypedExpr::IntToFloat { .. } => Type::FLOAT,
             TypedExpr::IntLiteral { .. } | TypedExpr::IntRemainder { .. } => Type::INT,
@@ -751,6 +758,9 @@ impl Display for TypedExpr {
             }
             TypedExpr::Asset { path } => write!(f, "asset!(\"/{}\")", path.as_str()),
             TypedExpr::State { initial, .. } => write!(f, "state!({initial})"),
+            TypedExpr::Interval { period, handler } => {
+                write!(f, "interval!({period}, {handler})")
+            }
             TypedExpr::Assert { condition, .. } => write!(f, "assert!({condition})"),
             TypedExpr::AssertEq { left, right, .. } => write!(f, "assert_eq!({left}, {right})"),
             TypedExpr::Lambda { params, body, typ } => {

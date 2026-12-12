@@ -36,6 +36,7 @@ pub fn collect_callees(
             FlatOp::Cell(initial) => collect_callees(initial, lambdas, created, out),
             FlatOp::Data(_)
             | FlatOp::AssertEq(..)
+            | FlatOp::Interval(..)
             | FlatOp::HtmlText(_)
             | FlatOp::HtmlEscape(_)
             | FlatOp::HtmlConcat(_)

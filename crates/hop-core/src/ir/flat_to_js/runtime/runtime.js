@@ -1,8 +1,8 @@
 // @flow strict
 
 import { read, write, transaction } from "./signals.js";
-import { createRootScope, state, memo, effect, join, branch, loop, ARM, APPLY } from "./scopes.js";
-import { ASSERT } from "./probes.js";
+import { createRootScope, state, memo, effect, onDispose, join, branch, loop, ARM, APPLY } from "./scopes.js";
+import { ASSERT, REGISTER_INTERVAL } from "./probes.js";
 export { read, constant } from "./signals.js";
 export { memo, effect, createCallScope, createArmScope, each } from "./scopes.js";
 
@@ -52,6 +52,10 @@ declare var Node: typeof DomNode;
 declare var Element: typeof DomElement;
 declare var Text: typeof DomText;
 declare var Comment: typeof DomComment;
+declare opaque type IntervalId;
+declare function setInterval(callback: () => void, ms: number): IntervalId;
+declare function clearInterval(id: IntervalId): void;
+
 declare var document: {
   readonly head: DomElement,
   createTextNode(data: string): DomText,
@@ -274,6 +278,35 @@ export function onClick(
   handler /*: Tracked<Fn<[ClickEvent], Unit>> | Fn<[ClickEvent], Unit> */,
 ) /*: void */ {
   node[clickHandler] = handler;
+}
+
+export function interval(
+  scope /*: Scope */,
+  site /*: number */,
+  period /*: Tracked<number> | number */,
+  handler /*: Tracked<Fn<[], Unit>> | Fn<[], Unit> */,
+) /*: void */ {
+  let timer /*: IntervalId | null */ = null;
+  let running = -1;
+  const fire = () => {
+    const run = typeof handler === "function" ? handler : read(handler);
+    transaction(() => {
+      run();
+    });
+  };
+  const start = (ms /*: number */) => {
+    const next = Math.max(ms, 0);
+    if (next === running) return;
+    if (timer !== null) clearInterval(timer);
+    running = next;
+    timer = setInterval(fire, next);
+    REGISTER_INTERVAL(scope, site, timer);
+  };
+  if (typeof period === "number") start(period);
+  else effect(scope, [period], () => start(read(period)));
+  onDispose(scope, () => {
+    if (timer !== null) clearInterval(timer);
+  });
 }
 
 export function show(scope /*: Scope */, html /*: Tracked<Html> */) /*: Region */ {

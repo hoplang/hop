@@ -5,7 +5,8 @@ use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
     FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatProgram,
 };
-use crate::ir::flat_type::IrModifier;
+use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
+use crate::ir::function_id::FunctionId;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
 use crate::ir::value_id::ValueId;
@@ -19,8 +20,12 @@ use crate::ir::value_id::ValueId;
 /// reads has a value nobody sees, and an element whose Html nothing reads is
 /// never shown, so the state of its node is never seen. A click reads its
 /// handler, and a handler nothing applies goes away. A loop variable or binding of a
-/// pattern that nothing reads any more goes away too, and becomes `_`.
+/// pattern that nothing reads any more goes away too, and becomes `_`. A
+/// render fn promises nothing about purity, so a call of one, an apply of a
+/// render closure and an interval stay, and so does an op whose blocks keep
+/// one, even when nothing reads them.
 pub fn eliminate_dead_bindings(program: FlatProgram) -> FlatProgram {
+    let effects = Effects::of(&program);
     let functions = program
         .functions
         .into_iter()
@@ -29,6 +34,7 @@ pub fn eliminate_dead_bindings(program: FlatProgram) -> FlatProgram {
                 function.body,
                 &mut HashSet::new(),
                 matches!(function.modifier, IrModifier::Mut | IrModifier::Test),
+                &effects,
             ),
             ..function
         })
@@ -38,7 +44,7 @@ pub fn eliminate_dead_bindings(program: FlatProgram) -> FlatProgram {
             .entrypoints
             .into_iter()
             .map(|entrypoint| FlatEntrypoint {
-                body: eliminate_block(entrypoint.body, &mut HashSet::new(), false),
+                body: eliminate_block(entrypoint.body, &mut HashSet::new(), false, &effects),
                 ..entrypoint
             })
             .collect(),
@@ -50,6 +56,7 @@ pub fn eliminate_dead_bindings(program: FlatProgram) -> FlatProgram {
                     lambda.body,
                     &mut HashSet::new(),
                     lambda.modifier == IrModifier::Mut,
+                    &effects,
                 ),
                 ..lambda
             })
@@ -60,11 +67,115 @@ pub fn eliminate_dead_bindings(program: FlatProgram) -> FlatProgram {
     }
 }
 
-fn eliminate_block(block: FlatBlock, live: &mut HashSet<ValueId>, keep: bool) -> FlatBlock {
+struct Effects {
+    render_functions: HashSet<FunctionId>,
+    render_closures: HashSet<ValueId>,
+}
+
+impl Effects {
+    fn of(program: &FlatProgram) -> Effects {
+        let renders = |typ: &FlatDataType| {
+            matches!(typ, FlatDataType::Function(signature)
+                if signature.modifier == IrModifier::Render)
+        };
+        let mut render_closures = HashSet::new();
+        let mut bodies = Vec::new();
+        for function in &program.functions {
+            for parameter in &function.parameters {
+                if let FlatType::Data(typ) = &parameter.binder.typ
+                    && renders(typ)
+                {
+                    render_closures.insert(parameter.binder.var);
+                }
+            }
+            bodies.push(&function.body);
+        }
+        for lambda in &program.lambdas {
+            for binder in lambda.captures.iter().chain(&lambda.parameters) {
+                if let FlatType::Data(typ) = &binder.typ
+                    && renders(typ)
+                {
+                    render_closures.insert(binder.var);
+                }
+            }
+            bodies.push(&lambda.body);
+        }
+        for entrypoint in &program.entrypoints {
+            bodies.push(&entrypoint.body);
+        }
+        for body in bodies {
+            body.for_each_block(&mut |block| {
+                for binding in &block.bindings {
+                    if let FlatType::Data(typ) = &binding.binder.typ
+                        && renders(typ)
+                    {
+                        render_closures.insert(binding.binder.var);
+                    }
+                    match &binding.op {
+                        FlatOp::Match(match_) => {
+                            for arm in &match_.arms {
+                                (arm.pattern).for_each_binding(&mut |binder| {
+                                    if renders(&binder.typ) {
+                                        render_closures.insert(binder.var);
+                                    }
+                                });
+                            }
+                        }
+                        FlatOp::HtmlFor(FlatFor {
+                            var: Some(binder), ..
+                        })
+                        | FlatOp::ArrayLoop(FlatArrayLoop { var: binder, .. })
+                        | FlatOp::OptionMap(FlatOptionMap { var: binder, .. })
+                            if renders(&binder.typ) =>
+                        {
+                            render_closures.insert(binder.var);
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        }
+        Effects {
+            render_functions: (program.functions.iter())
+                .filter(|function| function.modifier == IrModifier::Render)
+                .map(|function| function.function.id)
+                .collect(),
+            render_closures,
+        }
+    }
+
+    fn has_effect(&self, op: &FlatOp) -> bool {
+        let block = |block: &FlatBlock| (block.bindings.iter()).any(|b| self.has_effect(&b.op));
+        match op {
+            FlatOp::Interval(..) => true,
+            FlatOp::Call(function, _) => self.render_functions.contains(function),
+            FlatOp::Apply(closure, _) => self.render_closures.contains(closure),
+            FlatOp::Match(match_) => (match_.arms.iter()).any(|arm| block(&arm.body)),
+            FlatOp::HtmlFor(for_) => block(&for_.body),
+            FlatOp::ArrayLoop(loop_) => block(&loop_.body),
+            FlatOp::OptionMap(map) => block(&map.body),
+            FlatOp::Data(_)
+            | FlatOp::Cell(_)
+            | FlatOp::AssertEq(..)
+            | FlatOp::HtmlText(_)
+            | FlatOp::HtmlEscape(_)
+            | FlatOp::HtmlConcat(_)
+            | FlatOp::HtmlElement(_)
+            | FlatOp::Lambda(..) => false,
+        }
+    }
+}
+
+fn eliminate_block(
+    block: FlatBlock,
+    live: &mut HashSet<ValueId>,
+    keep: bool,
+    effects: &Effects,
+) -> FlatBlock {
     live.insert(block.result);
     let mut kept = Vec::with_capacity(block.bindings.len());
     for binding in block.bindings.into_iter().rev() {
-        kept.extend(eliminate_binding(binding, live, keep));
+        kept.extend(eliminate_binding(binding, live, keep, effects));
     }
     kept.reverse();
     IrBlock {
@@ -77,20 +188,22 @@ fn eliminate_binding(
     binding: FlatBinding,
     live: &mut HashSet<ValueId>,
     keep: bool,
+    effects: &Effects,
 ) -> Option<FlatBinding> {
-    if !keep && !live.contains(&binding.binder.var) {
+    let read = keep || live.contains(&binding.binder.var);
+    if !read && !effects.has_effect(&binding.op) {
         return None;
     }
     let IrBinding { binder, op } = binding;
     let op = match op {
-        FlatOp::Match(match_) => FlatOp::Match(eliminate_match(match_, live, keep)),
+        FlatOp::Match(match_) => FlatOp::Match(eliminate_match(match_, live, keep, effects)),
         FlatOp::HtmlFor(FlatFor {
             var,
             array,
             key,
             body,
         }) => {
-            let body = eliminate_block(body, live, keep);
+            let body = eliminate_block(body, live, keep, effects);
             let var = var.filter(|binder| live.contains(&binder.var));
             FlatOp::HtmlFor(FlatFor {
                 var,
@@ -105,7 +218,7 @@ fn eliminate_binding(
             array,
             body,
         }) => {
-            let body = eliminate_block(body, live, keep);
+            let body = eliminate_block(body, live, keep, effects);
             FlatOp::ArrayLoop(FlatArrayLoop {
                 kind,
                 var,
@@ -119,7 +232,7 @@ fn eliminate_binding(
             option,
             body,
         }) => {
-            let body = eliminate_block(body, live, keep);
+            let body = eliminate_block(body, live, keep, effects);
             FlatOp::OptionMap(FlatOptionMap {
                 kind,
                 var,
@@ -127,7 +240,7 @@ fn eliminate_binding(
                 body,
             })
         }
-        FlatOp::Cell(initial) => FlatOp::Cell(eliminate_block(initial, live, keep)),
+        FlatOp::Cell(initial) => FlatOp::Cell(eliminate_block(initial, live, keep, effects)),
         op => op,
     };
     op.for_each_operand(&mut |operand| {
@@ -136,14 +249,19 @@ fn eliminate_binding(
     Some(IrBinding { binder, op })
 }
 
-fn eliminate_match(match_: FlatMatch, live: &mut HashSet<ValueId>, keep: bool) -> FlatMatch {
+fn eliminate_match(
+    match_: FlatMatch,
+    live: &mut HashSet<ValueId>,
+    keep: bool,
+    effects: &Effects,
+) -> FlatMatch {
     FlatMatch {
         subject: match_.subject,
         arms: match_
             .arms
             .into_iter()
             .map(|arm| {
-                let body = eliminate_block(arm.body, live, keep);
+                let body = eliminate_block(arm.body, live, keep, effects);
                 let mut pattern = arm.pattern;
                 pattern.for_each_binding_mut(&mut |binding| {
                     if let Pattern::Binding(binder) = binding
@@ -219,6 +337,92 @@ mod tests {
         let before = program.to_string();
         let after = eliminate_dead_bindings(program).to_string();
         expected.assert_eq(&format!("-- before --\n{before}\n-- after --\n{after}"));
+    }
+
+    #[test]
+    fn should_keep_a_call_of_a_render_fn_and_an_interval_that_nothing_reads() {
+        check(
+            FlatProgramBuilder::new()
+                .function("double", [("n", Ty::Int)], Ty::Int, |t| t.int(2))
+                .render_function("ticker", [], Ty::Tuple(Vec::new()), |t| {
+                    let period = t.int(1000);
+                    let tick = t.mut_lambda([], |t, _| t.tuple([]));
+                    t.interval(period, tick)
+                })
+                .entrypoint("Test", [], |t| {
+                    t.call("ticker", []);
+                    t.call("double", [t.int(1)]);
+                    let period = t.int(500);
+                    let tick = t.mut_lambda([], |t, _| t.tuple([]));
+                    t.interval(period, tick);
+                    t.text("x")
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- before --
+                fn double@f0(
+                  n@v0: Int,
+                ) -> Int {
+                  let v1: Int = 2
+                  v1
+                }
+                render fn ticker@f1() -> Tuple[] {
+                  let v2: Int = 1000
+                  let v4: MutFn[Tuple[]] = l0[]
+                  let v5: Tuple[] = interval(v2, v4)
+                  v5
+                }
+                mut lambda l0[]() -> Tuple[] {
+                  let v3: Tuple[] = ()
+                  v3
+                }
+                mut lambda l1[]() -> Tuple[] {
+                  let v10: Tuple[] = ()
+                  v10
+                }
+                entrypoint Test@e0() -> Html {
+                  let v6: Tuple[] = f1()
+                  let v7: Int = 1
+                  let v8: Int = f0(v7)
+                  let v9: Int = 500
+                  let v11: MutFn[Tuple[]] = l1[]
+                  let v12: Tuple[] = interval(v9, v11)
+                  let v13: Html = text("x")
+                  v13
+                }
+
+                -- after --
+                fn double@f0(
+                  n@v0: Int,
+                ) -> Int {
+                  let v1: Int = 2
+                  v1
+                }
+                render fn ticker@f1() -> Tuple[] {
+                  let v2: Int = 1000
+                  let v4: MutFn[Tuple[]] = l0[]
+                  let v5: Tuple[] = interval(v2, v4)
+                  v5
+                }
+                mut lambda l0[]() -> Tuple[] {
+                  let v3: Tuple[] = ()
+                  v3
+                }
+                mut lambda l1[]() -> Tuple[] {
+                  let v10: Tuple[] = ()
+                  v10
+                }
+                entrypoint Test@e0() -> Html {
+                  let v6: Tuple[] = f1()
+                  let v9: Int = 500
+                  let v11: MutFn[Tuple[]] = l1[]
+                  let v12: Tuple[] = interval(v9, v11)
+                  let v13: Html = text("x")
+                  v13
+                }
+            "#]],
+        );
     }
 
     #[test]

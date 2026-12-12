@@ -396,6 +396,7 @@ impl<'a> Lowerer<'a> {
             // Rendered on the empty state, a click never runs what mutates,
             // so it reads nothing.
             FlatOp::Lambda(..) if is_mut_closure(&binding.binder.typ) => {}
+            FlatOp::Interval(..) => {}
             FlatOp::AssertEq(..) => unreachable!("only what tests asserts"),
             FlatOp::Lambda(_, captures) => {
                 for capture in captures {
@@ -490,6 +491,7 @@ impl<'a> Lowerer<'a> {
                 FlatOp::Lambda(..) => unreachable!("a closure is bound, not written"),
                 FlatOp::Data(_)
                 | FlatOp::Cell(_)
+                | FlatOp::Interval(..)
                 | FlatOp::AssertEq(..)
                 | FlatOp::ArrayLoop(_)
                 | FlatOp::OptionMap(_) => {
@@ -693,6 +695,7 @@ impl<'a> Lowerer<'a> {
             FlatOp::Lambda(..) if is_mut_closure(binder_type) => {
                 WriterOp::Data(IrDataOp::Tuple(Vec::new()))
             }
+            FlatOp::Interval(..) => WriterOp::Data(IrDataOp::Tuple(Vec::new())),
             FlatOp::AssertEq(..) => unreachable!("only what tests asserts"),
             FlatOp::Call(function, args) => {
                 let args = self.lower_args(args, out);
@@ -1288,6 +1291,7 @@ impl<'a> Lowerer<'a> {
             FlatOp::Lambda(..) => unreachable!("a closure is bound, not written"),
             FlatOp::Data(_)
             | FlatOp::Cell(_)
+            | FlatOp::Interval(..)
             | FlatOp::AssertEq(..)
             | FlatOp::ArrayLoop(_)
             | FlatOp::OptionMap(_) => {

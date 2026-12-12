@@ -241,6 +241,12 @@ impl Pass<'_> {
                     self.reactivity.statics.insert(binding.binder.var);
                     continue;
                 }
+                FlatOp::Interval(..) => {
+                    if reactive {
+                        self.reactivity.statics.insert(binding.binder.var);
+                    }
+                    continue;
+                }
                 FlatOp::Data(_) | FlatOp::Call(..) | FlatOp::Lambda(..) | FlatOp::Apply(..)
                     if reactive && self.computes_constant(binding) =>
                 {
@@ -305,6 +311,7 @@ impl Pass<'_> {
                             (match_.arms.iter()).all(|arm| self.only_data(arm))
                         }
                         FlatOp::Cell(_)
+                        | FlatOp::Interval(..)
                         | FlatOp::AssertEq(..)
                         | FlatOp::HtmlText(_)
                         | FlatOp::HtmlEscape(_)

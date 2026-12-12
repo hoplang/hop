@@ -19,7 +19,7 @@ use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::bounded_vec::BoundedVec;
 use crate::ir::runtime::eval_error::EvalError;
 use crate::ir::runtime::state::{
-    IterationKey, MutationTransaction, RenderTransaction, State, Step,
+    Interval, IterationKey, MutationTransaction, RenderTransaction, State, Step,
 };
 use crate::ir::runtime::test_run::{AssertionFailure, TestRun};
 use crate::ir::runtime::value::{
@@ -88,7 +88,7 @@ pub fn evaluate_entrypoint<'a>(
     args: HashMap<AttributeName, Value<'a>>,
 ) -> Result<String, EvalError> {
     let render = State::default().begin_render();
-    let (value, _) = invoke_entrypoint(program, entrypoint_id, args, render)?;
+    let (value, _, _) = invoke_entrypoint(program, entrypoint_id, args, render)?;
     let mut markup = String::new();
     value.unwrap_html().write(&mut markup);
     Ok(markup)
@@ -99,7 +99,7 @@ pub(super) fn invoke_entrypoint<'a>(
     entrypoint_id: EntrypointId,
     mut args: HashMap<AttributeName, Value<'a>>,
     mut render: RenderTransaction<'a>,
-) -> Result<(Value<'a>, State<'a>), EvalError> {
+) -> Result<(Value<'a>, State<'a>, Vec<Interval<'a>>), EvalError> {
     let entrypoint = &program.entrypoints[entrypoint_id.index()];
     let mut env = Env::default();
     for param in &entrypoint.parameters {
@@ -119,7 +119,8 @@ pub(super) fn invoke_entrypoint<'a>(
         1,
         &mut 0,
     )?;
-    Ok((value, render.commit()))
+    let intervals = render.take_intervals();
+    Ok((value, render.commit(), intervals))
 }
 
 /// Evaluate a test, a function without parameters that tests, in the run.
@@ -293,6 +294,23 @@ pub(super) fn run_handlers<'a>(
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn run_interval_handler<'a>(
+    handler: &Rc<Closure<'a>>,
+    mutations: &mut MutationTransaction<'a>,
+    program: &'a FlatProgram,
+) -> Result<(), EvalError> {
+    evaluate_apply(
+        handler,
+        Vec::new(),
+        program,
+        Context::Mut(mutations),
+        0,
+        &mut 0,
+    )?;
+    Ok(())
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn run_input_handler<'a>(
     handler: &Rc<Closure<'a>>,
     text: &Rc<str>,
@@ -368,6 +386,15 @@ fn evaluate_op<'a>(
             })?;
             let setter = Value::Closure(Rc::new(Closure::Setter(cell)));
             Value::Tuple(Rc::new([render.read(cell).clone(), setter]))
+        }
+
+        FlatOp::Interval(period, handler) => {
+            let render = context.render("declares an interval");
+            let Value::Int(period) = env[period] else {
+                panic!("the period of an interval is an Int");
+            };
+            render.declare_interval(var, period, env[handler].as_closure().clone());
+            Value::Tuple(Rc::new([]))
         }
 
         FlatOp::AssertEq(assertion, left, right) => {
@@ -993,7 +1020,7 @@ mod tests {
             for (entrypoint, args) in random_entrypoint_args(&program, u)? {
                 let render = State::default().begin_render();
                 let html = match invoke_entrypoint(&program, entrypoint, args, render) {
-                    Ok((value, _)) => value.unwrap_html(),
+                    Ok((value, _, _)) => value.unwrap_html(),
                     Err(
                         EvalError::CallDepthLimit { .. }
                         | EvalError::StringLengthLimit { .. }
@@ -1050,8 +1077,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2844789 allocations
-            program evaluation: 19616 allocations
+            program generation: 2902667 allocations
+            program evaluation: 15214 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"
@@ -2212,7 +2239,7 @@ mod tests {
             for ((entrypoint, args), state) in invocations.into_iter().zip(&mut states) {
                 for _ in 0..=CLICKS {
                     let render = state.begin_render();
-                    let (value, new_state) =
+                    let (value, new_state, _) =
                         match invoke_entrypoint(program, entrypoint, args.clone(), render) {
                             Ok(evaluated) => evaluated,
                             // A cell keeps a value from an earlier invocation or
@@ -2247,7 +2274,7 @@ mod tests {
                     let targets = clicks(&html);
                     // Invoking on the new state gives the same result and
                     // state.
-                    let (again, again_state) = invoke_entrypoint(
+                    let (again, again_state, _) = invoke_entrypoint(
                         program,
                         entrypoint,
                         args.clone(),

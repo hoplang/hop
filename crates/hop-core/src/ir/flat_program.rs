@@ -68,6 +68,7 @@ pub enum FlatOp {
     /// the value the cell has then, which earlier updates of the same click
     /// have given it. `Tuple[T, MutFn[Fn[T, T], Tuple[]]]`.
     Cell(FlatBlock),
+    Interval(ValueId, ValueId),
     /// Fail the assertion of the source unless the values are equal.
     /// `(T, T) -> Tuple[]`.
     AssertEq(AssertionId, ValueId, ValueId),
@@ -276,6 +277,7 @@ impl FlatBlock {
                 | FlatOp::Lambda(..)
                 | FlatOp::Apply(..)
                 | FlatOp::AssertEq(..)
+                | FlatOp::Interval(..)
                 | FlatOp::HtmlText(_)
                 | FlatOp::HtmlEscape(_)
                 | FlatOp::HtmlConcat(_)
@@ -291,7 +293,7 @@ impl FlatOp {
             FlatOp::Data(op) => op.for_each_operand(f),
             FlatOp::HtmlText(_) | FlatOp::Cell(_) => {}
             FlatOp::HtmlEscape(name) => f(*name),
-            FlatOp::AssertEq(_, left, right) => {
+            FlatOp::AssertEq(_, left, right) | FlatOp::Interval(left, right) => {
                 f(*left);
                 f(*right);
             }
@@ -335,7 +337,7 @@ impl FlatOp {
             FlatOp::Data(op) => op.for_each_operand_mut(f),
             FlatOp::HtmlText(_) | FlatOp::Cell(_) => {}
             FlatOp::HtmlEscape(name) => f(name),
-            FlatOp::AssertEq(_, left, right) => {
+            FlatOp::AssertEq(_, left, right) | FlatOp::Interval(left, right) => {
                 f(left);
                 f(right);
             }
@@ -452,6 +454,7 @@ mod test_support {
                 FlatOp::AssertEq(assertion, left, right) => {
                     write!(f, "assert_eq#{assertion}({left}, {right})")
                 }
+                FlatOp::Interval(period, handler) => write!(f, "interval({period}, {handler})"),
                 FlatOp::HtmlText(content) => write!(f, "text({:?})", content.as_str()),
                 FlatOp::HtmlConcat(parts) => write!(f, "concat({})", join(parts, ", ")),
                 FlatOp::HtmlEscape(string) => write!(f, "escape({string})"),

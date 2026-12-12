@@ -62,11 +62,12 @@ mod tests {
         });
     }
 
-    /// What a page shows over an invocation and a click after each render:
-    /// the markup of each render, how many of its elements have a click, and
-    /// the tag and label of each element it shows, so that an element keeps
-    /// its label exactly when it keeps its node. Ends at the first
-    /// invocation or click that hits a limit of the evaluator.
+    /// What a page shows over an invocation and a click or a tick after each
+    /// render: the markup of each render, how many of its elements have a
+    /// click, the tag and label of each element it shows, so that an element
+    /// keeps its label exactly when it keeps its node, and the label and
+    /// period of each interval it declares. Ends at the first invocation,
+    /// click or tick that hits a limit of the evaluator.
     fn observe(
         program: &FlatProgram,
         entrypoint: EntrypointId,
@@ -100,19 +101,28 @@ mod tests {
             let elements: Vec<String> = (shown.iter())
                 .map(|shown| format!("{}@e{}", shown.tag, shown.label))
                 .collect();
+            let intervals = runtime.intervals();
+            let declared: Vec<String> = (intervals.iter())
+                .map(|(label, period)| format!("i{label}@{period}"))
+                .collect();
             out.push(format!(
-                "{}\n{} clicks, shown: {}",
+                "{}\n{} clicks, shown: {}\nintervals: {}",
                 runtime.markup(),
                 clickable.len(),
-                elements.join(" ")
+                elements.join(" "),
+                declared.join(" ")
             ));
             let Some(choice) = clicked.get(step) else {
                 break;
             };
-            if clickable.is_empty() {
-                break;
-            }
-            match runtime.click(clickable[choice % clickable.len()]) {
+            let event = match (choice % 2, intervals.is_empty(), clickable.is_empty()) {
+                (1, false, _) | (_, false, true) => {
+                    runtime.tick(intervals[choice / 2 % intervals.len()].0)
+                }
+                (_, _, false) => runtime.click(clickable[choice / 2 % clickable.len()]),
+                (_, true, true) => break,
+            };
+            match event {
                 Ok(()) => {}
                 Err(error) if is_limit(&error) => break,
                 Err(error) => panic!("{error}"),

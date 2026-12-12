@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::ir::lambda_id::LambdaId;
-use crate::ir::runtime::value::Value;
+use crate::ir::runtime::value::{Closure, Value};
 use crate::ir::value_id::ValueId;
 
 /// What persists from one render to the next: the cells and the region tree.
@@ -67,6 +67,21 @@ pub struct ElementId {
     var: ValueId,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct IntervalId {
+    region: RegionId,
+    var: ValueId,
+}
+
+#[derive(Debug, Clone)]
+pub struct Interval<'a> {
+    pub identity: IntervalId,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub period: i32,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub handler: Rc<Closure<'a>>,
+}
+
 pub struct MutationTransaction<'a> {
     old: State<'a>,
     writes: BTreeMap<CellId, Value<'a>>,
@@ -80,6 +95,7 @@ pub struct RenderTransaction<'a> {
     region_tree: BTreeMap<(RegionId, Step), RegionId>,
     cells: BTreeMap<CellId, Value<'a>>,
     fields: BTreeMap<ElementId, Field>,
+    intervals: Vec<Interval<'a>>,
     next_region: RegionId,
 }
 
@@ -105,6 +121,7 @@ impl<'a> State<'a> {
             region_tree: BTreeMap::new(),
             cells: BTreeMap::new(),
             fields: BTreeMap::new(),
+            intervals: Vec::new(),
             next_region: self.next_region,
         }
     }
@@ -286,6 +303,26 @@ impl<'a> RenderTransaction<'a> {
         (self.cells.get(&cell)).expect("a render reads only cells it has bound")
     }
 
+    pub fn declare_interval(&mut self, var: ValueId, period: i32, handler: Rc<Closure<'a>>) {
+        let identity = IntervalId {
+            region: self.current(),
+            var,
+        };
+        assert!(
+            !(self.intervals.iter()).any(|interval| interval.identity == identity),
+            "two intervals of the same binding"
+        );
+        self.intervals.push(Interval {
+            identity,
+            period,
+            handler,
+        });
+    }
+
+    pub fn take_intervals(&mut self) -> Vec<Interval<'a>> {
+        std::mem::take(&mut self.intervals)
+    }
+
     pub fn commit(self) -> State<'a> {
         assert!(self.stack.len() == 1, "a render commits inside a region");
         State {
@@ -325,7 +362,7 @@ mod test_support {
     impl Eq for State<'_> {}
 
     impl State<'_> {
-        pub fn cell_paths(&self) -> Vec<(Vec<Step>, ValueId)> {
+        fn region_paths(&self) -> BTreeMap<RegionId, Vec<Step>> {
             let mut paths = BTreeMap::new();
             let mut regions = vec![(RegionId::ROOT, Vec::new())];
             while let Some((region, path)) = regions.pop() {
@@ -338,9 +375,18 @@ mod test_support {
                 }
                 paths.insert(region, path);
             }
+            paths
+        }
+
+        pub fn cell_paths(&self) -> Vec<(Vec<Step>, ValueId)> {
+            let paths = self.region_paths();
             (self.cells.keys())
                 .map(|cell| (paths[&cell.region].clone(), cell.var))
                 .collect()
+        }
+
+        pub fn interval_path(&self, interval: IntervalId) -> (Vec<Step>, ValueId) {
+            (self.region_paths()[&interval.region].clone(), interval.var)
         }
     }
 }

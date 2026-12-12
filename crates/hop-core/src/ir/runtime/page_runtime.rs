@@ -7,8 +7,10 @@ use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::runtime::clicks::clicks;
 use crate::ir::runtime::eval_error::EvalError;
-use crate::ir::runtime::flat_evaluator::{invoke_entrypoint, run_handlers, run_input_handler};
-use crate::ir::runtime::state::{ElementId, State};
+use crate::ir::runtime::flat_evaluator::{
+    invoke_entrypoint, run_handlers, run_input_handler, run_interval_handler,
+};
+use crate::ir::runtime::state::{ElementId, Interval, IntervalId, State};
 use crate::ir::runtime::value::{Closure, Html, HtmlAttribute, HtmlNode, Value};
 use crate::symbols::attribute_name::AttributeName;
 
@@ -33,8 +35,10 @@ pub struct PageRuntime<'a> {
     html: Html<'a>,
     targets: Vec<(ElementId, Vec<Rc<Closure<'a>>>)>,
     shown: Vec<Shown>,
-    labels: Labels,
+    element_labels: Labels<ElementId>,
     input_handlers: HashMap<ElementId, Rc<Closure<'a>>>,
+    intervals: Vec<Interval<'a>>,
+    interval_labels: Labels<IntervalId>,
 }
 
 /// An element the latest render shows.
@@ -82,7 +86,8 @@ impl<'a> PageRuntime<'a> {
         args: HashMap<AttributeName, Value<'a>>,
     ) -> Result<Self, EvalError> {
         let render = State::default().begin_render();
-        let (value, state) = invoke_entrypoint(program, entrypoint, args.clone(), render)?;
+        let (value, state, intervals) =
+            invoke_entrypoint(program, entrypoint, args.clone(), render)?;
         let mut runtime = PageRuntime {
             program,
             entrypoint,
@@ -91,8 +96,10 @@ impl<'a> PageRuntime<'a> {
             html: value.unwrap_html(),
             targets: Vec::new(),
             shown: Vec::new(),
-            labels: Labels::default(),
+            element_labels: Labels::default(),
             input_handlers: HashMap::new(),
+            intervals,
+            interval_labels: Labels::default(),
         };
         runtime.show();
         Ok(runtime)
@@ -139,7 +146,7 @@ impl<'a> PageRuntime<'a> {
         let Some(shown) = self.shown.iter().find(|shown| shown.label == label) else {
             panic!("e{label} is not shown");
         };
-        let identity = self.labels.identity(label);
+        let identity = self.element_labels.identity(label);
         let before =
             (shown.checkbox).then(|| (self.state.checked(identity)).expect("an input is a field"));
         let handlers = (self.targets.iter())
@@ -157,7 +164,7 @@ impl<'a> PageRuntime<'a> {
             None => false,
         };
         let render = mutations.commit().begin_render();
-        let (value, mut state) =
+        let (value, mut state, mut intervals) =
             invoke_entrypoint(self.program, self.entrypoint, self.args.clone(), render)?;
         let mut html = value.unwrap_html();
         if let Some(before) = before {
@@ -180,7 +187,7 @@ impl<'a> PageRuntime<'a> {
                     let mut mutations = state.begin_mutations();
                     run_input_handler(&handler, &text, checked, &mut mutations, self.program)?;
                     let render = mutations.commit().begin_render();
-                    let (value, next) = invoke_entrypoint(
+                    let (value, next, declared) = invoke_entrypoint(
                         self.program,
                         self.entrypoint,
                         self.args.clone(),
@@ -188,12 +195,14 @@ impl<'a> PageRuntime<'a> {
                     )?;
                     state = next;
                     html = value.unwrap_html();
+                    intervals = declared;
                 }
                 _ => {}
             }
         }
         self.state = state;
         self.html = html;
+        self.intervals = intervals;
         self.show();
         Ok(())
     }
@@ -205,7 +214,7 @@ impl<'a> PageRuntime<'a> {
         if !shown.text_input {
             panic!("e{label} is not a text field");
         }
-        let identity = self.labels.identity(label);
+        let identity = self.element_labels.identity(label);
         let text: Rc<str> = text.replace(['\n', '\r'], "").into();
         let checked = (self.state.checked(identity)).expect("an input is a field");
         let mut mutations = self.state.begin_mutations();
@@ -216,10 +225,53 @@ impl<'a> PageRuntime<'a> {
         };
         run_input_handler(handler, &text, checked, &mut mutations, self.program)?;
         let render = mutations.commit().begin_render();
-        let (value, state) =
+        let (value, state, intervals) =
             invoke_entrypoint(self.program, self.entrypoint, self.args.clone(), render)?;
         self.state = state;
         self.html = value.unwrap_html();
+        self.intervals = intervals;
+        self.show();
+        Ok(())
+    }
+
+    pub fn intervals(&self) -> Vec<(usize, i32)> {
+        (self.intervals.iter())
+            .map(|interval| (self.interval_labels.get(interval.identity), interval.period))
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub fn interval_paths(
+        &self,
+    ) -> Vec<(
+        usize,
+        Vec<crate::ir::runtime::state::Step>,
+        crate::ir::value_id::ValueId,
+        i32,
+    )> {
+        (self.intervals.iter())
+            .map(|interval| {
+                let (path, var) = self.state.interval_path(interval.identity);
+                let label = self.interval_labels.get(interval.identity);
+                (label, path, var, interval.period)
+            })
+            .collect()
+    }
+
+    pub fn tick(&mut self, label: usize) -> Result<(), EvalError> {
+        let identity = self.interval_labels.identity(label);
+        let Some(interval) = (self.intervals.iter()).find(|interval| interval.identity == identity)
+        else {
+            panic!("i{label} is not declared");
+        };
+        let mut mutations = self.state.begin_mutations();
+        run_interval_handler(&interval.handler, &mut mutations, self.program)?;
+        let render = mutations.commit().begin_render();
+        let (value, state, intervals) =
+            invoke_entrypoint(self.program, self.entrypoint, self.args.clone(), render)?;
+        self.state = state;
+        self.html = value.unwrap_html();
+        self.intervals = intervals;
         self.show();
         Ok(())
     }
@@ -227,6 +279,9 @@ impl<'a> PageRuntime<'a> {
     /// Take the clicks of the latest render, and the elements it shows,
     /// labelling those that no render has shown before in document order.
     fn show(&mut self) {
+        for interval in &self.intervals {
+            self.interval_labels.label(interval.identity);
+        }
         self.targets = clicks(&self.html);
         self.shown.clear();
         self.input_handlers.clear();
@@ -242,7 +297,7 @@ impl<'a> PageRuntime<'a> {
                     ..
                 } => {
                     self.shown.push(Shown {
-                        label: self.labels.label(*identity),
+                        label: self.element_labels.label(*identity),
                         tag: element.as_str().to_string(),
                         clickable: self.targets.iter().any(|(target, _)| target == identity),
                         text_input: matches!(
@@ -289,17 +344,25 @@ fn shown_element<'h, 'a>(html: &'h Html<'a>, identity: ElementId) -> Option<&'h 
 
 /// The labels of the elements a run shows, by the order in which it first
 /// shows them.
-#[derive(Default)]
-struct Labels {
-    identities: Vec<ElementId>,
-    labels: HashMap<ElementId, usize>,
+struct Labels<T> {
+    identities: Vec<T>,
+    labels: HashMap<T, usize>,
 }
 
-impl Labels {
+impl<T> Default for Labels<T> {
+    fn default() -> Self {
+        Labels {
+            identities: Vec::new(),
+            labels: HashMap::new(),
+        }
+    }
+}
+
+impl<T: Copy + Eq + std::hash::Hash> Labels<T> {
     /// The label of the identity, which takes the next label if the run has not
     /// shown it before. Should be called on each element a render shows, in
     /// document order.
-    fn label(&mut self, node: ElementId) -> usize {
+    fn label(&mut self, node: T) -> usize {
         *self.labels.entry(node).or_insert_with(|| {
             self.identities.push(node);
             self.identities.len()
@@ -307,12 +370,12 @@ impl Labels {
     }
 
     /// The label of the identity. Panics if the run has not shown it.
-    fn get(&self, node: ElementId) -> usize {
+    fn get(&self, node: T) -> usize {
         self.labels[&node]
     }
 
     /// The identity of the label. Panics if the run has not shown it.
-    fn identity(&self, label: usize) -> ElementId {
+    fn identity(&self, label: usize) -> T {
         self.identities[label - 1]
     }
 }
@@ -322,7 +385,7 @@ impl fmt::Display for PageRuntime<'_> {
         let mut out = String::new();
         let mut items = Vec::new();
         collect_items(&self.html, &mut items);
-        write_items(&items, 0, &self.labels, &self.state, &mut out);
+        write_items(&items, 0, &self.element_labels, &self.state, &mut out);
         f.write_str(&out)
     }
 }
@@ -364,7 +427,7 @@ fn collect_items<'h, 'a>(html: &'h Html<'a>, out: &mut Vec<Item<'h, 'a>>) {
 fn write_items(
     items: &[Item<'_, '_>],
     depth: usize,
-    labels: &Labels,
+    labels: &Labels<ElementId>,
     state: &State<'_>,
     out: &mut String,
 ) {
@@ -388,7 +451,7 @@ fn write_items(
 fn write_element(
     html: &Html<'_>,
     depth: usize,
-    labels: &Labels,
+    labels: &Labels<ElementId>,
     state: &State<'_>,
     out: &mut String,
 ) {

@@ -468,6 +468,21 @@ pub enum TypeErrorKind {
     #[error("state! takes exactly one argument, got {actual}")]
     StateMacroArity { actual: usize },
 
+    #[error(
+        "{}",
+        match position {
+            Position::PureFn => "interval! needs a render fn",
+            Position::MutFn => "interval! in a mut fn",
+            Position::TestFn => "interval! in a test fn",
+            Position::InitialValue => "interval! in an initial value",
+            Position::Key => "interval! in a key",
+        }
+    )]
+    IntervalMacroNotAllowed { position: Position },
+
+    #[error("interval! takes exactly two arguments, got {actual}")]
+    IntervalMacroArity { actual: usize },
+
     #[error("A let pattern must match every value")]
     LetPatternRefutable,
 
@@ -486,8 +501,8 @@ pub enum TypeErrorKind {
     )]
     RenderCallNotAllowed { position: Position },
 
-    #[error("A statement has no effect outside a mut fn or a test fn")]
-    StatementOutsideMut,
+    #[error("This statement has no effect here")]
+    StatementWithoutEffect,
 
     #[error("A test fn must return Tuple[]")]
     TestReturnType,

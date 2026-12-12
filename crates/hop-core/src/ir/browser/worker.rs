@@ -9,6 +9,7 @@ use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_to_js::{RUNTIME_MODULES, emit};
 use crate::ir::runtime::page_runtime::PageRuntime;
 use crate::ir::runtime::state::{IterationKey, Step};
+use crate::ir::value_id::ValueId;
 
 const LIMIT: Duration = Duration::from_millis(250);
 
@@ -137,34 +138,7 @@ impl Worker {
         }
         self.labels.extend(labels);
         let mut expected: Vec<String> = (runtime.cell_paths().iter())
-            .map(|(path, cell)| {
-                let path: Vec<serde_json::Value> = (path.iter())
-                    .map(|step| match step {
-                        Step::Call(var) => serde_json::json!({"kind": 0, "site": var.index()}),
-                        Step::Arm(var, arm) => {
-                            serde_json::json!({"kind": 1, "site": var.index(), "arm": arm})
-                        }
-                        Step::Iteration(var, key, occurrence) => {
-                            let key = match key {
-                                IterationKey::Int(key) => serde_json::json!(key),
-                                IterationKey::String(key) => serde_json::json!(&**key),
-                            };
-                            serde_json::json!({
-                                "kind": 2,
-                                "site": var.index(),
-                                "key": key,
-                                "occurrence": occurrence
-                            })
-                        }
-                        Step::Apply(var, lambda) => serde_json::json!({
-                            "kind": 3,
-                            "site": var.index(),
-                            "lambda": lambda.index()
-                        }),
-                    })
-                    .collect();
-                serde_json::json!([path, cell.index()]).to_string()
-            })
+            .map(|(path, cell)| site_json(path, *cell).to_string())
             .collect();
         expected.sort();
         let got = self.chromium.evaluate("harness.cellPaths()")?;
@@ -177,6 +151,74 @@ impl Worker {
                 "the runtime and the page disagree on the cells\n runtime: {expected:?}\n    page: {got:?}"
             ));
         }
+        let mut expected: Vec<String> = (runtime.interval_paths().iter())
+            .map(|(_, path, var, period)| {
+                let serde_json::Value::Array(mut entry) = site_json(path, *var) else {
+                    unreachable!("a site is a path and a binding");
+                };
+                entry.push(serde_json::json!(period.max(&0)));
+                serde_json::Value::Array(entry).to_string()
+            })
+            .collect();
+        expected.sort();
+        let (intervals, live) = self.intervals()?;
+        let mut got: Vec<String> = intervals.iter().map(serde_json::Value::to_string).collect();
+        got.sort();
+        if expected != got || live != intervals.len() {
+            return Err(format!(
+                "the runtime and the page disagree on the intervals\n runtime: {expected:?}\n    \
+                 page: {got:?}, with {live} live timers"
+            ));
+        }
         Ok(())
     }
+
+    pub fn tick(&mut self, path: &[Step], var: ValueId) -> Result<(), String> {
+        let site = site_json(path, var);
+        let (intervals, _) = self.intervals()?;
+        let index = (intervals.iter())
+            .position(|interval| {
+                interval
+                    .as_array()
+                    .is_some_and(|entry| entry[..2] == site.as_array().unwrap()[..])
+            })
+            .ok_or_else(|| format!("the page declares no interval at {site}"))?;
+        (self.chromium.evaluate(&format!("harness.tick({index})")))
+            .map(drop)
+            .map_err(|error| format!("the JS failed: {error}"))
+    }
+
+    fn intervals(&mut self) -> Result<(Vec<serde_json::Value>, usize), String> {
+        let got = self.chromium.evaluate("harness.intervals()")?;
+        Ok(serde_json::from_str(&got).expect("the harness gives the intervals and live timers"))
+    }
+}
+
+fn site_json(path: &[Step], var: ValueId) -> serde_json::Value {
+    let path: Vec<serde_json::Value> = (path.iter())
+        .map(|step| match step {
+            Step::Call(var) => serde_json::json!({"kind": 0, "site": var.index()}),
+            Step::Arm(var, arm) => {
+                serde_json::json!({"kind": 1, "site": var.index(), "arm": arm})
+            }
+            Step::Iteration(var, key, occurrence) => {
+                let key = match key {
+                    IterationKey::Int(key) => serde_json::json!(key),
+                    IterationKey::String(key) => serde_json::json!(&**key),
+                };
+                serde_json::json!({
+                    "kind": 2,
+                    "site": var.index(),
+                    "key": key,
+                    "occurrence": occurrence
+                })
+            }
+            Step::Apply(var, lambda) => serde_json::json!({
+                "kind": 3,
+                "site": var.index(),
+                "lambda": lambda.index()
+            }),
+        })
+        .collect();
+    serde_json::json!([path, var.index()])
 }
