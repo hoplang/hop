@@ -2555,7 +2555,7 @@ mod tests {
     fn template_of_an_element_with_mixed_children() {
         check(
             indoc! {r#"
-                fn Panel(title: String, open: Bool, name: String, items: Array[String]) -> Html {
+                state fn Panel(title: String, open: Bool, name: String, items: Array[String]) -> Html {
                   <details title={title} open={open}>
                     <h1>Items</h1>
                     <p>{1.to_string()} of {name}</p>

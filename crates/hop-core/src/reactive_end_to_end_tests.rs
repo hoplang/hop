@@ -2045,7 +2045,7 @@ fn the_states_of_a_keyed_loop_follow_the_keys() {
 fn a_component_reads_and_writes_a_state_its_caller_passes() {
     check(
         indoc! {r#"
-            fn Stepper(value: Int, set_value: MutFn[Fn[Int, Int], Tuple[]]) -> Html {
+            state fn Stepper(value: Int, set_value: MutFn[Fn[Int, Int], Tuple[]]) -> Html {
               let step = mut |_: ClickEvent| {
                 set_value(|curr| curr + 1);
                 set_value(|curr| curr * 2)
@@ -2244,7 +2244,7 @@ fn a_handler_that_a_match_produces_runs_the_arm_of_the_latest_render() {
 fn a_handler_that_a_state_fn_returns_from_a_match_runs_the_arm_of_the_latest_render() {
     check(
         indoc! {r#"
-            fn stepper(count: Int, set_count: MutFn[Fn[Int, Int], Tuple[]]) -> MutFn[ClickEvent, Tuple[]] {
+            state fn stepper(count: Int, set_count: MutFn[Fn[Int, Int], Tuple[]]) -> MutFn[ClickEvent, Tuple[]] {
               match count < 2 {
                 true => mut |_| set_count(|curr| curr + 1),
                 false => mut |_| set_count(|curr| curr + 10),

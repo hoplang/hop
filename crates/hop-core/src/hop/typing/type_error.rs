@@ -537,6 +537,9 @@ pub enum TypeErrorKind {
     #[error("Call to a mut fn from a non-mut fn")]
     MutCallOutsideMut,
 
+    #[error("A mut lambda needs a state fn")]
+    MutLambdaOutsideState,
+
     #[error("A mut fn can not return {result}")]
     MutFunctionReturnsNonData { result: Type },
 

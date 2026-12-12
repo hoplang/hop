@@ -19,7 +19,7 @@ use crate::symbols::var_name::VarName;
 /// the lambda has. The body runs once for each application, so it is
 /// checked as a body that runs any number of times.
 pub fn typecheck_lambda(
-    declared: Option<ParsedModifier>,
+    declared: Option<&(ParsedModifier, DocumentRange)>,
     params: &[ParsedLambdaParameter],
     return_type: Option<&ParsedType>,
     body: &ParsedExpr,
@@ -28,6 +28,15 @@ pub fn typecheck_lambda(
     expected_result: Option<&Type>,
     cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
+    if let Some((ParsedModifier::Mut, modifier_range)) = declared
+        && !cx.surroundings.interacts()
+    {
+        cx.errors.push(TypeError::new(
+            TypeErrorKind::MutLambdaOutsideState,
+            modifier_range.clone(),
+        ));
+    }
+    let declared = declared.map(|(modifier, _)| *modifier);
     // A parameter without a type has no position to take it from when the
     // expected function type has another number of parameters.
     if let Some(expected) = expected_params

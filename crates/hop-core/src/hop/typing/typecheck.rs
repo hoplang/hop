@@ -873,21 +873,27 @@ fn typecheck_page_declaration(
 
     let typed_head = head.as_ref().and_then(|head| {
         let block = head.body.as_ref()?;
-        let outer = cx.surroundings.set_mode(match head.modifier {
-            Some((ParsedModifier::State, _)) => Mode::State,
-            _ => Mode::Placed,
-        });
+        let outer = std::mem::replace(
+            cx.surroundings,
+            Surroundings::new(match head.modifier {
+                Some((ParsedModifier::State, _)) => Mode::State,
+                _ => Mode::Placed,
+            }),
+        );
         let typed = typecheck_block(block, None, cx);
-        cx.surroundings.set_mode(outer);
+        *cx.surroundings = outer;
         typed
     });
     let typed_body = body.body.as_ref().and_then(|block| {
-        let outer = cx.surroundings.set_mode(match body.modifier {
-            Some((ParsedModifier::State, _)) => Mode::State,
-            _ => Mode::Placed,
-        });
+        let outer = std::mem::replace(
+            cx.surroundings,
+            Surroundings::new(match body.modifier {
+                Some((ParsedModifier::State, _)) => Mode::State,
+                _ => Mode::Placed,
+            }),
+        );
         let typed = typecheck_block(block, None, cx);
-        cx.surroundings.set_mode(outer);
+        *cx.surroundings = outer;
         typed
     });
 
@@ -1206,13 +1212,16 @@ fn typecheck_function_body(
         );
     }
 
-    let outer = cx.surroundings.set_mode(match modifier {
-        Modifier::Pure if return_type == Type::HTML => Mode::Placed,
-        Modifier::Pure => Mode::Outside(Position::PureFn),
-        Modifier::State => Mode::State,
-        Modifier::Mut => Mode::Outside(Position::MutFn),
-        Modifier::Test => Mode::Outside(Position::TestFn),
-    });
+    let outer = std::mem::replace(
+        cx.surroundings,
+        Surroundings::new(match modifier {
+            Modifier::Pure if return_type == Type::HTML => Mode::Placed,
+            Modifier::Pure => Mode::Outside(Position::PureFn),
+            Modifier::State => Mode::State,
+            Modifier::Mut => Mode::Outside(Position::MutFn),
+            Modifier::Test => Mode::Outside(Position::TestFn),
+        }),
+    );
     let typed_body = typecheck_block(
         body,
         Some(&return_type),
@@ -1229,7 +1238,7 @@ fn typecheck_function_body(
             asset_references: cx.asset_references,
         },
     );
-    cx.surroundings.set_mode(outer);
+    *cx.surroundings = outer;
 
     for _ in 0..pushed_params {
         cx.scope.pop(cx.errors);
@@ -15924,7 +15933,7 @@ mod tests {
                 mut fn columns() -> Array[Column] {
                   []
                 }
-                fn Main() -> Html {
+                state fn Main() -> Html {
                   let pair = mut || (1, |n: Int| n);
                   <></>
                 }
@@ -15938,7 +15947,7 @@ mod tests {
 
                 error: A mut fn can not return Tuple[Int, Fn[Int, Int]]
                   --> main.hop (line 8, col 21)
-                 7 | fn Main() -> Html {
+                 7 | state fn Main() -> Html {
                  8 |   let pair = mut || (1, |n: Int| n);
                    |                     ^^^^^^^^^^^^^^^
             "#]],
@@ -16838,6 +16847,12 @@ mod tests {
                  2 |   interval!(1000, mut || ());
                    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 2, col 19)
+                 1 | fn pure() -> Int {
+                 2 |   interval!(1000, mut || ());
+                   |                   ^^^
+
                 error: interval! in a mut fn
                   --> main.hop (line 6, col 3)
                  5 | mut fn effect() -> Tuple[] {
@@ -16849,6 +16864,12 @@ mod tests {
                  8 | test fn ticks() -> Tuple[] {
                  9 |   interval!(1000, mut || ())
                    |   ^^^^^^^^^
+
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 9, col 19)
+                 8 | test fn ticks() -> Tuple[] {
+                 9 |   interval!(1000, mut || ())
+                   |                   ^^^
 
                 error: interval! in a mut fn
                   --> main.hop (line 12, col 29)
@@ -17553,6 +17574,145 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_mut_lambda_outside_a_state_fn() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Main() -> Html {
+                  <button on:click={mut |event| event.prevent_default()}>A</button>
+                }
+                fn handler() -> MutFn[ClickEvent, Tuple[]] {
+                  mut |_| ()
+                }
+                fn Row(label: String) -> Html {
+                  let show = |text: String| <button on:click={mut |_| ()}>{text}</button>;
+                  show(label)
+                }
+                fn Wrap(on_press: MutFn[Tuple[]]) -> Html {
+                  <button on:click={mut |_| on_press()}>A</button>
+                }
+                page Test {
+                  fn body() -> Html {
+                    <button on:click={mut |_| ()}>B</button>
+                  }
+                }
+            "#},
+            expect![[r#"
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 2, col 21)
+                 1 | fn Main() -> Html {
+                 2 |   <button on:click={mut |event| event.prevent_default()}>A</button>
+                   |                     ^^^
+
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 5, col 3)
+                 4 | fn handler() -> MutFn[ClickEvent, Tuple[]] {
+                 5 |   mut |_| ()
+                   |   ^^^
+
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 8, col 47)
+                 7 | fn Row(label: String) -> Html {
+                 8 |   let show = |text: String| <button on:click={mut |_| ()}>{text}</button>;
+                   |                                               ^^^
+
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 12, col 21)
+                11 | fn Wrap(on_press: MutFn[Tuple[]]) -> Html {
+                12 |   <button on:click={mut |_| on_press()}>A</button>
+                   |                     ^^^
+
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 16, col 23)
+                15 |   fn body() -> Html {
+                16 |     <button on:click={mut |_| ()}>B</button>
+                   |                       ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_a_mut_lambda_inside_a_state_fn_a_state_lambda_or_a_mut_fn() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                state fn Main(label: String) -> Html {
+                  let show = |text: String| <button on:click={mut |_| ()}>{text}</button>;
+                  show(label)
+                }
+                fn make() -> StateFn[Html] {
+                  state || -> Html { <button on:click={mut |_| ()}>A</button> }
+                }
+                mut fn run(next: MutFn[Tuple[]]) -> Tuple[] {
+                  let again = mut || next();
+                  again()
+                }
+                page Test {
+                  state fn body() -> Html {
+                    <button on:click={mut |_| ()}>B</button>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                page Test() {
+                  fn body() -> Html {
+                    element(
+                      tag: "button",
+                      attrs: [
+                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                          ()
+                        },
+                      ],
+                      children: concat(
+                        text("B"),
+                      ),
+                    )
+                  }
+                }
+
+                state fn Main(label: String) -> Html {
+                  let show = |text: String| -> Html {
+                    element(
+                      tag: "button",
+                      attrs: [
+                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                          ()
+                        },
+                      ],
+                      children: concat(
+                        escape(text),
+                      ),
+                    )
+                  } in show(label)
+                }
+
+                fn make() -> StateFn[Html] {
+                  state || -> Html {
+                    element(
+                      tag: "button",
+                      attrs: [
+                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                          ()
+                        },
+                      ],
+                      children: concat(
+                        text("A"),
+                      ),
+                    )
+                  }
+                }
+
+                mut fn run(next: MutFn[Tuple[]]) -> Tuple[] {
+                  let again = mut || -> Tuple[] {
+                    next()
+                  } in again()
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_a_state_as_a_value_and_a_mut_fn() {
         accept(
             indoc! {r#"
@@ -17896,17 +18056,35 @@ mod tests {
                  3 |   interval!(1000, mut || set_count(|n| n + 1));
                    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 3, col 19)
+                 2 |   let (count, set_count) = state!(0);
+                 3 |   interval!(1000, mut || set_count(|n| n + 1));
+                   |                   ^^^
+
                 error: state! needs a state fn
                   --> main.hop (line 8, col 22)
                  7 |   let row = || {
                  8 |     let (n, set_n) = state!(0);
                    |                      ^^^^^^
 
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 9, col 18)
+                 8 |     let (n, set_n) = state!(0);
+                 9 |     <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
+                   |                  ^^^
+
                 error: state! needs a state fn
                   --> main.hop (line 12, col 22)
                 11 |   let cell: Fn[Html] = || {
                 12 |     let (n, set_n) = state!(0);
                    |                      ^^^^^^
+
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 13, col 18)
+                12 |     let (n, set_n) = state!(0);
+                13 |     <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
+                   |                  ^^^
             "#]],
         );
     }
@@ -18118,6 +18296,12 @@ mod tests {
                 2 |   fn body() -> Html {
                 3 |     let (count, set_count) = state!(0);
                   |                              ^^^^^^
+
+                error: A mut lambda needs a state fn
+                  --> main.hop (line 4, col 23)
+                3 |     let (count, set_count) = state!(0);
+                4 |     <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
+                  |                       ^^^
             "#]],
         );
     }
@@ -20805,7 +20989,7 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                fn Main() -> Html {
+                state fn Main() -> Html {
                   <>
                     <input value="" on:input={mut |_: ClickEvent| ()}/>
                     <input value="" on:input={|| 1}/>
@@ -20850,7 +21034,7 @@ mod tests {
                 fn Field(...rest: HtmlInputParams) -> Html {
                   <input ...rest/>
                 }
-                fn Main() -> Html {
+                state fn Main() -> Html {
                   <>
                     <input/>
                     <input on:input={mut |_| ()}/>
@@ -20869,7 +21053,7 @@ mod tests {
                   )
                 }
 
-                fn Main() -> Html {
+                state fn Main() -> Html {
                   concat(
                     element(
                       tag: "input",

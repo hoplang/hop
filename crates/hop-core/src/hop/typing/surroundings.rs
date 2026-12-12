@@ -9,6 +9,7 @@ pub struct Surroundings {
     /// first.
     bodies: Vec<Body>,
     mode: Mode,
+    interacts: bool,
 }
 
 /// A loop or lambda body around the code being checked.
@@ -20,6 +21,7 @@ enum Body {
     Lambda {
         variables_outside: usize,
         needs_position: Option<Vec<TypeError>>,
+        interacts_outside: bool,
     },
 }
 
@@ -71,6 +73,7 @@ impl Surroundings {
         Surroundings {
             bodies: Vec::new(),
             mode,
+            interacts: matches!(mode, Mode::State | Mode::Outside(Position::MutFn)),
         }
     }
 
@@ -84,6 +87,10 @@ impl Surroundings {
 
     pub fn holds_state(&self) -> bool {
         matches!(self.mode, Mode::State)
+    }
+
+    pub fn interacts(&self) -> bool {
+        self.interacts
     }
 
     pub fn set_mode(&mut self, mode: Mode) -> Mode {
@@ -164,16 +171,24 @@ impl Surroundings {
         self.bodies.push(Body::Lambda {
             variables_outside,
             needs_position: matches!(mode, Mode::Undecided).then(Vec::new),
+            interacts_outside: self.interacts,
         });
+        self.interacts |= matches!(mode, Mode::State | Mode::Outside(Position::MutFn));
         self.set_mode(mode)
     }
 
     /// Leave the body of a lambda, back to the mode `outer` around it.
     pub fn exit_lambda(&mut self, outer: Mode, is_html: Option<bool>, errors: &mut Vec<TypeError>) {
         self.mode = outer;
-        let Some(Body::Lambda { needs_position, .. }) = self.bodies.pop() else {
+        let Some(Body::Lambda {
+            needs_position,
+            interacts_outside,
+            ..
+        }) = self.bodies.pop()
+        else {
             panic!("exit_lambda without a matching enter_lambda");
         };
+        self.interacts = interacts_outside;
         if let (Some(needs_position), Some(false)) = (needs_position, is_html) {
             errors.extend(needs_position);
         }

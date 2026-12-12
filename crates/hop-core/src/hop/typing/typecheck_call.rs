@@ -556,7 +556,7 @@ pub fn typecheck_call(
                         },
                         Type::Data(DataType::Function(function)),
                     ) => typecheck_lambda(
-                        modifier.as_ref().map(|(m, _)| *m),
+                        modifier.as_ref(),
                         params,
                         return_type.as_deref(),
                         body,

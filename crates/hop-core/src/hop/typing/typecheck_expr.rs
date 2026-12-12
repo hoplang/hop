@@ -71,7 +71,7 @@ pub fn typecheck_expr(
             body,
             range,
         } => typecheck_lambda(
-            modifier.as_ref().map(|(m, _)| *m),
+            modifier.as_ref(),
             params,
             return_type.as_deref(),
             body,
@@ -4454,6 +4454,10 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.filter(mut |n: Int| -> Bool { true })",
             expect![[r#"
+                error: A mut lambda needs a state fn
+                items.filter(mut |n: Int| -> Bool { true })
+                             ^^^
+
                 error: Expected Fn[Int, Bool] got MutFn[Int, Bool]
                 items.filter(mut |n: Int| -> Bool { true })
                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -4551,6 +4555,10 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.map(mut |n: Int| -> Int { n })",
             expect![[r#"
+                error: A mut lambda needs a state fn
+                items.map(mut |n: Int| -> Int { n })
+                          ^^^
+
                 error: Expected Fn[T, U] got MutFn[Int, Int]
                 items.map(mut |n: Int| -> Int { n })
                           ^^^^^^^^^^^^^^^^^^^^^^^^^
