@@ -621,12 +621,20 @@ impl<'a> Compiler<'a> {
             TypedExpr::Tuple { elements, .. } => FlatOp::Data(IrDataOp::Tuple(
                 elements.iter().map(|e| self.compile_expr(e)).collect(),
             )),
-            TypedExpr::Record { fields, .. } => FlatOp::Data(IrDataOp::Record(
-                fields
-                    .iter()
+            TypedExpr::Record { fields, .. } => {
+                let mut fields: Vec<_> = (fields.iter())
                     .map(|(k, v)| (k.clone(), self.compile_expr(v)))
-                    .collect(),
-            )),
+                    .collect();
+                let registry = self.registry;
+                let Some(ResolvedType::Record {
+                    fields: declared, ..
+                }) = typ.as_data().and_then(|data| registry.resolve(data))
+                else {
+                    unreachable!("a record expression is a record, not {typ}");
+                };
+                fields.sort_by_key(|(name, _)| declared.iter().position(|f| f.name == *name));
+                FlatOp::Data(IrDataOp::Record(fields))
+            }
             TypedExpr::RecordUpdate { base, fields, .. } => {
                 let base = self.compile_expr(base);
                 FlatOp::Data(IrDataOp::Record(
@@ -815,15 +823,24 @@ impl<'a> Compiler<'a> {
                 variant_name,
                 fields,
                 ..
-            } => FlatOp::Data(IrDataOp::Enum(
-                variant_name.clone(),
-                fields
-                    .iter()
+            } => {
+                let mut fields: Vec<_> = (fields.iter())
                     .map(|(field_name, field_expr)| {
                         (field_name.clone(), self.compile_expr(field_expr))
                     })
-                    .collect(),
-            )),
+                    .collect();
+                let registry = self.registry;
+                let Some(ResolvedType::Enum { variants, .. }) =
+                    typ.as_data().and_then(|data| registry.resolve(data))
+                else {
+                    unreachable!("an enum expression is an enum, not {typ}");
+                };
+                let variant = (variants.iter())
+                    .find(|variant| variant.name == *variant_name)
+                    .unwrap_or_else(|| panic!("{typ} has no variant {variant_name}"));
+                fields.sort_by_key(|(name, _)| variant.fields.iter().position(|f| f.name == *name));
+                FlatOp::Data(IrDataOp::Enum(variant_name.clone(), fields))
+            }
             TypedExpr::Match { subject, arms, .. } => {
                 let subject = self.compile_expr(subject);
                 if typ == Type::HTML {

@@ -723,15 +723,8 @@ impl<'a> Checker<'a> {
         declared: &[FlatField],
     ) -> Result<bool, FlatTypeError> {
         Ok(given.len() == declared.len()
-            && try_all(declared, |field| {
-                let mut values = given
-                    .iter()
-                    .filter(|(name, _)| *name == field.name)
-                    .map(|(_, value)| *value);
-                Ok(match (values.next(), values.next()) {
-                    (Some(value), None) => self.data(value)? == Some(&field.typ),
-                    _ => false,
-                })
+            && try_all(given.iter().zip(declared), |((name, value), field)| {
+                Ok(*name == field.name && self.data(*value)? == Some(&field.typ))
             })?)
     }
 
@@ -1181,6 +1174,38 @@ mod tests {
             .build()
             .unwrap_err();
         assert_eq!(error, FlatTypeError::PatternMismatch);
+    }
+
+    #[test]
+    fn rejects_a_record_whose_fields_are_not_in_declaration_order() {
+        let types = FlatTypeDeclarationsBuilder::new()
+            .record("Item", [("a", Ty::Int), ("b", Ty::String)])
+            .build();
+        let item = types.ty(Ty::named("Item"));
+        let error = FlatProgramBuilder::with_types(types)
+            .entrypoint("Test", [], |t| {
+                t.record(item, [("b", t.str("B")), ("a", t.int(1))]);
+                t.text("x")
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::IllTypedBinding);
+    }
+
+    #[test]
+    fn rejects_an_enum_variant_whose_fields_are_not_in_declaration_order() {
+        let types = FlatTypeDeclarationsBuilder::new()
+            .enum_("Shape", [("A", vec![("x", Ty::Int), ("y", Ty::String)])])
+            .build();
+        let shape = types.ty(Ty::named("Shape"));
+        let error = FlatProgramBuilder::with_types(types)
+            .entrypoint("Test", [], |t| {
+                t.enum_variant_with_fields(shape, "A", [("y", t.str("B")), ("x", t.int(1))]);
+                t.text("x")
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::IllTypedBinding);
     }
 
     #[test]

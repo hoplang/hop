@@ -4146,6 +4146,57 @@ fn structural_equality() {
 
 #[test]
 #[ignore]
+fn records_with_fields_written_in_another_order_are_equal() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            record Item {
+              a: Int,
+              b: String,
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let x = Item {a: 1, b: "B"};
+                let y = Item {b: "B", a: 1};
+                <>
+                  {match x == y {true => "T", false => "F"}}
+                  {match x != y {true => "T", false => "F"}}
+                </>
+              }
+            }
+        "#},
+        "TF",
+    );
+}
+
+#[test]
+#[ignore]
+fn enum_variants_with_fields_written_in_another_order_are_equal() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            enum Shape {
+              A {x: Int, y: String},
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let p = Shape::A {x: 1, y: "B"};
+                let q = Shape::A {y: "B", x: 1};
+                <>
+                  {match p == q {true => "T", false => "F"}}
+                  {match p != q {true => "T", false => "F"}}
+                </>
+              }
+            }
+        "#},
+        "TF",
+    );
+}
+
+#[test]
+#[ignore]
 fn array_map() {
     check(
         indoc! {r#"
