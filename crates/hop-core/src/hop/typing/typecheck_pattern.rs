@@ -353,12 +353,11 @@ mod tests {
     use crate::hop::typing::type_registry_builder::{Ty, TypeRegistryBuilder, test_module};
     use expect_test::{Expect, expect};
 
-    fn reject(
+    fn check(
         module: impl Into<TestModuleBuilder>,
         subject: Ty,
         pattern_str: &str,
-        expected: Expect,
-    ) {
+    ) -> (String, bool) {
         let module = module.into().build();
         let type_env = module.type_env();
         let subject_type = DataType::from(subject);
@@ -376,25 +375,245 @@ mod tests {
             panic!("trailing input after pattern `{pattern_str}`");
         }
 
+        let mut bindings = Vec::new();
         let mut type_errors = Vec::new();
-        if let Some(typed) = typecheck_pattern(
+        match typecheck_pattern(
             &parsed,
             &subject_type,
             &type_env,
             module.registry(),
-            &mut Vec::new(),
+            &mut bindings,
             &mut Vec::new(),
             &mut type_errors,
         ) {
-            panic!("expected a typecheck error, but pattern typechecked to:\n{typed}");
+            Some(typed) if type_errors.is_empty() => {
+                let mut actual = format!("{typed}\n");
+                for (name, typ, _) in &bindings {
+                    actual.push_str(&format!("{name}: {typ}\n"));
+                }
+                (actual, true)
+            }
+            _ => (
+                DocumentAnnotator::new()
+                    .with_severity_label()
+                    .without_location()
+                    .without_line_numbers()
+                    .annotate(type_errors.iter().map(|e| e.to_diagnostic()))
+                    .render(),
+                false,
+            ),
         }
-        let actual = DocumentAnnotator::new()
-            .with_severity_label()
-            .without_location()
-            .without_line_numbers()
-            .annotate(type_errors.iter().map(|e| e.to_diagnostic()))
-            .render();
+    }
+
+    fn accept(
+        module: impl Into<TestModuleBuilder>,
+        subject: Ty,
+        pattern_str: &str,
+        expected: Expect,
+    ) {
+        let (actual, ok) = check(module, subject, pattern_str);
+        if !ok {
+            panic!("expected pattern to typecheck, got error:\n{actual}");
+        }
         expected.assert_eq(&actual);
+    }
+
+    fn reject(
+        module: impl Into<TestModuleBuilder>,
+        subject: Ty,
+        pattern_str: &str,
+        expected: Expect,
+    ) {
+        let (actual, ok) = check(module, subject, pattern_str);
+        if ok {
+            panic!("expected a typecheck error, but pattern typechecked to:\n{actual}");
+        }
+        expected.assert_eq(&actual);
+    }
+
+    #[test]
+    fn accepts_wildcard_on_record() {
+        accept(
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String)]),
+            Ty::named("Item"),
+            "_",
+            expect![[r#"
+                _
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_binding_on_record() {
+        accept(
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String)]),
+            Ty::named("Item"),
+            "x",
+            expect![[r#"
+                x
+                x: Item
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_true_on_bool() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::Bool,
+            "true",
+            expect![[r#"
+            true
+        "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_false_on_bool() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::Bool,
+            "false",
+            expect![[r#"
+            false
+        "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_some_with_binding() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::option(Ty::Int),
+            "Some(x)",
+            expect![[r#"
+                Some(x)
+                x: Int
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_none() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::option(Ty::Int),
+            "None",
+            expect![[r#"
+                None
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_nested_some() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::option(Ty::option(Ty::Bool)),
+            "Some(Some(x))",
+            expect![[r#"
+                Some(Some(x))
+                x: Bool
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_unit_enum_variant() {
+        accept(
+            TypeRegistryBuilder::new().enum_unit("Color", ["Red", "Green"]),
+            Ty::named("Color"),
+            "Color::Green",
+            expect![[r#"
+                Color::Green
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_enum_variant_with_fields() {
+        accept(
+            TypeRegistryBuilder::new()
+                .enum_("Point", [("XY", vec![("x", Ty::Int), ("y", Ty::Bool)])]),
+            Ty::named("Point"),
+            "Point::XY {x: a, y: _}",
+            expect![[r#"
+                Point::XY {x: a, y: _}
+                a: Int
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_enum_variant_with_fields_out_of_order() {
+        accept(
+            TypeRegistryBuilder::new()
+                .enum_("Point", [("XY", vec![("x", Ty::Int), ("y", Ty::Bool)])]),
+            Ty::named("Point"),
+            "Point::XY {y: b, x: a}",
+            expect![[r#"
+                Point::XY {y: b, x: a}
+                b: Bool
+                a: Int
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_record_with_fields() {
+        accept(
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String), ("count", Ty::Int)]),
+            Ty::named("Item"),
+            "Item {label: l, count: c}",
+            expect![[r#"
+                Item {label: l, count: c}
+                l: String
+                c: Int
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_record_nested_in_enum_variant() {
+        accept(
+            TypeRegistryBuilder::new()
+                .record("Item", [("count", Ty::option(Ty::Int))])
+                .enum_("Slot", [("Full", vec![("item", Ty::named("Item"))])]),
+            Ty::named("Slot"),
+            "Slot::Full {item: Item {count: Some(c)}}",
+            expect![[r#"
+                Slot::Full {item: Item {count: Some(c)}}
+                c: Int
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_tuple() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::Int, Ty::Bool]),
+            "(a, true)",
+            expect![[r#"
+                (a, true)
+                a: Int
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_nested_tuple() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::tuple([Ty::Int, Ty::String]), Ty::option(Ty::Bool)]),
+            "((a, b), Some(c))",
+            expect![[r#"
+                ((a, b), Some(c))
+                a: Int
+                b: String
+                c: Bool
+            "#]],
+        );
     }
 
     #[test]
@@ -414,12 +633,12 @@ mod tests {
     #[test]
     fn rejects_record_pattern_naming_an_undefined_record() {
         reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String)]),
-            Ty::named("User"),
-            "Person {name: n}",
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String)]),
+            Ty::named("Item"),
+            "Column {label: l}",
             expect![[r#"
-                error: Type 'Person' is not defined
-                Person {name: n}
+                error: Type 'Column' is not defined
+                Column {label: l}
                 ^^^^^^
             "#]],
         );
@@ -444,6 +663,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_enum_variant_unknown_field_after_valid_field() {
         reject(
@@ -458,6 +678,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_enum_variant_two_unknown_fields() {
         reject(
@@ -472,6 +693,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_enum_variant_missing_field_in_pattern() {
         reject(
@@ -486,6 +708,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_enum_variant_missing_two_fields_in_pattern() {
         reject(
@@ -502,6 +725,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_enum_variant_no_parens_when_fields_expected() {
         reject(
@@ -516,6 +740,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_enum_variant_fields_provided_to_unit_variant() {
         reject(
@@ -532,6 +757,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_validation_undefined_enum_variant() {
         reject(
@@ -545,6 +771,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_undefined_enum_variant_with_fields() {
         reject(
@@ -559,32 +786,35 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_validation_record_missing_fields() {
         reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            Ty::named("User"),
-            "User {name: n}",
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String), ("count", Ty::Int)]),
+            Ty::named("Item"),
+            "Item {label: l}",
             expect![[r#"
-                error: Record 'User' is missing fields: age
-                User {name: n}
+                error: Record 'Item' is missing fields: count
+                Item {label: l}
                 ^^^^
             "#]],
         );
     }
+
     #[test]
     fn rejects_record_duplicate_field_in_pattern() {
         reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String), ("age", Ty::Int)]),
-            Ty::named("User"),
-            "User {name: _, name: _}",
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String), ("count", Ty::Int)]),
+            Ty::named("Item"),
+            "Item {label: _, label: _}",
             expect![[r#"
-                error: Duplicate field 'name' in record 'User'
-                User {name: _, name: _}
-                               ^^^^
+                error: Duplicate field 'label' in record 'Item'
+                Item {label: _, label: _}
+                                ^^^^^
             "#]],
         );
     }
+
     #[test]
     fn rejects_enum_variant_duplicate_field_in_pattern() {
         reject(
@@ -599,6 +829,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_tuple_pattern_binding_a_name_twice() {
         reject(
@@ -612,6 +843,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_enum_variant_pattern_binding_a_name_twice() {
         reject(
@@ -628,19 +860,21 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_validation_record_unknown_field() {
         reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String)]),
-            Ty::named("User"),
-            "User {email: e}",
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String)]),
+            Ty::named("Item"),
+            "Item {size: s}",
             expect![[r#"
-                error: Unknown field 'email' in record 'User'
-                User {email: e}
-                      ^^^^^
+                error: Unknown field 'size' in record 'Item'
+                Item {size: s}
+                      ^^^^
             "#]],
         );
     }
+
     #[test]
     fn rejects_validation_bool_pattern_on_enum() {
         reject(
@@ -654,6 +888,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_validation_option_pattern_on_enum() {
         reject(
@@ -667,6 +902,7 @@ mod tests {
             "#]],
         );
     }
+
     #[test]
     fn rejects_validation_nested_option_wrong_inner_type() {
         reject(
@@ -726,13 +962,13 @@ mod tests {
     #[test]
     fn rejects_tuple_pattern_on_record() {
         reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String)]),
-            Ty::named("User"),
-            "(name,)",
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String)]),
+            Ty::named("Item"),
+            "(label,)",
             expect![[r#"
-                error: Pattern does not match type User
-                (name,)
-                ^^^^^^^
+                error: Pattern does not match type Item
+                (label,)
+                ^^^^^^^^
             "#]],
         );
     }
@@ -740,13 +976,146 @@ mod tests {
     #[test]
     fn rejects_record_pattern_on_tuple() {
         reject(
-            TypeRegistryBuilder::new().record("User", [("name", Ty::String)]),
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String)]),
             Ty::tuple([Ty::String]),
-            "User {name}",
+            "Item {label}",
             expect![[r#"
                 error: Pattern does not match type Tuple[String]
-                User {name}
-                ^^^^^^^^^^^
+                Item {label}
+                ^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_record_field_pattern_of_wrong_type() {
+        reject(
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String), ("count", Ty::Int)]),
+            Ty::named("Item"),
+            "Item {label: _, count: Some(c)}",
+            expect![[r#"
+                error: Pattern does not match type Int
+                Item {label: _, count: Some(c)}
+                                       ^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_record_pattern_binding_a_name_twice() {
+        reject(
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String), ("count", Ty::Int)]),
+            Ty::named("Item"),
+            "Item {label: a, count: a}",
+            expect![[r#"
+                error: Variable a is bound more than once in the pattern
+                Item {label: a, count: a}
+                                       ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_enum_pattern_on_record() {
+        reject(
+            TypeRegistryBuilder::new()
+                .record("Item", [("label", Ty::String)])
+                .enum_unit("Color", ["Red", "Green"]),
+            Ty::named("Item"),
+            "Color::Red",
+            expect![[r#"
+                error: Pattern does not match type Item
+                Color::Red
+                ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_record_pattern_on_enum() {
+        reject(
+            TypeRegistryBuilder::new()
+                .record("Item", [("label", Ty::String)])
+                .enum_unit("Color", ["Red", "Green"]),
+            Ty::named("Color"),
+            "Item {label: l}",
+            expect![[r#"
+                error: Pattern does not match type Color
+                Item {label: l}
+                ^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_bool_pattern_on_option() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::option(Ty::Bool),
+            "true",
+            expect![[r#"
+                error: Pattern does not match type Option[Bool]
+                true
+                ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_none_pattern_on_bool() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::Bool,
+            "None",
+            expect![[r#"
+            error: Pattern does not match type Bool
+            None
+            ^^^^
+        "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_tuple_pattern_on_option() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::option(Ty::Int),
+            "(a,)",
+            expect![[r#"
+                error: Pattern does not match type Option[Int]
+                (a,)
+                ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_nested_tuple_pattern_with_wrong_length() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::tuple([Ty::Int, Ty::Int]), Ty::Bool]),
+            "((a,), b)",
+            expect![[r#"
+                error: Pattern does not match type Tuple[Int, Int]
+                ((a,), b)
+                 ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_tuple_pattern_in_enum_field_with_wrong_length() {
+        reject(
+            TypeRegistryBuilder::new().enum_(
+                "Point",
+                [("XY", vec![("xy", Ty::tuple([Ty::Int, Ty::Int]))])],
+            ),
+            Ty::named("Point"),
+            "Point::XY {xy: (a, b, c)}",
+            expect![[r#"
+                error: Pattern does not match type Tuple[Int, Int]
+                Point::XY {xy: (a, b, c)}
+                               ^^^^^^^^^
             "#]],
         );
     }
