@@ -2573,6 +2573,67 @@ fn for_expression_with_let_in_body() {
 }
 
 #[test]
+fn for_expression_with_patterns() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            record Item { label: String, count: Int }
+            page Test() {
+              fn body() -> Html {
+                let pairs = [("a", (1, true)), ("b", (2, false))];
+                let items = [Item {label: "c", count: 3}, Item {label: "d", count: 4}];
+                <>
+                  {for (a, (n, _)) in pairs key a {
+                    <>{format!("{}{},", a, n.to_string())}</>
+                  }}
+                  {for Item {label, count: n} in items {
+                    <>{format!("{}{},", label, n.to_string())}</>
+                  }}
+                  {for (_, _) in pairs {
+                    <>-</>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "a1,b2,c3,d4,--",
+    );
+}
+
+#[test]
+fn lambda_parameter_patterns() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            record Item { label: String, count: Int }
+            page Test() {
+              fn body() -> Html {
+                let pairs = [("a", 1), ("b", 2)];
+                let show = |(a, n): Tuple[String, Int]| <>{format!("{}{},", a, n.to_string())}</>;
+                let labels = [Item {label: "c", count: 3}].map(|Item {label, count}| {
+                  format!("{}{},", label, count.to_string())
+                });
+                let large = pairs.filter(|(_, n)| n > 1);
+                let sum = Some((4, 5)).map(|(a, b)| a + b);
+                let pick = |_: Int, (_, b): Tuple[Int, String]| b;
+                <>
+                  {for pair in pairs { show(pair) }}
+                  {for label in labels { <>{label}</> }}
+                  {for (a, _) in large { <>{a},</> }}
+                  {match sum {
+                    Some(n) => <>{n.to_string()},</>,
+                    None => <></>,
+                  }}
+                  {pick(1, (2, "d"))}
+                </>
+              }
+            }
+        "#},
+        "a1,b2,c3,b,9,d",
+    );
+}
+
+#[test]
 fn for_loop_over_bool_array_with_bool_match() {
     check(
         indoc! {r#"

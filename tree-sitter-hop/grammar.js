@@ -368,7 +368,7 @@ module.exports = grammar({
     for_expression: ($) =>
       seq(
         "for",
-        field("pattern", choice($.identifier, $.wildcard_pattern)),
+        field("pattern", $._pattern),
         "in",
         field("value", $._expression),
         optional(seq("key", field("key", $._expression))),
@@ -393,7 +393,7 @@ module.exports = grammar({
 
     lambda_parameter: ($) =>
       seq(
-        field("name", choice($.identifier, $.wildcard_pattern)),
+        field("pattern", $._pattern),
         optional(seq(":", field("type", $._type))),
       ),
 

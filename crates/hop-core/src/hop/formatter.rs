@@ -1075,17 +1075,14 @@ fn format_expr<'a>(
             .append(arena.hardline())
             .append(arena.text("}")),
         ParsedExpr::For {
-            var_name,
+            pattern,
             source,
             key,
             body,
             ..
         } => arena
             .text("for ")
-            .append(match var_name {
-                Some(name) => arena.text(name.as_str()),
-                None => arena.text("_"),
-            })
+            .append(format_pattern(arena, pattern))
             .append(arena.text(" in "))
             .append(format_expr_before_brace(arena, source, comments))
             .append(match key {
@@ -1116,7 +1113,7 @@ fn format_expr<'a>(
             })
             .append(arena.intersperse(
                 params.iter().map(|param| {
-                    let name = arena.text(param.name());
+                    let name = format_pattern(arena, &param.pattern);
                     match &param.var_type {
                         Some(var_type) => name
                             .append(arena.text(": "))
@@ -6572,6 +6569,60 @@ mod tests {
                       </li>
                     }}
                   </ul>
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn formats_for_patterns() {
+        check(
+            indoc! {r#"
+                fn Rows(pairs: Array[Tuple[String, Int]], items: Array[Item]) -> Html {
+                  <ul>
+                    {for (a,_) in pairs key a { <li>{a}</li> }}
+                    {for Item{label:b,count} in items { <li>{b}{count.to_string()}</li> }}
+                  </ul>
+                }
+            "#},
+            expect![[r#"
+                fn Rows(
+                  pairs: Array[Tuple[String, Int]],
+                  items: Array[Item],
+                ) -> Html {
+                  <ul>
+                    {for (a, _) in pairs key a {
+                      <li>
+                        {a}
+                      </li>
+                    }}
+                    {for Item {label: b, count} in items {
+                      <li>
+                        {b}
+                        {count.to_string()}
+                      </li>
+                    }}
+                  </ul>
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn formats_lambda_parameter_patterns() {
+        check(
+            indoc! {r#"
+                fn Rows(pairs: Array[Tuple[String, Int]]) -> Html {
+                  let f = |(a,_):Tuple[Int, Int],Item{count}:Item| a;
+                  <>{pairs.map(|(a,n)|a).len().to_string()}</>
+                }
+            "#},
+            expect![[r#"
+                fn Rows(pairs: Array[Tuple[String, Int]]) -> Html {
+                  let f = |(a, _): Tuple[Int, Int], Item {count}: Item| a;
+                  <>
+                    {pairs.map(|(a, n)| a).len().to_string()}
+                  </>
                 }
             "#]],
         );

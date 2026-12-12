@@ -1,16 +1,16 @@
 use super::context::Context;
-use std::collections::HashSet;
 
 use super::resolve_type::resolve_type;
 use super::surroundings::{Mode, Position};
 use super::r#type::{DataType, FunctionType, Modifier, Type};
 use super::typecheck_call::CallArguments;
-use super::typecheck_expr::typecheck_expr;
+use super::typecheck_expr::{push_bindings, typecheck_expr};
+use super::typecheck_pattern::typecheck_irrefutable_pattern;
 use super::typed_expr::TypedExpr;
+use super::typed_pattern::TypedPattern;
 use crate::document::DocumentRange;
 use crate::hop::parsing::{ParsedExpr, ParsedLambdaParameter, ParsedModifier, ParsedType};
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
-use crate::hover_annotation::HoverAnnotation;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::var_name::VarName;
 
@@ -46,19 +46,9 @@ pub fn typecheck_lambda(
     let expected_params = expected_params.filter(|parameters| parameters.len() == params.len());
 
     let mut failed = false;
-    let mut seen: HashSet<&VarName> = HashSet::new();
-    let mut typed_params: Vec<(&ParsedLambdaParameter, Type)> = Vec::with_capacity(params.len());
+    let mut bindings: Vec<(VarName, Type, DocumentRange)> = Vec::new();
+    let mut typed_params: Vec<(TypedPattern, Type)> = Vec::with_capacity(params.len());
     for (index, param) in params.iter().enumerate() {
-        if let Some(name) = &param.var_name
-            && !seen.insert(name)
-        {
-            cx.errors.push(TypeError::new(
-                TypeErrorKind::DuplicateParameter { name: name.clone() },
-                param.var_name_range.clone(),
-            ));
-            failed = true;
-            continue;
-        }
         let typ = match (&param.var_type, expected_params) {
             (Some(var_type), _) => {
                 resolve_type(var_type, &cx.type_env.names, cx.definition_links, cx.errors)
@@ -67,17 +57,40 @@ pub fn typecheck_lambda(
             (None, None) => {
                 cx.errors.push(TypeError::new(
                     TypeErrorKind::LambdaParameterNeedsType {
-                        name: param.name().to_string(),
+                        name: param.pattern.to_string(),
                     },
-                    param.var_name_range.clone(),
+                    param.pattern.range().clone(),
                 ));
                 None
             }
         };
-        match typ {
-            Some(typ) => typed_params.push((param, typ)),
-            None => failed = true,
+        let Some(typ) = typ else {
+            failed = true;
+            continue;
+        };
+        let mut param_bindings = Vec::new();
+        let Some(pattern) = typecheck_irrefutable_pattern(
+            &param.pattern,
+            &typ,
+            TypeErrorKind::LambdaPatternRefutable,
+            &mut param_bindings,
+            cx,
+        ) else {
+            failed = true;
+            continue;
+        };
+        for (name, typ, range) in param_bindings {
+            if bindings.iter().any(|(bound, _, _)| *bound == name) {
+                cx.errors.push(TypeError::new(
+                    TypeErrorKind::DuplicateParameter { name },
+                    range,
+                ));
+                failed = true;
+            } else {
+                bindings.push((name, typ, range));
+            }
         }
+        typed_params.push((pattern, typ));
     }
     // The body reads the parameters, so it is not checked without their
     // types.
@@ -110,29 +123,10 @@ pub fn typecheck_lambda(
         },
         cx.scope.variables_bound(),
     );
-    let mut pushed = 0;
-    for (param, typ) in &typed_params {
-        let Some(name) = &param.var_name else {
-            continue;
-        };
-        if cx.scope.push(
-            name.clone(),
-            typ.clone(),
-            param.var_name_range.clone(),
-            cx.errors,
-        ) {
-            cx.annotations.push(HoverAnnotation::VarName {
-                range: param.var_name_range.clone(),
-                typ: typ.clone(),
-                var_name: name.clone(),
-            });
-            pushed += 1;
-        } else {
-            failed = true;
-        }
-    }
+    let pushed = push_bindings(bindings, cx);
+    failed |= pushed.contains(&false);
     let typed_body = typecheck_expr(body, expected_result, cx);
-    for _ in 0..pushed {
+    for _ in pushed.iter().filter(|pushed| **pushed) {
         cx.scope.pop(cx.errors);
     }
     cx.surroundings.exit_lambda(
@@ -181,10 +175,7 @@ pub fn typecheck_lambda(
         return None;
     }
     Some(TypedExpr::Lambda {
-        params: typed_params
-            .into_iter()
-            .map(|(param, typ)| (param.var_name.clone(), typ))
-            .collect(),
+        params: typed_params,
         body: Box::new(typed_body),
         typ: Type::Data(DataType::Function(function)),
     })

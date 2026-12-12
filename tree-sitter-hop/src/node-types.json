@@ -779,11 +779,7 @@
         "required": true,
         "types": [
           {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "wildcard_pattern",
+            "type": "_pattern",
             "named": true
           }
         ]
@@ -1060,16 +1056,12 @@
     "type": "lambda_parameter",
     "named": true,
     "fields": {
-      "name": {
+      "pattern": {
         "multiple": false,
         "required": true,
         "types": [
           {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "wildcard_pattern",
+            "type": "_pattern",
             "named": true
           }
         ]

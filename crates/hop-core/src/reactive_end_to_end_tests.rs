@@ -2708,6 +2708,116 @@ fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_a
 }
 
 #[test]
+fn a_keyed_for_pattern_reads_the_parts_of_a_row_that_changes_in_place() {
+    check(
+        indoc! {r#"
+            state fn Counter(tag: String) -> Html {
+              let (count, set_count) = state!(0);
+              let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              <b on:click={incr}>{tag}{count.to_string()}</b>
+            }
+
+            page Test {
+              state fn body() -> Html {
+                let (flipped, set_flipped) = state!(false);
+                let flip = mut |_: ClickEvent| set_flipped(|curr| !curr);
+                let rows = match flipped {
+                  true => [(2, "B"), (1, "A")],
+                  false => [(1, "a"), (2, "b")],
+                };
+                <>
+                  <button on:click={flip}>flip</button>
+                  {for (id, label) in rows key id {
+                    <>
+                      <i>{id.to_string()}{label}</i>
+                      <Counter tag={label}/>
+                    </>
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(3), Event::Click(1), Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <button@e1>flip</button>
+            <i@e2>1a</i>
+            <b@e3>a0</b>
+            <i@e4>2b</i>
+            <b@e5>b0</b>
+            -- click b@e3 --
+            <button@e1>flip</button>
+            <i@e2>1a</i>
+            <b@e3>a1</b>
+            <i@e4>2b</i>
+            <b@e5>b0</b>
+            -- click button@e1 --
+            <button@e1>flip</button>
+            <i@e4>2B</i>
+            <b@e5>B0</b>
+            <i@e2>1A</i>
+            <b@e3>A1</b>
+            -- click b@e3 --
+            <button@e1>flip</button>
+            <i@e4>2B</i>
+            <b@e5>B0</b>
+            <i@e2>1A</i>
+            <b@e3>A2</b>
+        "#]],
+    );
+}
+
+#[test]
+fn lambda_parameter_patterns_read_the_parts_of_values_that_change() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (flipped, set_flipped) = state!(false);
+                let flip = mut |_: ClickEvent| set_flipped(|curr| !curr);
+                let rows = match flipped {
+                  true => [(2, "B"), (1, "A")],
+                  false => [(1, "a"), (2, "b")],
+                };
+                let labels = rows.map(|(id, label)| format!("{}{}", id.to_string(), label));
+                let show = |(id, label): Tuple[Int, String]| <i>{label}{id.to_string()}</i>;
+                <>
+                  <button on:click={flip}>flip</button>
+                  {for label in labels {
+                    <b>{label}</b>
+                  }}
+                  {for (id, label) in rows key id {
+                    show((id, label))
+                  }}
+                </>
+              }
+            }
+        "#},
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>flip</button>
+            <b@e2>1a</b>
+            <b@e3>2b</b>
+            <i@e4>a1</i>
+            <i@e5>b2</i>
+            -- click button@e1 --
+            <button@e1>flip</button>
+            <b@e2>2B</b>
+            <b@e3>1A</b>
+            <i@e5>B2</i>
+            <i@e4>A1</i>
+            -- click button@e1 --
+            <button@e1>flip</button>
+            <b@e2>1a</b>
+            <b@e3>2b</b>
+            <i@e4>a1</i>
+            <i@e5>b2</i>
+        "#]],
+    );
+}
+
+#[test]
 fn state_of_a_closure_in_an_option_starts_over_when_the_option_holds_another_lambda() {
     check(
         indoc! {r#"

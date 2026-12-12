@@ -785,14 +785,7 @@ fn parse_for(
     errors: &mut Vec<ParseError>,
     for_range: DocumentRange,
 ) -> Result<ParsedExpr, ErrorEmitted> {
-    let (var_name, var_name_range) =
-        if let Some(underscore_range) = next_if_eq(iter, comments, errors, LangToken::Underscore) {
-            (None, Some(underscore_range))
-        } else {
-            let (name, name_range) = expect_identifier(iter, comments, errors)?;
-            let name = VarName::new(name).or_emit(errors, &name_range)?;
-            (Some(name), Some(name_range))
-        };
+    let pattern = parse_pattern(iter, comments, errors)?;
     expect_token(iter, comments, errors, &LangToken::In)?;
     let source = parse_expr_with(
         iter,
@@ -819,8 +812,7 @@ fn parse_for(
     let left_brace = expect_token(iter, comments, errors, &LangToken::LeftBrace)?;
     let body = parse_block(iter, comments, errors, &left_brace)?;
     Ok(ParsedExpr::For {
-        var_name,
-        var_name_range,
+        pattern: Box::new(pattern),
         source: Box::new(source),
         key,
         range: for_range.to(body.range.clone()),
@@ -845,24 +837,13 @@ fn parse_lambda(
                 if let Some(right_pipe) = next_if_eq(iter, comments, errors, LangToken::Pipe) {
                     break (params, left_pipe.to(right_pipe));
                 }
-                let (var_name, var_name_range) =
-                    match next_if_eq(iter, comments, errors, LangToken::Underscore) {
-                        Some(range) => (None, range),
-                        None => {
-                            let (name, range) = expect_identifier(iter, comments, errors)?;
-                            (Some(VarName::new(name).or_emit(errors, &range)?), range)
-                        }
-                    };
+                let pattern = parse_pattern(iter, comments, errors)?;
                 let var_type = if next_if_eq(iter, comments, errors, LangToken::Colon).is_some() {
                     Some(parse_type(iter, comments, errors)?)
                 } else {
                     None
                 };
-                params.push(ParsedLambdaParameter {
-                    var_name,
-                    var_name_range,
-                    var_type,
-                });
+                params.push(ParsedLambdaParameter { pattern, var_type });
                 if let Some(right_pipe) = next_if_eq(iter, comments, errors, LangToken::Pipe) {
                     break (params, left_pipe.to(right_pipe));
                 }
@@ -3640,6 +3621,33 @@ mod tests {
     }
 
     #[test]
+    fn accepts_for_expression_with_tuple_and_record_patterns() {
+        accept(
+            "for (a, (_, b)) in pairs key a { for Item {label: c, count} in b { c } }",
+            expect![[r#"
+                for (a, (_, b)) in pairs key a {
+                  for Item {label: c, count: count} in b {
+                    c
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_for_expression_with_pattern_missing_parenthesis() {
+        reject(
+            "for (a, b in pairs { a }",
+            expect![[r#"
+                -- errors --
+                error: Expected token ',' but got 'in'
+                for (a, b in pairs { a }
+                          ^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_for_expression_with_let_in_body() {
         accept(
             "for item in items { let name = item.name; name }",
@@ -3792,6 +3800,16 @@ mod tests {
             "|_: Int, x| x",
             expect![[r#"
                 |_: Int, x| x
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_lambda_parameter_patterns() {
+        accept(
+            "|(a, _), Item {label: b, count}: Item, _| a",
+            expect![[r#"
+                |(a, _), Item {label: b, count: count}: Item, _| a
             "#]],
         );
     }

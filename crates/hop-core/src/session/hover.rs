@@ -184,6 +184,29 @@ mod tests {
     }
 
     #[test]
+    fn should_show_hover_info_for_for_expression_pattern_variable() {
+        check(
+            indoc! {r#"
+                -- main.hop --
+                fn Items(pairs: Array[Tuple[String, Int]]) -> Html {
+                  for (label, count) in pairs {
+                              ^
+                    <li>{label}{count.to_string()}</li>
+                  }
+                }
+            "#},
+            expect![[r#"
+                ```
+                count : Int
+                ```
+                  --> main.hop (line 2, col 15)
+                2 |   for (label, count) in pairs {
+                  |               ^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn should_show_hover_info_for_record_literal_type_name() {
         check(
             indoc! {r#"

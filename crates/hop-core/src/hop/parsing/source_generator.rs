@@ -679,11 +679,7 @@ fn primary(
         P::For => {
             out.push_str("for");
             ws(u, out)?;
-            out.push_str(if u.arbitrary()? {
-                "_"
-            } else {
-                u.choose(VAR_NAMES)?
-            });
+            pattern(u, 2, out)?;
             ws(u, out)?;
             out.push_str("in");
             ws(u, out)?;
@@ -718,11 +714,11 @@ fn primary(
             }
             out.push('|');
             list(u, 0..=3, out, |u, _, out| {
-                out.push_str(if u.ratio(1, 5)? {
-                    "_"
+                if u.ratio(1, 3)? {
+                    pattern(u, 2, out)?;
                 } else {
-                    u.choose(VAR_NAMES)?
-                });
+                    out.push_str(u.choose(VAR_NAMES)?);
+                }
                 if u.arbitrary()? {
                     out.push_str(": ");
                     type_(u, 2, out)?;

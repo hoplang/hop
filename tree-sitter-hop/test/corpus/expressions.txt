@@ -610,6 +610,105 @@ fn f() -> Html {
           (tag_name))))))
 
 ================================================================================
+for with tuple and record patterns
+================================================================================
+
+fn f() -> Html {
+  <ul>
+    {for (a, _) in pairs key a { <li>{a}</li> }}
+    {for Item {label} in items { label }}
+  </ul>
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (block
+      (element
+        (start_tag
+          (tag_name))
+        (text)
+        (interpolation
+          (for_expression
+            (tuple_pattern
+              (identifier)
+              (wildcard_pattern))
+            (identifier)
+            (identifier)
+            (block
+              (element
+                (start_tag
+                  (tag_name))
+                (interpolation
+                  (identifier))
+                (end_tag
+                  (tag_name))))))
+        (text)
+        (interpolation
+          (for_expression
+            (record_pattern
+              (type_identifier)
+              (field_pattern
+                (field_identifier)))
+            (identifier)
+            (block
+              (identifier))))
+        (text)
+        (end_tag
+          (tag_name))))))
+
+================================================================================
+lambda with tuple and record parameter patterns
+================================================================================
+
+fn f() -> Int {
+  let g = |(a, _), Item {label}: Item| label;
+  pairs.map(|(a, b)| a + b)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (block
+      (let_statement
+        (identifier)
+        (lambda_expression
+          (lambda_parameters
+            (lambda_parameter
+              (tuple_pattern
+                (identifier)
+                (wildcard_pattern)))
+            (lambda_parameter
+              (record_pattern
+                (type_identifier)
+                (field_pattern
+                  (field_identifier)))
+              (type_identifier)))
+          (identifier)))
+      (call_expression
+        (field_expression
+          (identifier)
+          (field_identifier))
+        (arguments
+          (lambda_expression
+            (lambda_parameters
+              (lambda_parameter
+                (tuple_pattern
+                  (identifier)
+                  (identifier))))
+            (binary_expression
+              (identifier)
+              (identifier))))))))
+
+================================================================================
 key remains an ordinary identifier
 ================================================================================
 

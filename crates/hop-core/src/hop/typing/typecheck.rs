@@ -1364,8 +1364,11 @@ fn collect_names_in_type(parsed_type: &ParsedType, out: &mut HashSet<CheapString
 }
 
 fn collect_names_in_block(block: &ParsedBlock, out: &mut HashSet<CheapString>) {
-    for var_type in block.let_bindings().filter_map(|b| b.var_type.as_ref()) {
-        collect_names_in_type(var_type, out);
+    for binding in block.let_bindings() {
+        collect_names_in_pattern(&binding.pattern, out);
+        if let Some(var_type) = &binding.var_type {
+            collect_names_in_type(var_type, out);
+        }
     }
     block.for_each_child(&mut |child| collect_names_in_expr(child, out));
 }
@@ -1386,16 +1389,24 @@ fn collect_names_in_expr(expr: &ParsedExpr, out: &mut HashSet<CheapString>) {
             out.insert(name.to_cheap_string());
         }
         ParsedExpr::Markup { markup } => collect_names_in_markup(markup, out),
-        ParsedExpr::Block { block: body } | ParsedExpr::For { body, .. } => {
-            for var_type in body.let_bindings().filter_map(|b| b.var_type.as_ref()) {
-                collect_names_in_type(var_type, out);
+        ParsedExpr::For { pattern, body, .. } => {
+            collect_names_in_pattern(pattern, out);
+            for binding in body.let_bindings() {
+                collect_names_in_pattern(&binding.pattern, out);
+                if let Some(var_type) = &binding.var_type {
+                    collect_names_in_type(var_type, out);
+                }
             }
         }
+        ParsedExpr::Block { block } => return collect_names_in_block(block, out),
         ParsedExpr::Lambda {
             params,
             return_type,
             ..
         } => {
+            for param in params {
+                collect_names_in_pattern(&param.pattern, out);
+            }
             for var_type in params
                 .iter()
                 .filter_map(|param| param.var_type.as_ref())
@@ -4499,6 +4510,104 @@ mod tests {
 
                 record User {
                   name: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_import_used_only_in_a_let_or_for_pattern() {
+        accept(
+            indoc! {r#"
+                -- other.hop --
+                pub record Item {label: String}
+                pub record Column {label: String}
+                pub record Cell {label: String}
+                pub record Row {label: String}
+                pub fn item() -> Item {
+                  Item {label: "A"}
+                }
+                pub fn columns() -> Array[Column] {
+                  [Column {label: "B"}]
+                }
+                pub fn cell() -> Cell {
+                  Cell {label: "C"}
+                }
+                pub fn row() -> Row {
+                  Row {label: "D"}
+                }
+                -- main.hop --
+                import other::Cell
+                import other::Column
+                import other::Item
+                import other::Row
+                import other::cell
+                import other::columns
+                import other::item
+                import other::row
+                fn Main() -> Html {
+                  let Item {label: a} = item();
+                  let d = {
+                    let Row {label: d} = row();
+                    d
+                  };
+                  <>
+                    {a}
+                    {d}
+                    {for Column {label: b} in columns() {
+                      let Cell {label: c} = cell();
+                      <>{b}{c}</>
+                    }}
+                  </>
+                }
+            "#},
+            expect![[r#"
+                -- other.hop --
+                fn cell() -> Cell {
+                  Cell {label: "C"}
+                }
+
+                fn columns() -> Array[Column] {
+                  [Column {label: "B"}]
+                }
+
+                fn item() -> Item {
+                  Item {label: "A"}
+                }
+
+                fn row() -> Row {
+                  Row {label: "D"}
+                }
+
+                -- main.hop --
+                fn Main() -> Html {
+                  let Item {label: a} = item() in let d = let Row {label: d} = row() in d in concat(
+                    escape(a),
+                    escape(d),
+                    for Column {label: b} in columns() {
+                      let Cell {label: c} = cell() in concat(
+                        escape(b),
+                        escape(c),
+                      )
+                    },
+                  )
+                }
+
+                -- type registry --
+                record Cell {
+                  label: String,
+                }
+
+                record Column {
+                  label: String,
+                }
+
+                record Item {
+                  label: String,
+                }
+
+                record Row {
+                  label: String,
                 }
             "#]],
         );
@@ -8831,6 +8940,162 @@ mod tests {
                 1 | fn Main(items: Array[String]) -> Html {
                 2 |   for item in items {
                   |       ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_for_expression_with_tuple_and_record_patterns() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Item { label: String, count: Int }
+                fn Main(pairs: Array[Tuple[String, Int]], items: Array[Item]) -> Html {
+                  <ul>
+                    {for (a, _) in pairs key a { <li>{a}</li> }}
+                    {for Item {label: b, count} in items { <li>{b}{count.to_string()}</li> }}
+                    {for (_, _) in pairs { <li>x</li> }}
+                  </ul>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn Main(pairs: Array[Tuple[String, Int]], items: Array[Item]) -> Html {
+                  element(
+                    tag: "ul",
+                    attrs: [],
+                    children: concat(
+                      for (a, _) in pairs key a {
+                        element(
+                          tag: "li",
+                          attrs: [],
+                          children: concat(
+                            escape(a),
+                          ),
+                        )
+                      },
+                      for Item {label: b, count: count} in items {
+                        element(
+                          tag: "li",
+                          attrs: [],
+                          children: concat(
+                            escape(b),
+                            escape(count.to_string()),
+                          ),
+                        )
+                      },
+                      for (_, _) in pairs {
+                        element(
+                          tag: "li",
+                          attrs: [],
+                          children: concat(
+                            text("x"),
+                          ),
+                        )
+                      },
+                    ),
+                  )
+                }
+
+                -- type registry --
+                record Item {
+                  label: String,
+                  count: Int,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_for_pattern_that_does_not_match_every_value() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Main(items: Array[Option[String]]) -> Html {
+                  for Some(a) in items { <li>{a}</li> }
+                }
+                fn Flags(items: Array[Tuple[Bool, Int]]) -> Html {
+                  for (true, a) in items { <li>{a.to_string()}</li> }
+                }
+            "#},
+            expect![[r#"
+                error: A for pattern must match every value
+                  --> main.hop (line 2, col 7)
+                1 | fn Main(items: Array[Option[String]]) -> Html {
+                2 |   for Some(a) in items { <li>{a}</li> }
+                  |       ^^^^^^^
+
+                error: A for pattern must match every value
+                  --> main.hop (line 5, col 8)
+                4 | fn Flags(items: Array[Tuple[Bool, Int]]) -> Html {
+                5 |   for (true, a) in items { <li>{a.to_string()}</li> }
+                  |        ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_for_pattern_of_another_type_than_the_elements() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item { label: String }
+                fn Main(items: Array[String]) -> Html {
+                  for (a, b) in items { <li>{a}{b}</li> }
+                }
+                fn Labels(items: Array[Tuple[Int, Int]]) -> Html {
+                  for Item {label} in items { <li>{label}</li> }
+                }
+            "#},
+            expect![[r#"
+                error: Pattern does not match type String
+                  --> main.hop (line 3, col 7)
+                2 | fn Main(items: Array[String]) -> Html {
+                3 |   for (a, b) in items { <li>{a}{b}</li> }
+                  |       ^^^^^^
+
+                error: Pattern does not match type Tuple[Int, Int]
+                  --> main.hop (line 6, col 7)
+                5 | fn Labels(items: Array[Tuple[Int, Int]]) -> Html {
+                6 |   for Item {label} in items { <li>{label}</li> }
+                  |       ^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_for_pattern_that_binds_a_name_twice_or_does_not_use_it() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Main(items: Array[Tuple[String, String]]) -> Html {
+                  for (a, a) in items { <li>{a}</li> }
+                }
+                fn Pairs(items: Array[Tuple[String, String]]) -> Html {
+                  for (a, b) in items { <li>{a}</li> }
+                }
+                fn Shadow(a: String, items: Array[Tuple[String, String]]) -> Html {
+                  <div>{a}{for (a, b) in items { <li>{a}{b}</li> }}</div>
+                }
+            "#},
+            expect![[r#"
+                error: Variable a is bound more than once in the pattern
+                  --> main.hop (line 2, col 11)
+                1 | fn Main(items: Array[Tuple[String, String]]) -> Html {
+                2 |   for (a, a) in items { <li>{a}</li> }
+                  |           ^
+
+                warning: Unused variable b
+                  --> main.hop (line 5, col 11)
+                4 | fn Pairs(items: Array[Tuple[String, String]]) -> Html {
+                5 |   for (a, b) in items { <li>{a}</li> }
+                  |           ^
+
+                error: Variable a is already defined
+                  --> main.hop (line 8, col 17)
+                7 | fn Shadow(a: String, items: Array[Tuple[String, String]]) -> Html {
+                8 |   <div>{a}{for (a, b) in items { <li>{a}{b}</li> }}</div>
+                  |                 ^
             "#]],
         );
     }
@@ -16155,6 +16420,232 @@ mod tests {
 
                 record Tag {
                   name: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_lambda_parameter_patterns() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Item { label: String, count: Int }
+                fn Main(pairs: Array[Tuple[String, Int]], items: Array[Item], pair: Option[Tuple[Int, Int]]) -> Html {
+                  let labels = items.map(|Item {label, count: _}| label);
+                  let names = pairs.map(|(a, n)| format!("{}{}", a, n.to_string()));
+                  let sum = pair.map(|(a, b)| a + b);
+                  let show = |(a, _): Tuple[String, Int], Item {label: b, count: _}: Item| <>{a}{b}</>;
+                  let ignore = |(_, _): Tuple[Int, Int]| 1;
+                  <>
+                    {labels.len().to_string()}
+                    {names.len().to_string()}
+                    {sum.unwrap_or(ignore((1, 2))).to_string()}
+                    {for item in items { show(("x", 1), item) }}
+                  </>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn Main(pairs: Array[Tuple[String, Int]], items: Array[Item], pair: Option[Tuple[Int, Int]]) -> Html {
+                  let labels = items.map(|Item {label: label, count: _}: Item| -> String {
+                    label
+                  }) in let names = pairs.map(|(a, n): Tuple[String, Int]| -> String {
+                    string_concat(a, n.to_string())
+                  }) in let sum = pair.map(|(a, b): Tuple[Int, Int]| -> Int {
+                    add(a, b)
+                  }) in let show = |(a, _): Tuple[String, Int], Item {label: b, count: _}: Item| -> Html {
+                    concat(
+                      escape(a),
+                      escape(b),
+                    )
+                  } in let ignore = |(_, _): Tuple[Int, Int]| -> Int {
+                    1
+                  } in concat(
+                    escape(labels.len().to_string()),
+                    escape(names.len().to_string()),
+                    escape(Option::unwrap_or[Int](self: sum, fallback: ignore((1, 2))).to_string()),
+                    for item in items {
+                      show(("x", 1), item)
+                    },
+                  )
+                }
+
+                -- type registry --
+                record Item {
+                  label: String,
+                  count: Int,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_lambda_parameter_pattern_that_does_not_match_every_value() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Main(items: Array[Option[Int]]) -> Html {
+                  let firsts = items.map(|Some(a)| a);
+                  <>{firsts.len().to_string()}</>
+                }
+                fn Flags(flags: Array[Tuple[Bool, Int]]) -> Html {
+                  let counts = flags.map(|(true, n)| n);
+                  <>{counts.len().to_string()}</>
+                }
+            "#},
+            expect![[r#"
+                error: A parameter pattern must match every value
+                  --> main.hop (line 2, col 27)
+                1 | fn Main(items: Array[Option[Int]]) -> Html {
+                2 |   let firsts = items.map(|Some(a)| a);
+                  |                           ^^^^^^^
+
+                error: A parameter pattern must match every value
+                  --> main.hop (line 6, col 28)
+                5 | fn Flags(flags: Array[Tuple[Bool, Int]]) -> Html {
+                6 |   let counts = flags.map(|(true, n)| n);
+                  |                            ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_lambda_parameter_pattern_of_another_type_than_the_parameter() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item { label: String }
+                fn Main(items: Array[String]) -> Html {
+                  let labels = items.map(|Item {label}| label);
+                  <>{labels.len().to_string()}</>
+                }
+                fn First() -> Html {
+                  let first = |(a, b): Html| a;
+                  first(<></>)
+                }
+            "#},
+            expect![[r#"
+                error: Pattern does not match type String
+                  --> main.hop (line 3, col 27)
+                2 | fn Main(items: Array[String]) -> Html {
+                3 |   let labels = items.map(|Item {label}| label);
+                  |                           ^^^^^^^^^^^^
+
+                error: Pattern does not match type Html
+                  --> main.hop (line 7, col 16)
+                6 | fn First() -> Html {
+                7 |   let first = |(a, b): Html| a;
+                  |                ^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_lambda_parameter_pattern_without_a_type_or_a_context() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Main() -> Int {
+                  let first = |(a, _)| a;
+                  first((1, 2))
+                }
+            "#},
+            expect![[r#"
+                error: The type of parameter (a, _) cannot be inferred
+                  --> main.hop (line 2, col 16)
+                1 | fn Main() -> Int {
+                2 |   let first = |(a, _)| a;
+                  |                ^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_lambda_parameters_that_bind_a_name_twice_or_do_not_use_it() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn F() -> Int {
+                  let f = |a: Int, a: Int| a;
+                  f(1, 2)
+                }
+                fn G() -> Int {
+                  let g = |(a, b): Tuple[Int, Int], a: Int| a + b;
+                  g((1, 2), 3)
+                }
+                fn H() -> Int {
+                  let h = |(a, a): Tuple[Int, Int]| a;
+                  h((1, 2))
+                }
+                fn K() -> Int {
+                  let k = |(a, b): Tuple[Int, Int]| a;
+                  k((1, 2))
+                }
+            "#},
+            expect![[r#"
+                error: Duplicate parameter 'a'
+                  --> main.hop (line 2, col 20)
+                 1 | fn F() -> Int {
+                 2 |   let f = |a: Int, a: Int| a;
+                   |                    ^
+
+                error: Duplicate parameter 'a'
+                  --> main.hop (line 6, col 37)
+                 5 | fn G() -> Int {
+                 6 |   let g = |(a, b): Tuple[Int, Int], a: Int| a + b;
+                   |                                     ^
+
+                error: Variable a is bound more than once in the pattern
+                  --> main.hop (line 10, col 16)
+                 9 | fn H() -> Int {
+                10 |   let h = |(a, a): Tuple[Int, Int]| a;
+                   |                ^
+
+                warning: Unused variable b
+                  --> main.hop (line 14, col 16)
+                13 | fn K() -> Int {
+                14 |   let k = |(a, b): Tuple[Int, Int]| a;
+                   |                ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_imports_used_only_in_lambda_parameter_patterns() {
+        accept(
+            indoc! {r#"
+                -- other.hop --
+                pub record Item {label: String}
+                pub fn items() -> Array[Item] {
+                  [Item {label: "A"}]
+                }
+                -- main.hop --
+                import other::Item
+                import other::items
+                fn Main() -> Html {
+                  let labels = items().map(|Item {label}| label);
+                  <>{labels.len().to_string()}</>
+                }
+            "#},
+            expect![[r#"
+                -- other.hop --
+                fn items() -> Array[Item] {
+                  [Item {label: "A"}]
+                }
+
+                -- main.hop --
+                fn Main() -> Html {
+                  let labels = items().map(|Item {label: label}: Item| -> String {
+                    label
+                  }) in concat(
+                    escape(labels.len().to_string()),
+                  )
+                }
+
+                -- type registry --
+                record Item {
+                  label: String,
                 }
             "#]],
         );

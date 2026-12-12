@@ -108,10 +108,7 @@ pub enum ParsedExpr {
     },
 
     For {
-        /// The bound variable name, `None` when the variable is discarded
-        /// using `_`.
-        var_name: Option<VarName>,
-        var_name_range: Option<DocumentRange>,
+        pattern: Box<ParsedPattern>,
         source: Box<Self>,
         key: Option<Box<Self>>,
         body: ParsedBlock,
@@ -268,16 +265,8 @@ pub struct ParsedLetBinding {
 /// ```
 #[derive(Debug, Clone)]
 pub struct ParsedLambdaParameter {
-    /// None for `_`, which binds nothing.
-    pub var_name: Option<VarName>,
-    pub var_name_range: DocumentRange,
+    pub pattern: ParsedPattern,
     pub var_type: Option<ParsedType>,
-}
-
-impl ParsedLambdaParameter {
-    pub fn name(&self) -> &str {
-        self.var_name.as_ref().map_or("_", |name| name.as_str())
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -880,14 +869,13 @@ impl Display for ParsedExpr {
                 f.write_str(if arms.is_empty() { "}" } else { "\n}" })
             }
             ParsedExpr::For {
-                var_name,
+                pattern,
                 source,
                 key,
                 body,
                 ..
             } => {
-                let var = var_name.as_ref().map_or("_", |name| name.as_str());
-                write!(f, "for {var} in {source}")?;
+                write!(f, "for {pattern} in {source}")?;
                 if let Some(key) = key {
                     write!(f, " key {key}")?;
                 }
@@ -908,7 +896,7 @@ impl Display for ParsedExpr {
                 f.write_str("|")?;
                 for (i, param) in params.iter().enumerate() {
                     let sep = if i > 0 { ", " } else { "" };
-                    write!(f, "{sep}{}", param.name())?;
+                    write!(f, "{sep}{}", param.pattern)?;
                     if let Some(var_type) = &param.var_type {
                         write!(f, ": {var_type}")?;
                     }

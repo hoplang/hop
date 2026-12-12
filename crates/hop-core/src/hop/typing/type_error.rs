@@ -483,6 +483,12 @@ pub enum TypeErrorKind {
     #[error("A let pattern must match every value")]
     LetPatternRefutable,
 
+    #[error("A for pattern must match every value")]
+    ForPatternRefutable,
+
+    #[error("A parameter pattern must match every value")]
+    LambdaPatternRefutable,
+
     #[error("A let must bind a name")]
     LetBindsNothing,
 

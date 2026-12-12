@@ -223,7 +223,7 @@ pub enum TypedExpr {
 
     /// FoldMap over a monoid
     For {
-        var_name: Option<VarName>,
+        pattern: TypedPattern,
         array: Box<Self>,
         key: Option<Box<Self>>,
         body: Box<Self>,
@@ -405,7 +405,7 @@ pub enum TypedExpr {
 
     /// A lambda, e.g. |x: Int| x * 2. Its type is a function.
     Lambda {
-        params: Vec<(Option<VarName>, Type)>,
+        params: Vec<(TypedPattern, Type)>,
         body: Box<Self>,
         typ: Type,
     },
@@ -725,14 +725,13 @@ impl Display for TypedExpr {
             TypedExpr::HtmlText { value } => write!(f, "text({:?})", value.as_str()),
             TypedExpr::HtmlEscape { expr } => write!(f, "escape({expr})"),
             TypedExpr::For {
-                var_name,
+                pattern,
                 array,
                 key,
                 body,
                 ..
             } => {
-                let var = var_name.as_ref().map_or("_", |name| name.as_str());
-                write!(f, "for {var} in {array}")?;
+                write!(f, "for {pattern} in {array}")?;
                 if let Some(key) = key {
                     write!(f, " key {key}")?;
                 }
@@ -768,10 +767,9 @@ impl Display for TypedExpr {
                     f.write_str(function.modifier.prefix())?;
                 }
                 f.write_str("|")?;
-                for (i, (name, typ)) in params.iter().enumerate() {
+                for (i, (pattern, typ)) in params.iter().enumerate() {
                     let sep = if i > 0 { ", " } else { "" };
-                    let name = name.as_ref().map_or("_", |name| name.as_str());
-                    write!(f, "{sep}{name}: {typ}")?;
+                    write!(f, "{sep}{pattern}: {typ}")?;
                 }
                 f.write_str("|")?;
                 if let Type::Data(DataType::Function(function)) = typ {

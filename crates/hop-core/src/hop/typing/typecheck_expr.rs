@@ -14,14 +14,13 @@ use super::typecheck_macro::{
 };
 use super::typecheck_markup::typecheck_markup;
 use super::typecheck_match::typecheck_match;
-use super::typecheck_pattern::typecheck_pattern;
-use super::typed_pattern::TypedBinder;
+use super::typecheck_pattern::typecheck_irrefutable_pattern;
 use super::variable_scope::{HtmlMisuse, ScopeEntry};
 use crate::definition_link::DefinitionLink;
-use crate::document::CheapString;
+use crate::document::{CheapString, DocumentRange};
 use crate::hop::parsing::{
-    ParsedArguments, ParsedBinaryOp, ParsedBlock, ParsedExpr, ParsedNamedArgument, ParsedPattern,
-    ParsedStatement, ParsedType, ParsedUnaryOp,
+    ParsedArguments, ParsedBinaryOp, ParsedBlock, ParsedExpr, ParsedNamedArgument, ParsedStatement,
+    ParsedType, ParsedUnaryOp,
 };
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hop::typing::{
@@ -30,6 +29,7 @@ use crate::hop::typing::{
 use crate::hover_annotation::HoverAnnotation;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
+use crate::symbols::var_name::VarName;
 
 pub fn not_equatable(typ: &Type, registry: &TypeRegistry) -> Option<TypeErrorKind> {
     let reason = match typ {
@@ -989,8 +989,7 @@ pub fn typecheck_expr(
             typecheck_match(subject, arms, expected_type, cx)
         }
         ParsedExpr::For {
-            var_name,
-            var_name_range,
+            pattern,
             source,
             key,
             body,
@@ -1008,26 +1007,15 @@ pub fn typecheck_expr(
                     return None;
                 }
             };
-            // The loop variable is only bound when it is not discarded by `_`.
-            let pushed = if let (Some(var_name), Some(var_name_range)) = (var_name, var_name_range)
-            {
-                let pushed = cx.scope.push(
-                    var_name.clone(),
-                    element_type.clone(),
-                    var_name_range.clone(),
-                    cx.errors,
-                );
-                if pushed {
-                    cx.annotations.push(HoverAnnotation::VarName {
-                        range: var_name_range.clone(),
-                        typ: element_type,
-                        var_name: var_name.clone(),
-                    });
-                }
-                pushed
-            } else {
-                false
-            };
+            let mut bindings = Vec::new();
+            let typed_pattern = typecheck_irrefutable_pattern(
+                pattern,
+                &element_type,
+                TypeErrorKind::ForPatternRefutable,
+                &mut bindings,
+                cx,
+            )?;
+            let pushed = push_bindings(bindings, cx);
             let typed_key = key.as_ref().map(|key| {
                 let outer = cx.surroundings.set_mode(Mode::Outside(Position::Key));
                 let typed_key = typecheck_expr(key, None, cx);
@@ -1053,7 +1041,7 @@ pub fn typecheck_expr(
             let typed_body = typecheck_block(body, Some(&Type::HTML), cx);
             cx.surroundings.exit_loop();
             cx.surroundings.set_mode(outer);
-            if pushed {
+            for _ in pushed.iter().filter(|pushed| **pushed) {
                 cx.scope.pop(cx.errors);
             }
             let typed_body = typed_body?;
@@ -1074,7 +1062,7 @@ pub fn typecheck_expr(
                 None => None,
             };
             Some(TypedExpr::For {
-                var_name: var_name.clone(),
+                pattern: typed_pattern,
                 array: Box::new(typed_array),
                 key,
                 body: Box::new(typed_body),
@@ -1317,79 +1305,26 @@ pub fn typecheck_block(
                 break;
             }
         };
-        // A name binds a value of any type. Any other pattern takes data
-        // apart, and must match every value and bind a name.
         let mut bindings = Vec::new();
-        let typed_pattern = match &binding.pattern {
-            ParsedPattern::Binding { name, range } => {
-                bindings.push((name.clone(), binding_type.clone(), range.clone()));
-                Some(TypedPattern::Binding(TypedBinder {
-                    var: name.clone(),
-                    typ: binding_type.clone(),
-                }))
-            }
-            ParsedPattern::Wildcard { range } => {
-                cx.errors.push(TypeError::new(
-                    TypeErrorKind::LetBindsNothing,
-                    range.clone(),
-                ));
-                None
-            }
-            pattern => {
-                if let Some(refutable) = refutable_part(pattern) {
-                    cx.errors.push(TypeError::new(
-                        TypeErrorKind::LetPatternRefutable,
-                        refutable.range().clone(),
-                    ));
-                    None
-                } else if let Type::Data(data) = &binding_type {
-                    let typed = typecheck_pattern(
-                        pattern,
-                        data,
-                        cx.type_env,
-                        cx.registry,
-                        &mut bindings,
-                        cx.definition_links,
-                        cx.errors,
-                    );
-                    if typed.is_some() && bindings.is_empty() {
-                        cx.errors.push(TypeError::new(
-                            TypeErrorKind::LetBindsNothing,
-                            pattern.range().clone(),
-                        ));
-                        None
-                    } else {
-                        typed
-                    }
-                } else {
-                    cx.errors.push(TypeError::new(
-                        TypeErrorKind::PatternTypeMismatch {
-                            expected: binding_type.clone(),
-                        },
-                        pattern.range().clone(),
-                    ));
-                    None
-                }
-            }
-        };
-        let Some(typed_pattern) = typed_pattern else {
+        let Some(typed_pattern) = typecheck_irrefutable_pattern(
+            &binding.pattern,
+            &binding_type,
+            TypeErrorKind::LetPatternRefutable,
+            &mut bindings,
+            cx,
+        ) else {
             complete = false;
             break;
         };
-        let mut pushed = Vec::new();
-        for (name, typ, range) in bindings {
-            let ok = cx
-                .scope
-                .push(name.clone(), typ.clone(), range.clone(), cx.errors);
-            if ok {
-                cx.annotations.push(HoverAnnotation::VarName {
-                    range,
-                    typ,
-                    var_name: name,
-                });
-            }
-            pushed.push(ok);
+        if bindings.is_empty() {
+            cx.errors.push(TypeError::new(
+                TypeErrorKind::LetBindsNothing,
+                binding.pattern.range().clone(),
+            ));
+            complete = false;
+            break;
         }
+        let pushed = push_bindings(bindings, cx);
         if let (Some(declared), Some(typed_value)) = (&declared_type, &typed_value) {
             let value_type = typed_value.typ();
             if value_type != *declared {
@@ -1448,21 +1383,25 @@ pub fn typecheck_block(
     })
 }
 
-/// The first part of a let pattern that does not match every value: a
-/// part other than a name, `_`, a tuple or a record.
-fn refutable_part(pattern: &ParsedPattern) -> Option<&ParsedPattern> {
-    match pattern {
-        ParsedPattern::Wildcard { .. } | ParsedPattern::Binding { .. } => None,
-        ParsedPattern::Tuple { args, .. } => args.iter().find_map(refutable_part),
-        ParsedPattern::Record { fields, .. } => fields
-            .iter()
-            .find_map(|(_, _, field)| refutable_part(field)),
-        ParsedPattern::BoolTrue { .. }
-        | ParsedPattern::BoolFalse { .. }
-        | ParsedPattern::OptionSome { .. }
-        | ParsedPattern::OptionNone { .. }
-        | ParsedPattern::EnumVariant { .. } => Some(pattern),
+pub fn push_bindings(
+    bindings: Vec<(VarName, Type, DocumentRange)>,
+    cx: &mut Context<'_>,
+) -> Vec<bool> {
+    let mut pushed = Vec::new();
+    for (name, typ, range) in bindings {
+        let ok = cx
+            .scope
+            .push(name.clone(), typ.clone(), range.clone(), cx.errors);
+        if ok {
+            cx.annotations.push(HoverAnnotation::VarName {
+                range,
+                typ,
+                var_name: name,
+            });
+        }
+        pushed.push(ok);
     }
+    pushed
 }
 
 #[cfg(test)]

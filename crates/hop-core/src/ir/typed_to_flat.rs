@@ -503,8 +503,6 @@ impl<'a> Compiler<'a> {
             .push((name.clone(), id));
     }
 
-    /// Name the variables of a let pattern, which matches every value of
-    /// `typ`: each names the element or field it reads out of `value`.
     fn destructure(&mut self, pattern: &TypedPattern, value: ValueId, typ: &DataType) {
         match pattern {
             Pattern::Wildcard => {}
@@ -1104,7 +1102,7 @@ impl<'a> Compiler<'a> {
                 return tail;
             }
             TypedExpr::For {
-                var_name,
+                pattern,
                 array,
                 key,
                 body,
@@ -1115,23 +1113,23 @@ impl<'a> Compiler<'a> {
                     Type::HTML,
                     "For must fold into Html, but folds into {typ}"
                 );
-                let Type::Data(DataType::Array(element_type)) = array.typ() else {
+                let Type::Data(DataType::Array(element)) = array.typ() else {
                     unreachable!("a for loop iterates an Array");
                 };
-                let element_type = lower_data_type(self.registry, &self.type_args, &element_type);
+                let element_type = lower_data_type(self.registry, &self.type_args, &element);
                 let array = self.compile_expr(array);
                 let key = key.as_ref().map(|key| {
                     let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
                     self.push_scope();
                     let parameter = IrBinder {
-                        var: match var_name {
-                            Some(name) => self.bind(name),
-                            None => self.value_id_counter.next(),
-                        },
+                        var: self.value_id_counter.next(),
                         typ: FlatType::Data(element_type.clone()),
                     };
                     self.types.insert(parameter.var, parameter.typ.clone());
-                    let body = self.compile_value_block(key);
+                    let body = self.data_block(|cx| {
+                        cx.destructure(pattern, parameter.var, &element);
+                        cx.compile_expr(key)
+                    });
                     self.pop_scope();
                     self.context = outer;
                     let result = lower_type(self.registry, &self.type_args, &key.typ());
@@ -1144,15 +1142,23 @@ impl<'a> Compiler<'a> {
                     self.bind_html(typ, op)
                 });
                 self.push_scope();
-                let var = var_name.as_ref().map(|name| IrBinder {
-                    var: self.bind(name),
-                    typ: element_type,
-                });
+                let var = match pattern {
+                    Pattern::Wildcard => None,
+                    _ => Some(IrBinder {
+                        var: self.value_id_counter.next(),
+                        typ: element_type,
+                    }),
+                };
                 if let Some(binder) = &var {
                     self.types
                         .insert(binder.var, FlatType::Data(binder.typ.clone()));
                 }
-                let body = self.compile_html_block(body);
+                let body = self.html_block(|cx| {
+                    if let Some(binder) = &var {
+                        cx.destructure(pattern, binder.var, &element);
+                    }
+                    cx.compile_expr(body)
+                });
                 self.pop_scope();
                 return self.push_html(FlatOp::HtmlFor(FlatFor {
                     var,
@@ -1201,21 +1207,33 @@ impl<'a> Compiler<'a> {
                 self.push_scope();
                 let parameters: Vec<IrBinder<FlatType>> = params
                     .iter()
-                    .map(|(name, typ)| IrBinder {
-                        var: match name {
-                            Some(name) => self.bind(name),
-                            None => self.value_id_counter.next(),
-                        },
+                    .map(|(_, typ)| IrBinder {
+                        var: self.value_id_counter.next(),
                         typ: lower_type(self.registry, &self.type_args, typ),
                     })
                     .collect();
                 for parameter in &parameters {
                     self.types.insert(parameter.var, parameter.typ.clone());
                 }
+                let compile_body = |cx: &mut Self| {
+                    for ((pattern, typ), parameter) in params.iter().zip(&parameters) {
+                        match (pattern, typ) {
+                            (Pattern::Binding(binder), _) => cx.name(&binder.var, parameter.var),
+                            (Pattern::Wildcard, _) => {}
+                            (pattern, Type::Data(data)) => {
+                                cx.destructure(pattern, parameter.var, data);
+                            }
+                            (_, typ) => {
+                                unreachable!("a parameter of type {typ} is not taken apart")
+                            }
+                        }
+                    }
+                    cx.compile_expr(body)
+                };
                 let body = if typ.renders_html() {
-                    self.compile_html_block(body)
+                    self.html_block(compile_body)
                 } else {
-                    self.compile_value_block(body)
+                    self.data_block(compile_body)
                 };
                 self.pop_scope();
                 self.context = outer;
@@ -1267,7 +1285,7 @@ impl<'a> Compiler<'a> {
             | TypedExpr::ArrayAll { array, f }
             | TypedExpr::ArrayAny { array, f }
             | TypedExpr::ArrayFind { array, f, .. } => {
-                let Type::Data(DataType::Array(element_type)) = array.typ() else {
+                let Type::Data(DataType::Array(element)) = array.typ() else {
                     unreachable!("filter, map, all, any and find loop over an Array");
                 };
                 let (kind, result) = match (expr, &typ) {
@@ -1280,22 +1298,19 @@ impl<'a> Compiler<'a> {
                     }
                     _ => unreachable!("a map gives an Array"),
                 };
-                let element_type = FlatType::Data(lower_data_type(
-                    self.registry,
-                    &self.type_args,
-                    &element_type,
-                ));
+                let element_type =
+                    FlatType::Data(lower_data_type(self.registry, &self.type_args, &element));
                 let array = self.compile_expr(array);
                 let (var, body) = match f.as_ref() {
                     TypedExpr::Lambda { params, body, .. } => {
                         let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
                         self.push_scope();
-                        let var = match &params[0].0 {
-                            Some(name) => self.bind(name),
-                            None => self.value_id_counter.next(),
-                        };
+                        let var = self.value_id_counter.next();
                         self.types.insert(var, element_type.clone());
-                        let body = self.compile_value_block(body);
+                        let body = self.data_block(|cx| {
+                            cx.destructure(&params[0].0, var, &element);
+                            cx.compile_expr(body)
+                        });
                         self.pop_scope();
                         self.context = outer;
                         (var, body)
@@ -1325,12 +1340,12 @@ impl<'a> Compiler<'a> {
                 })
             }
             TypedExpr::OptionMap { option, f, .. } | TypedExpr::OptionAndThen { option, f, .. } => {
-                let (Type::Data(DataType::Option(inner)), Type::Data(DataType::Option(result))) =
+                let (Type::Data(DataType::Option(value)), Type::Data(DataType::Option(result))) =
                     (option.typ(), &typ)
                 else {
                     unreachable!("a map of an Option gives an Option");
                 };
-                let inner = FlatType::Data(lower_data_type(self.registry, &self.type_args, &inner));
+                let inner = FlatType::Data(lower_data_type(self.registry, &self.type_args, &value));
                 let (kind, result) = match expr {
                     TypedExpr::OptionMap { .. } => {
                         (OptionMapKind::Map, Type::Data((**result).clone()))
@@ -1342,12 +1357,12 @@ impl<'a> Compiler<'a> {
                     TypedExpr::Lambda { params, body, .. } => {
                         let outer = std::mem::replace(&mut self.context, IrModifier::Pure);
                         self.push_scope();
-                        let var = match &params[0].0 {
-                            Some(name) => self.bind(name),
-                            None => self.value_id_counter.next(),
-                        };
+                        let var = self.value_id_counter.next();
                         self.types.insert(var, inner.clone());
-                        let body = self.compile_value_block(body);
+                        let body = self.data_block(|cx| {
+                            cx.destructure(&params[0].0, var, &value);
+                            cx.compile_expr(body)
+                        });
                         self.pop_scope();
                         self.context = outer;
                         (var, body)

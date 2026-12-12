@@ -983,18 +983,17 @@ element of an array, with the variable bound to that element, and evaluates to
 the results concatenated in order.
 
 ```ebnf
-ForExpr ::= "for" ( LowercaseIdentifier | "_" ) "in" Expr BlockExpr
+ForExpr ::= "for" Pattern "in" Expr BlockExpr
 ```
 
-`_` in place of the variable binds nothing. Looping over anything other than an
-array is a compile error. So is a body whose type is not `Html`.
-
 ```hop
-for name in ["Alice", "Bob"] { <li>{name}</li> } // <li>Alice</li><li>Bob</li>
-for i in 0..3 { <b>{i.to_string()}</b> }         // <b>0</b><b>1</b><b>2</b>
-for i in 1..=3 { <b>{i.to_string()}</b> }        // <b>1</b><b>2</b><b>3</b>
-for tag in "a, b" { <br/> }                      // error: Expected Array[...] got String
-for _ in 1..=3 { "*" }                           // error: Expected Html got String
+for name in ["Alice", "Bob"] { <li>{name}</li> }  // <li>Alice</li><li>Bob</li>
+for i in 0..3 { <b>{i.to_string()}</b> }          // <b>0</b><b>1</b><b>2</b>
+for i in 1..=3 { <b>{i.to_string()}</b> }         // <b>1</b><b>2</b><b>3</b>
+for tag in "a, b" { <br/> }                       // error: Expected Array[...] got String
+for _ in 1..=3 { "*" }                            // error: Expected Html got String
+for (a, _) in [("x", 1), ("y", 2)] { <b>{a}</b> } // <b>x</b><b>y</b>
+for Some(a) in [Some("x")] { <b>{a}</b> }         // error: A for pattern must match every value
 ```
 
 <a id="lambda-expressions"></a>
@@ -1011,7 +1010,7 @@ the lambda is the [function type](#types) of its parameters and its body.
 LambdaExpr   ::= LambdaParams Expr
                | LambdaParams "->" Type BlockExpr
 LambdaParams ::= "|" ( LambdaParam ( "," LambdaParam )* ","? )? "|"
-LambdaParam  ::= LowercaseIdentifier ( ":" Type )?
+LambdaParam  ::= Pattern ( ":" Type )?
 ```
 
 A parameter `x: T` has type `T`. A parameter without a type has its type
@@ -1028,6 +1027,9 @@ let offset = 1;
 twice(|n| n + offset, 3) // 5
 
 let triple = |n| n * 3; // error: The type of parameter n cannot be inferred
+
+[(1, 2), (3, 4)].map(|(a, b)| a + b) // [3, 7]
+let first = |Some(n): Option[Int]| n; // error: A parameter pattern must match every value
 ```
 
 A lambda whose body uses an `Html` value bound outside it is a compile error,

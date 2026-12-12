@@ -1,6 +1,7 @@
 use crate::definition_link::DefinitionLink;
 use crate::document::DocumentRange;
 use crate::hop::parsing::ParsedPattern;
+use crate::hop::typing::context::Context;
 use crate::hop::typing::r#type::{DataType, Type};
 use crate::hop::typing::type_env::{Name, NameKind, TypeEnv};
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind};
@@ -340,6 +341,65 @@ pub fn typecheck_pattern(
             ));
             None
         }
+    }
+}
+
+pub fn typecheck_irrefutable_pattern(
+    pattern: &ParsedPattern,
+    typ: &Type,
+    refutable: TypeErrorKind,
+    bindings: &mut Vec<(VarName, Type, DocumentRange)>,
+    cx: &mut Context<'_>,
+) -> Option<TypedPattern> {
+    Some(match pattern {
+        ParsedPattern::Binding { name, range } => {
+            bindings.push((name.clone(), typ.clone(), range.clone()));
+            TypedPattern::Binding(TypedBinder {
+                var: name.clone(),
+                typ: typ.clone(),
+            })
+        }
+        ParsedPattern::Wildcard { .. } => TypedPattern::Wildcard,
+        pattern => {
+            if let Some(refutable_pattern) = refutable_part(pattern) {
+                cx.errors
+                    .push(TypeError::new(refutable, refutable_pattern.range().clone()));
+                return None;
+            }
+            let Type::Data(data) = typ else {
+                cx.errors.push(TypeError::new(
+                    TypeErrorKind::PatternTypeMismatch {
+                        expected: typ.clone(),
+                    },
+                    pattern.range().clone(),
+                ));
+                return None;
+            };
+            typecheck_pattern(
+                pattern,
+                data,
+                cx.type_env,
+                cx.registry,
+                bindings,
+                cx.definition_links,
+                cx.errors,
+            )?
+        }
+    })
+}
+
+fn refutable_part(pattern: &ParsedPattern) -> Option<&ParsedPattern> {
+    match pattern {
+        ParsedPattern::Wildcard { .. } | ParsedPattern::Binding { .. } => None,
+        ParsedPattern::Tuple { args, .. } => args.iter().find_map(refutable_part),
+        ParsedPattern::Record { fields, .. } => fields
+            .iter()
+            .find_map(|(_, _, field)| refutable_part(field)),
+        ParsedPattern::BoolTrue { .. }
+        | ParsedPattern::BoolFalse { .. }
+        | ParsedPattern::OptionSome { .. }
+        | ParsedPattern::OptionNone { .. }
+        | ParsedPattern::EnumVariant { .. } => Some(pattern),
     }
 }
 
