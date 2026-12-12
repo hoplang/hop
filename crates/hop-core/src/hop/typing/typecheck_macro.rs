@@ -13,7 +13,7 @@ use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchConte
 use crate::hover_annotation::HoverAnnotation;
 use crate::root_relative_file_path::RootRelativeFilePath;
 
-pub fn typecheck_join(
+pub fn typecheck_join_macro(
     args: &[ParsedExpr],
     enclosing_rest: Option<&EnclosingRest<'_>>,
     var_env: &mut VariableScope,
@@ -25,7 +25,6 @@ pub fn typecheck_join(
     errors: &mut Vec<TypeError>,
 ) -> Option<TypedExpr> {
     let string_type = Type::STRING;
-
     let mut typed_args = Vec::with_capacity(args.len());
     for arg in args {
         let Some(typed) = typecheck_expr(
@@ -55,11 +54,9 @@ pub fn typecheck_join(
         }
         typed_args.push(typed);
     }
-
     if typed_args.len() != args.len() {
         return None;
     }
-
     let separator = CheapString::new(" ".to_string());
     let mut parts = Vec::with_capacity((typed_args.len() * 2).saturating_sub(1));
     for (index, arg) in typed_args.into_iter().enumerate() {
@@ -73,7 +70,7 @@ pub fn typecheck_join(
     Some(TypedExpr::StringConcat { parts })
 }
 
-pub fn typecheck_format(
+pub fn typecheck_format_macro(
     args: &[ParsedExpr],
     range: &DocumentRange,
     enclosing_rest: Option<&EnclosingRest<'_>>,
@@ -95,14 +92,12 @@ pub fn typecheck_format(
         ));
         return None;
     };
-
     let template = template.cook(&mut |ch, range| {
         errors.push(TypeError::new(
             TypeErrorKind::InvalidEscapeSequence { ch },
             range,
         ));
     })?;
-
     let mut pieces = Vec::new();
     let mut piece = String::new();
     let mut chars = template.as_str().chars().peekable();
@@ -133,7 +128,6 @@ pub fn typecheck_format(
         pieces.push(Some(CheapString::new(piece)));
     }
     let placeholders = pieces.iter().filter(|piece| piece.is_none()).count();
-
     let value_args = &args[1..];
     let mut typed_args = Vec::with_capacity(value_args.len());
     for arg in value_args {
@@ -162,7 +156,6 @@ pub fn typecheck_format(
             )),
         }
     }
-
     if value_args.len() != placeholders {
         errors.push(TypeError::new(
             TypeErrorKind::FormatMacroArity {
@@ -173,11 +166,9 @@ pub fn typecheck_format(
         ));
         return None;
     }
-
     if typed_args.len() != value_args.len() {
         return None;
     }
-
     let mut typed_args = typed_args.into_iter();
     let parts = pieces
         .into_iter()
@@ -202,7 +193,6 @@ pub fn typecheck_asset(
         ));
         return None;
     }
-    // Must be a string literal
     let (path, path_range) = match &args[0] {
         ParsedExpr::StringLiteral { value, range } => {
             let path = value.cook(&mut |ch, range| {
@@ -240,10 +230,7 @@ pub fn typecheck_asset(
     Some(TypedExpr::Asset { path: asset_path })
 }
 
-/// Typecheck `state!(initial)`, which holds data and is allowed only in
-/// what renders. Its type is a tuple of the type of the initial value `T`
-/// and the type of the setter, `MutFn[Fn[T, T], Tuple[]]`.
-pub fn typecheck_state(
+pub fn typecheck_state_macro(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
@@ -308,7 +295,7 @@ pub fn typecheck_state(
     })
 }
 
-pub fn typecheck_interval(
+pub fn typecheck_interval_macro(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
@@ -372,9 +359,7 @@ pub fn typecheck_interval(
     })
 }
 
-/// Typecheck `assert!(condition)`, which is allowed only in a test fn. Its
-/// condition is a Bool, and its type is `Tuple[]`.
-pub fn typecheck_assert(
+pub fn typecheck_assert_macro(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,
@@ -431,10 +416,7 @@ pub fn typecheck_assert(
     })
 }
 
-/// Typecheck `assert_eq!(left, right)`, which is allowed only in a test fn.
-/// Its operands have the same type, which is data, and its type is
-/// `Tuple[]`.
-pub fn typecheck_assert_eq(
+pub fn typecheck_assert_eq_macro(
     args: &[ParsedExpr],
     subject_range: &DocumentRange,
     range: &DocumentRange,

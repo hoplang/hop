@@ -8,8 +8,8 @@ use super::type_registry::{ResolvedType, TypeRegistry};
 use super::typecheck_call::{Argument, CallArguments, Callee, NamedArgument, typecheck_call};
 use super::typecheck_lambda::typecheck_lambda;
 use super::typecheck_macro::{
-    typecheck_assert, typecheck_assert_eq, typecheck_asset, typecheck_format, typecheck_interval,
-    typecheck_join, typecheck_state,
+    typecheck_assert_eq_macro, typecheck_assert_macro, typecheck_asset, typecheck_format_macro,
+    typecheck_interval_macro, typecheck_join_macro, typecheck_state_macro,
 };
 use super::typecheck_markup::typecheck_markup;
 use super::typecheck_match::typecheck_match;
@@ -1292,7 +1292,7 @@ pub fn typecheck_expr(
                     HoverAnnotation::Join {
                         range: subject_range.clone(),
                     },
-                    typecheck_join(
+                    typecheck_join_macro(
                         args,
                         enclosing_rest,
                         var_env,
@@ -1308,7 +1308,7 @@ pub fn typecheck_expr(
                     HoverAnnotation::Format {
                         range: subject_range.clone(),
                     },
-                    typecheck_format(
+                    typecheck_format_macro(
                         args,
                         range,
                         enclosing_rest,
@@ -1328,7 +1328,7 @@ pub fn typecheck_expr(
                     typecheck_asset(args, range, asset_references, errors),
                 ),
                 "state" => {
-                    return typecheck_state(
+                    return typecheck_state_macro(
                         args,
                         subject_range,
                         range,
@@ -1343,7 +1343,7 @@ pub fn typecheck_expr(
                     );
                 }
                 "interval" => {
-                    return typecheck_interval(
+                    return typecheck_interval_macro(
                         args,
                         subject_range,
                         range,
@@ -1358,7 +1358,7 @@ pub fn typecheck_expr(
                     );
                 }
                 "assert" => {
-                    return typecheck_assert(
+                    return typecheck_assert_macro(
                         args,
                         subject_range,
                         range,
@@ -1373,7 +1373,7 @@ pub fn typecheck_expr(
                     );
                 }
                 "assert_eq" => {
-                    return typecheck_assert_eq(
+                    return typecheck_assert_eq_macro(
                         args,
                         subject_range,
                         range,
