@@ -838,7 +838,7 @@ mod tests {
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
 
     #[test]
-    fn should_reject_a_closure_that_reads_html_bound_outside_it() {
+    fn rejects_a_closure_that_reads_html_bound_outside_it() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let outer = t.text("x");
@@ -851,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_html_read_twice() {
+    fn rejects_html_read_twice() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let html = t.text("x");
@@ -863,7 +863,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_html_read_in_a_loop_body_it_is_bound_outside_of() {
+    fn rejects_html_read_in_a_loop_body_it_is_bound_outside_of() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("items", Ty::array(Ty::String))], |t| {
                 let html = t.text("x");
@@ -875,7 +875,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_html_read_after_a_match_with_an_arm_that_reads_it() {
+    fn rejects_html_read_after_a_match_with_an_arm_that_reads_it() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("on", Ty::Bool)], |t| {
                 let html = t.text("x");
@@ -891,7 +891,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_html_read_in_every_arm_of_a_match() {
+    fn accepts_html_read_in_every_arm_of_a_match() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [("on", Ty::Bool)], |t| {
                 let html = t.text("x");
@@ -905,7 +905,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_match_that_produces_a_closure() {
+    fn accepts_a_match_that_produces_a_closure() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [("double", Ty::Bool)], |t| {
                 let scale = t.match_(t.param("double"), |m| {
@@ -926,7 +926,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_match_that_produces_a_closure_that_renders() {
+    fn accepts_a_match_that_produces_a_closure_that_renders() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [("bold", Ty::Bool)], |t| {
                 let wrap = t.match_(t.param("bold"), |m| {
@@ -940,7 +940,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_application_with_the_wrong_arguments() {
+    fn rejects_an_application_with_the_wrong_arguments() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let double = t.lambda([FlatType::INT], |t, params| {
@@ -955,7 +955,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_op_with_ill_typed_operands() {
+    fn rejects_an_op_with_ill_typed_operands() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let sum = t.add(NumericType::Int, t.int(1), t.str("one"));
@@ -967,7 +967,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_arithmetic_op_of_a_type_its_operands_do_not_have() {
+    fn rejects_an_arithmetic_op_of_a_type_its_operands_do_not_have() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let sum = t.add(NumericType::Float, t.int(1), t.int(2));
@@ -979,7 +979,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_negation_of_a_type_its_operand_does_not_have() {
+    fn rejects_a_negation_of_a_type_its_operand_does_not_have() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let negated = t.neg(NumericType::Int, t.float(1.0));
@@ -991,7 +991,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_equality_of_a_type_its_operands_do_not_have() {
+    fn rejects_an_equality_of_a_type_its_operands_do_not_have() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let same = t.eq(FlatType::INT, t.str("a"), t.str("a"));
@@ -1006,7 +1006,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_comparison_of_a_type_its_operands_do_not_have() {
+    fn rejects_a_comparison_of_a_type_its_operands_do_not_have() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let less = t.lt(ComparableType::Float, t.int(1), t.int(2));
@@ -1021,7 +1021,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_block_of_the_wrong_type() {
+    fn rejects_a_block_of_the_wrong_type() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| t.int(1))
             .build()
@@ -1030,7 +1030,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_call_with_the_wrong_arguments() {
+    fn rejects_a_call_with_the_wrong_arguments() {
         let error = FlatProgramBuilder::new()
             .render_function("show", [("n", Ty::Int)], Ty::Html, |t| {
                 t.escape(t.int_to_string(t.param("n")))
@@ -1042,7 +1042,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_match_where_no_arm_matches_some_value() {
+    fn rejects_a_match_where_no_arm_matches_some_value() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("flag", Ty::Bool)], |t| {
                 t.match_(t.param("flag"), |m| {
@@ -1055,7 +1055,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_match_with_a_shadowed_arm() {
+    fn rejects_a_match_with_a_shadowed_arm() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("flag", Ty::Bool)], |t| {
                 t.match_(t.param("flag"), |m| {
@@ -1069,7 +1069,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_match_on_a_closure() {
+    fn rejects_a_match_on_a_closure() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let closure = t.lambda([], |t, _| t.int(0));
@@ -1083,7 +1083,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_match_that_binds_a_closure_a_tuple_holds() {
+    fn accepts_a_match_that_binds_a_closure_a_tuple_holds() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let closure = t.lambda([], |t, _| t.text("x"));
@@ -1105,7 +1105,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_cell_of_a_tuple_that_holds_a_closure() {
+    fn rejects_a_cell_of_a_tuple_that_holds_a_closure() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 t.cell(|t| {
@@ -1120,7 +1120,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_cell_of_a_recursive_enum_that_holds_a_closure() {
+    fn rejects_a_cell_of_a_recursive_enum_that_holds_a_closure() {
         let types = FlatTypeDeclarationsBuilder::new()
             .enum_(
                 "Tree",
@@ -1148,7 +1148,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_entrypoint_that_takes_a_record_that_holds_a_closure() {
+    fn rejects_an_entrypoint_that_takes_a_record_that_holds_a_closure() {
         let types = FlatTypeDeclarationsBuilder::new()
             .record("Column", [("cell", Ty::function([Ty::Int], Ty::Html))])
             .build();
@@ -1162,7 +1162,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_pattern_that_names_a_field_twice() {
+    fn rejects_a_pattern_that_names_a_field_twice() {
         let types = FlatTypeDeclarationsBuilder::new()
             .record("User", [("name", Ty::String)])
             .build();
@@ -1184,7 +1184,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_loop_whose_key_is_neither_an_int_nor_a_string() {
+    fn rejects_a_loop_whose_key_is_neither_an_int_nor_a_string() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("items", Ty::array(Ty::Bool))], |t| {
                 t.html_for_keyed(t.param("items"), |_, item| item)
@@ -1196,7 +1196,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_read_of_a_name_bound_in_an_arm_after_the_match() {
+    fn rejects_a_read_of_a_name_bound_in_an_arm_after_the_match() {
         let inner = Cell::new(None);
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("on", Ty::Bool)], |t| {
@@ -1217,7 +1217,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_read_of_the_variable_of_a_loop_after_the_loop() {
+    fn rejects_a_read_of_the_variable_of_a_loop_after_the_loop() {
         let var = Cell::new(None);
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("items", Ty::array(Ty::String))], |t| {
@@ -1234,7 +1234,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_read_of_a_name_bound_in_the_key_of_a_loop_in_its_body() {
+    fn rejects_a_read_of_a_name_bound_in_the_key_of_a_loop_in_its_body() {
         let key = Cell::new(None);
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
@@ -1251,7 +1251,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_read_of_a_parameter_of_a_lambda_after_the_lambda() {
+    fn rejects_a_read_of_a_parameter_of_a_lambda_after_the_lambda() {
         let param = Cell::new(None);
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
@@ -1269,7 +1269,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_read_of_a_parameter_of_another_function() {
+    fn rejects_a_read_of_a_parameter_of_another_function() {
         let param = Cell::new(None);
         let error = FlatProgramBuilder::new()
             .function("id", [("n", Ty::Int)], Ty::Int, |t| {
@@ -1290,7 +1290,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_the_setter_of_a_cell_of_an_arm_after_the_match() {
+    fn rejects_the_setter_of_a_cell_of_an_arm_after_the_match() {
         let inner = Cell::new(None);
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [("on", Ty::Bool)], |t| {
@@ -1314,7 +1314,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_application_of_a_setter_to_a_closure_of_another_type() {
+    fn rejects_an_application_of_a_setter_to_a_closure_of_another_type() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
@@ -1328,7 +1328,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_application_of_a_setter_to_a_closure_that_mutates() {
+    fn rejects_an_application_of_a_setter_to_a_closure_that_mutates() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
@@ -1342,7 +1342,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_cell_in_a_pure_block() {
+    fn rejects_a_cell_in_a_pure_block() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.tuple_index(t.cell(|t| t.int(0)), 0));
@@ -1354,7 +1354,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_click_whose_handler_is_a_value() {
+    fn rejects_a_click_whose_handler_is_a_value() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 t.element_on_click("button", vec![], t.int(1), Some(t.text("x")))
@@ -1365,7 +1365,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_input_whose_handler_takes_a_click_event() {
+    fn rejects_an_input_whose_handler_takes_a_click_event() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| t.tuple([]));
@@ -1377,7 +1377,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_input_with_a_value_attribute() {
+    fn rejects_an_input_with_a_value_attribute() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let attribute = t.attr_value("value", t.str("A"));
@@ -1389,7 +1389,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_input_with_a_checked_attribute() {
+    fn rejects_an_input_with_a_checked_attribute() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let attribute = t.attr_presence("checked", t.bool(true));
@@ -1401,7 +1401,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_value_a_checked_or_an_input_handler_on_another_element() {
+    fn rejects_a_value_a_checked_or_an_input_handler_on_another_element() {
         let input = |value: bool, checked: bool| {
             let mut program = FlatProgramBuilder::new()
                 .entrypoint("Test", [], |t| {
@@ -1435,7 +1435,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_click_whose_handler_does_not_mutate() {
+    fn rejects_a_click_whose_handler_does_not_mutate() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let nothing = t.lambda([], |t, _| t.tuple([]));
@@ -1447,7 +1447,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_click_whose_handler_takes_a_parameter() {
+    fn rejects_a_click_whose_handler_takes_a_parameter() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
@@ -1464,7 +1464,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_click_whose_handler_gives_a_value() {
+    fn rejects_a_click_whose_handler_gives_a_value() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.tuple_index(t.cell(|t| t.int(0)), 0);
@@ -1477,7 +1477,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_function_that_takes_a_cell() {
+    fn accepts_a_function_that_takes_a_cell() {
         let setter = Ty::mut_function([Ty::function([Ty::Int], Ty::Int)], Ty::tuple([]));
         FlatProgramBuilder::new()
             .render_function(
@@ -1495,7 +1495,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_void_element_with_children() {
+    fn rejects_a_void_element_with_children() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| t.element("br", vec![], Some(t.text("x"))))
             .build()
@@ -1504,7 +1504,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_element_without_children() {
+    fn rejects_an_element_without_children() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| t.element("div", vec![], None))
             .build()
@@ -1513,7 +1513,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_function_that_renders_a_value_from_a_cell() {
+    fn accepts_a_function_that_renders_a_value_from_a_cell() {
         FlatProgramBuilder::new()
             .render_function("counter", [("start", Ty::Int)], Ty::Int, |t| {
                 let count = t.cell(|t| t.param("start"));
@@ -1528,7 +1528,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_cell_in_an_arm_of_a_match_of_a_value_in_a_block_that_renders() {
+    fn accepts_a_cell_in_an_arm_of_a_match_of_a_value_in_a_block_that_renders() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [("on", Ty::Bool)], |t| {
                 let count = t.match_(t.param("on"), |m| {
@@ -1542,7 +1542,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_call_of_a_function_that_renders_in_a_pure_block() {
+    fn rejects_a_call_of_a_function_that_renders_in_a_pure_block() {
         let error = FlatProgramBuilder::new()
             .render_function("counter", [], Ty::Int, |t| {
                 t.tuple_index(t.cell(|t| t.int(0)), 0)
@@ -1560,7 +1560,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_call_of_a_function_that_renders_in_a_cell_initializer() {
+    fn rejects_a_call_of_a_function_that_renders_in_a_cell_initializer() {
         let error = FlatProgramBuilder::new()
             .render_function("counter", [], Ty::Int, |t| {
                 t.tuple_index(t.cell(|t| t.int(0)), 0)
@@ -1575,7 +1575,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_call_of_a_function_that_renders_in_the_key_of_a_loop() {
+    fn rejects_a_call_of_a_function_that_renders_in_the_key_of_a_loop() {
         let error = FlatProgramBuilder::new()
             .render_function("counter", [], Ty::Int, |t| {
                 t.tuple_index(t.cell(|t| t.int(0)), 0)
@@ -1590,7 +1590,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_call_of_a_function_that_renders_in_a_handler() {
+    fn rejects_a_call_of_a_function_that_renders_in_a_handler() {
         let error = FlatProgramBuilder::new()
             .render_function("counter", [], Ty::Int, |t| {
                 t.tuple_index(t.cell(|t| t.int(0)), 0)
@@ -1608,7 +1608,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_function_that_returns_html_without_the_render_modifier() {
+    fn accepts_a_function_that_returns_html_without_the_render_modifier() {
         FlatProgramBuilder::new()
             .function("Wrap", [("content", Ty::Html)], Ty::Html, |t| {
                 t.html_concat([t.text("["), t.param("content"), t.text("]")])
@@ -1630,7 +1630,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_element_in_a_function_without_the_render_modifier() {
+    fn rejects_an_element_in_a_function_without_the_render_modifier() {
         let error = FlatProgramBuilder::new()
             .function("Wrap", [("content", Ty::Html)], Ty::Html, |t| {
                 t.element("b", [], Some(t.param("content")))
@@ -1642,7 +1642,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_loop_in_a_function_without_the_render_modifier() {
+    fn rejects_a_loop_in_a_function_without_the_render_modifier() {
         let error = FlatProgramBuilder::new()
             .function("count", [], Ty::Int, |t| {
                 let numbers = t.array_from_range_inclusive(t.int(0), t.int(2));
@@ -1658,7 +1658,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_html_in_a_function_that_renders_a_value() {
+    fn accepts_html_in_a_function_that_renders_a_value() {
         FlatProgramBuilder::new()
             .render_function("count", [], Ty::Int, |t| {
                 t.text("x");
@@ -1672,7 +1672,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_function_that_renders_a_value_and_takes_html() {
+    fn accepts_a_function_that_renders_a_value_and_takes_html() {
         FlatProgramBuilder::new()
             .render_function("count", [("content", Ty::Html)], Ty::Int, |t| t.int(0))
             .entrypoint("Test", [], |t| {
@@ -1683,7 +1683,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_an_html_parameter_of_a_function_that_returns_a_value() {
+    fn accepts_an_html_parameter_of_a_function_that_returns_a_value() {
         FlatProgramBuilder::new()
             .function("count", [("content", Ty::Html)], Ty::Int, |t| t.int(0))
             .entrypoint("Test", [], |t| {
@@ -1694,7 +1694,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_function_that_returns_a_value_and_takes_a_closure_that_renders_html() {
+    fn accepts_a_function_that_returns_a_value_and_takes_a_closure_that_renders_html() {
         FlatProgramBuilder::new()
             .function(
                 "count",
@@ -1711,7 +1711,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_closure_that_returns_a_value_and_takes_a_closure_that_renders_html() {
+    fn accepts_a_closure_that_returns_a_value_and_takes_a_closure_that_renders_html() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let row = t.render_lambda([FlatType::HTML], |_, params| params[0]);
@@ -1724,7 +1724,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_closure_that_renders_html_in_a_block_that_produces_a_value() {
+    fn accepts_a_closure_that_renders_html_in_a_block_that_produces_a_value() {
         FlatProgramBuilder::new()
             .function(
                 "count",
@@ -1747,8 +1747,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_an_application_of_a_closure_that_renders_html_in_a_block_that_produces_a_value()
-     {
+    fn accepts_an_application_of_a_closure_that_renders_html_in_a_block_that_produces_a_value() {
         FlatProgramBuilder::new()
             .render_function(
                 "count",
@@ -1768,7 +1767,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_an_application_of_a_closure_that_renders_a_value() {
+    fn accepts_an_application_of_a_closure_that_renders_a_value() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let counter = t.render_lambda([], |t, _| t.tuple_index(t.cell(|t| t.int(0)), 0));
@@ -1780,7 +1779,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_application_of_a_closure_that_renders_in_a_handler() {
+    fn rejects_an_application_of_a_closure_that_renders_in_a_handler() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let counter = t.render_lambda([], |t, _| t.tuple_index(t.cell(|t| t.int(0)), 0));
@@ -1796,7 +1795,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_html_in_a_closure_that_renders_a_value() {
+    fn accepts_html_in_a_closure_that_renders_a_value() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.render_lambda([], |t, _| {
@@ -1810,7 +1809,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_closure_that_renders_as_a_click_handler() {
+    fn rejects_a_closure_that_renders_as_a_click_handler() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let handler = t.render_lambda([], |t, _| t.tuple([]));
@@ -1822,7 +1821,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_closure_that_returns_a_value_and_takes_html() {
+    fn accepts_a_closure_that_returns_a_value_and_takes_html() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 t.lambda([FlatType::HTML], |t, _| t.int(0));
@@ -1833,7 +1832,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_function_that_renders_a_closure() {
+    fn accepts_a_function_that_renders_a_closure() {
         FlatProgramBuilder::new()
             .render_function("make", [], Ty::function([], Ty::Int), |t| {
                 t.lambda([], |t, _| t.int(0))
@@ -1844,7 +1843,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_application_of_a_setter_outside_of_a_body_that_mutates() {
+    fn rejects_an_application_of_a_setter_outside_of_a_body_that_mutates() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
@@ -1858,7 +1857,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_application_of_a_closure_that_mutates_in_a_block_that_renders() {
+    fn rejects_an_application_of_a_closure_that_mutates_in_a_block_that_renders() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
@@ -1873,7 +1872,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_call_of_a_function_that_mutates_in_a_pure_function() {
+    fn rejects_a_call_of_a_function_that_mutates_in_a_pure_function() {
         let error = FlatProgramBuilder::new()
             .mut_function("seven", [], Ty::Int, |t| t.int(7))
             .function("eight", [], Ty::Int, |t| {
@@ -1888,7 +1887,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_function_that_mutates_and_returns_a_closure() {
+    fn accepts_a_function_that_mutates_and_returns_a_closure() {
         FlatProgramBuilder::new()
             .mut_function("nothing", [], Ty::mut_function([], Ty::tuple([])), |t| {
                 t.mut_lambda([], |t, _| t.tuple([]))
@@ -1899,7 +1898,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_closure_that_mutates_and_returns_a_closure() {
+    fn accepts_a_closure_that_mutates_and_returns_a_closure() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 t.mut_lambda([], |t, _| t.event_handler(|t| t.tuple([])));
@@ -1910,7 +1909,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_handler_that_mutates_and_returns_a_value_other_than_the_empty_tuple() {
+    fn rejects_a_handler_that_mutates_and_returns_a_value_other_than_the_empty_tuple() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| t.int(1));
@@ -1922,7 +1921,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_a_closure_that_mutates_bound_in_a_pure_function() {
+    fn accepts_a_closure_that_mutates_bound_in_a_pure_function() {
         FlatProgramBuilder::new()
             .function("unused", [], Ty::Int, |t| {
                 t.mut_lambda([], |t, _| t.tuple([]));
@@ -1936,7 +1935,7 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_a_cell_in_a_body_that_mutates() {
+    fn rejects_a_cell_in_a_body_that_mutates() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| {
@@ -1951,7 +1950,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_the_value_of_a_cell_in_a_cell_initializer() {
+    fn accepts_the_value_of_a_cell_in_a_cell_initializer() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
@@ -1963,7 +1962,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_the_value_of_a_cell_in_the_key_of_a_loop() {
+    fn accepts_the_value_of_a_cell_in_the_key_of_a_loop() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
                 let count = t.cell(|t| t.int(0));
@@ -1975,7 +1974,7 @@ mod tests {
     }
 
     #[test]
-    fn should_accept_an_index_of_an_element_of_a_tuple() {
+    fn accepts_an_index_of_an_element_of_a_tuple() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let pair = t.tuple([t.int(1), t.str("one")]);
