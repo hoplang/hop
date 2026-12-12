@@ -65,9 +65,11 @@ fn reference(chars: &[DocumentRange], ampersand: usize) -> Reference {
             let digits: String = chars[digits..end].iter().map(DocumentRange::ch).collect();
             let decoded = u32::from_str_radix(&digits, radix)
                 .ok()
-                .filter(|code| !(0x80..=0x9F).contains(code))
                 .and_then(char::from_u32)
-                .filter(|&c| c != '\0');
+                .filter(|&c| !c.is_control() || matches!(c, '\t' | '\n' | '\x0C'))
+                .filter(|&c| {
+                    !('\u{FDD0}'..='\u{FDEF}').contains(&c) && c as u32 & 0xFFFE != 0xFFFE
+                });
             match decoded {
                 Some(c) => Reference::Decoded {
                     chars: vec![c],
@@ -139,19 +141,47 @@ mod tests {
         (decoded.as_str().to_string(), invalid)
     }
 
-    fn check(text: &str, expected: Expect) {
+    fn check(text: &str) -> (String, bool) {
         let (decoded, invalid) = decode(text);
-        let mut out = format!("{decoded:?}\n");
-        for reference in invalid {
-            out.push_str(&format!("invalid: {reference}\n"));
+        if invalid.is_empty() {
+            (format!("{decoded:?}"), true)
+        } else {
+            (
+                invalid
+                    .iter()
+                    .map(|reference| format!("{reference}\n"))
+                    .collect(),
+                false,
+            )
         }
-        expected.assert_eq(&out);
     }
 
-    fn parse_text(markup: &str) -> String {
+    fn accept(text: &str, expected: Expect) {
+        let (actual, ok) = check(text);
+        if !ok {
+            panic!("expected text to decode, got invalid references:\n{actual}");
+        }
+        expected.assert_eq(&actual);
+    }
+
+    fn reject(text: &str, expected: Expect) {
+        let (actual, ok) = check(text);
+        if ok {
+            panic!("expected an invalid reference, but text decoded to: {actual}");
+        }
+        expected.assert_eq(&actual);
+    }
+
+    fn parse_text(markup: &str) -> (String, Vec<String>) {
         let dom = html5ever::parse_fragment(
             markup5ever_rcdom::RcDom::default(),
-            Default::default(),
+            html5ever::ParseOpts {
+                tokenizer: html5ever::tokenizer::TokenizerOpts {
+                    exact_errors: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
             html5ever::QualName::new(None, html5ever::ns!(html), html5ever::local_name!("body")),
             Vec::new(),
             false,
@@ -167,147 +197,345 @@ mod tests {
                 data => panic!("{markup:?} parses to {data:?}"),
             }
         }
-        text
+        let errors = dom.errors.borrow().iter().map(|e| e.to_string()).collect();
+        (text, errors)
     }
 
     #[test]
     fn fuzz_decodes_text_as_an_html_parser_reads_it() {
-        const PIECES: &[&str] = &[
-            "&", "#", "x", "X", ";", " ", "a", "f", "0", "1", "3", "9", "amp", "lt", "not",
-            "notin", "copy", "acE", "AMP", "T", "1F600", "80", "D800",
+        const PIECES: &[&str] = &["&", "#", "x", "X", " ", "a", "f", "9", "T"];
+        const NAMES: &[&str] = &[
+            "amp", "AMP", "lt", "nbsp", "acE", "not", "notin", "notit", "copy", "foo", "a",
+        ];
+        const NUMBERS: &[u64] = &[
+            0x0, 0x1, 0x9, 0xA, 0xC, 0xD, 0x20, 0x26, 0x7F, 0x80, 0x81, 0x9D, 0x9F, 0xA0, 0xD800,
+            0xDFFF, 0xFDD0, 0xFDEF, 0xFFFE, 0xFFFF, 0x1FFFE, 0x1F600, 0x10FFFF, 0x110000,
+            0xFFFFFFFF, 9999999999,
         ];
         arbtest::arbtest(|u| {
-            let len = u.int_in_range(0..=12)?;
             let mut text = String::new();
-            for _ in 0..len {
-                text.push_str(u.choose(PIECES)?);
+            for _ in 0..u.int_in_range(0..=6)? {
+                match u.int_in_range(0..=2)? {
+                    0 => text.push_str(u.choose(PIECES)?),
+                    1 => {
+                        text.push('&');
+                        text.push_str(u.choose(NAMES)?);
+                    }
+                    _ => {
+                        let number = if u.arbitrary()? {
+                            *u.choose(NUMBERS)?
+                        } else {
+                            u.int_in_range(0..=0x10FFFF)?
+                        };
+                        text.push_str(&match u.int_in_range(0..=3)? {
+                            0 => format!("&#{number}"),
+                            1 => format!("&#00{number}"),
+                            2 => format!("&#x{number:x}"),
+                            _ => format!("&#X{number:X}"),
+                        });
+                    }
+                }
+                if u.arbitrary()? {
+                    text.push(';');
+                }
             }
             let (decoded, invalid) = decode(&text);
+            let (parsed, errors) = parse_text(&text);
+            assert_eq!(
+                invalid.is_empty(),
+                errors.is_empty(),
+                "the text is {text:?}, hop rejects {invalid:?}, html5ever reports {errors:?}"
+            );
             if invalid.is_empty() {
-                assert_eq!(decoded, parse_text(&text), "the text is {text:?}");
+                assert_eq!(decoded, parsed, "the text is {text:?}");
             }
             Ok(())
         });
     }
 
     #[test]
-    fn decodes_named_references() {
-        check(
-            "a &amp; b",
+    fn accepts_named_reference() {
+        accept("a &amp; b", expect![[r#""a & b""#]]);
+    }
+
+    #[test]
+    fn accepts_adjacent_named_references() {
+        accept("&lt;b&gt;", expect![[r#""<b>""#]]);
+    }
+
+    #[test]
+    fn accepts_named_reference_to_non_ascii_character() {
+        accept("&nbsp;", expect![[r#""\u{a0}""#]]);
+    }
+
+    #[test]
+    fn accepts_named_reference_to_two_code_points() {
+        accept("&acE;", expect![[r#""∾\u{333}""#]]);
+    }
+
+    #[test]
+    fn accepts_decimal_reference() {
+        accept("&#38;", expect![[r#""&""#]]);
+    }
+
+    #[test]
+    fn accepts_hex_reference() {
+        accept("&#x26;", expect![[r#""&""#]]);
+    }
+
+    #[test]
+    fn accepts_hex_reference_with_uppercase_x() {
+        accept("&#X26;", expect![[r#""&""#]]);
+    }
+
+    #[test]
+    fn accepts_reference_outside_basic_multilingual_plane() {
+        accept("&#x1F600;", expect![[r#""😀""#]]);
+    }
+
+    #[test]
+    fn accepts_reference_to_tab() {
+        accept("&#9;", expect![[r#""\t""#]]);
+    }
+
+    #[test]
+    fn accepts_reference_to_line_feed() {
+        accept("&#10;", expect![[r#""\n""#]]);
+    }
+
+    #[test]
+    fn accepts_reference_to_form_feed() {
+        accept("&#12;", expect![[r#""\u{c}""#]]);
+    }
+
+    #[test]
+    fn accepts_ampersand_followed_by_space() {
+        accept("a & b", expect![[r#""a & b""#]]);
+    }
+
+    #[test]
+    fn accepts_ampersand_inside_word() {
+        accept("AT&T", expect![[r#""AT&T""#]]);
+    }
+
+    #[test]
+    fn accepts_lone_ampersand() {
+        accept("&", expect![[r#""&""#]]);
+    }
+
+    #[test]
+    fn accepts_two_ampersands() {
+        accept("&&", expect![[r#""&&""#]]);
+    }
+
+    #[test]
+    fn rejects_each_invalid_reference() {
+        reject(
+            "&foo; &#0;",
             expect![[r#"
-            "a & b"
-        "#]],
-        );
-        check(
-            "&lt;b&gt;",
-            expect![[r#"
-            "<b>"
-        "#]],
-        );
-        check(
-            "&nbsp;",
-            expect![[r#"
-            "\u{a0}"
-        "#]],
-        );
-        check(
-            "&acE;",
-            expect![[r#"
-            "∾\u{333}"
-        "#]],
+                &foo;
+                &#0;
+            "#]],
         );
     }
 
     #[test]
-    fn decodes_numeric_references() {
-        check(
-            "&#38;&#x26;&#X26;",
+    fn rejects_unknown_name() {
+        reject(
+            "&foo;",
             expect![[r#"
-            "&&&"
-        "#]],
-        );
-        check(
-            "a&#13;b",
-            expect![[r#"
-            "a\rb"
-        "#]],
-        );
-        check(
-            "&#x1F600;",
-            expect![[r#"
-            "😀"
-        "#]],
+                &foo;
+            "#]],
         );
     }
 
     #[test]
-    fn keeps_an_ampersand_that_starts_no_reference() {
-        check(
-            "a & b",
+    fn rejects_unknown_name_starting_with_known_name() {
+        reject(
+            "&notit;",
             expect![[r#"
-            "a & b"
-        "#]],
-        );
-        check(
-            "AT&T",
-            expect![[r#"
-            "AT&T"
-        "#]],
-        );
-        check(
-            "&",
-            expect![[r#"
-            "&"
-        "#]],
-        );
-        check(
-            "&&",
-            expect![[r#"
-            "&&"
-        "#]],
+                &notit;
+            "#]],
         );
     }
 
     #[test]
-    fn rejects_an_unknown_name() {
-        check(
-            "&foo; &notit;",
+    fn rejects_named_reference_without_semicolon() {
+        reject(
+            "&amp",
             expect![[r#"
-            "&foo; &notit;"
-            invalid: &foo;
-            invalid: &notit;
-        "#]],
+                &amp
+            "#]],
         );
     }
 
     #[test]
-    fn rejects_a_reference_without_a_semicolon() {
-        check(
-            "&amp &copy2026 &#38 &#x26",
+    fn rejects_named_reference_followed_by_digits() {
+        reject(
+            "&copy2026",
             expect![[r#"
-            "&amp &copy2026 &#38 &#x26"
-            invalid: &amp
-            invalid: &copy2026
-            invalid: &#38
-            invalid: &#x26
-        "#]],
+                &copy2026
+            "#]],
         );
     }
 
     #[test]
-    fn rejects_a_number_that_is_no_character() {
-        check(
-            "&#; &#x; &#0; &#xD800; &#x110000; &#128; &#99999999999;",
+    fn rejects_decimal_reference_without_semicolon() {
+        reject(
+            "&#38",
             expect![[r#"
-            "&#; &#x; &#0; &#xD800; &#x110000; &#128; &#99999999999;"
-            invalid: &#;
-            invalid: &#x;
-            invalid: &#0;
-            invalid: &#xD800;
-            invalid: &#x110000;
-            invalid: &#128;
-            invalid: &#99999999999;
-        "#]],
+                &#38
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_hex_reference_without_semicolon() {
+        reject(
+            "&#x26",
+            expect![[r#"
+                &#x26
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_decimal_reference_without_digits() {
+        reject(
+            "&#;",
+            expect![[r#"
+                &#;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_hex_reference_without_digits() {
+        reject(
+            "&#x;",
+            expect![[r#"
+                &#x;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_null() {
+        reject(
+            "&#0;",
+            expect![[r#"
+                &#0;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_surrogate() {
+        reject(
+            "&#xD800;",
+            expect![[r#"
+                &#xD800;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_beyond_unicode() {
+        reject(
+            "&#x110000;",
+            expect![[r#"
+                &#x110000;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_overflowing_u32() {
+        reject(
+            "&#99999999999;",
+            expect![[r#"
+                &#99999999999;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_c1_control() {
+        reject(
+            "&#128;",
+            expect![[r#"
+                &#128;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_c1_control_without_windows_1252_mapping() {
+        reject(
+            "&#x9D;",
+            expect![[r#"
+                &#x9D;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_carriage_return() {
+        reject(
+            "&#13;",
+            expect![[r#"
+                &#13;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_c0_control() {
+        reject(
+            "&#1;",
+            expect![[r#"
+                &#1;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_delete() {
+        reject(
+            "&#x7F;",
+            expect![[r#"
+                &#x7F;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_noncharacter_block() {
+        reject(
+            "&#xFDD0;",
+            expect![[r#"
+                &#xFDD0;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_noncharacter_at_end_of_plane() {
+        reject(
+            "&#xFFFE;",
+            expect![[r#"
+                &#xFFFE;
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_reference_to_last_code_point() {
+        reject(
+            "&#x10FFFF;",
+            expect![[r#"
+                &#x10FFFF;
+            "#]],
         );
     }
 }
