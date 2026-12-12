@@ -1394,14 +1394,14 @@ fn lower_type_declarations(registry: &TypeRegistry) -> FlatTypeDeclarations {
     };
     FlatTypeDeclarations {
         records: registry
-            .records()
+            .records_sorted_by_name()
             .map(|(name, fields)| FlatRecord {
                 name: name.clone(),
                 fields: lower_fields(fields),
             })
             .collect(),
         enums: registry
-            .enums()
+            .enums_sorted_by_name()
             .map(|(name, variants)| FlatEnum {
                 name: name.clone(),
                 variants: variants

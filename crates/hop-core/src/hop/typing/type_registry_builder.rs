@@ -269,7 +269,7 @@ impl TypeRegistryBuilder {
                 }
             };
             if registry
-                .iter()
+                .iter_sorted()
                 .any(|(_, declared, _)| declared.as_str() == name)
             {
                 panic!("duplicate declaration of type `{name}`");
@@ -279,7 +279,7 @@ impl TypeRegistryBuilder {
 
         // A field may name a type declared after it, so the names are
         // checked once every declaration is in.
-        let fields = registry.iter().flat_map(|(_, _, def)| match def {
+        let fields = registry.iter_sorted().flat_map(|(_, _, def)| match def {
             TypeDef::Record { fields } => fields.iter().collect::<Vec<_>>(),
             TypeDef::Enum { variants } => variants.iter().flat_map(|v| v.fields.iter()).collect(),
         });

@@ -30,9 +30,6 @@ pub enum TypeDef {
     Enum { variants: Vec<EnumVariant> },
 }
 
-/// A `DataType` with named types resolved to their registry definition.
-/// Resolution is exactly one level deep, fields and variants carry
-/// unresolved types.
 #[derive(Debug, Clone, Copy)]
 pub enum ResolvedType<'a> {
     String,
@@ -101,9 +98,7 @@ impl TypeRegistry {
         self.associated.get(owner)?.get(name)
     }
 
-    /// Every definition, sorted by module and then by name so that callers
-    /// iterating the unordered maps get a deterministic order.
-    pub fn iter(&self) -> impl Iterator<Item = (&DocumentId, &TypeName, &TypeDef)> {
+    pub fn iter_sorted(&self) -> impl Iterator<Item = (&DocumentId, &TypeName, &TypeDef)> {
         let mut defs: Vec<_> = self
             .defs
             .iter()
@@ -113,10 +108,9 @@ impl TypeRegistry {
         defs.into_iter()
     }
 
-    /// Record definitions across all modules, sorted by name.
-    pub fn records(&self) -> impl Iterator<Item = (&TypeName, &[RecordField])> {
+    pub fn records_sorted_by_name(&self) -> impl Iterator<Item = (&TypeName, &[RecordField])> {
         let mut records: Vec<_> = self
-            .iter()
+            .iter_sorted()
             .filter_map(|(_, name, def)| match def {
                 TypeDef::Record { fields } => Some((name, fields.as_slice())),
                 TypeDef::Enum { .. } => None,
@@ -126,10 +120,9 @@ impl TypeRegistry {
         records.into_iter()
     }
 
-    /// Enum definitions across all modules, sorted by name.
-    pub fn enums(&self) -> impl Iterator<Item = (&TypeName, &[EnumVariant])> {
+    pub fn enums_sorted_by_name(&self) -> impl Iterator<Item = (&TypeName, &[EnumVariant])> {
         let mut enums: Vec<_> = self
-            .iter()
+            .iter_sorted()
             .filter_map(|(_, name, def)| match def {
                 TypeDef::Enum { variants } => Some((name, variants.as_slice())),
                 TypeDef::Record { .. } => None,
@@ -295,11 +288,10 @@ impl Display for EnumVariant {
     }
 }
 
-/// The definitions in order, separated by blank lines.
 impl Display for TypeRegistry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let defs = self
-            .iter()
+            .iter_sorted()
             .filter(|(module, _, _)| **module != DocumentId::Prelude);
         for (i, (_, name, def)) in defs.enumerate() {
             if i > 0 {

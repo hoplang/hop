@@ -151,7 +151,7 @@ impl TestModule {
 fn type_names(registry: &TypeRegistry) -> HashMap<CheapString, Name> {
     let decl_range = DocumentCursor::new(test_module(), String::new()).eof_range();
     registry
-        .iter()
+        .iter_sorted()
         .map(|(module, name, _)| {
             (
                 name.to_cheap_string(),
