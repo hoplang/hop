@@ -764,7 +764,7 @@ impl Display for TypedExpr {
             TypedExpr::AssertEq { left, right, .. } => write!(f, "assert_eq!({left}, {right})"),
             TypedExpr::Lambda { params, body, typ } => {
                 if let Type::Data(DataType::Function(function)) = typ {
-                    f.write_str(function.modifier.prefix())?;
+                    write!(f, "{}", function.modifier)?;
                 }
                 f.write_str("|")?;
                 for (i, (pattern, typ)) in params.iter().enumerate() {

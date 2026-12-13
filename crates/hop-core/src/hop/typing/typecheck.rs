@@ -26,7 +26,7 @@ use crate::hop::typing::type_registry::{
 };
 use crate::hop::typing::typecheck_expr::{typecheck_block, typecheck_expr};
 use crate::hop::typing::typed_module::{
-    TypedFunctionDeclaration, TypedModule, TypedPageDeclaration, TypedParameter,
+    TypedFunctionDeclaration, TypedModule, TypedPageDeclaration, TypedPageMember, TypedParameter,
 };
 use crate::hop::typing::variable_scope::{FunctionScopeEntry, ScopeEntry, VariableScope};
 use crate::hover_annotation::HoverAnnotation;
@@ -906,13 +906,25 @@ fn typecheck_page_declaration(
         params: typed_params,
         head: head.as_ref().map(|head| {
             let range = (head.body.as_ref()).map_or(&head.name_range, |body| body.tail.range());
-            check_declaration_body(typed_head, range, cx.errors)
+            TypedPageMember {
+                modifier: match head.modifier {
+                    Some((ParsedModifier::State, _)) => Modifier::State,
+                    _ => Modifier::Pure,
+                },
+                body: check_declaration_body(typed_head, range, cx.errors),
+            }
         }),
-        body: check_declaration_body(
-            typed_body,
-            (body.body.as_ref()).map_or(&body.name_range, |block| block.tail.range()),
-            cx.errors,
-        ),
+        body: TypedPageMember {
+            modifier: match body.modifier {
+                Some((ParsedModifier::State, _)) => Modifier::State,
+                _ => Modifier::Pure,
+            },
+            body: check_declaration_body(
+                typed_body,
+                (body.body.as_ref()).map_or(&body.name_range, |block| block.tail.range()),
+                cx.errors,
+            ),
+        },
     }
 }
 
@@ -17656,7 +17668,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     element(
                       tag: "button",
                       attrs: [
@@ -18258,7 +18270,7 @@ mod tests {
                       ),
                     )
                   }
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let (count, set_count) = state!(0) in element(
                       tag: "button",
                       attrs: [

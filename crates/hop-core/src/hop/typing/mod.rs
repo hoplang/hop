@@ -36,7 +36,7 @@ pub use typed_expr::{
     TypedAttribute, TypedAttrs, TypedExpr, TypedLetBinding, TypedRecordUpdateField, TypedStatement,
 };
 pub use typed_module::{
-    TypedFunctionDeclaration, TypedModule, TypedPageDeclaration, TypedParameter,
+    TypedFunctionDeclaration, TypedModule, TypedPageDeclaration, TypedPageMember, TypedParameter,
 };
 pub use typed_pattern::{Constructor, Pattern, PatternField, TypedPattern};
 

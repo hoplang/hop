@@ -7,6 +7,7 @@ use crate::ir::flat_program::{
 };
 use crate::ir::flat_transform::callees::collect_callees;
 use crate::ir::flat_transform::freshener::Freshener;
+use crate::ir::flat_type::IrModifier;
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
@@ -73,6 +74,7 @@ pub fn inline_function_calls(
         let mut inliner = Inliner {
             decls: &decls,
             kept: &kept,
+            modifier: decl.modifier,
             value_ids: &mut value_ids,
             renames: &mut renames,
         };
@@ -109,12 +111,13 @@ pub fn inline_function_calls(
         decls.insert(id, decl);
     }
 
-    let lambdas = lambdas
+    let lambdas: Vec<FlatLambda> = lambdas
         .into_iter()
         .map(|lambda| {
             let mut inliner = Inliner {
                 decls: &decls,
                 kept: &kept,
+                modifier: lambda.modifier,
                 value_ids: &mut value_ids,
                 renames: &mut renames,
             };
@@ -125,12 +128,13 @@ pub fn inline_function_calls(
         })
         .collect();
 
-    let entrypoints = entrypoints
+    let entrypoints: Vec<FlatEntrypoint> = entrypoints
         .into_iter()
         .map(|entrypoint| {
             let mut inliner = Inliner {
                 decls: &decls,
                 kept: &kept,
+                modifier: entrypoint.modifier,
                 value_ids: &mut value_ids,
                 renames: &mut renames,
             };
@@ -141,10 +145,33 @@ pub fn inline_function_calls(
         })
         .collect();
 
+    let mut called = BTreeSet::new();
+    let bodies = (lambdas.iter().map(|lambda| &lambda.body))
+        .chain(entrypoints.iter().map(|entrypoint| &entrypoint.body))
+        .chain(kept.iter().map(|id| &decls[id].body));
+    for body in bodies {
+        collect_callees(body, &lambdas, &mut BTreeSet::new(), &mut called);
+    }
+    let mut pending: Vec<FunctionId> = called.iter().copied().collect();
+    while let Some(id) = pending.pop() {
+        let mut callees = BTreeSet::new();
+        collect_callees(
+            &decls[&id].body,
+            &lambdas,
+            &mut BTreeSet::new(),
+            &mut callees,
+        );
+        for callee in callees {
+            if called.insert(callee) {
+                pending.push(callee);
+            }
+        }
+    }
+
     let functions = order
         .into_iter()
         .map(|id| decls.remove(&id).expect("each function is declared once"))
-        .filter(|decl| kept.contains(&decl.function.id))
+        .filter(|decl| kept.contains(&decl.function.id) || called.contains(&decl.function.id))
         .collect();
 
     FlatProgram {
@@ -159,6 +186,7 @@ pub fn inline_function_calls(
 struct Inliner<'a> {
     decls: &'a HashMap<FunctionId, FlatFunction>,
     kept: &'a HashSet<FunctionId>,
+    modifier: IrModifier,
     value_ids: &'a mut ValueIdCounter,
     renames: &'a mut HashMap<ValueId, ValueId>,
 }
@@ -170,9 +198,10 @@ impl<'a> Inliner<'a> {
 
     fn inlined(&self, function: FunctionId) -> Option<&'a FlatFunction> {
         let decls = self.decls;
-        decls
-            .get(&function)
-            .filter(|_| !self.kept.contains(&function))
+        decls.get(&function).filter(|decl| {
+            !self.kept.contains(&function)
+                && (self.modifier == IrModifier::State || decl.modifier != IrModifier::State)
+        })
     }
 
     fn freshener(&mut self, decl: &FlatFunction, args: Vec<ValueId>) -> Freshener<'_> {
@@ -690,7 +719,7 @@ mod tests {
     fn should_give_each_copy_of_a_loop_fresh_names() {
         check(
             FlatProgramBuilder::new()
-                .render_function("list", [("items", Ty::array(Ty::String))], Ty::Html, |t| {
+                .function("list", [("items", Ty::array(Ty::String))], Ty::Html, |t| {
                     t.html_for(t.param("items"), |t, item| {
                         t.element("li", [], Some(t.escape(item)))
                     })
@@ -710,7 +739,7 @@ mod tests {
             |_| true,
             expect![[r#"
                 -- before --
-                render fn list@f0(
+                fn list@f0(
                   items@v0: Array[String],
                 ) -> Html {
                   let v4: Html = for v1: String in v0 {
@@ -753,10 +782,83 @@ mod tests {
     }
 
     #[test]
+    fn should_keep_a_call_of_a_function_with_state_in_a_body_without_state() {
+        check(
+            FlatProgramBuilder::new()
+                .state_function("Counter", [], Ty::Html, |t| {
+                    t.escape(t.int_to_string(t.tuple_index(t.cell(|t| t.int(0)), 0)))
+                })
+                .function("Pair", [], Ty::Html, |t| {
+                    t.html_concat([t.call("Counter", []), t.call("Counter", [])])
+                })
+                .entrypoint("Plain", [], |t| t.call("Pair", []))
+                .state_entrypoint("Stateful", [], |t| t.call("Counter", []))
+                .build()
+                .unwrap(),
+            |_| true,
+            expect![[r#"
+                -- before --
+                state fn Counter@f0() -> Html {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v0: Int = 0
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: String = int_to_string(v2)
+                  let v4: Html = escape(v3)
+                  v4
+                }
+                fn Pair@f1() -> Html {
+                  let v5: Html = f0()
+                  let v6: Html = f0()
+                  let v7: Html = concat(v5, v6)
+                  v7
+                }
+                entrypoint Plain@e0() -> Html {
+                  let v8: Html = f1()
+                  v8
+                }
+                state entrypoint Stateful@e1() -> Html {
+                  let v9: Html = f0()
+                  v9
+                }
+
+                -- after --
+                state fn Counter@f0() -> Html {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v0: Int = 0
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: String = int_to_string(v2)
+                  let v4: Html = escape(v3)
+                  v4
+                }
+                entrypoint Plain@e0() -> Html {
+                  let v10: Html = f0()
+                  let v11: Html = f0()
+                  let v12: Html = concat(v10, v11)
+                  v12
+                }
+                state entrypoint Stateful@e1() -> Html {
+                  let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v13: Int = 0
+                    v13
+                  }
+                  let v15: Int = tuple_index(v14, 0)
+                  let v16: String = int_to_string(v15)
+                  let v17: Html = escape(v16)
+                  v17
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn should_give_each_copy_of_a_cell_a_fresh_cell_that_its_updates_update() {
         check(
             FlatProgramBuilder::new()
-                .render_function("counter", [], Ty::Html, |t| {
+                .state_function("counter", [], Ty::Html, |t| {
                     let n = t.cell(|t| t.int(0));
                     let count = t.tuple_index(n, 0);
                     let bump = t.event_handler(|t| {
@@ -767,7 +869,7 @@ mod tests {
                     });
                     t.element_on_click("button", [], bump, Some(t.escape(t.int_to_string(count))))
                 })
-                .entrypoint("Test", [], |t| {
+                .state_entrypoint("Test", [], |t| {
                     t.html_concat([t.call("counter", []), t.call("counter", [])])
                 })
                 .build()
@@ -775,7 +877,7 @@ mod tests {
             |_| true,
             expect![[r#"
                 -- before --
-                render fn counter@f0() -> Html {
+                state fn counter@f0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
@@ -804,7 +906,7 @@ mod tests {
                   let v9: Tuple[] = v8(v7)
                   v9
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v15: Html = f0()
                   let v16: Html = f0()
                   let v17: Html = concat(v15, v16)
@@ -829,7 +931,7 @@ mod tests {
                   let v9: Tuple[] = v8(v7)
                   v9
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v19: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v18: Int = 0
                     v18
@@ -871,7 +973,7 @@ mod tests {
                         t.apply(t.param("second"), [])
                     },
                 )
-                .entrypoint("Test", [], |t| {
+                .state_entrypoint("Test", [], |t| {
                     let count = t.cell(|t| t.int(0));
                     let on = t.cell(|t| t.bool(false));
                     let n = t.tuple_index(count, 0);
@@ -943,7 +1045,7 @@ mod tests {
                   let v25: Tuple[] = f0(v17, v24)
                   v25
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v4: Int = 0
                     v4
@@ -1002,7 +1104,7 @@ mod tests {
                   let v33: Tuple[] = v24()
                   v33
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v4: Int = 0
                     v4
@@ -1026,7 +1128,7 @@ mod tests {
     fn should_leave_a_self_recursive_function_alone() {
         check(
             FlatProgramBuilder::new()
-                .render_function("count", [("n", Ty::Int)], Ty::Html, |t| {
+                .function("count", [("n", Ty::Int)], Ty::Html, |t| {
                     t.match_(t.lt(ComparableType::Int, t.param("n"), t.int(1)), |m| {
                         m.arm(Pat::True, |t, _| t.text("."));
                         m.arm(Pat::False, |t, _| {
@@ -1040,7 +1142,7 @@ mod tests {
             |_| true,
             expect![[r#"
                 -- before --
-                render fn count@f0(
+                fn count@f0(
                   n@v0: Int,
                 ) -> Html {
                   let v1: Int = 1
@@ -1066,7 +1168,7 @@ mod tests {
                 }
 
                 -- after --
-                render fn count@f0(
+                fn count@f0(
                   n@v0: Int,
                 ) -> Html {
                   let v1: Int = 1
@@ -1192,8 +1294,8 @@ mod tests {
     fn should_leave_mutually_recursive_functions_alone() {
         check(
             FlatProgramBuilder::new()
-                .declare(IrModifier::Render, "ping", [("n", Ty::Int)], Ty::Html)
-                .declare(IrModifier::Render, "pong", [("n", Ty::Int)], Ty::Html)
+                .declare(IrModifier::Pure, "ping", [("n", Ty::Int)], Ty::Html)
+                .declare(IrModifier::Pure, "pong", [("n", Ty::Int)], Ty::Html)
                 .define("ping", |t, _| {
                     t.match_(t.lt(ComparableType::Int, t.param("n"), t.int(1)), |m| {
                         m.arm(Pat::True, |t, _| t.text("."));
@@ -1209,7 +1311,7 @@ mod tests {
             |_| true,
             expect![[r#"
                 -- before --
-                render fn ping@f0(
+                fn ping@f0(
                   n@v0: Int,
                 ) -> Html {
                   let v2: Int = 1
@@ -1228,7 +1330,7 @@ mod tests {
                   }
                   v8
                 }
-                render fn pong@f1(
+                fn pong@f1(
                   n@v1: Int,
                 ) -> Html {
                   let v9: Html = f0(v1)
@@ -1241,7 +1343,7 @@ mod tests {
                 }
 
                 -- after --
-                render fn ping@f0(
+                fn ping@f0(
                   n@v0: Int,
                 ) -> Html {
                   let v2: Int = 1
@@ -1260,7 +1362,7 @@ mod tests {
                   }
                   v8
                 }
-                render fn pong@f1(
+                fn pong@f1(
                   n@v1: Int,
                 ) -> Html {
                   let v9: Html = f0(v1)

@@ -29,6 +29,7 @@ pub struct FlatProgram {
 #[derive(Debug, Clone)]
 pub struct FlatEntrypoint {
     pub name: FunctionName,
+    pub modifier: IrModifier,
     pub parameters: Vec<IrParameter<FlatDataType>>,
     pub body: FlatBlock,
 }
@@ -593,7 +594,11 @@ mod test_support {
                 write!(f, "{lambda}")?;
             }
             for (index, entrypoint) in self.entrypoints.iter().enumerate() {
-                write!(f, "entrypoint {}@e{}(", entrypoint.name, index)?;
+                write!(
+                    f,
+                    "{}entrypoint {}@e{}(",
+                    entrypoint.modifier, entrypoint.name, index
+                )?;
                 for parameter in &entrypoint.parameters {
                     write!(Indent::new(f), "\n{parameter},")?;
                 }

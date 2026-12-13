@@ -1789,12 +1789,9 @@ mod tests {
     fn closure_that_a_recursive_function_writes_for_each_number() {
         check_program(
             FlatProgramBuilder::new()
-                .render_function(
+                .function(
                     "Countdown",
-                    [
-                        ("n", Ty::Int),
-                        ("row", Ty::render_function([Ty::Int], Ty::Html)),
-                    ],
+                    [("n", Ty::Int), ("row", Ty::function([Ty::Int], Ty::Html))],
                     Ty::Html,
                     |t| {
                         t.match_(t.lte(ComparableType::Int, t.param("n"), t.int(0)), |m| {
@@ -1810,7 +1807,7 @@ mod tests {
                 )
                 .entrypoint("Test", [("prefix", Ty::String)], |t| {
                     let prefix = t.param("prefix");
-                    let row = t.render_lambda([FlatType::INT], |t, params| {
+                    let row = t.lambda([FlatType::INT], |t, params| {
                         let text = t.string_concat([prefix, t.int_to_string(params[0])]);
                         t.element("li", [], Some(t.escape(text)))
                     });
@@ -1957,12 +1954,9 @@ mod tests {
     fn closure_that_takes_html() {
         check_program(
             FlatProgramBuilder::new()
-                .render_function(
+                .function(
                     "Wrap",
-                    [
-                        ("n", Ty::Int),
-                        ("wrap", Ty::render_function([Ty::Html], Ty::Html)),
-                    ],
+                    [("n", Ty::Int), ("wrap", Ty::function([Ty::Html], Ty::Html))],
                     Ty::Html,
                     |t| {
                         t.match_(t.lte(ComparableType::Int, t.param("n"), t.int(0)), |m| {
@@ -1976,7 +1970,7 @@ mod tests {
                     },
                 )
                 .entrypoint("Test", [], |t| {
-                    let wrap = t.render_lambda([FlatType::HTML], |t, params| {
+                    let wrap = t.lambda([FlatType::HTML], |t, params| {
                         t.element("b", [], Some(params[0]))
                     });
                     t.call("Wrap", [t.int(2), wrap])
@@ -2105,10 +2099,7 @@ mod tests {
             FlatProgramBuilder::new()
                 .function(
                     "Count",
-                    [
-                        ("n", Ty::Int),
-                        ("row", Ty::render_function([Ty::Int], Ty::Html)),
-                    ],
+                    [("n", Ty::Int), ("row", Ty::function([Ty::Int], Ty::Html))],
                     Ty::Int,
                     |t| {
                         t.match_(t.lte(ComparableType::Int, t.param("n"), t.int(0)), |m| {
@@ -2124,7 +2115,7 @@ mod tests {
                 .entrypoint("Test", [("show", Ty::Bool)], |t| {
                     let count = t.match_(t.param("show"), |m| {
                         m.arm(Pat::True, |t, _| {
-                            let row = t.render_lambda([FlatType::INT], |t, params| {
+                            let row = t.lambda([FlatType::INT], |t, params| {
                                 t.escape(t.int_to_string(params[0]))
                             });
                             t.call("Count", [t.int(3), row])

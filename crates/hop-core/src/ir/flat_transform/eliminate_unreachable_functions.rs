@@ -144,42 +144,42 @@ mod tests {
     fn should_keep_the_callees_of_a_loop_and_of_a_lambda_nothing_applies() {
         check(
             FlatProgramBuilder::new()
-                .render_function("row", [("n", Ty::Int)], Ty::Html, |t| {
+                .function("row", [("n", Ty::Int)], Ty::Html, |t| {
                     t.escape(t.int_to_string(t.param("n")))
                 })
-                .render_function("label", [], Ty::Html, |t| t.text("label"))
-                .render_function("unused", [], Ty::Html, |t| t.text("unused"))
+                .function("label", [], Ty::Html, |t| t.text("label"))
+                .function("unused", [], Ty::Html, |t| t.text("unused"))
                 .entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
-                    t.render_lambda([], |t, _| t.call("label", []));
+                    t.lambda([], |t, _| t.call("label", []));
                     t.html_for(t.param("items"), |t, item| t.call("row", [item]))
                 })
                 .build()
                 .unwrap(),
             expect![[r#"
                 -- before --
-                render fn row@f0(
+                fn row@f0(
                   n@v0: Int,
                 ) -> Html {
                   let v1: String = int_to_string(v0)
                   let v2: Html = escape(v1)
                   v2
                 }
-                render fn label@f1() -> Html {
+                fn label@f1() -> Html {
                   let v3: Html = text("label")
                   v3
                 }
-                render fn unused@f2() -> Html {
+                fn unused@f2() -> Html {
                   let v4: Html = text("unused")
                   v4
                 }
-                render lambda l0[]() -> Html {
+                lambda l0[]() -> Html {
                   let v6: Html = f1()
                   v6
                 }
                 entrypoint Test@e0(
                   items@v5: Array[Int],
                 ) -> Html {
-                  let v7: RenderFn[Html] = l0[]
+                  let v7: Fn[Html] = l0[]
                   let v10: Html = for v8: Int in v5 {
                     let v9: Html = f0(v8)
                     v9
@@ -188,25 +188,25 @@ mod tests {
                 }
 
                 -- after --
-                render fn row@f0(
+                fn row@f0(
                   n@v0: Int,
                 ) -> Html {
                   let v1: String = int_to_string(v0)
                   let v2: Html = escape(v1)
                   v2
                 }
-                render fn label@f1() -> Html {
+                fn label@f1() -> Html {
                   let v3: Html = text("label")
                   v3
                 }
-                render lambda l0[]() -> Html {
+                lambda l0[]() -> Html {
                   let v6: Html = f1()
                   v6
                 }
                 entrypoint Test@e0(
                   items@v5: Array[Int],
                 ) -> Html {
-                  let v7: RenderFn[Html] = l0[]
+                  let v7: Fn[Html] = l0[]
                   let v10: Html = for v8: Int in v5 {
                     let v9: Html = f0(v8)
                     v9

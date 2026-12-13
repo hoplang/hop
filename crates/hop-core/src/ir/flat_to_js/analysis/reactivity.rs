@@ -107,14 +107,15 @@ pub fn analyze(
         if function.modifier == IrModifier::Test {
             continue;
         }
-        let reactive = function.modifier == IrModifier::Render;
+        let reactive =
+            function.modifier == IrModifier::State || function.return_type == FlatType::Html;
         for parameter in &function.parameters {
             pass.bind(parameter.binder.var, &parameter.binder.typ, reactive);
         }
         pass.block(&function.body, reactive);
     }
     for lambda in &program.lambdas {
-        let reactive = lambda.modifier == IrModifier::Render;
+        let reactive = lambda.modifier == IrModifier::State || lambda.return_type == FlatType::Html;
         for binder in lambda.captures.iter().chain(&lambda.parameters) {
             pass.bind(binder.var, &binder.typ, reactive);
         }
@@ -290,7 +291,7 @@ impl Pass<'_> {
     fn only_data(&self, arm: &FlatMatchArm) -> bool {
         let data = |typ: &FlatDataType| {
             !matches!(typ, FlatDataType::Function(signature)
-                if signature.modifier == IrModifier::Render)
+                if (signature.modifier == IrModifier::State || *signature.result == FlatType::Html))
         };
         let mut binds_data = true;
         (arm.pattern).for_each_binding(&mut |binder| binds_data &= data(&binder.typ));

@@ -43,7 +43,8 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
         if function.modifier == IrModifier::Test {
             continue;
         }
-        let reactive = function.modifier == IrModifier::Render;
+        let reactive =
+            function.modifier == IrModifier::State || function.return_type == FlatType::Html;
         let scope = reactive.then_some("s");
         let parameters = (scope
             .map(|scope| format!("{scope} /*: Scope */"))
@@ -64,7 +65,7 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
         out.line("}");
     }
     for lambda in &program.lambdas {
-        if lambda.modifier != IrModifier::Render {
+        if !(lambda.modifier == IrModifier::State || lambda.return_type == FlatType::Html) {
             continue;
         }
         let names = join(lambda.captures.iter().map(|capture| capture.var), ", ");
@@ -1316,185 +1317,185 @@ mod tests {
                 }
             "#},
             expect![[r#"
-            -- flat --
-            render fn counter@f0(
-              step@v30: Int,
-            ) -> Int {
-              let v32: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                let v31: Int = 1
-                v31
-              }
-              let v33: Int = tuple_index(v32, 0)
-              let v34: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v32, 1)
-              let v35: Int = 1000
-              let v43: MutFn[Tuple[]] = l5[v30, v34]
-              let v44: Tuple[] = interval(v35, v43)
-              v33
-            }
-            lambda l0[](
-              v8: Int,
-            ) -> Int {
-              let v9: Int = 2
-              let v10: Int = int_mul(v8, v9)
-              v10
-            }
-            mut lambda l1[
-              v13: MutFn[Fn[Int, Int], Tuple[]],
-            ]() -> Tuple[] {
-              let v11: Fn[Int, Int] = l0[]
-              let v12: Tuple[] = v13(v11)
-              v12
-            }
-            lambda l2[](
-              v19: Bool,
-            ) -> Bool {
-              let v20: Bool = bool_not(v19)
-              v20
-            }
-            mut lambda l3[
-              v23: MutFn[Fn[Bool, Bool], Tuple[]],
-            ](
-              v18: ClickEvent,
-            ) -> Tuple[] {
-              let v21: Fn[Bool, Bool] = l2[]
-              let v22: Tuple[] = v23(v21)
-              v22
-            }
-            lambda l4[
-              v38: Int,
-            ](
-              v36: Int,
-            ) -> Int {
-              let v37: Int = int_add(v36, v38)
-              v37
-            }
-            mut lambda l5[
-              v41: Int,
-              v42: MutFn[Fn[Int, Int], Tuple[]],
-            ]() -> Tuple[] {
-              let v39: Fn[Int, Int] = l4[v41]
-              let v40: Tuple[] = v42(v39)
-              v40
-            }
-            entrypoint body@e0() -> Html {
-              let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                let v0: Int = 100
-                v0
-              }
-              let v2: Int = tuple_index(v1, 0)
-              let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-              let v5: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
-                let v4: Bool = false
-                v4
-              }
-              let v6: Bool = tuple_index(v5, 0)
-              let v7: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v5, 1)
-              let v17: Tuple[] = match v6 {
-                true => {
-                  let v14: MutFn[Tuple[]] = l1[v3]
-                  let v15: Tuple[] = interval(v2, v14)
-                  v15
+                -- flat --
+                state fn counter@f0(
+                  step@v30: Int,
+                ) -> Int {
+                  let v32: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v31: Int = 1
+                    v31
+                  }
+                  let v33: Int = tuple_index(v32, 0)
+                  let v34: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v32, 1)
+                  let v35: Int = 1000
+                  let v43: MutFn[Tuple[]] = l5[v30, v34]
+                  let v44: Tuple[] = interval(v35, v43)
+                  v33
                 }
-                false => {
-                  let v16: Tuple[] = ()
-                  v16
+                lambda l0[](
+                  v8: Int,
+                ) -> Int {
+                  let v9: Int = 2
+                  let v10: Int = int_mul(v8, v9)
+                  v10
                 }
-              }
-              let v24: MutFn[ClickEvent, Tuple[]] = l3[v7]
-              let v25: Int = f0(v2)
-              let v26: String = int_to_string(v25)
-              let v27: Html = escape(v26)
-              let v28: Html = concat(v27)
-              let v29: Html = element("button", {}, v28) on_click v24
-              v29
-            }
+                mut lambda l1[
+                  v13: MutFn[Fn[Int, Int], Tuple[]],
+                ]() -> Tuple[] {
+                  let v11: Fn[Int, Int] = l0[]
+                  let v12: Tuple[] = v13(v11)
+                  v12
+                }
+                lambda l2[](
+                  v19: Bool,
+                ) -> Bool {
+                  let v20: Bool = bool_not(v19)
+                  v20
+                }
+                mut lambda l3[
+                  v23: MutFn[Fn[Bool, Bool], Tuple[]],
+                ](
+                  v18: ClickEvent,
+                ) -> Tuple[] {
+                  let v21: Fn[Bool, Bool] = l2[]
+                  let v22: Tuple[] = v23(v21)
+                  v22
+                }
+                lambda l4[
+                  v38: Int,
+                ](
+                  v36: Int,
+                ) -> Int {
+                  let v37: Int = int_add(v36, v38)
+                  v37
+                }
+                mut lambda l5[
+                  v41: Int,
+                  v42: MutFn[Fn[Int, Int], Tuple[]],
+                ]() -> Tuple[] {
+                  let v39: Fn[Int, Int] = l4[v41]
+                  let v40: Tuple[] = v42(v39)
+                  v40
+                }
+                state entrypoint body@e0() -> Html {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v0: Int = 100
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
+                  let v5: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
+                    let v4: Bool = false
+                    v4
+                  }
+                  let v6: Bool = tuple_index(v5, 0)
+                  let v7: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v5, 1)
+                  let v17: Tuple[] = match v6 {
+                    true => {
+                      let v14: MutFn[Tuple[]] = l1[v3]
+                      let v15: Tuple[] = interval(v2, v14)
+                      v15
+                    }
+                    false => {
+                      let v16: Tuple[] = ()
+                      v16
+                    }
+                  }
+                  let v24: MutFn[ClickEvent, Tuple[]] = l3[v7]
+                  let v25: Int = f0(v2)
+                  let v26: String = int_to_string(v25)
+                  let v27: Html = escape(v26)
+                  let v28: Html = concat(v27)
+                  let v29: Html = element("button", {}, v28) on_click v24
+                  v29
+                }
 
-            -- js --
-            // @flow strict
-            import * as $ from "./runtime.js";
-            import { ASSERT } from "./probes.js";
-            /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
-            /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-            /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
-            const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-            function f0(s /*: Scope */, v30 /*: Tracked<number> */) /*: Tracked<number> */ {
-              const v32 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 32, () => {
-                const v31 /*: number */ = 1;
-                return v31;
-              });
-              const v33 /*: Tracked<number> */ = $.memo(s, [v32], () => $.read(v32)[0]);
-              const v34 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v32)[1];
-              const v35 /*: number */ = 1000;
-              const v43 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(s, [v30], () => ((v41 /*: number */, v42 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
-                const v39 /*: Fn<[number], number> */ = ((v38 /*: number */) => (v36 /*: number */) /*: number */ => {
-                  const v37 /*: number */ = ((v36 + v38) | 0);
-                  return v37;
-                })(v41);
-                const v40 /*: Readonly<[]> */ = v42(v39);
-                return v40;
-              })($.read(v30), v34));
-              $.interval(s, 44, v35, v43);
-              const v44 /*: Readonly<[]> */ = [];
-              return v33;
-            }
-            export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
-              const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
-                const v0 /*: number */ = 100;
-                return v0;
-              });
-              const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
-              const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
-              const v5 /*: Tracked<Readonly<[boolean, Fn<[Fn<[boolean], boolean>], Readonly<[]>>]>> */ = $.cell(s, 5, () => {
-                const v4 /*: boolean */ = false;
-                return v4;
-              });
-              const v6 /*: Tracked<boolean> */ = $.memo(s, [v5], () => $.read(v5)[0]);
-              const v7 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */ = $.read(v5)[1];
-              const v17a0 = (v17scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<Readonly<[]>> */ => {
-                const v14 /*: Fn<[], Readonly<[]>> */ = ((v13 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
-                  const v11 /*: Fn<[number], number> */ = (v8 /*: number */) /*: number */ => {
-                    const v9 /*: number */ = 2;
-                    const v10 /*: number */ = Math.imul(v8, v9);
-                    return v10;
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                const t0 /*: () => DomElement */ = $.template(["button", [], []]);
+                function f0(s /*: Scope */, v30 /*: Tracked<number> */) /*: Tracked<number> */ {
+                  const v32 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 32, () => {
+                    const v31 /*: number */ = 1;
+                    return v31;
+                  });
+                  const v33 /*: Tracked<number> */ = $.memo(s, [v32], () => $.read(v32)[0]);
+                  const v34 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v32)[1];
+                  const v35 /*: number */ = 1000;
+                  const v43 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(s, [v30], () => ((v41 /*: number */, v42 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
+                    const v39 /*: Fn<[number], number> */ = ((v38 /*: number */) => (v36 /*: number */) /*: number */ => {
+                      const v37 /*: number */ = ((v36 + v38) | 0);
+                      return v37;
+                    })(v41);
+                    const v40 /*: Readonly<[]> */ = v42(v39);
+                    return v40;
+                  })($.read(v30), v34));
+                  $.interval(s, 44, v35, v43);
+                  const v44 /*: Readonly<[]> */ = [];
+                  return v33;
+                }
+                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
+                    const v0 /*: number */ = 100;
+                    return v0;
+                  });
+                  const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
+                  const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
+                  const v5 /*: Tracked<Readonly<[boolean, Fn<[Fn<[boolean], boolean>], Readonly<[]>>]>> */ = $.cell(s, 5, () => {
+                    const v4 /*: boolean */ = false;
+                    return v4;
+                  });
+                  const v6 /*: Tracked<boolean> */ = $.memo(s, [v5], () => $.read(v5)[0]);
+                  const v7 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */ = $.read(v5)[1];
+                  const v17a0 = (v17scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<Readonly<[]>> */ => {
+                    const v14 /*: Fn<[], Readonly<[]>> */ = ((v13 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
+                      const v11 /*: Fn<[number], number> */ = (v8 /*: number */) /*: number */ => {
+                        const v9 /*: number */ = 2;
+                        const v10 /*: number */ = Math.imul(v8, v9);
+                        return v10;
+                      };
+                      const v12 /*: Readonly<[]> */ = v13(v11);
+                      return v12;
+                    })(v3);
+                    $.interval(v17scope, 15, v2, v14);
+                    const v15 /*: Readonly<[]> */ = [];
+                    return $.constant(v15);
                   };
-                  const v12 /*: Readonly<[]> */ = v13(v11);
-                  return v12;
-                })(v3);
-                $.interval(v17scope, 15, v2, v14);
-                const v15 /*: Readonly<[]> */ = [];
-                return $.constant(v15);
-              };
-              const v17a1 = (v17scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<Readonly<[]>> */ => {
-                const v16 /*: Readonly<[]> */ = [];
-                return $.constant(v16);
-              };
-              const v17 /*: Tracked<Readonly<[]>> */ = $.match(s, 17, [v6], () => {
-                const v17s /*: boolean */ = $.read(v6);
-                return (
-                  v17s ? $.arm(0, v17a0, []) :
-                  $.arm(1, v17a1, [])
-                );
-              });
-              const v24 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v23 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */) => (v18 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
-                const v21 /*: Fn<[boolean], boolean> */ = (v19 /*: boolean */) /*: boolean */ => {
-                  const v20 /*: boolean */ = (!v19);
-                  return v20;
-                };
-                const v22 /*: Readonly<[]> */ = v23(v21);
-                return v22;
-              })(v7);
-              const v25 /*: Tracked<number> */ = f0($.createCallScope(s, 25), v2);
-              const v26 /*: () => string */ = () => String($.read(v25));
-              const v29 /*: DomElement */ = t0();
-              $.onClick(v29, v24);
-              $.effect(s, [v25], (last /*: string | void */) => {
-                const next = v26();
-                if (next !== last) $.setText(v29, next);
-                return next;
-              });
-              return v29;
-            }
-        "#]],
+                  const v17a1 = (v17scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<Readonly<[]>> */ => {
+                    const v16 /*: Readonly<[]> */ = [];
+                    return $.constant(v16);
+                  };
+                  const v17 /*: Tracked<Readonly<[]>> */ = $.match(s, 17, [v6], () => {
+                    const v17s /*: boolean */ = $.read(v6);
+                    return (
+                      v17s ? $.arm(0, v17a0, []) :
+                      $.arm(1, v17a1, [])
+                    );
+                  });
+                  const v24 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v23 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */) => (v18 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v21 /*: Fn<[boolean], boolean> */ = (v19 /*: boolean */) /*: boolean */ => {
+                      const v20 /*: boolean */ = (!v19);
+                      return v20;
+                    };
+                    const v22 /*: Readonly<[]> */ = v23(v21);
+                    return v22;
+                  })(v7);
+                  const v25 /*: Tracked<number> */ = f0($.createCallScope(s, 25), v2);
+                  const v26 /*: () => string */ = () => String($.read(v25));
+                  const v29 /*: DomElement */ = t0();
+                  $.onClick(v29, v24);
+                  $.effect(s, [v25], (last /*: string | void */) => {
+                    const next = v26();
+                    if (next !== last) $.setText(v29, next);
+                    return next;
+                  });
+                  return v29;
+                }
+            "#]],
         );
     }
 
@@ -1532,7 +1533,7 @@ mod tests {
                   let v10: Tuple[] = v11(v9)
                   v10
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
                     let v0: Bool = false
                     v0
@@ -1647,7 +1648,7 @@ mod tests {
                   let v20: Tuple[] = v21(v19)
                   v20
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = cell {
                     let v0: String = "A"
                     v0
@@ -2019,7 +2020,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                render fn Greeting@f0(
+                fn Greeting@f0(
                   name@v2: String,
                 ) -> Html {
                   let v3: Html = escape(v2)
@@ -2135,7 +2136,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                render fn Label@f0(
+                fn Label@f0(
                   enabled@v3: Bool,
                   name@v4: String,
                 ) -> Html {
@@ -2220,7 +2221,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                render fn Row@f0(
+                fn Row@f0(
                   enabled@v3: Bool,
                   name@v4: String,
                 ) -> Html {
@@ -2333,11 +2334,11 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                render fn Count@f0(
-                  count@v4: Option[RenderFn[Int]],
+                state fn Count@f0(
+                  count@v4: Option[StateFn[Int]],
                 ) -> Html {
                   let v8: Int = match v4 {
-                    Some(v5: RenderFn[Int]) => {
+                    Some(v5: StateFn[Int]) => {
                       let v6: Int = v5()
                       v6
                     }
@@ -2351,13 +2352,13 @@ mod tests {
                   let v11: Html = concat(v10)
                   v11
                 }
-                render lambda l0[]() -> Int {
+                state lambda l0[]() -> Int {
                   let v0: Int = 1
                   v0
                 }
                 entrypoint body@e0() -> Html {
-                  let v1: RenderFn[Int] = l0[]
-                  let v2: Option[RenderFn[Int]] = Some(v1)
+                  let v1: StateFn[Int] = l0[]
+                  let v2: Option[StateFn[Int]] = Some(v1)
                   let v3: Html = f0(v2)
                   v3
                 }
@@ -2492,7 +2493,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                render fn Items@f0(
+                fn Items@f0(
                   ids@v2: Array[Int],
                 ) -> Html {
                   let v4: Fn[Int, Int] = l0[]
@@ -2574,7 +2575,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                render fn Panel@f0(
+                state fn Panel@f0(
                   title@v5: String,
                   open@v6: Bool,
                   name@v7: String,
@@ -2691,7 +2692,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state entrypoint body@e0(
                   items@v0: Array[Int],
                 ) -> Html {
                   let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -2827,7 +2828,7 @@ mod tests {
                   let v9: Tuple[] = v4(v8)
                   v9
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
@@ -2908,7 +2909,7 @@ mod tests {
                   let v9: Tuple[] = v10(v8)
                   v9
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
@@ -2974,7 +2975,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                render lambda l0[
+                lambda l0[
                   v4: String,
                 ]() -> Html {
                   let v1: Html = escape(v4)
@@ -2985,7 +2986,7 @@ mod tests {
                 entrypoint body@e0(
                   name@v0: String,
                 ) -> Html {
-                  let v5: RenderFn[Html] = l0[v0]
+                  let v5: Fn[Html] = l0[v0]
                   let v6: Html = v5()
                   let v7: Html = concat(v6)
                   v7
@@ -3033,7 +3034,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                render fn choose@f0(
+                fn choose@f0(
                   enabled@v7: Bool,
                   yes@v8: Html,
                   no@v9: Html,
@@ -3588,7 +3589,7 @@ mod tests {
                   let v11: Tuple[] = v12(v10)
                   v11
                 }
-                entrypoint body@e0(
+                state entrypoint body@e0(
                   items@v0: Array[String],
                 ) -> Html {
                   let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -3763,7 +3764,7 @@ mod tests {
                   let v12: Tuple[] = v13(v11)
                   v12
                 }
-                entrypoint body@e0(
+                state entrypoint body@e0(
                   a@v0: Option[String],
                   items@v1: Array[String],
                 ) -> Html {
@@ -3902,7 +3903,7 @@ mod tests {
                   let v10: Tuple[] = v11(v9)
                   v10
                 }
-                entrypoint body@e0(
+                state entrypoint body@e0(
                   a@v0: Int,
                 ) -> Html {
                   let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {

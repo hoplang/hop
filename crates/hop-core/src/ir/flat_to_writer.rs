@@ -1521,7 +1521,7 @@ mod tests {
     fn leaves_out_the_clicks_and_renders_each_cell_as_its_initial_value() {
         check_program(
             FlatProgramBuilder::new()
-                .render_function(
+                .function(
                     "Buttons",
                     [
                         ("n", Ty::Int),
@@ -1549,7 +1549,7 @@ mod tests {
                         })
                     },
                 )
-                .entrypoint("Test", [], |t| {
+                .state_entrypoint("Test", [], |t| {
                     let count = t.cell(|t| t.int(0));
                     let n = t.tuple_index(count, 0);
                     let bump = t.event_handler(|t| {
@@ -1566,7 +1566,7 @@ mod tests {
                 .unwrap(),
             expect![[r#"
                 -- flat --
-                render fn Buttons@f0(
+                fn Buttons@f0(
                   n@v0: Int,
                   on_press@v1: MutFn[ClickEvent, Tuple[]],
                 ) -> Html {
@@ -1607,7 +1607,7 @@ mod tests {
                   let v22: Tuple[] = v21(v20)
                   v22
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v13: Int = 0
                     v13
@@ -1662,12 +1662,9 @@ mod tests {
     fn binds_a_closure_a_recursive_function_takes_and_writes_each_application() {
         check_program(
             FlatProgramBuilder::new()
-                .render_function(
+                .function(
                     "Countdown",
-                    [
-                        ("n", Ty::Int),
-                        ("row", Ty::render_function([Ty::Int], Ty::Html)),
-                    ],
+                    [("n", Ty::Int), ("row", Ty::function([Ty::Int], Ty::Html))],
                     Ty::Html,
                     |t| {
                         t.match_(t.lte(ComparableType::Int, t.param("n"), t.int(0)), |m| {
@@ -1683,7 +1680,7 @@ mod tests {
                 )
                 .entrypoint("Test", [("prefix", Ty::String)], |t| {
                     let prefix = t.param("prefix");
-                    let row = t.render_lambda([FlatType::INT], |t, params| {
+                    let row = t.lambda([FlatType::INT], |t, params| {
                         let text = t.string_concat([prefix, t.int_to_string(params[0])]);
                         t.element("li", [], Some(t.escape(text)))
                     });
@@ -1693,9 +1690,9 @@ mod tests {
                 .unwrap(),
             expect![[r#"
                 -- flat --
-                render fn Countdown@f0(
+                fn Countdown@f0(
                   n@v0: Int,
-                  row@v1: RenderFn[Int, Html],
+                  row@v1: Fn[Int, Html],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1715,7 +1712,7 @@ mod tests {
                   }
                   v10
                 }
-                render lambda l0[
+                lambda l0[
                   v17: String,
                 ](
                   v12: Int,
@@ -1729,7 +1726,7 @@ mod tests {
                 entrypoint Test@e0(
                   prefix@v11: String,
                 ) -> Html {
-                  let v18: RenderFn[Int, Html] = l0[v11]
+                  let v18: Fn[Int, Html] = l0[v11]
                   let v19: Int = 3
                   let v20: Html = f0(v19, v18)
                   let v21: Html = element("ul", {}, v20)
@@ -1907,12 +1904,9 @@ mod tests {
     fn passes_the_html_a_closure_takes_as_a_closure() {
         check_program(
             FlatProgramBuilder::new()
-                .render_function(
+                .function(
                     "Wrap",
-                    [
-                        ("n", Ty::Int),
-                        ("wrap", Ty::render_function([Ty::Html], Ty::Html)),
-                    ],
+                    [("n", Ty::Int), ("wrap", Ty::function([Ty::Html], Ty::Html))],
                     Ty::Html,
                     |t| {
                         t.match_(t.lte(ComparableType::Int, t.param("n"), t.int(0)), |m| {
@@ -1926,7 +1920,7 @@ mod tests {
                     },
                 )
                 .entrypoint("Test", [], |t| {
-                    let wrap = t.render_lambda([FlatType::HTML], |t, params| {
+                    let wrap = t.lambda([FlatType::HTML], |t, params| {
                         t.element("b", [], Some(params[0]))
                     });
                     t.call("Wrap", [t.int(2), wrap])
@@ -1935,9 +1929,9 @@ mod tests {
                 .unwrap(),
             expect![[r#"
                 -- flat --
-                render fn Wrap@f0(
+                fn Wrap@f0(
                   n@v0: Int,
-                  wrap@v1: RenderFn[Html, Html],
+                  wrap@v1: Fn[Html, Html],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -1956,14 +1950,14 @@ mod tests {
                   }
                   v9
                 }
-                render lambda l0[](
+                lambda l0[](
                   v10: Html,
                 ) -> Html {
                   let v11: Html = element("b", {}, v10)
                   v11
                 }
                 entrypoint Test@e0() -> Html {
-                  let v12: RenderFn[Html, Html] = l0[]
+                  let v12: Fn[Html, Html] = l0[]
                   let v13: Int = 2
                   let v14: Html = f0(v13, v12)
                   v14
@@ -2110,10 +2104,7 @@ mod tests {
             FlatProgramBuilder::new()
                 .function(
                     "Count",
-                    [
-                        ("n", Ty::Int),
-                        ("row", Ty::render_function([Ty::Int], Ty::Html)),
-                    ],
+                    [("n", Ty::Int), ("row", Ty::function([Ty::Int], Ty::Html))],
                     Ty::Int,
                     |t| {
                         t.match_(t.lte(ComparableType::Int, t.param("n"), t.int(0)), |m| {
@@ -2129,7 +2120,7 @@ mod tests {
                 .entrypoint("Test", [("show", Ty::Bool)], |t| {
                     let count = t.match_(t.param("show"), |m| {
                         m.arm(Pat::True, |t, _| {
-                            let row = t.render_lambda([FlatType::INT], |t, params| {
+                            let row = t.lambda([FlatType::INT], |t, params| {
                                 t.escape(t.int_to_string(params[0]))
                             });
                             t.call("Count", [t.int(3), row])
@@ -2144,7 +2135,7 @@ mod tests {
                 -- flat --
                 fn Count@f0(
                   n@v0: Int,
-                  row@v1: RenderFn[Int, Html],
+                  row@v1: Fn[Int, Html],
                 ) -> Int {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -2164,7 +2155,7 @@ mod tests {
                   }
                   v10
                 }
-                render lambda l0[](
+                lambda l0[](
                   v12: Int,
                 ) -> Html {
                   let v13: String = int_to_string(v12)
@@ -2176,7 +2167,7 @@ mod tests {
                 ) -> Html {
                   let v19: Int = match v11 {
                     true => {
-                      let v15: RenderFn[Int, Html] = l0[]
+                      let v15: Fn[Int, Html] = l0[]
                       let v16: Int = 3
                       let v17: Int = f0(v16, v15)
                       v17
@@ -3082,7 +3073,7 @@ mod tests {
             None,
             expect![[r#"
                 -- flat --
-                render fn Nest@f0(
+                fn Nest@f0(
                   depth@v7: Int,
                   children@v8: Html,
                 ) -> Html {
@@ -3295,10 +3286,10 @@ mod tests {
     fn writes_the_children_of_inlined_calls_in_place() {
         check_program(
             FlatProgramBuilder::new()
-                .render_function("Badge", [("label", Ty::String)], Ty::Html, |t| {
+                .function("Badge", [("label", Ty::String)], Ty::Html, |t| {
                     t.element("span", [], Some(t.escape(t.param("label"))))
                 })
-                .render_function("Wrap", [("content", Ty::Html)], Ty::Html, |t| {
+                .function("Wrap", [("content", Ty::Html)], Ty::Html, |t| {
                     t.element("div", [], Some(t.param("content")))
                 })
                 .entrypoint("Test", [("label", Ty::String)], |t| {

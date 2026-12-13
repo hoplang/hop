@@ -6,7 +6,7 @@ use crate::document_id::DocumentId;
 use crate::hop::typing::{
     Constructor, DataType, Pattern, PatternField, RecordField, ResolvedType, Type, TypeHead,
     TypeRegistry, TypedAttribute, TypedExpr, TypedFunctionDeclaration, TypedPageDeclaration,
-    TypedParameter, TypedPattern, TypedRecordUpdateField, TypedStatement,
+    TypedPageMember, TypedParameter, TypedPattern, TypedRecordUpdateField, TypedStatement,
 };
 use crate::html::HtmlElementKind;
 use crate::ir::assertion_id::AssertionId;
@@ -188,18 +188,19 @@ struct Specialization {
 /// functions: the parameters and the body of each.
 struct CompiledPage {
     name: TypeName,
-    head: Option<(Vec<IrParameter<FlatDataType>>, FlatBlock)>,
-    body: (Vec<IrParameter<FlatDataType>>, FlatBlock),
+    head: Option<(IrModifier, Vec<IrParameter<FlatDataType>>, FlatBlock)>,
+    body: (IrModifier, Vec<IrParameter<FlatDataType>>, FlatBlock),
 }
 
 impl CompiledPage {
     /// Declare the head and the body as entrypoints and point the page at them.
     fn declare(self, entrypoints: &mut Vec<FlatEntrypoint>) -> IrPage {
-        let mut declare = |name: &str, (parameters, body)| {
+        let mut declare = |name: &str, (modifier, parameters, body)| {
             let id = EntrypointId::new(entrypoints.len());
             entrypoints.push(FlatEntrypoint {
                 name: FunctionName::new(CheapString::new(name.to_string()))
                     .expect("a page member name is valid"),
+                modifier,
                 parameters,
                 body,
             });
@@ -305,7 +306,7 @@ impl<'a> Compiler<'a> {
             parameters.push(IrParameter { name, binder });
         }
 
-        let modifier = IrModifier::of(decl.modifier, &decl.return_type);
+        let modifier = IrModifier::from_typed(decl.modifier);
         let outer = std::mem::replace(&mut self.context, modifier);
         let body = match &decl.return_type {
             Type::Html(_) => self.compile_html_block(&decl.body),
@@ -343,8 +344,8 @@ impl<'a> Compiler<'a> {
     fn compile_page_member(
         &mut self,
         params: &[TypedParameter],
-        expr: &TypedExpr,
-    ) -> (Vec<IrParameter<FlatDataType>>, FlatBlock) {
+        member: &TypedPageMember,
+    ) -> (IrModifier, Vec<IrParameter<FlatDataType>>, FlatBlock) {
         self.push_scope();
         let parameters = params
             .iter()
@@ -361,11 +362,12 @@ impl<'a> Compiler<'a> {
                 }
             })
             .collect();
-        let outer = std::mem::replace(&mut self.context, IrModifier::Render);
-        let body = self.compile_html_block(expr);
+        let modifier = IrModifier::from_typed(member.modifier);
+        let outer = std::mem::replace(&mut self.context, modifier);
+        let body = self.compile_html_block(&member.body);
         self.context = outer;
         self.pop_scope();
-        (parameters, body)
+        (modifier, parameters, body)
     }
 
     /// Compile `expr`, which computes a value, as a block of its own,
@@ -383,16 +385,16 @@ impl<'a> Compiler<'a> {
     /// The block of the bindings `f` pushes, whose result is the value `f`
     /// returns.
     fn data_block(&mut self, f: impl FnOnce(&mut Self) -> ValueId) -> FlatBlock {
-        let render = self.context == IrModifier::Render;
+        let holds_state = self.context == IrModifier::State;
         let outer = std::mem::take(&mut self.bindings);
         let result = f(self);
         let bindings = std::mem::replace(&mut self.bindings, outer)
             .into_iter()
             .inspect(|binding| {
-                let renders = matches!(binding.op, FlatOp::Cell(_) | FlatOp::Interval(..));
+                let stateful = matches!(binding.op, FlatOp::Cell(_) | FlatOp::Interval(..));
                 assert!(
-                    render || !renders,
-                    "a block that computes a value outside what renders binds no cell or interval"
+                    holds_state || !stateful,
+                    "a block that computes a value outside state binds no cell or interval"
                 );
             })
             .collect();
@@ -1200,10 +1202,8 @@ impl<'a> Compiler<'a> {
                 let Type::Data(DataType::Function(function)) = &typ else {
                     unreachable!("a lambda has a function type");
                 };
-                let outer = std::mem::replace(
-                    &mut self.context,
-                    IrModifier::of(function.modifier, &function.result),
-                );
+                let outer =
+                    std::mem::replace(&mut self.context, IrModifier::from_typed(function.modifier));
                 self.push_scope();
                 let parameters: Vec<IrBinder<FlatType>> = params
                     .iter()
@@ -1238,7 +1238,7 @@ impl<'a> Compiler<'a> {
                 self.pop_scope();
                 self.context = outer;
                 self.close_lambda(
-                    IrModifier::of(function.modifier, &function.result),
+                    IrModifier::from_typed(function.modifier),
                     parameters,
                     lower_type(self.registry, &self.type_args, &function.result),
                     body,
@@ -1491,7 +1491,7 @@ fn lower_data_type(
             None => panic!("type parameter `{name}` must have an argument"),
         },
         DataType::Function(function) => FlatDataType::Function(FlatSignature {
-            modifier: IrModifier::of(function.modifier, &function.result),
+            modifier: IrModifier::from_typed(function.modifier),
             parameters: (function.parameters.iter())
                 .map(|parameter| lower_type(registry, type_args, parameter))
                 .collect(),
@@ -2003,7 +2003,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Button@f0(
+                fn Button@f0(
                   id@v8: String,
                 ) -> Html {
                   let v9: Html = text("Go")
@@ -2011,7 +2011,7 @@ mod tests {
                   let v11: Html = element("button", {id: v8}, v10)
                   v11
                 }
-                render fn Button@f1(
+                fn Button@f1(
                   class@v12: String,
                   disabled@v13: Bool,
                 ) -> Html {
@@ -2124,7 +2124,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Card@f1(
+                fn Card@f1(
                   title@v7: String,
                   id@v8: String,
                   class@v9: String,
@@ -2134,7 +2134,7 @@ mod tests {
                   let v12: Html = element("div", {id: v8, class: v9}, v11)
                   v12
                 }
-                render fn Panel@f0(
+                fn Panel@f0(
                   title@v3: String,
                   class@v4: String,
                 ) -> Html {
@@ -2172,7 +2172,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Button@f0(
+                fn Button@f0(
                   on:click@v17: MutFn[ClickEvent, Tuple[]],
                   class@v18: String,
                 ) -> Html {
@@ -2180,7 +2180,7 @@ mod tests {
                   let v20: Html = element("button", {class: v18}, v19) on_click v17
                   v20
                 }
-                render fn Button@f1(
+                fn Button@f1(
                   class@v21: String,
                 ) -> Html {
                   let v22: Html = concat()
@@ -2203,7 +2203,7 @@ mod tests {
                   let v9: Tuple[] = v10(v8)
                   v9
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
@@ -2246,7 +2246,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Nest@f0(
+                fn Nest@f0(
                   depth@v3: Int,
                   id@v4: String,
                 ) -> Html {
@@ -2269,7 +2269,7 @@ mod tests {
                   let v14: Html = element("div", {id: v4}, v13)
                   v14
                 }
-                render fn Nest@f1(
+                fn Nest@f1(
                   depth@v15: Int,
                   class@v16: String,
                 ) -> Html {
@@ -2320,7 +2320,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Button@f0(
+                fn Button@f0(
                   data-x@v3: String,
                   aria-label@v4: String,
                 ) -> Html {
@@ -2364,7 +2364,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Used@f0() -> Html {
+                fn Used@f0() -> Html {
                   let v1: Html = text("used")
                   let v2: Html = concat(v1)
                   let v3: Html = element("p", {}, v2)
@@ -2403,7 +2403,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn label@f0(
+                state fn label@f0(
                   icon@v8: Html,
                   name@v9: String,
                 ) -> String {
@@ -2438,7 +2438,7 @@ mod tests {
                   }
                   v27
                 }
-                entrypoint body@e0(
+                state entrypoint body@e0(
                   name@v0: String,
                 ) -> Html {
                   let v1: Html = text("*")
@@ -2475,9 +2475,9 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Rows@f0(
+                fn Rows@f0(
                   labels@v17: Array[String],
-                  row@v18: RenderFn[String, Html],
+                  row@v18: Fn[String, Html],
                 ) -> Html {
                   let v21: Html = for v19: String in v17 {
                     let v20: Html = v18(v19)
@@ -2495,7 +2495,7 @@ mod tests {
                   let v3: Int = int_mul(v2, v4)
                   v3
                 }
-                render lambda l1[
+                lambda l1[
                   v14: Fn[Int, Int],
                 ](
                   v6: String,
@@ -2514,7 +2514,7 @@ mod tests {
                   scale@v1: Int,
                 ) -> Html {
                   let v5: Fn[Int, Int] = l0[v1]
-                  let v15: RenderFn[String, Html] = l1[v5]
+                  let v15: Fn[String, Html] = l1[v5]
                   let v16: Html = f0(v0, v15)
                   v16
                 }
@@ -2583,19 +2583,19 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn pass@f0(
+                fn pass@f0(
                   content@v6: Html,
                 ) -> Html {
                   v6
                 }
-                render lambda l0[](
+                lambda l0[](
                   v0: Html,
                 ) -> Html {
                   let v1: Html = f0(v0)
                   v1
                 }
                 entrypoint body@e0() -> Html {
-                  let v2: RenderFn[Html, Html] = l0[]
+                  let v2: Fn[Html, Html] = l0[]
                   let v3: Html = concat()
                   let v4: Html = element("b", {}, v3)
                   let v5: Html = v2(v4)
@@ -2626,11 +2626,11 @@ mod tests {
             "#},
             expect![[r#"
                 fn width@f0(
-                  icon@v15: RenderFn[Html],
+                  icon@v15: Fn[Html],
                   scale@v16: Fn[Int, Int],
                   n@v17: Int,
                 ) -> Int {
-                  let v23: RenderFn[Html, Html] = l2[v15]
+                  let v23: Fn[Html, Html] = l2[v15]
                   let v24: Int = 0
                   let v25: Bool = int_lt_eq(v17, v24)
                   let v37: Int = match v25 {
@@ -2640,7 +2640,7 @@ mod tests {
                       v27
                     }
                     false => {
-                      let v33: RenderFn[Html] = l3[v23]
+                      let v33: Fn[Html] = l3[v23]
                       let v34: Int = 1
                       let v35: Int = int_sub(v17, v34)
                       let v36: Int = f0(v33, v16, v35)
@@ -2649,7 +2649,7 @@ mod tests {
                   }
                   v37
                 }
-                render lambda l0[]() -> Html {
+                lambda l0[]() -> Html {
                   let v1: Html = text("*")
                   let v2: Html = concat(v1)
                   let v3: Html = element("i", {}, v2)
@@ -2663,8 +2663,8 @@ mod tests {
                   let v6: Int = int_add(v5, v7)
                   v6
                 }
-                render lambda l2[
-                  v22: RenderFn[Html],
+                lambda l2[
+                  v22: Fn[Html],
                 ](
                   v18: Html,
                 ) -> Html {
@@ -2673,8 +2673,8 @@ mod tests {
                   let v21: Html = element("b", {}, v20)
                   v21
                 }
-                render lambda l3[
-                  v32: RenderFn[Html, Html],
+                lambda l3[
+                  v32: Fn[Html, Html],
                 ]() -> Html {
                   let v28: Html = text("*")
                   let v29: Html = concat(v28)
@@ -2685,7 +2685,7 @@ mod tests {
                 entrypoint body@e0(
                   n@v0: Int,
                 ) -> Html {
-                  let v4: RenderFn[Html] = l0[]
+                  let v4: Fn[Html] = l0[]
                   let v8: Fn[Int, Int] = l1[v0]
                   let v9: Int = 3
                   let v10: Int = f0(v4, v8, v9)
@@ -2735,7 +2735,7 @@ mod tests {
             "#},
             expect![[r#"
                 fn count@f2(
-                  mark@v36: RenderFn[Html],
+                  mark@v36: StateFn[Html],
                   n@v37: Int,
                 ) -> Int {
                   let v38: Int = 0
@@ -2756,7 +2756,7 @@ mod tests {
                   }
                   v46
                 }
-                render fn label@f0(
+                state fn label@f0(
                   star@v8: Html,
                   name@v9: String,
                 ) -> String {
@@ -2764,7 +2764,7 @@ mod tests {
                   let v11: Html = element("b", {}, v10)
                   let v12: Int = 1
                   let v13: Int = f1(v11, v12)
-                  let v19: RenderFn[Html] = l0[v13]
+                  let v19: StateFn[Html] = l0[v13]
                   let v20: String = " "
                   let v21: Int = 3
                   let v22: Int = f2(v19, v21)
@@ -2794,7 +2794,7 @@ mod tests {
                   }
                   v35
                 }
-                render lambda l0[
+                state lambda l0[
                   v18: Int,
                 ]() -> Html {
                   let v14: String = int_to_string(v18)
@@ -2803,7 +2803,7 @@ mod tests {
                   let v17: Html = element("i", {}, v16)
                   v17
                 }
-                entrypoint body@e0(
+                state entrypoint body@e0(
                   name@v0: String,
                 ) -> Html {
                   let v1: Html = text("*")
@@ -2920,7 +2920,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Callout@f1(
+                fn Callout@f1(
                   open@v9: Bool,
                   children@v10: Html,
                 ) -> Html {
@@ -2938,7 +2938,7 @@ mod tests {
                   }
                   v15
                 }
-                render fn Tip@f0(
+                fn Tip@f0(
                   open@v6: Bool,
                   children@v7: Html,
                 ) -> Html {
@@ -2986,7 +2986,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Counter@f0(
+                state fn Counter@f0(
                   label@v18: String,
                 ) -> Html {
                   let v20: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -3068,7 +3068,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Button@f0(
+                fn Button@f0(
                   on_press@v17: MutFn[ClickEvent, Tuple[]],
                   children@v18: Html,
                 ) -> Html {
@@ -3091,7 +3091,7 @@ mod tests {
                   let v8: Tuple[] = v9(v7)
                   v8
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
                     let v0: Bool = false
                     v0
@@ -3133,7 +3133,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                entrypoint body@e0(
+                state entrypoint body@e0(
                   user@v0: User,
                 ) -> Html {
                   let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -3194,7 +3194,7 @@ mod tests {
                   let v10: Tuple[] = v12(v9)
                   v10
                 }
-                render lambda l2[
+                lambda l2[
                   v17: Bool,
                   v18: MutFn[Fn[Bool, Bool], Tuple[]],
                 ](
@@ -3206,14 +3206,14 @@ mod tests {
                   let v16: Html = element("li", {}, v15) on_click v13
                   v16
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
                     let v0: Bool = false
                     v0
                   }
                   let v2: Bool = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
-                  let v19: RenderFn[String, Html] = l2[v2, v3]
+                  let v19: Fn[String, Html] = l2[v2, v3]
                   let v20: String = "a"
                   let v21: Html = v19(v20)
                   let v22: String = "b"
@@ -3299,7 +3299,7 @@ mod tests {
                   }
                   v21
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
@@ -3336,7 +3336,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Field@f0(
+                fn Field@f0(
                   checked@v8: Bool,
                 ) -> Html {
                   let v9: String = "checkbox"
@@ -3378,7 +3378,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                render fn Field@f0(
+                fn Field@f0(
                   value@v7: String,
                 ) -> Html {
                   let v8: String = "a"

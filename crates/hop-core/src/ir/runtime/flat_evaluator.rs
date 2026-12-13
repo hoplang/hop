@@ -11,7 +11,7 @@ use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatFor, FlatFunction, FlatMatch, FlatOp,
     FlatOptionMap, FlatProgram, OptionMapKind,
 };
-use crate::ir::flat_type::IrModifier;
+use crate::ir::flat_type::{FlatType, IrModifier};
 use crate::ir::flat_type_declarations::FlatRecord;
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_data_op::IrDataOp;
@@ -486,7 +486,13 @@ fn evaluate_op<'a>(
                 .find(|decl| decl.function.id == *function)
                 .unwrap();
             match callee.modifier {
-                IrModifier::Render => {
+                IrModifier::Mut | IrModifier::Test => {
+                    evaluate_function(program, callee, values, context, depth, op_count)?
+                }
+                IrModifier::Pure if callee.return_type != FlatType::Html => {
+                    evaluate_function(program, callee, values, Context::Pure, depth, op_count)?
+                }
+                IrModifier::Pure | IrModifier::State => {
                     let render = context.render("calls a function that renders");
                     render.enter(Step::Call(var));
                     let value = evaluate_function(
@@ -499,12 +505,6 @@ fn evaluate_op<'a>(
                     )?;
                     render.exit();
                     value
-                }
-                IrModifier::Mut | IrModifier::Test => {
-                    evaluate_function(program, callee, values, context, depth, op_count)?
-                }
-                IrModifier::Pure => {
-                    evaluate_function(program, callee, values, Context::Pure, depth, op_count)?
                 }
             }
         }
@@ -646,7 +646,10 @@ fn evaluate_op<'a>(
             let args = args.iter().map(|arg| env[arg].clone()).collect();
             let closure = env[closure].as_closure();
             match &**closure {
-                Closure::Lambda { lambda, .. } if lambda.modifier == IrModifier::Render => {
+                Closure::Lambda { lambda, .. }
+                    if (lambda.modifier == IrModifier::State
+                        || lambda.return_type == FlatType::Html) =>
+                {
                     let render = context.render("applies a closure that renders");
                     render.enter(Step::Apply(var, lambda.id));
                     let value = evaluate_apply(
@@ -1077,8 +1080,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2612382 allocations
-            program evaluation: 11747 allocations
+            program generation: 3115884 allocations
+            program evaluation: 14246 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"
@@ -1716,11 +1719,11 @@ mod tests {
     }
 
     #[test]
-    fn should_keep_a_cell_for_each_application_of_a_closure_that_renders_a_value() {
+    fn should_keep_a_cell_for_each_application_of_a_closure_with_state_that_gives_a_value() {
         check(
             FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| {
-                    let counter = t.render_lambda([FlatType::INT], |t, params| {
+                .state_entrypoint("Test", [], |t| {
+                    let counter = t.state_lambda([FlatType::INT], |t, params| {
                         t.tuple_index(t.cell(|_| params[0]), 0)
                     });
                     let one = t.apply(counter, [t.int(1)]);
@@ -1735,7 +1738,7 @@ mod tests {
             |_| vec![],
             expect![[r#"
                 -- before --
-                render lambda l0[](
+                state lambda l0[](
                   v0: Int,
                 ) -> Int {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
@@ -1744,8 +1747,8 @@ mod tests {
                   let v2: Int = tuple_index(v1, 0)
                   v2
                 }
-                entrypoint Test@e0() -> Html {
-                  let v3: RenderFn[Int, Int] = l0[]
+                state entrypoint Test@e0() -> Html {
+                  let v3: StateFn[Int, Int] = l0[]
                   let v4: Int = 1
                   let v5: Int = v3(v4)
                   let v6: Int = 2
@@ -1819,11 +1822,11 @@ mod tests {
     fn should_render_a_closure_a_function_takes_once_per_application() {
         check(
             FlatProgramBuilder::new()
-                .render_function(
+                .function(
                     "Rows",
                     [
                         ("items", Ty::array(Ty::String)),
-                        ("row", Ty::render_function([Ty::String], Ty::Html)),
+                        ("row", Ty::function([Ty::String], Ty::Html)),
                     ],
                     Ty::Html,
                     |t| {
@@ -1834,7 +1837,7 @@ mod tests {
                 )
                 .entrypoint("Test", [("items", Ty::array(Ty::String))], |t| {
                     let prefix = t.str("- ");
-                    let row = t.render_lambda([FlatType::STRING], |t, params| {
+                    let row = t.lambda([FlatType::STRING], |t, params| {
                         let text = t.html_concat([t.escape(prefix), t.escape(params[0])]);
                         t.element("li", [], Some(text))
                     });
@@ -1845,9 +1848,9 @@ mod tests {
             |v| vec![("items", v.array(vec![v.str("a"), v.str("b")]))],
             expect![[r#"
                 -- before --
-                render fn Rows@f0(
+                fn Rows@f0(
                   items@v0: Array[String],
-                  row@v1: RenderFn[String, Html],
+                  row@v1: Fn[String, Html],
                 ) -> Html {
                   let v4: Html = for v2: String in v0 {
                     let v3: Html = v1(v2)
@@ -1856,7 +1859,7 @@ mod tests {
                   let v5: Html = element("ul", {}, v4)
                   v5
                 }
-                render lambda l0[
+                lambda l0[
                   v13: String,
                 ](
                   v8: String,
@@ -1871,7 +1874,7 @@ mod tests {
                   items@v6: Array[String],
                 ) -> Html {
                   let v7: String = "- "
-                  let v14: RenderFn[String, Html] = l0[v7]
+                  let v14: Fn[String, Html] = l0[v7]
                   let v15: Html = f0(v6, v14)
                   v15
                 }
@@ -2136,7 +2139,7 @@ mod tests {
     #[test]
     fn should_error_when_a_function_calls_itself_in_each_element_of_a_loop() {
         let program = FlatProgramBuilder::new()
-            .render_function("Tree", [("n", Ty::Int)], Ty::Html, |t| {
+            .function("Tree", [("n", Ty::Int)], Ty::Html, |t| {
                 let n = t.param("n");
                 let deeper = t.lt(ComparableType::Int, n, t.int(10));
                 t.match_(deeper, |m| {

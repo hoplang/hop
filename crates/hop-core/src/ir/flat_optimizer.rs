@@ -141,11 +141,11 @@ mod tests {
     fn should_render_the_body_of_a_closure_a_called_function_applies_in_place() {
         check(
             FlatProgramBuilder::new()
-                .render_function(
+                .function(
                     "Rows",
                     [
                         ("items", Ty::array(Ty::String)),
-                        ("row", Ty::render_function([Ty::String], Ty::Html)),
+                        ("row", Ty::function([Ty::String], Ty::Html)),
                     ],
                     Ty::Html,
                     |t| {
@@ -155,7 +155,7 @@ mod tests {
                     },
                 )
                 .entrypoint("Test", [("items", Ty::array(Ty::String))], |t| {
-                    let row = t.render_lambda([FlatType::STRING], |t, params| {
+                    let row = t.lambda([FlatType::STRING], |t, params| {
                         t.element("li", [], Some(t.escape(params[0])))
                     });
                     t.call("Rows", [t.param("items"), row])
@@ -164,9 +164,9 @@ mod tests {
                 .unwrap(),
             expect![[r#"
                 -- before --
-                render fn Rows@f0(
+                fn Rows@f0(
                   items@v0: Array[String],
-                  row@v1: RenderFn[String, Html],
+                  row@v1: Fn[String, Html],
                 ) -> Html {
                   let v4: Html = for v2: String in v0 {
                     let v3: Html = v1(v2)
@@ -175,7 +175,7 @@ mod tests {
                   let v5: Html = element("ul", {}, v4)
                   v5
                 }
-                render lambda l0[](
+                lambda l0[](
                   v7: String,
                 ) -> Html {
                   let v8: Html = escape(v7)
@@ -185,7 +185,7 @@ mod tests {
                 entrypoint Test@e0(
                   items@v6: Array[String],
                 ) -> Html {
-                  let v10: RenderFn[String, Html] = l0[]
+                  let v10: Fn[String, Html] = l0[]
                   let v11: Html = f0(v6, v10)
                   v11
                 }

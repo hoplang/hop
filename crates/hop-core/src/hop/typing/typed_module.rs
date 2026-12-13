@@ -15,9 +15,15 @@ pub struct TypedModule {
 #[derive(Debug, Clone)]
 pub struct TypedPageDeclaration {
     pub name: TypeName,
-    pub head: Option<TypedExpr>,
-    pub body: TypedExpr,
+    pub head: Option<TypedPageMember>,
+    pub body: TypedPageMember,
     pub params: Vec<TypedParameter>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypedPageMember {
+    pub modifier: Modifier,
+    pub body: TypedExpr,
 }
 
 #[derive(Debug, Clone)]
@@ -74,12 +80,12 @@ impl Display for TypedPageDeclaration {
         {
             let mut blocks = Indent::new(f);
             if let Some(head) = &self.head {
-                blocks.write_str("\nfn head() -> Html {")?;
-                write!(Indent::new(&mut blocks), "\n{head}")?;
+                write!(blocks, "\n{}fn head() -> Html {{", head.modifier)?;
+                write!(Indent::new(&mut blocks), "\n{}", head.body)?;
                 blocks.write_str("\n}")?;
             }
-            blocks.write_str("\nfn body() -> Html {")?;
-            write!(Indent::new(&mut blocks), "\n{}", self.body)?;
+            write!(blocks, "\n{}fn body() -> Html {{", self.body.modifier)?;
+            write!(Indent::new(&mut blocks), "\n{}", self.body.body)?;
             blocks.write_str("\n}")?;
         }
         f.write_str("\n}\n")
@@ -91,7 +97,7 @@ impl Display for TypedFunctionDeclaration {
         write!(
             f,
             "{}fn {}{}({}",
-            self.modifier.prefix(),
+            self.modifier,
             self.owner
                 .as_ref()
                 .map_or(String::new(), |owner| format!("{owner}::")),

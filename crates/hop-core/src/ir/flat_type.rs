@@ -1,4 +1,4 @@
-use crate::hop::typing::{Modifier, Type};
+use crate::hop::typing::Modifier;
 use crate::symbols::type_name::TypeName;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,23 +24,25 @@ pub enum FlatDataType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IrModifier {
     Pure,
-    Render,
+    State,
     Mut,
     Test,
 }
 
 impl IrModifier {
-    pub fn allows(self, effect: IrModifier) -> bool {
-        effect == IrModifier::Pure || self == effect
+    pub fn can_call(self, renders: bool, callee: IrModifier, result: &FlatType) -> bool {
+        match callee {
+            _ if *result == FlatType::Html => renders,
+            IrModifier::Pure => true,
+            IrModifier::State => self == IrModifier::State,
+            IrModifier::Mut | IrModifier::Test => self == callee,
+        }
     }
-}
 
-impl IrModifier {
-    pub fn of(modifier: Modifier, result: &Type) -> IrModifier {
+    pub fn from_typed(modifier: Modifier) -> IrModifier {
         match modifier {
-            Modifier::Pure if *result == Type::HTML => IrModifier::Render,
             Modifier::Pure => IrModifier::Pure,
-            Modifier::State => IrModifier::Render,
+            Modifier::State => IrModifier::State,
             Modifier::Mut => IrModifier::Mut,
             Modifier::Test => IrModifier::Test,
         }
@@ -136,7 +138,7 @@ mod test_support {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
                 IrModifier::Pure => Ok(()),
-                IrModifier::Render => f.write_str("render "),
+                IrModifier::State => f.write_str("state "),
                 IrModifier::Mut => f.write_str("mut "),
                 IrModifier::Test => f.write_str("test "),
             }
@@ -147,7 +149,7 @@ mod test_support {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             f.write_str(match self.modifier {
                 IrModifier::Pure => "Fn[",
-                IrModifier::Render => "RenderFn[",
+                IrModifier::State => "StateFn[",
                 IrModifier::Mut => "MutFn[",
                 IrModifier::Test => unreachable!("no function type is a test"),
             })?;

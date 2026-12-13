@@ -16,7 +16,8 @@ pub fn data(typ: &FlatDataType) -> String {
         }
         FlatDataType::Record(name) | FlatDataType::Enum(name) => format!("T_{name}"),
         FlatDataType::Function(signature) => {
-            let reactive = signature.modifier == IrModifier::Render;
+            let reactive =
+                signature.modifier == IrModifier::State || *signature.result == FlatType::Html;
             let parameters = (signature.parameters.iter()).map(|p| value(p, reactive));
             format!(
                 "{}<[{}], {}>",

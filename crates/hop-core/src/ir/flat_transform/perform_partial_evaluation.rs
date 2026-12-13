@@ -9,7 +9,7 @@ use crate::ir::flat_program::{
     FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram, OptionMapKind,
 };
 use crate::ir::flat_transform::freshener::Freshener;
-use crate::ir::flat_type::FlatType;
+use crate::ir::flat_type::{FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
@@ -70,7 +70,7 @@ pub fn perform_partial_evaluation(program: FlatProgram) -> FlatProgram {
     let functions = functions
         .into_iter()
         .map(|function| {
-            let mut evaluator = Evaluator::new(&mut value_ids, &declared);
+            let mut evaluator = Evaluator::new(&mut value_ids, &declared, function.modifier);
             FlatFunction {
                 body: evaluator.block(function.body),
                 ..function
@@ -80,7 +80,7 @@ pub fn perform_partial_evaluation(program: FlatProgram) -> FlatProgram {
     let lambdas = lambdas
         .into_iter()
         .map(|lambda| {
-            let mut evaluator = Evaluator::new(&mut value_ids, &declared);
+            let mut evaluator = Evaluator::new(&mut value_ids, &declared, lambda.modifier);
             FlatLambda {
                 body: evaluator.block(lambda.body),
                 ..lambda
@@ -90,7 +90,7 @@ pub fn perform_partial_evaluation(program: FlatProgram) -> FlatProgram {
     let entrypoints = entrypoints
         .into_iter()
         .map(|entrypoint| {
-            let mut evaluator = Evaluator::new(&mut value_ids, &declared);
+            let mut evaluator = Evaluator::new(&mut value_ids, &declared, entrypoint.modifier);
             FlatEntrypoint {
                 body: evaluator.block(entrypoint.body),
                 ..entrypoint
@@ -159,6 +159,7 @@ struct Evaluator<'a> {
     /// The bindings the copies of lambda bodies may still add to the body
     /// being evaluated. Once it runs out, applications are kept.
     fuel: usize,
+    modifier: IrModifier,
 }
 
 struct HtmlConcat {
@@ -167,10 +168,15 @@ struct HtmlConcat {
 }
 
 impl<'a> Evaluator<'a> {
-    fn new(value_ids: &'a mut ValueIdCounter, lambdas: &'a [FlatLambda]) -> Self {
+    fn new(
+        value_ids: &'a mut ValueIdCounter,
+        lambdas: &'a [FlatLambda],
+        modifier: IrModifier,
+    ) -> Self {
         Evaluator {
             value_ids,
             lambdas,
+            modifier,
             values: HashMap::new(),
             html_concats: HashMap::new(),
             renames: HashMap::new(),
@@ -418,7 +424,9 @@ impl<'a> Evaluator<'a> {
                 let lambdas = self.lambdas;
                 let lambda = lambdas.iter().find(|lambda| lambda.id == id).unwrap();
                 let mut budget = APPLY_BUDGET;
-                if fits(&lambda.body, &mut budget) {
+                if (self.modifier == IrModifier::State || lambda.modifier != IrModifier::State)
+                    && fits(&lambda.body, &mut budget)
+                {
                     self.closures
                         .insert(name, (APPLY_BUDGET - budget, lambda, captures.clone()));
                 }
@@ -884,6 +892,98 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let (flat, _) = session.compile_flat(None, None);
         check(flat, expected);
+    }
+
+    #[test]
+    fn should_keep_an_application_of_a_lambda_with_state_in_a_body_without_state() {
+        check(
+            FlatProgramBuilder::new()
+                .entrypoint("Plain", [], |t| {
+                    let counter = t.state_lambda([], |t, _| {
+                        t.escape(t.int_to_string(t.tuple_index(t.cell(|t| t.int(0)), 0)))
+                    });
+                    t.apply(counter, [])
+                })
+                .state_entrypoint("Stateful", [], |t| {
+                    let counter = t.state_lambda([], |t, _| {
+                        t.escape(t.int_to_string(t.tuple_index(t.cell(|t| t.int(0)), 0)))
+                    });
+                    t.apply(counter, [])
+                })
+                .build()
+                .unwrap(),
+            expect![[r#"
+                -- before --
+                state lambda l0[]() -> Html {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v0: Int = 0
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: String = int_to_string(v2)
+                  let v4: Html = escape(v3)
+                  v4
+                }
+                state lambda l1[]() -> Html {
+                  let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v7: Int = 0
+                    v7
+                  }
+                  let v9: Int = tuple_index(v8, 0)
+                  let v10: String = int_to_string(v9)
+                  let v11: Html = escape(v10)
+                  v11
+                }
+                entrypoint Plain@e0() -> Html {
+                  let v5: StateFn[Html] = l0[]
+                  let v6: Html = v5()
+                  v6
+                }
+                state entrypoint Stateful@e1() -> Html {
+                  let v12: StateFn[Html] = l1[]
+                  let v13: Html = v12()
+                  v13
+                }
+
+                -- after --
+                state lambda l0[]() -> Html {
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v0: Int = 0
+                    v0
+                  }
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: String = int_to_string(v2)
+                  let v4: Html = escape(v3)
+                  v4
+                }
+                state lambda l1[]() -> Html {
+                  let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v7: Int = 0
+                    v7
+                  }
+                  let v9: Int = tuple_index(v8, 0)
+                  let v10: String = int_to_string(v9)
+                  let v11: Html = escape(v10)
+                  v11
+                }
+                entrypoint Plain@e0() -> Html {
+                  let v5: StateFn[Html] = l0[]
+                  let v6: Html = v5()
+                  v6
+                }
+                state entrypoint Stateful@e1() -> Html {
+                  let v12: StateFn[Html] = l1[]
+                  let v15: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    let v14: Int = 0
+                    v14
+                  }
+                  let v16: Int = tuple_index(v15, 0)
+                  let v17: String = int_to_string(v16)
+                  let v18: Html = escape(v17)
+                  v18
+                }
+            "#]],
+        );
     }
 
     #[test]

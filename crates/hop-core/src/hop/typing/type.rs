@@ -40,15 +40,6 @@ impl Modifier {
             None => Modifier::Pure,
         }
     }
-
-    pub fn prefix(self) -> &'static str {
-        match self {
-            Modifier::Pure => "",
-            Modifier::State => "state ",
-            Modifier::Mut => "mut ",
-            Modifier::Test => "test ",
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,20 +65,6 @@ pub enum TypeHead {
     Array,
     Option,
     Named { module: DocumentId, name: TypeName },
-}
-
-impl fmt::Display for TypeHead {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            TypeHead::Int => f.write_str("Int"),
-            TypeHead::Float => f.write_str("Float"),
-            TypeHead::String => f.write_str("String"),
-            TypeHead::Bool => f.write_str("Bool"),
-            TypeHead::Array => f.write_str("Array"),
-            TypeHead::Option => f.write_str("Option"),
-            TypeHead::Named { name, .. } => f.write_str(name.as_str()),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,6 +282,17 @@ impl fmt::Display for HtmlType {
     }
 }
 
+impl fmt::Display for Modifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Modifier::Pure => "",
+            Modifier::State => "state ",
+            Modifier::Mut => "mut ",
+            Modifier::Test => "test ",
+        })
+    }
+}
+
 impl fmt::Display for DataType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -329,6 +317,20 @@ impl fmt::Display for DataType {
                 }
                 write!(f, "{}]", function.result)
             }
+        }
+    }
+}
+
+impl fmt::Display for TypeHead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TypeHead::Int => f.write_str("Int"),
+            TypeHead::Float => f.write_str("Float"),
+            TypeHead::String => f.write_str("String"),
+            TypeHead::Bool => f.write_str("Bool"),
+            TypeHead::Array => f.write_str("Array"),
+            TypeHead::Option => f.write_str("Option"),
+            TypeHead::Named { name, .. } => f.write_str(name.as_str()),
         }
     }
 }

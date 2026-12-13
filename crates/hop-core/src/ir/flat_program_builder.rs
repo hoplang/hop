@@ -76,14 +76,14 @@ impl FlatProgramBuilder {
             .define(name, |t, _| body_fn(t))
     }
 
-    pub fn render_function<'p>(
+    pub fn state_function<'p>(
         self,
         name: &str,
         params: impl IntoIterator<Item = (&'p str, Ty)>,
         return_type: Ty,
         body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId,
     ) -> Self {
-        self.declare(IrModifier::Render, name, params, return_type)
+        self.declare(IrModifier::State, name, params, return_type)
             .define(name, |t, _| body_fn(t))
     }
 
@@ -99,7 +99,26 @@ impl FlatProgramBuilder {
     }
 
     pub fn entrypoint<'p>(
+        self,
+        name: &str,
+        params: impl IntoIterator<Item = (&'p str, Ty)>,
+        body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId,
+    ) -> Self {
+        self.declare_entrypoint(IrModifier::Pure, name, params, body_fn)
+    }
+
+    pub fn state_entrypoint<'p>(
+        self,
+        name: &str,
+        params: impl IntoIterator<Item = (&'p str, Ty)>,
+        body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId,
+    ) -> Self {
+        self.declare_entrypoint(IrModifier::State, name, params, body_fn)
+    }
+
+    fn declare_entrypoint<'p>(
         mut self,
+        modifier: IrModifier,
         name: &str,
         params: impl IntoIterator<Item = (&'p str, Ty)>,
         body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId,
@@ -123,6 +142,7 @@ impl FlatProgramBuilder {
         let body = FlatBlockBuilder::build(&self, &block_parameters, body_fn).into_block();
         self.entrypoints.push(FlatEntrypoint {
             name,
+            modifier,
             parameters,
             body,
         });
@@ -1027,7 +1047,7 @@ impl<'a> FlatBlockBuilder<'a> {
         self.closure(IrModifier::Pure, parameters, body_fn)
     }
 
-    pub fn render_lambda<F>(
+    pub fn state_lambda<F>(
         &self,
         parameters: impl IntoIterator<Item = FlatType>,
         body_fn: F,
@@ -1035,7 +1055,7 @@ impl<'a> FlatBlockBuilder<'a> {
     where
         F: FnOnce(&FlatBlockBuilder<'_>, &[ValueId]) -> ValueId,
     {
-        self.closure(IrModifier::Render, parameters, body_fn)
+        self.closure(IrModifier::State, parameters, body_fn)
     }
 
     fn closure<F>(

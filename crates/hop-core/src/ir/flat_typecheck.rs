@@ -62,12 +62,16 @@ pub enum FlatTypeError {
     VoidElementWithChildren,
     /// An element that is not void has no children.
     ElementWithoutChildren,
-    /// A block has an effect that its modifier does not allow. A cell, an
-    /// element and a loop render, an assertion tests, and a call or an
-    /// application has the modifier of what it calls, so an application of
-    /// the setter of a cell mutates. A pure block allows none of these, and
-    /// a block that renders, mutates or tests allows its own effect.
+    /// A block has an effect that its body does not allow. A cell and an
+    /// interval hold state, an element and a loop render, an assertion
+    /// tests, and a call or an application has the effect of what it calls:
+    /// it renders if that gives Html and otherwise has its modifier, so an
+    /// application of the setter of a cell mutates. A body renders when it
+    /// gives Html or holds state. A pure body that gives data allows none of
+    /// these, and a body that holds state, mutates or tests allows its own
+    /// effect.
     EffectNotAllowed,
+    ModifierDisagreesWithResult,
     /// A cell holds a closure, or a value that holds one.
     CellHoldsClosure,
     /// An entrypoint takes a closure, or a value that holds one.
@@ -87,16 +91,25 @@ pub fn typecheck(program: &FlatProgram) -> Result<(), FlatTypeError> {
         checker.live.clear();
         checker.scoped(|checker| {
             let expected = BoundType::of(&function.return_type);
+            let renders = expected == BoundType::Html;
+            if renders && !matches!(function.modifier, IrModifier::Pure | IrModifier::State) {
+                return Err(FlatTypeError::ModifierDisagreesWithResult);
+            }
             for param in &function.parameters {
                 checker.bind(param.binder.var, BoundType::of(&param.binder.typ))?;
             }
-            checker.block(&function.body, expected, function.modifier)
+            let renders = renders || function.modifier == IrModifier::State;
+            checker.block(&function.body, expected, function.modifier, renders)
         })?;
     }
     for lambda in &program.lambdas {
         checker.live.clear();
         checker.scoped(|checker| {
             let expected = BoundType::of(&lambda.return_type);
+            let renders = expected == BoundType::Html;
+            if renders && !matches!(lambda.modifier, IrModifier::Pure | IrModifier::State) {
+                return Err(FlatTypeError::ModifierDisagreesWithResult);
+            }
             for capture in &lambda.captures {
                 let typ = BoundType::of(&capture.typ);
                 if typ == BoundType::Html {
@@ -107,11 +120,15 @@ pub fn typecheck(program: &FlatProgram) -> Result<(), FlatTypeError> {
             for param in &lambda.parameters {
                 checker.bind(param.var, BoundType::of(&param.typ))?;
             }
-            checker.block(&lambda.body, expected, lambda.modifier)
+            let renders = renders || lambda.modifier == IrModifier::State;
+            checker.block(&lambda.body, expected, lambda.modifier, renders)
         })?;
     }
     for entrypoint in &program.entrypoints {
         checker.live.clear();
+        if !matches!(entrypoint.modifier, IrModifier::Pure | IrModifier::State) {
+            return Err(FlatTypeError::ModifierDisagreesWithResult);
+        }
         checker.scoped(|checker| {
             for param in &entrypoint.parameters {
                 if program.types.holds_closure(&param.binder.typ) {
@@ -119,7 +136,7 @@ pub fn typecheck(program: &FlatProgram) -> Result<(), FlatTypeError> {
                 }
                 checker.bind(param.binder.var, BoundType::Data(&param.binder.typ))?;
             }
-            checker.block(&entrypoint.body, BoundType::Html, IrModifier::Render)
+            checker.block(&entrypoint.body, BoundType::Html, entrypoint.modifier, true)
         })?;
     }
     Ok(())
@@ -233,9 +250,10 @@ impl<'a> Checker<'a> {
         block: &'a FlatBlock,
         expected: BoundType<'a>,
         modifier: IrModifier,
+        renders: bool,
     ) -> Result<(), FlatTypeError> {
         for binding in &block.bindings {
-            self.binding(binding, modifier)?;
+            self.binding(binding, modifier, renders)?;
         }
         if self.read(block.result)? != expected {
             return Err(FlatTypeError::BlockOfWrongType);
@@ -247,12 +265,11 @@ impl<'a> Checker<'a> {
         &mut self,
         binding: &'a FlatBinding,
         modifier: IrModifier,
+        renders: bool,
     ) -> Result<(), FlatTypeError> {
         let allowed = match binding.op {
-            FlatOp::Cell(_)
-            | FlatOp::Interval(..)
-            | FlatOp::HtmlElement(_)
-            | FlatOp::HtmlFor(_) => modifier == IrModifier::Render,
+            FlatOp::Cell(_) | FlatOp::Interval(..) => modifier == IrModifier::State,
+            FlatOp::HtmlElement(_) | FlatOp::HtmlFor(_) => renders,
             FlatOp::AssertEq(..) => modifier == IrModifier::Test,
             _ => true,
         };
@@ -268,7 +285,7 @@ impl<'a> Checker<'a> {
             },
             FlatOp::Call(callee, args) => {
                 let callee = self.callee(*callee)?;
-                if !modifier.allows(callee.modifier) {
+                if !modifier.can_call(renders, callee.modifier, &callee.return_type) {
                     return Err(FlatTypeError::EffectNotAllowed);
                 }
                 declared == BoundType::of(&callee.return_type)
@@ -291,7 +308,7 @@ impl<'a> Checker<'a> {
                     self.live = before.clone();
                     self.scoped(|checker| {
                         checker.data_pattern(&arm.pattern, subject)?;
-                        checker.block(&arm.body, declared, modifier)
+                        checker.block(&arm.body, declared, modifier, renders)
                     })?;
                     after.retain(|name| self.live.contains(name));
                 }
@@ -308,7 +325,7 @@ impl<'a> Checker<'a> {
                         return Err(FlatTypeError::CellHoldsClosure);
                     }
                     self.scoped(|checker| {
-                        checker.block(initial, BoundType::Data(value), IrModifier::Pure)
+                        checker.block(initial, BoundType::Data(value), IrModifier::Pure, false)
                     })?;
                     true
                 }
@@ -442,7 +459,7 @@ impl<'a> Checker<'a> {
                         }
                         checker.bind(var.var, BoundType::Data(&var.typ))?;
                     }
-                    checker.block(&for_.body, BoundType::Html, modifier)
+                    checker.block(&for_.body, BoundType::Html, modifier, renders)
                 })?;
                 self.live = outer;
                 html
@@ -475,7 +492,12 @@ impl<'a> Checker<'a> {
                 let outer = std::mem::take(&mut self.live);
                 self.scoped(|checker| {
                     checker.bind(loop_.var.var, BoundType::Data(&loop_.var.typ))?;
-                    checker.block(&loop_.body, BoundType::Data(result), IrModifier::Pure)
+                    checker.block(
+                        &loop_.body,
+                        BoundType::Data(result),
+                        IrModifier::Pure,
+                        false,
+                    )
                 })?;
                 self.live = outer;
                 true
@@ -497,7 +519,7 @@ impl<'a> Checker<'a> {
                 let outer = std::mem::take(&mut self.live);
                 self.scoped(|checker| {
                     checker.bind(map.var.var, BoundType::Data(&map.var.typ))?;
-                    checker.block(&map.body, BoundType::Data(result), IrModifier::Pure)
+                    checker.block(&map.body, BoundType::Data(result), IrModifier::Pure, false)
                 })?;
                 self.live = outer;
                 true
@@ -528,7 +550,7 @@ impl<'a> Checker<'a> {
                 else {
                     return Err(FlatTypeError::IllTypedBinding);
                 };
-                if !modifier.allows(signature.modifier) {
+                if !modifier.can_call(renders, signature.modifier, &signature.result) {
                     return Err(FlatTypeError::EffectNotAllowed);
                 }
                 declared == BoundType::of(&signature.result)
@@ -835,7 +857,7 @@ mod tests {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let outer = t.text("x");
-                let closure = t.render_lambda([], |_, _| outer);
+                let closure = t.lambda([], |_, _| outer);
                 t.apply(closure, [])
             })
             .build()
@@ -923,8 +945,8 @@ mod tests {
         FlatProgramBuilder::new()
             .entrypoint("Test", [("bold", Ty::Bool)], |t| {
                 let wrap = t.match_(t.param("bold"), |m| {
-                    m.arm(Pat::True, |t, _| t.render_lambda([], |t, _| t.text("b")));
-                    m.arm(Pat::False, |t, _| t.render_lambda([], |t, _| t.text("i")));
+                    m.arm(Pat::True, |t, _| t.lambda([], |t, _| t.text("b")));
+                    m.arm(Pat::False, |t, _| t.lambda([], |t, _| t.text("i")));
                 });
                 t.apply(wrap, [])
             })
@@ -1025,7 +1047,7 @@ mod tests {
     #[test]
     fn rejects_a_call_with_the_wrong_arguments() {
         let error = FlatProgramBuilder::new()
-            .render_function("show", [("n", Ty::Int)], Ty::Html, |t| {
+            .function("show", [("n", Ty::Int)], Ty::Html, |t| {
                 t.escape(t.int_to_string(t.param("n")))
             })
             .entrypoint("Test", [], |t| t.call("show", [t.str("one")]))
@@ -1100,7 +1122,7 @@ mod tests {
     #[test]
     fn rejects_a_cell_of_a_tuple_that_holds_a_closure() {
         let error = FlatProgramBuilder::new()
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 t.cell(|t| {
                     let closure = t.lambda([], |t, _| t.int(0));
                     t.tuple([closure])
@@ -1131,7 +1153,7 @@ mod tests {
             .build();
         let tree = types.ty(Ty::named("Tree"));
         let error = FlatProgramBuilder::with_types(types)
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 t.cell(|t| t.enum_variant_with_fields(tree, "Leaf", []));
                 t.text("x")
             })
@@ -1318,7 +1340,7 @@ mod tests {
     fn rejects_the_setter_of_a_cell_of_an_arm_after_the_match() {
         let inner = Cell::new(None);
         let error = FlatProgramBuilder::new()
-            .entrypoint("Test", [("on", Ty::Bool)], |t| {
+            .state_entrypoint("Test", [("on", Ty::Bool)], |t| {
                 let picked = t.match_(t.param("on"), |m| {
                     m.arm(Pat::True, |t, _| {
                         let cell = t.cell(|t| t.int(1));
@@ -1474,7 +1496,7 @@ mod tests {
     #[test]
     fn rejects_a_click_whose_handler_takes_a_parameter() {
         let error = FlatProgramBuilder::new()
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
                 let set = t.mut_lambda([FlatType::INT], |t, params| {
                     let value = params[0];
@@ -1491,7 +1513,7 @@ mod tests {
     #[test]
     fn rejects_a_click_whose_handler_gives_a_value() {
         let error = FlatProgramBuilder::new()
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 let count = t.tuple_index(t.cell(|t| t.int(0)), 0);
                 let next = t.lambda([], |t, _| t.add(NumericType::Int, count, t.int(1)));
                 t.element_on_click("button", vec![], next, Some(t.text("x")))
@@ -1505,13 +1527,13 @@ mod tests {
     fn accepts_a_function_that_takes_a_cell() {
         let setter = Ty::mut_function([Ty::function([Ty::Int], Ty::Int)], Ty::tuple([]));
         FlatProgramBuilder::new()
-            .render_function(
+            .function(
                 "Show",
                 [("count", Ty::tuple([Ty::Int, setter]))],
                 Ty::Html,
                 |t| t.escape(t.int_to_string(t.tuple_index(t.param("count"), 0))),
             )
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
                 t.call("Show", [count])
             })
@@ -1538,13 +1560,13 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_function_that_renders_a_value_from_a_cell() {
+    fn accepts_a_function_with_state_that_gives_a_value_from_a_cell() {
         FlatProgramBuilder::new()
-            .render_function("counter", [("start", Ty::Int)], Ty::Int, |t| {
+            .state_function("counter", [("start", Ty::Int)], Ty::Int, |t| {
                 let count = t.cell(|t| t.param("start"));
                 t.tuple_index(count, 0)
             })
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 let count = t.call("counter", [t.int(0)]);
                 t.escape(t.int_to_string(count))
             })
@@ -1553,9 +1575,9 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_cell_in_an_arm_of_a_match_of_a_value_in_a_block_that_renders() {
+    fn accepts_a_cell_in_an_arm_of_a_match_of_a_value_in_a_block_with_state() {
         FlatProgramBuilder::new()
-            .entrypoint("Test", [("on", Ty::Bool)], |t| {
+            .state_entrypoint("Test", [("on", Ty::Bool)], |t| {
                 let count = t.match_(t.param("on"), |m| {
                     m.arm(Pat::True, |t, _| t.tuple_index(t.cell(|t| t.int(1)), 0));
                     m.arm(Pat::False, |t, _| t.int(0));
@@ -1567,9 +1589,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_call_of_a_function_that_renders_in_a_pure_block() {
+    fn rejects_a_call_of_a_function_with_state_in_a_pure_block() {
         let error = FlatProgramBuilder::new()
-            .render_function("counter", [], Ty::Int, |t| {
+            .state_function("counter", [], Ty::Int, |t| {
                 t.tuple_index(t.cell(|t| t.int(0)), 0)
             })
             .function("twice", [], Ty::Int, |t| {
@@ -1585,12 +1607,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_call_of_a_function_that_renders_in_a_cell_initializer() {
+    fn rejects_a_call_of_a_function_with_state_in_a_cell_initializer() {
         let error = FlatProgramBuilder::new()
-            .render_function("counter", [], Ty::Int, |t| {
+            .state_function("counter", [], Ty::Int, |t| {
                 t.tuple_index(t.cell(|t| t.int(0)), 0)
             })
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 let count = t.tuple_index(t.cell(|t| t.call("counter", [])), 0);
                 t.escape(t.int_to_string(count))
             })
@@ -1600,12 +1622,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_call_of_a_function_that_renders_in_the_key_of_a_loop() {
+    fn rejects_a_call_of_a_function_with_state_in_the_key_of_a_loop() {
         let error = FlatProgramBuilder::new()
-            .render_function("counter", [], Ty::Int, |t| {
+            .state_function("counter", [], Ty::Int, |t| {
                 t.tuple_index(t.cell(|t| t.int(0)), 0)
             })
-            .entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
+            .state_entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
                 t.html_for_keyed(t.param("items"), |t, _| t.call("counter", []))
                     .body(|t, _| t.text("item"))
             })
@@ -1615,12 +1637,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_call_of_a_function_that_renders_in_a_handler() {
+    fn rejects_a_call_of_a_function_with_state_in_a_handler() {
         let error = FlatProgramBuilder::new()
-            .render_function("counter", [], Ty::Int, |t| {
+            .state_function("counter", [], Ty::Int, |t| {
                 t.tuple_index(t.cell(|t| t.int(0)), 0)
             })
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| {
                     t.call("counter", []);
                     t.tuple([])
@@ -1633,41 +1655,83 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_function_that_returns_html_without_the_render_modifier() {
-        FlatProgramBuilder::new()
-            .function("Wrap", [("content", Ty::Html)], Ty::Html, |t| {
-                t.html_concat([t.text("["), t.param("content"), t.text("]")])
+    fn rejects_a_function_that_mutates_and_returns_html() {
+        let error = FlatProgramBuilder::new()
+            .mut_function("Wrap", [("content", Ty::Html)], Ty::Html, |t| {
+                t.param("content")
             })
-            .function("width", [("content", Ty::Html)], Ty::Int, |t| {
-                t.call("Wrap", [t.param("content")]);
-                t.int(2)
-            })
-            .entrypoint("Test", [], |t| {
-                let pair = t.lambda([FlatType::HTML], |t, params| {
-                    t.html_concat([params[0], t.text("!")])
-                });
-                let width = t.call("width", [t.text("a")]);
-                let shown = t.apply(pair, [t.call("Wrap", [t.text("b")])]);
-                t.html_concat([t.escape(t.int_to_string(width)), shown])
-            })
+            .entrypoint("Test", [], |t| t.text("x"))
             .build()
-            .unwrap();
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::ModifierDisagreesWithResult);
     }
 
     #[test]
-    fn rejects_an_element_in_a_function_without_the_render_modifier() {
+    fn rejects_a_closure_that_mutates_and_returns_html() {
         let error = FlatProgramBuilder::new()
-            .function("Wrap", [("content", Ty::Html)], Ty::Html, |t| {
-                t.element("b", [], Some(t.param("content")))
+            .entrypoint("Test", [], |t| {
+                t.mut_lambda([FlatType::HTML], |_, params| params[0]);
+                t.text("x")
             })
-            .entrypoint("Test", [], |t| t.call("Wrap", [t.text("a")]))
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::ModifierDisagreesWithResult);
+    }
+
+    #[test]
+    fn rejects_a_cell_in_a_block_that_renders_without_state() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let count = t.cell(|t| t.int(0));
+                t.escape(t.int_to_string(t.tuple_index(count, 0)))
+            })
             .build()
             .unwrap_err();
         assert_eq!(error, FlatTypeError::EffectNotAllowed);
     }
 
     #[test]
-    fn rejects_a_loop_in_a_function_without_the_render_modifier() {
+    fn rejects_a_call_of_a_function_with_state_that_gives_a_value_in_a_block_that_renders() {
+        let error = FlatProgramBuilder::new()
+            .state_function("counter", [], Ty::Int, |t| {
+                t.tuple_index(t.cell(|t| t.int(0)), 0)
+            })
+            .entrypoint("Test", [], |t| {
+                t.escape(t.int_to_string(t.call("counter", [])))
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::EffectNotAllowed);
+    }
+
+    #[test]
+    fn accepts_a_call_of_a_function_that_renders_with_state_in_a_block_that_renders() {
+        FlatProgramBuilder::new()
+            .state_function("Counter", [], Ty::Html, |t| {
+                t.escape(t.int_to_string(t.tuple_index(t.cell(|t| t.int(0)), 0)))
+            })
+            .entrypoint("Test", [], |t| t.call("Counter", []))
+            .build()
+            .unwrap();
+    }
+
+    #[test]
+    fn rejects_an_element_in_a_pure_function_that_gives_a_value() {
+        let error = FlatProgramBuilder::new()
+            .function("width", [("content", Ty::Html)], Ty::Int, |t| {
+                t.element("b", [], Some(t.param("content")));
+                t.int(0)
+            })
+            .entrypoint("Test", [], |t| {
+                t.escape(t.int_to_string(t.call("width", [t.text("a")])))
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::EffectNotAllowed);
+    }
+
+    #[test]
+    fn rejects_a_loop_in_a_pure_function_that_gives_a_value() {
         let error = FlatProgramBuilder::new()
             .function("count", [], Ty::Int, |t| {
                 let numbers = t.array_from_range_inclusive(t.int(0), t.int(2));
@@ -1683,13 +1747,13 @@ mod tests {
     }
 
     #[test]
-    fn accepts_html_in_a_function_that_renders_a_value() {
+    fn accepts_html_in_a_function_with_state_that_gives_a_value() {
         FlatProgramBuilder::new()
-            .render_function("count", [], Ty::Int, |t| {
+            .state_function("count", [], Ty::Int, |t| {
                 t.text("x");
                 t.int(0)
             })
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 t.escape(t.int_to_string(t.call("count", [])))
             })
             .build()
@@ -1697,10 +1761,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_function_that_renders_a_value_and_takes_html() {
+    fn accepts_a_function_with_state_that_gives_a_value_and_takes_html() {
         FlatProgramBuilder::new()
-            .render_function("count", [("content", Ty::Html)], Ty::Int, |t| t.int(0))
-            .entrypoint("Test", [], |t| {
+            .state_function("count", [("content", Ty::Html)], Ty::Int, |t| t.int(0))
+            .state_entrypoint("Test", [], |t| {
                 t.escape(t.int_to_string(t.call("count", [t.text("x")])))
             })
             .build()
@@ -1723,12 +1787,12 @@ mod tests {
         FlatProgramBuilder::new()
             .function(
                 "count",
-                [("row", Ty::render_function([Ty::Int], Ty::Html))],
+                [("row", Ty::function([Ty::Int], Ty::Html))],
                 Ty::Int,
                 |t| t.int(0),
             )
             .entrypoint("Test", [], |t| {
-                let row = t.render_lambda([FlatType::INT], |t, _| t.text("x"));
+                let row = t.lambda([FlatType::INT], |t, _| t.text("x"));
                 t.escape(t.int_to_string(t.call("count", [row])))
             })
             .build()
@@ -1739,8 +1803,8 @@ mod tests {
     fn accepts_a_closure_that_returns_a_value_and_takes_a_closure_that_renders_html() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let row = t.render_lambda([FlatType::HTML], |_, params| params[0]);
-                let wrap = FlatType::function(IrModifier::Render, [FlatType::HTML], FlatType::HTML);
+                let row = t.lambda([FlatType::HTML], |_, params| params[0]);
+                let wrap = FlatType::function(IrModifier::Pure, [FlatType::HTML], FlatType::HTML);
                 let count = t.lambda([wrap], |t, _| t.int(0));
                 t.escape(t.int_to_string(t.apply(count, [row])))
             })
@@ -1753,14 +1817,14 @@ mod tests {
         FlatProgramBuilder::new()
             .function(
                 "count",
-                [("row", Ty::render_function([], Ty::Html))],
+                [("row", Ty::function([], Ty::Html))],
                 Ty::Int,
                 |t| t.int(0),
             )
             .entrypoint("Test", [("show", Ty::Bool)], |t| {
                 let count = t.match_(t.param("show"), |m| {
                     m.arm(Pat::True, |t, _| {
-                        let row = t.render_lambda([], |t, _| t.text("x"));
+                        let row = t.lambda([], |t, _| t.text("x"));
                         t.call("count", [row])
                     });
                     m.arm(Pat::False, |t, _| t.int(0));
@@ -1774,17 +1838,17 @@ mod tests {
     #[test]
     fn accepts_an_application_of_a_closure_that_renders_html_in_a_block_that_produces_a_value() {
         FlatProgramBuilder::new()
-            .render_function(
+            .state_function(
                 "count",
-                [("row", Ty::render_function([], Ty::Html))],
+                [("row", Ty::function([], Ty::Html))],
                 Ty::Int,
                 |t| {
                     t.apply(t.param("row"), []);
                     t.int(0)
                 },
             )
-            .entrypoint("Test", [], |t| {
-                let row = t.render_lambda([], |t, _| t.text("x"));
+            .state_entrypoint("Test", [], |t| {
+                let row = t.lambda([], |t, _| t.text("x"));
                 t.escape(t.int_to_string(t.call("count", [row])))
             })
             .build()
@@ -1792,10 +1856,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_an_application_of_a_closure_that_renders_a_value() {
+    fn accepts_an_application_of_a_closure_with_state_that_gives_a_value() {
         FlatProgramBuilder::new()
-            .entrypoint("Test", [], |t| {
-                let counter = t.render_lambda([], |t, _| t.tuple_index(t.cell(|t| t.int(0)), 0));
+            .state_entrypoint("Test", [], |t| {
+                let counter = t.state_lambda([], |t, _| t.tuple_index(t.cell(|t| t.int(0)), 0));
                 let count = t.apply(counter, []);
                 t.escape(t.int_to_string(count))
             })
@@ -1804,10 +1868,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_an_application_of_a_closure_that_renders_in_a_handler() {
+    fn rejects_an_application_of_a_closure_with_state_in_a_handler() {
         let error = FlatProgramBuilder::new()
-            .entrypoint("Test", [], |t| {
-                let counter = t.render_lambda([], |t, _| t.tuple_index(t.cell(|t| t.int(0)), 0));
+            .state_entrypoint("Test", [], |t| {
+                let counter = t.state_lambda([], |t, _| t.tuple_index(t.cell(|t| t.int(0)), 0));
                 let handler = t.event_handler(|t| {
                     t.apply(counter, []);
                     t.tuple([])
@@ -1820,10 +1884,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_html_in_a_closure_that_renders_a_value() {
+    fn accepts_html_in_a_closure_with_state_that_gives_a_value() {
         FlatProgramBuilder::new()
-            .entrypoint("Test", [], |t| {
-                let count = t.render_lambda([], |t, _| {
+            .state_entrypoint("Test", [], |t| {
+                let count = t.state_lambda([], |t, _| {
                     t.text("x");
                     t.int(0)
                 });
@@ -1834,10 +1898,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_closure_that_renders_as_a_click_handler() {
+    fn rejects_a_closure_with_state_as_a_click_handler() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let handler = t.render_lambda([], |t, _| t.tuple([]));
+                let handler = t.state_lambda([], |t, _| t.tuple([]));
                 t.element_on_click("button", vec![], handler, Some(t.text("x")))
             })
             .build()
@@ -1857,9 +1921,9 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_function_that_renders_a_closure() {
+    fn accepts_a_function_with_state_that_gives_a_closure() {
         FlatProgramBuilder::new()
-            .render_function("make", [], Ty::function([], Ty::Int), |t| {
+            .state_function("make", [], Ty::function([], Ty::Int), |t| {
                 t.lambda([], |t, _| t.int(0))
             })
             .entrypoint("Test", [], |t| t.text("x"))
@@ -1977,7 +2041,7 @@ mod tests {
     #[test]
     fn accepts_the_value_of_a_cell_in_a_cell_initializer() {
         FlatProgramBuilder::new()
-            .entrypoint("Test", [], |t| {
+            .state_entrypoint("Test", [], |t| {
                 let count = t.cell(|t| t.int(0));
                 let step = t.cell(|t| t.tuple_index(count, 0));
                 t.escape(t.int_to_string(t.tuple_index(step, 0)))
@@ -1989,7 +2053,7 @@ mod tests {
     #[test]
     fn accepts_the_value_of_a_cell_in_the_key_of_a_loop() {
         FlatProgramBuilder::new()
-            .entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
+            .state_entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
                 let count = t.cell(|t| t.int(0));
                 t.html_for_keyed(t.param("items"), |t, _| t.tuple_index(count, 0))
                     .body(|t, _| t.text("item"))

@@ -1,4 +1,4 @@
-use crate::hop::typing::{Modifier, Ty};
+use crate::hop::typing::Ty;
 use crate::ir::flat_type::{FlatDataType, FlatSignature, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{
     FlatEnum, FlatField, FlatRecord, FlatTypeDeclarations, FlatVariant,
@@ -154,12 +154,7 @@ fn data_type(ty: Ty, records: &[String], enums: &[String]) -> FlatDataType {
             parameters,
             result,
         } => FlatDataType::Function(FlatSignature {
-            modifier: match modifier {
-                Modifier::Pure => IrModifier::Pure,
-                Modifier::State => IrModifier::Render,
-                Modifier::Mut => IrModifier::Mut,
-                Modifier::Test => IrModifier::Test,
-            },
+            modifier: IrModifier::from_typed(modifier),
             parameters: (parameters.into_iter())
                 .map(|parameter| flat_type(parameter, records, enums))
                 .collect(),

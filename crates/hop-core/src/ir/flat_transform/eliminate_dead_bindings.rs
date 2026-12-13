@@ -76,7 +76,7 @@ impl Effects {
     fn of(program: &FlatProgram) -> Effects {
         let renders = |typ: &FlatDataType| {
             matches!(typ, FlatDataType::Function(signature)
-                if signature.modifier == IrModifier::Render)
+                if (signature.modifier == IrModifier::State || *signature.result == FlatType::Html))
         };
         let mut render_closures = HashSet::new();
         let mut bodies = Vec::new();
@@ -137,7 +137,9 @@ impl Effects {
         }
         Effects {
             render_functions: (program.functions.iter())
-                .filter(|function| function.modifier == IrModifier::Render)
+                .filter(|function| {
+                    function.modifier == IrModifier::State || function.return_type == FlatType::Html
+                })
                 .map(|function| function.function.id)
                 .collect(),
             render_closures,
@@ -340,16 +342,16 @@ mod tests {
     }
 
     #[test]
-    fn should_keep_a_call_of_a_render_fn_and_an_interval_that_nothing_reads() {
+    fn should_keep_a_call_of_a_state_fn_and_an_interval_that_nothing_reads() {
         check(
             FlatProgramBuilder::new()
                 .function("double", [("n", Ty::Int)], Ty::Int, |t| t.int(2))
-                .render_function("ticker", [], Ty::Tuple(Vec::new()), |t| {
+                .state_function("ticker", [], Ty::Tuple(Vec::new()), |t| {
                     let period = t.int(1000);
                     let tick = t.mut_lambda([], |t, _| t.tuple([]));
                     t.interval(period, tick)
                 })
-                .entrypoint("Test", [], |t| {
+                .state_entrypoint("Test", [], |t| {
                     t.call("ticker", []);
                     t.call("double", [t.int(1)]);
                     let period = t.int(500);
@@ -367,7 +369,7 @@ mod tests {
                   let v1: Int = 2
                   v1
                 }
-                render fn ticker@f1() -> Tuple[] {
+                state fn ticker@f1() -> Tuple[] {
                   let v2: Int = 1000
                   let v4: MutFn[Tuple[]] = l0[]
                   let v5: Tuple[] = interval(v2, v4)
@@ -381,7 +383,7 @@ mod tests {
                   let v10: Tuple[] = ()
                   v10
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v6: Tuple[] = f1()
                   let v7: Int = 1
                   let v8: Int = f0(v7)
@@ -399,7 +401,7 @@ mod tests {
                   let v1: Int = 2
                   v1
                 }
-                render fn ticker@f1() -> Tuple[] {
+                state fn ticker@f1() -> Tuple[] {
                   let v2: Int = 1000
                   let v4: MutFn[Tuple[]] = l0[]
                   let v5: Tuple[] = interval(v2, v4)
@@ -413,7 +415,7 @@ mod tests {
                   let v10: Tuple[] = ()
                   v10
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v6: Tuple[] = f1()
                   let v9: Int = 500
                   let v11: MutFn[Tuple[]] = l1[]
@@ -429,7 +431,7 @@ mod tests {
     fn should_keep_a_cell_that_a_click_updates_and_the_closure_it_updates_it_with() {
         check(
             FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| {
+                .state_entrypoint("Test", [], |t| {
                     let n = t.cell(|t| t.int(0));
                     let one = t.lambda([FlatType::INT], |t, _| t.int(1));
                     let set = t.event_handler(|t| t.apply(t.tuple_index(n, 1), [one]));
@@ -455,7 +457,7 @@ mod tests {
                   let v7: Tuple[] = v6(v9)
                   v7
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
@@ -484,7 +486,7 @@ mod tests {
                   let v7: Tuple[] = v6(v9)
                   v7
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
@@ -503,7 +505,7 @@ mod tests {
     fn should_drop_a_closure_that_mutates_and_nothing_applies_and_keep_the_cell_a_click_updates() {
         check(
             FlatProgramBuilder::new()
-                .entrypoint("Test", [], |t| {
+                .state_entrypoint("Test", [], |t| {
                     let n = t.cell(|t| t.int(0));
                     let unseen = t.cell(|t| t.int(0));
                     let _idle = t.mut_lambda([], |t, _| {
@@ -553,7 +555,7 @@ mod tests {
                   let v17: Tuple[] = v16(v15)
                   v17
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0
@@ -601,7 +603,7 @@ mod tests {
                   let v17: Tuple[] = v16(v15)
                   v17
                 }
-                entrypoint Test@e0() -> Html {
+                state entrypoint Test@e0() -> Html {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
                     let v0: Int = 0
                     v0

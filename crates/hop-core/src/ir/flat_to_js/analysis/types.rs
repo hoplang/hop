@@ -31,7 +31,9 @@ impl Types {
 pub fn analyze(program: &FlatProgram) -> Types {
     let mut types = Types {
         render_functions: (program.functions.iter())
-            .filter(|function| function.modifier == IrModifier::Render)
+            .filter(|function| {
+                function.modifier == IrModifier::State || function.return_type == FlatType::Html
+            })
             .map(|function| function.function.id)
             .collect(),
         ..Types::default()
@@ -96,7 +98,7 @@ pub fn analyze(program: &FlatProgram) -> Types {
 
 fn note(types: &mut Types, var: ValueId, typ: &FlatDataType) {
     if let FlatDataType::Function(signature) = typ
-        && signature.modifier == IrModifier::Render
+        && (signature.modifier == IrModifier::State || *signature.result == FlatType::Html)
     {
         types.render_closures.insert(var);
     }
