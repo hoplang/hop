@@ -80,14 +80,13 @@ impl Session {
         path: &RootContainedFilePath,
         text: String,
     ) -> Vec<RootContainedFilePath> {
-        (self
-            .update_module(&DocumentId::Project(path.clone()), text)
-            .into_iter())
-        .filter_map(|document_id| match document_id {
-            DocumentId::Project(path) => Some(path),
-            DocumentId::Prelude => None,
-        })
-        .collect()
+        self.update_module(&DocumentId::Project(path.clone()), text)
+            .into_iter()
+            .filter_map(|document_id| match document_id {
+                DocumentId::Project(path) => Some(path),
+                DocumentId::Prelude => None,
+            })
+            .collect()
     }
 
     fn update_module(&mut self, document_id: &DocumentId, text: String) -> Vec<DocumentId> {

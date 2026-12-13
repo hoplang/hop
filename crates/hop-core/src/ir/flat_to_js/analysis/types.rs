@@ -30,7 +30,9 @@ impl Types {
 
 pub fn analyze(program: &FlatProgram) -> Types {
     let mut types = Types {
-        render_functions: (program.functions.iter())
+        render_functions: program
+            .functions
+            .iter()
             .filter(|function| {
                 function.modifier == IrModifier::State || function.return_type == FlatType::Html
             })
@@ -67,7 +69,7 @@ pub fn analyze(program: &FlatProgram) -> Types {
             match &binding.op {
                 FlatOp::Match(match_) => {
                     for arm in &match_.arms {
-                        (arm.pattern).for_each_binding(&mut |binder| {
+                        arm.pattern.for_each_binding(&mut |binder| {
                             note(&mut types, binder.var, &binder.typ);
                         });
                     }

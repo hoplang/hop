@@ -1,7 +1,8 @@
 pub const BLOCKED_URL: &str = "about:invalid#unsafe-url";
 
 pub fn url_filter(url: &str) -> &str {
-    let mut chars = (url.chars())
+    let mut chars = url
+        .chars()
         .skip_while(|c| *c <= ' ')
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'));
     let javascript = "javascript:".chars().all(|expected| {

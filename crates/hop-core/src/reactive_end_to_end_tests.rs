@@ -58,7 +58,8 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
     });
     let worker = browser.get_or_insert_with(Worker::start);
     let mut runtime = PageRuntime::open(program, page.body, HashMap::new()).unwrap();
-    (worker.mount(program, page.body))
+    worker
+        .mount(program, page.body)
         .and_then(|()| worker.check(&runtime))
         .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
     let mut steps = Vec::new();
@@ -67,7 +68,9 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
             Event::Click(label) => label,
             Event::Input(label, text) => {
                 steps.push(label);
-                let index = (runtime.shown().iter())
+                let index = runtime
+                    .shown()
+                    .iter()
                     .position(|shown| shown.label == label)
                     .unwrap_or_else(|| panic!("e{label} is not shown"));
                 if worker.element_is_disabled(index) {
@@ -76,7 +79,8 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
                 if runtime.type_into(label, text).is_err() {
                     return;
                 }
-                (worker.type_into(index, text))
+                worker
+                    .type_into(index, text)
                     .and_then(|()| worker.check(&runtime))
                     .unwrap_or_else(|error| {
                         panic!("after events {steps:?}: {error}\n\n{}", context())
@@ -84,13 +88,16 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
                 continue;
             }
             Event::Tick(label) => {
-                let (_, path, var, _) = (runtime.interval_paths().into_iter())
+                let (_, path, var, _) = runtime
+                    .interval_paths()
+                    .into_iter()
                     .find(|(found, ..)| *found == label)
                     .unwrap_or_else(|| panic!("i{label} is not declared"));
                 if runtime.tick(label).is_err() {
                     return;
                 }
-                (worker.tick(&path, var))
+                worker
+                    .tick(&path, var)
                     .and_then(|()| worker.check(&runtime))
                     .unwrap_or_else(|error| {
                         panic!(
@@ -102,7 +109,8 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
             }
             Event::Reload => {
                 runtime.reload();
-                (worker.load(program, page.body, true))
+                worker
+                    .load(program, page.body, true)
                     .and_then(|()| worker.check(&runtime))
                     .unwrap_or_else(|error| {
                         panic!(
@@ -114,7 +122,9 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
             }
         };
         steps.push(label);
-        let index = (runtime.shown().iter())
+        let index = runtime
+            .shown()
+            .iter()
             .position(|shown| shown.label == label)
             .unwrap_or_else(|| panic!("e{label} is not shown"));
         if worker.element_is_disabled(index) {
@@ -123,7 +133,8 @@ fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimi
         if runtime.click(label).is_err() {
             return;
         }
-        (worker.click(index))
+        worker
+            .click(index)
             .and_then(|()| worker.check(&runtime))
             .unwrap_or_else(|error| panic!("after events {steps:?}: {error}\n\n{}", context()));
     }
@@ -142,7 +153,9 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
     for event in events {
         match *event {
             Event::Click(label) => {
-                let shown = (runtime.shown().iter())
+                let shown = runtime
+                    .shown()
+                    .iter()
                     .find(|shown| shown.label == label)
                     .unwrap_or_else(|| panic!("e{label} is not shown"));
                 out.push_str(&format!("-- click {}@e{label} --\n", shown.tag));
@@ -152,7 +165,9 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
                 }
             }
             Event::Input(label, text) => {
-                let shown = (runtime.shown().iter())
+                let shown = runtime
+                    .shown()
+                    .iter()
                     .find(|shown| shown.label == label)
                     .unwrap_or_else(|| panic!("e{label} is not shown"));
                 out.push_str(&format!(

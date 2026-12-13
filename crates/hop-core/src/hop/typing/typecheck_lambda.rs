@@ -140,7 +140,9 @@ pub fn typecheck_lambda(
     }
     cx.surroundings.exit_lambda(
         outer,
-        (typed_body.as_ref()).map(|typed_body| typed_body.typ() == Type::HTML),
+        typed_body
+            .as_ref()
+            .map(|typed_body| typed_body.typ() == Type::HTML),
         cx.errors,
     );
 

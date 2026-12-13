@@ -7,7 +7,9 @@ use crate::ir::value_id::ValueId;
 use super::for_each_block;
 
 pub fn injective_keys(program: &FlatProgram) -> HashSet<ValueId> {
-    let identity_lambdas: HashSet<LambdaId> = (program.lambdas.iter())
+    let identity_lambdas: HashSet<LambdaId> = program
+        .lambdas
+        .iter()
         .filter(|lambda| {
             lambda.body.bindings.is_empty()
                 && matches!(lambda.parameters.as_slice(), [parameter]

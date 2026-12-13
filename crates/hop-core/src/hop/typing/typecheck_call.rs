@@ -485,7 +485,9 @@ pub fn typecheck_call(
                 {
                     match (expr, &param.typ) {
                         (ParsedExpr::Lambda { .. }, Type::Data(DataType::Function(function))) => {
-                            (function.parameters.iter())
+                            function
+                                .parameters
+                                .iter()
                                 .all(|parameter| parameter.substitute(&bindings).is_some())
                         }
                         _ => param.typ.substitute(&bindings).is_some(),
@@ -561,7 +563,9 @@ pub fn typecheck_call(
                         return_type.as_deref(),
                         body,
                         range,
-                        (function.parameters.iter())
+                        function
+                            .parameters
+                            .iter()
                             .map(|parameter| parameter.substitute(&bindings))
                             .collect::<Option<Vec<_>>>()
                             .as_deref(),
@@ -658,12 +662,16 @@ pub fn typecheck_call(
                 }
             };
 
-            let typ = (signature.return_type.substitute(&bindings))
+            let typ = signature
+                .return_type
+                .substitute(&bindings)
                 .expect("the receiver and the arguments bind every type parameter");
             if let Some(primitive) = primitive {
                 return Some(primitive.call(args.into_iter().map(|(_, arg)| arg).collect(), typ));
             }
-            let type_args: Vec<(TypeName, DataType)> = (signature.type_params.iter())
+            let type_args: Vec<(TypeName, DataType)> = signature
+                .type_params
+                .iter()
                 .map(|name| Some((name.clone(), bindings.get(name)?.clone())))
                 .collect::<Option<_>>()
                 .expect("the receiver and the arguments bind every type parameter");

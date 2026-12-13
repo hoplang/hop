@@ -112,8 +112,12 @@ impl Session {
             }
         })?;
 
-        let declared = (self.typed_modules.values())
-            .any(|module| (module.page_declarations().iter()).any(|page| page.name == page_name));
+        let declared = self.typed_modules.values().any(|module| {
+            module
+                .page_declarations()
+                .iter()
+                .any(|page| page.name == page_name)
+        });
         if !declared {
             return Err(EvaluatePageError::PageNotFound {
                 page: page.to_string(),
@@ -143,19 +147,28 @@ impl Session {
         seed: u32,
     ) -> Vec<(AttributeName, Value<'static>)> {
         let mut rng = Xoshiro256PlusPlus::seed_from_u64(u64::from(seed));
-        let page_decl = (self.typed_modules.values())
+        let page_decl = self
+            .typed_modules
+            .values()
             .find_map(|module| {
-                (module.page_declarations().iter()).find(|page| page.name == *page_name)
+                module
+                    .page_declarations()
+                    .iter()
+                    .find(|page| page.name == *page_name)
             })
             .expect("the session declares the page");
-        let page = (pages.iter())
+        let page = pages
+            .iter()
             .find(|page| page.name == *page_name)
             .expect("the program compiles the page");
         let parameters = &program.entrypoints[page.body.index()].parameters;
-        (page_decl.params.iter())
+        page_decl
+            .params
+            .iter()
             .map(|param| {
                 let name: AttributeName = param.var_name.clone().into();
-                let parameter = (parameters.iter())
+                let parameter = parameters
+                    .iter()
                     .find(|parameter| parameter.name == name)
                     .expect("the body declares every parameter of the page");
                 let value = random_value(&mut rng, &parameter.binder.typ, &program.types);

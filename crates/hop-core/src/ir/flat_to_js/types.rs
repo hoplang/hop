@@ -18,7 +18,7 @@ pub fn data(typ: &FlatDataType) -> String {
         FlatDataType::Function(signature) => {
             let reactive =
                 signature.modifier == IrModifier::State || *signature.result == FlatType::Html;
-            let parameters = (signature.parameters.iter()).map(|p| value(p, reactive));
+            let parameters = signature.parameters.iter().map(|p| value(p, reactive));
             format!(
                 "{}<[{}], {}>",
                 if reactive { "RenderFn" } else { "Fn" },
@@ -39,7 +39,9 @@ pub fn value(typ: &FlatType, reactive: bool) -> String {
 
 pub fn write_declarations(program: &FlatProgram, out: &mut Printer) {
     for record in &program.types.records {
-        let fields: Vec<String> = (record.fields.iter())
+        let fields: Vec<String> = record
+            .fields
+            .iter()
             .map(|field| format!("readonly \"{}\": {}", field.name.as_str(), data(&field.typ)))
             .collect();
         let fields = match fields.is_empty() {
@@ -50,7 +52,7 @@ pub fn write_declarations(program: &FlatProgram, out: &mut Printer) {
     }
     for enumeration in &program.types.enums {
         let variants = enumeration.variants.iter().map(|variant| {
-            let fields = (variant.fields.iter()).map(|field| {
+            let fields = variant.fields.iter().map(|field| {
                 format!(
                     ", readonly \"{}\": {}",
                     field.name.as_str(),

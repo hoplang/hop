@@ -603,8 +603,11 @@ fn typecheck_module(
             ));
         }
     }
-    typed_function_declarations
-        .sort_by(|a, b| (a.owner.cmp(&b.owner)).then_with(|| a.name.as_str().cmp(b.name.as_str())));
+    typed_function_declarations.sort_by(|a, b| {
+        a.owner
+            .cmp(&b.owner)
+            .then_with(|| a.name.as_str().cmp(b.name.as_str()))
+    });
     for page in parsed_module.page_declarations() {
         typed_pages.push(typecheck_page_declaration(page, &mut cx));
     }
@@ -905,7 +908,10 @@ fn typecheck_page_declaration(
         name: name.clone(),
         params: typed_params,
         head: head.as_ref().map(|head| {
-            let range = (head.body.as_ref()).map_or(&head.name_range, |body| body.tail.range());
+            let range = head
+                .body
+                .as_ref()
+                .map_or(&head.name_range, |body| body.tail.range());
             TypedPageMember {
                 modifier: match head.modifier {
                     Some((ParsedModifier::State, _)) => Modifier::State,
@@ -921,7 +927,9 @@ fn typecheck_page_declaration(
             },
             body: check_declaration_body(
                 typed_body,
-                (body.body.as_ref()).map_or(&body.name_range, |block| block.tail.range()),
+                body.body
+                    .as_ref()
+                    .map_or(&body.name_range, |block| block.tail.range()),
                 cx.errors,
             ),
         },
@@ -1122,7 +1130,8 @@ fn create_function_signature<'a>(
     Some(PendingFunction {
         function,
         owner: owner.map(|(owner, _)| owner),
-        type_params: (impl_type_params.iter())
+        type_params: impl_type_params
+            .iter()
             .chain(&function.type_params)
             .cloned()
             .collect(),
@@ -1131,7 +1140,8 @@ fn create_function_signature<'a>(
         rest_base: None,
         signature: FunctionSignature {
             modifier,
-            type_params: (impl_type_params.iter())
+            type_params: impl_type_params
+                .iter()
                 .chain(&function.type_params)
                 .map(|(name, _)| name.clone())
                 .collect(),

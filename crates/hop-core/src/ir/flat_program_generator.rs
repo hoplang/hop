@@ -190,7 +190,10 @@ impl Scope {
 
     fn inner(&self, types: &[FlatType], modifier: IrModifier, renders: bool) -> Scope {
         Scope {
-            names: (self.names.iter().copied())
+            names: self
+                .names
+                .iter()
+                .copied()
                 .filter(|name| types[name.var.index()] != FlatType::Html)
                 .collect(),
             modifier,
@@ -417,7 +420,9 @@ fn random_program_inner(u: &mut Unstructured<'_>, single_test_entrypoint: bool) 
         .iter()
         .map(|name| g.data_type(Ty::named(name)))
         .collect();
-    g.plain_names = (g.declared_names.iter())
+    g.plain_names = g
+        .declared_names
+        .iter()
         .filter(|name| !g.types.holds_closure(&g.data_type(Ty::named(name))))
         .cloned()
         .collect();
@@ -613,7 +618,8 @@ impl FlatGenerator<'_, '_> {
         scope: &Scope,
         target: &FlatType,
     ) -> Vec<&'t DeclaredFunction> {
-        (b.functions().iter())
+        b.functions()
+            .iter()
             .filter(|function| {
                 function.return_type == *target
                     && scope.modifier.can_call(
@@ -639,10 +645,10 @@ impl FlatGenerator<'_, '_> {
         fits: impl Fn(&FlatDataType) -> bool,
     ) -> Option<(ValueId, FlatDataType)> {
         let types = b.value_types();
-        let mut vars: Vec<(ValueId, FlatDataType)> = (scope
-            .names_where(&types, |typ| typ.as_data().is_some_and(&fits)))
-        .map(|name| (name, types[name.index()].as_data().unwrap().clone()))
-        .collect();
+        let mut vars: Vec<(ValueId, FlatDataType)> = scope
+            .names_where(&types, |typ| typ.as_data().is_some_and(&fits))
+            .map(|name| (name, types[name.index()].as_data().unwrap().clone()))
+            .collect();
         drop(types);
         if vars.is_empty() || self.index(10) == 0 {
             return None;
@@ -661,7 +667,8 @@ impl FlatGenerator<'_, '_> {
         pattern: &TyPat,
     ) -> Vec<(ValueId, Subst)> {
         let types = b.value_types();
-        (scope.names_where(&types, |_| true))
+        scope
+            .names_where(&types, |_| true)
             .filter_map(|name| {
                 let typ = match (&layer, &types[name.index()]) {
                     (Layer::Data, FlatType::Data(typ)) => typ,
@@ -1023,10 +1030,10 @@ impl FlatGenerator<'_, '_> {
         }
         if nesting > 0 && self.chance(PRODUCED_CLOSURE_ODDS) {
             let types = b.value_types();
-            let producers: Vec<ValueId> = (scope.names_where(&types, |candidate| {
+            let producers: Vec<ValueId> = scope.names_where(&types, |candidate| {
                 matches!(candidate, FlatType::Data(FlatDataType::Function(signature))
                     if *signature.result == *typ && scope.modifier.can_call(scope.renders, signature.modifier, &signature.result))
-            }))
+            })
             .collect();
             drop(types);
             let callees = Self::callees(b, scope, typ).len();
@@ -1037,7 +1044,8 @@ impl FlatGenerator<'_, '_> {
             }
             if let Some(&closure) = producers.get(choice - callees) {
                 let parameters = Self::closure_parameters(&b.value_types()[closure.index()]);
-                let args: Vec<ValueId> = (parameters.iter())
+                let args: Vec<ValueId> = parameters
+                    .iter()
                     .map(|parameter| self.op_of_type(b, scope, parameter, depth, nesting - 1))
                     .collect();
                 return scope.push(b.apply(closure, args));
@@ -1147,7 +1155,8 @@ impl FlatGenerator<'_, '_> {
             self.closure_op(b, scope, &typ, depth, nesting - 1)
         };
         let parameters = Self::closure_parameters(&b.value_types()[closure.index()]);
-        let args: Vec<ValueId> = (parameters.iter())
+        let args: Vec<ValueId> = parameters
+            .iter()
             .map(|parameter| self.op_of_type(b, scope, parameter, depth, nesting - 1))
             .collect();
         b.apply(closure, args)
@@ -1759,7 +1768,8 @@ impl FlatGenerator<'_, '_> {
         let shown = self.match_on(b, scope, value, subject_ty, &FlatType::HTML, depth);
         scope.push(shown);
         scope.set_used(shown, true);
-        let tags: Vec<&str> = (ELEMENTS.iter())
+        let tags: Vec<&str> = ELEMENTS
+            .iter()
             .filter(|(_, content)| *content == Content::Html)
             .map(|(tag, _)| *tag)
             .collect();
@@ -1829,21 +1839,23 @@ impl FlatGenerator<'_, '_> {
             .map(|(record, field)| (record.clone(), field.name.as_str().to_string()))
             .collect();
         let mut records: Vec<&FlatDataType> =
-            (record_fields.iter()).map(|(record, _)| record).collect();
+            record_fields.iter().map(|(record, _)| record).collect();
         // record_fields_of_type yields the fields of each record together,
         // so removing consecutive repeats leaves each record once.
         records.dedup();
-        let objects: Vec<(ValueId, &FlatDataType)> = (records.into_iter())
+        let objects: Vec<(ValueId, &FlatDataType)> = records
+            .into_iter()
             .flat_map(|record| {
                 let pattern = TyPat::Ground(record.clone());
-                (Self::candidates(b, scope, Layer::Data, &pattern).into_iter())
+                Self::candidates(b, scope, Layer::Data, &pattern)
+                    .into_iter()
                     .map(move |(object, _)| (object, record))
             })
             .collect();
         let types = b.value_types();
-        let tuples: Vec<ValueId> = (scope.names_where(&types, |typ| {
+        let tuples: Vec<ValueId> = scope.names_where(&types, |typ| {
             matches!(typ, FlatType::Data(FlatDataType::Tuple(elements)) if elements.contains(target))
-        }))
+        })
         .collect();
         drop(types);
         let mut productions: Vec<P> = Vec::new();
@@ -1931,7 +1943,8 @@ impl FlatGenerator<'_, '_> {
         let value = match self.u.choose(&productions).unwrap() {
             P::FieldAccess => {
                 let (object, record) = objects[self.index(objects.len())];
-                let fields: Vec<&String> = (record_fields.iter())
+                let fields: Vec<&String> = record_fields
+                    .iter()
                     .filter(|(candidate, _)| candidate == record)
                     .map(|(_, field)| field)
                     .collect();
@@ -2516,7 +2529,9 @@ mod tests {
         }
 
         fn count_block(&mut self, block: &FlatBlock, types: &FlatTypeDeclarations) {
-            let here: HashSet<ValueId> = (block.bindings.iter())
+            let here: HashSet<ValueId> = block
+                .bindings
+                .iter()
                 .map(|binding| binding.binder.var)
                 .collect();
             for binding in &block.bindings {
@@ -2623,21 +2638,23 @@ mod tests {
             let mut live = HashSet::new();
             let mut dynamic = HashSet::new();
             let functions = program.functions.iter().map(|function| {
-                let parameters = (function.parameters.iter())
+                let parameters = function
+                    .parameters
+                    .iter()
                     .map(|param| param.binder.var)
                     .collect();
                 (Vec::new(), parameters, &function.body, false)
             });
             let lambdas = program.lambdas.iter().map(|lambda| {
                 let captures = lambda.captures.iter().map(|binder| binder.var).collect();
-                let parameters = (lambda.parameters.iter())
-                    .map(|binder| binder.var)
-                    .collect();
+                let parameters = lambda.parameters.iter().map(|binder| binder.var).collect();
                 let keep = lambda.modifier == IrModifier::Mut;
                 (captures, parameters, &lambda.body, keep)
             });
             let entrypoints = program.entrypoints.iter().map(|entrypoint| {
-                let parameters = (entrypoint.parameters.iter())
+                let parameters = entrypoint
+                    .parameters
+                    .iter()
                     .map(|param| param.binder.var)
                     .collect();
                 (Vec::new(), parameters, &entrypoint.body, false)

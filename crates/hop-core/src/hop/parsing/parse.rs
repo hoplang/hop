@@ -649,8 +649,9 @@ fn parse_function_declaration(
     };
     let (name, name_range) = name?;
     let (type_params, params, rest_param, receiver, return_type) = signature?;
-    let end =
-        (body.as_ref()).map_or_else(|| return_type.range().clone(), |body| body.range.clone());
+    let end = body
+        .as_ref()
+        .map_or_else(|| return_type.range().clone(), |body| body.range.clone());
     Ok(ParsedFunctionDeclaration {
         name: FunctionName::new(name).or_emit(errors, &name_range)?,
         name_range,
@@ -659,7 +660,8 @@ fn parse_function_declaration(
         params,
         rest_param,
         return_type,
-        range: (pub_range.clone())
+        range: pub_range
+            .clone()
             .or(modifier.as_ref().map(|(_, range)| range.clone()))
             .unwrap_or_else(|| keyword_range.clone())
             .to(end),

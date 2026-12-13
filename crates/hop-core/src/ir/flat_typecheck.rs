@@ -231,7 +231,9 @@ impl<'a> Checker<'a> {
         if bound.typ != BoundType::Html {
             return Ok(bound.typ);
         }
-        let index = (self.live.iter())
+        let index = self
+            .live
+            .iter()
             .position(|live| *live == name)
             .ok_or(FlatTypeError::HtmlReadMoreThanOnce)?;
         self.live.swap_remove(index);
@@ -291,7 +293,10 @@ impl<'a> Checker<'a> {
                 declared == BoundType::of(&callee.return_type)
                     && self.args(
                         args,
-                        (callee.parameters.iter()).map(|p| BoundType::of(&p.binder.typ)),
+                        callee
+                            .parameters
+                            .iter()
+                            .map(|p| BoundType::of(&p.binder.typ)),
                     )?
             }
             FlatOp::Match(match_) => {
@@ -367,13 +372,17 @@ impl<'a> Checker<'a> {
                 })?;
                 let input = matches!(element.element, HtmlElementKind::Input);
                 if input
-                    && (element.attributes.iter())
+                    && element
+                        .attributes
+                        .iter()
                         .any(|(name, _)| name.as_str().eq_ignore_ascii_case("value"))
                 {
                     return Err(FlatTypeError::InputWithValueAttribute);
                 }
                 if input
-                    && (element.attributes.iter())
+                    && element
+                        .attributes
+                        .iter()
                         .any(|(name, _)| name.as_str().eq_ignore_ascii_case("checked"))
                 {
                     return Err(FlatTypeError::InputWithCheckedAttribute);
@@ -529,13 +538,17 @@ impl<'a> Checker<'a> {
                     return Err(FlatTypeError::IllTypedBinding);
                 };
                 let lambdas = self.lambdas;
-                let lambda = (lambdas.iter())
+                let lambda = lambdas
+                    .iter()
                     .find(|lambda| lambda.id == *id)
                     .ok_or(FlatTypeError::UndeclaredLambda)?;
                 signature.modifier == lambda.modifier
                     && *signature.result == lambda.return_type
                     && signature.parameters.len() == lambda.parameters.len()
-                    && (signature.parameters.iter().zip(&lambda.parameters))
+                    && signature
+                        .parameters
+                        .iter()
+                        .zip(&lambda.parameters)
                         .all(|(typ, param)| *typ == param.typ)
                     && self.args(
                         captures,

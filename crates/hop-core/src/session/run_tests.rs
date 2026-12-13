@@ -51,11 +51,15 @@ impl Session {
         }
 
         let (program, tests) = self.compile_tests(module, name);
-        let results = (tests.tests.iter())
+        let results = tests
+            .tests
+            .iter()
             .map(|test| {
                 let mut run = TestRun::default();
                 let evaluated = evaluate_test(&program, test.function, &mut run);
-                let mut failures: Vec<Diagnostic> = (run.failures.iter())
+                let mut failures: Vec<Diagnostic> = run
+                    .failures
+                    .iter()
                     .map(|failure| {
                         let assertion = &tests.assertions[failure.assertion.index()];
                         Diagnostic {

@@ -155,7 +155,8 @@ fn data_type(ty: Ty, records: &[String], enums: &[String]) -> FlatDataType {
             result,
         } => FlatDataType::Function(FlatSignature {
             modifier: IrModifier::from_typed(modifier),
-            parameters: (parameters.into_iter())
+            parameters: parameters
+                .into_iter()
                 .map(|parameter| flat_type(parameter, records, enums))
                 .collect(),
             result: Box::new(flat_type(*result, records, enums)),

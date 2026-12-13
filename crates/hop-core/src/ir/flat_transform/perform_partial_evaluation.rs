@@ -121,7 +121,7 @@ fn fits(block: &FlatBlock, budget: &mut usize) -> bool {
         };
         *budget = rest;
         match &binding.op {
-            FlatOp::Match(match_) => (match_.arms.iter()).all(|arm| fits(&arm.body, budget)),
+            FlatOp::Match(match_) => match_.arms.iter().all(|arm| fits(&arm.body, budget)),
             FlatOp::HtmlFor(for_) => fits(&for_.body, budget),
             FlatOp::ArrayLoop(loop_) => fits(&loop_.body, budget),
             FlatOp::OptionMap(map) => fits(&map.body, budget),
@@ -437,7 +437,10 @@ impl<'a> Evaluator<'a> {
                     && let Some(fuel) = self.fuel.checked_sub(*size)
                 {
                     self.fuel = fuel;
-                    let arguments = (lambda.captures.iter().zip(captures))
+                    let arguments = lambda
+                        .captures
+                        .iter()
+                        .zip(captures)
                         .chain(lambda.parameters.iter().zip(&args))
                         .map(|(binder, name)| (binder.var, *name))
                         .collect();

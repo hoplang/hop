@@ -157,13 +157,20 @@ impl RustTranspiler {
         let fields = |name: &TypeName| -> Vec<WriterType> {
             match self.types.record(name) {
                 Some(record) => record.fields.iter().map(|f| f.typ.clone()).collect(),
-                None => (self.types.enumeration(name).into_iter())
+                None => self
+                    .types
+                    .enumeration(name)
+                    .into_iter()
                     .flat_map(|e| e.variants.iter())
                     .flat_map(|v| v.fields.iter().map(|f| f.typ.clone()))
                     .collect(),
             }
         };
-        let names: Vec<TypeName> = (self.types.records.iter().map(|r| r.name.clone()))
+        let names: Vec<TypeName> = self
+            .types
+            .records
+            .iter()
+            .map(|r| r.name.clone())
             .chain(self.types.enums.iter().map(|e| e.name.clone()))
             .collect();
         let mut borrowing = HashSet::new();
@@ -190,9 +197,9 @@ impl RustTranspiler {
             WriterType::Array(element) | WriterType::Option(element) => {
                 self.is_equatable(element, visiting)
             }
-            WriterType::Tuple(elements) => {
-                (elements.iter()).all(|element| self.is_equatable(element, visiting))
-            }
+            WriterType::Tuple(elements) => elements
+                .iter()
+                .all(|element| self.is_equatable(element, visiting)),
             WriterType::Record(name) | WriterType::Enum(name) => {
                 if visiting.contains(name) {
                     return true;
@@ -200,12 +207,17 @@ impl RustTranspiler {
                 visiting.push(name.clone());
                 let fields: Vec<WriterType> = match self.types.record(name) {
                     Some(record) => record.fields.iter().map(|f| f.typ.clone()).collect(),
-                    None => (self.types.enumeration(name).into_iter())
+                    None => self
+                        .types
+                        .enumeration(name)
+                        .into_iter()
                         .flat_map(|e| e.variants.iter())
                         .flat_map(|v| v.fields.iter().map(|f| f.typ.clone()))
                         .collect(),
                 };
-                let equatable = (fields.iter()).all(|field| self.is_equatable(field, visiting));
+                let equatable = fields
+                    .iter()
+                    .all(|field| self.is_equatable(field, visiting));
                 visiting.pop();
                 equatable
             }
@@ -217,9 +229,9 @@ impl RustTranspiler {
             WriterType::Bool | WriterType::Int | WriterType::Float => false,
             WriterType::String | WriterType::Array(_) | WriterType::Function(_) => true,
             WriterType::Option(inner) => Self::holds_reference(borrowing, inner),
-            WriterType::Tuple(elements) => {
-                (elements.iter()).any(|element| Self::holds_reference(borrowing, element))
-            }
+            WriterType::Tuple(elements) => elements
+                .iter()
+                .any(|element| Self::holds_reference(borrowing, element)),
             WriterType::Record(name) | WriterType::Enum(name) => borrowing.contains(name),
         }
     }
@@ -373,7 +385,8 @@ impl RustTranspiler {
         arena: &'a Arena<'a>,
         parameters: impl IntoIterator<Item = &'a IrBinder<WriterType>>,
     ) -> Vec<Doc<'a>> {
-        (parameters.into_iter())
+        parameters
+            .into_iter()
             .map(|param| {
                 self.names.insert(param.var, param.typ.clone());
                 arena
@@ -428,7 +441,9 @@ impl RustTranspiler {
     }
 
     fn page_type<'a>(&self, arena: &'a Arena<'a>, page: &WriterPageDeclaration) -> Doc<'a> {
-        let borrows = (page.parameters.iter())
+        let borrows = page
+            .parameters
+            .iter()
             .any(|param| Self::holds_reference(&self.borrowing_types, &param.binder.typ));
         if borrows {
             arena.text(format!("{}<'a>", page.name.as_str()))

@@ -204,13 +204,18 @@ impl DataType {
             }
             (DataType::Tuple(declared), DataType::Tuple(actual)) => {
                 declared.len() == actual.len()
-                    && (declared.iter().zip(actual))
+                    && declared
+                        .iter()
+                        .zip(actual)
                         .all(|(declared, actual)| declared.bind(actual, bindings))
             }
             (DataType::Function(declared), DataType::Function(actual)) => {
                 declared.modifier == actual.modifier
                     && declared.parameters.len() == actual.parameters.len()
-                    && (declared.parameters.iter().zip(&actual.parameters))
+                    && declared
+                        .parameters
+                        .iter()
+                        .zip(&actual.parameters)
                         .all(|(declared, actual)| declared.bind(actual, bindings))
                     && declared.result.bind(&actual.result, bindings)
             }
@@ -224,13 +229,16 @@ impl DataType {
             DataType::Array(element) => DataType::Array(Box::new(element.substitute(bindings)?)),
             DataType::Option(element) => DataType::Option(Box::new(element.substitute(bindings)?)),
             DataType::Tuple(elements) => DataType::Tuple(
-                (elements.iter())
+                elements
+                    .iter()
                     .map(|element| element.substitute(bindings))
                     .collect::<Option<_>>()?,
             ),
             DataType::Function(function) => DataType::Function(FunctionType {
                 modifier: function.modifier,
-                parameters: (function.parameters.iter())
+                parameters: function
+                    .parameters
+                    .iter()
                     .map(|parameter| parameter.substitute(bindings))
                     .collect::<Option<_>>()?,
                 result: Box::new(function.result.substitute(bindings)?),

@@ -46,13 +46,13 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
         let reactive =
             function.modifier == IrModifier::State || function.return_type == FlatType::Html;
         let scope = reactive.then_some("s");
-        let parameters = (scope
+        let parameters = scope
             .map(|scope| format!("{scope} /*: Scope */"))
-            .into_iter())
-        .chain(function.parameters.iter().map(|parameter| {
-            let typ = types::value(&parameter.binder.typ, reactive);
-            format!("{} /*: {typ} */", parameter.binder.var)
-        }));
+            .into_iter()
+            .chain(function.parameters.iter().map(|parameter| {
+                let typ = types::value(&parameter.binder.typ, reactive);
+                format!("{} /*: {typ} */", parameter.binder.var)
+            }));
         out.line(format!(
             "function f{}({}) /*: {} */ {{",
             function.function.id,
@@ -70,10 +70,15 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
         }
         let names = join(lambda.captures.iter().map(|capture| capture.var), ", ");
         let captures = join(
-            (lambda.captures.iter()).map(|capture| types::value(&capture.typ, true)),
+            lambda
+                .captures
+                .iter()
+                .map(|capture| types::value(&capture.typ, true)),
             ", ",
         );
-        let parameters: String = (lambda.parameters.iter())
+        let parameters: String = lambda
+            .parameters
+            .iter()
             .map(|p| format!(", {} /*: {} */", p.var, types::value(&p.typ, true)))
             .collect();
         out.line(format!(
@@ -88,7 +93,9 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
     }
     for (function, entrypoint) in entrypoints {
         let entry = &program.entrypoints[entrypoint.index()];
-        let args: Vec<String> = (entry.parameters.iter())
+        let args: Vec<String> = entry
+            .parameters
+            .iter()
             .map(|parameter| {
                 let name = js_string(parameter.name.as_str());
                 format!("{name}: {}", types::data(&parameter.binder.typ))
@@ -255,7 +262,8 @@ fn write_binding(
             let code = match analysis.types.is_render_function(*id) {
                 true => {
                     let scope = scope.expect("render code has a scope");
-                    let args: String = (args.iter())
+                    let args: String = args
+                        .iter()
                         .map(|arg| format!(", {}", tracked(analysis, *arg)))
                         .collect();
                     format!("f{id}($.createCallScope({scope}, {}){args})", var.index())
@@ -273,10 +281,14 @@ fn write_binding(
             out.line(format!("const {binder} = {};", lift(code)));
         }
         FlatOp::Lambda(id, captures) => {
-            let lambda = (program.lambdas.iter())
+            let lambda = program
+                .lambdas
+                .iter()
                 .find(|lambda| lambda.id == *id)
                 .expect("the program declares the lambda");
-            let parameters = (lambda.parameters.iter())
+            let parameters = lambda
+                .parameters
+                .iter()
                 .map(|p| format!("{} /*: {} */", p.var, types::value(&p.typ, false)));
             let arrow = format!(
                 "({}) /*: {} */ => {{",
@@ -286,7 +298,9 @@ fn write_binding(
             let (head, tail) = match lambda.captures.is_empty() {
                 true => (arrow, "}".to_string()),
                 false => {
-                    let names = (lambda.captures.iter())
+                    let names = lambda
+                        .captures
+                        .iter()
                         .map(|c| format!("{} /*: {} */", c.var, types::value(&c.typ, false)));
                     let values = captures.iter().map(|c| read(analysis, *c));
                     (
@@ -314,7 +328,8 @@ fn write_binding(
             if scope.is_some() && analysis.types.is_render_closure(*closure) =>
         {
             let scope = scope.expect("render code has a scope");
-            let args: String = (args.iter())
+            let args: String = args
+                .iter()
                 .map(|arg| format!(", {}", tracked(analysis, *arg)))
                 .collect();
             let apply = if html { "$.applyHtml" } else { "$.apply" };
@@ -479,7 +494,9 @@ fn write_binding(
                 Some(binder) => binder.var.to_string(),
                 None => "_".to_string(),
             };
-            let key = (for_.key).map_or("null".to_string(), |key| read(analysis, key));
+            let key = for_
+                .key
+                .map_or("null".to_string(), |key| read(analysis, key));
             let scope = scope.expect("render code has a scope");
             let body_scope = format!("{var}scope");
             out.line(format!(
@@ -513,7 +530,9 @@ fn write_binding(
                 Some(binder) => (binder.var.to_string(), None),
                 None => ("_".to_string(), None),
             };
-            let key = (for_.key).map_or("null".to_string(), |key| tracked(analysis, key));
+            let key = for_
+                .key
+                .map_or("null".to_string(), |key| tracked(analysis, key));
             let scope = scope.expect("render code has a scope");
             let body_scope = format!("{var}scope");
             out.line(format!(
@@ -561,11 +580,14 @@ fn write_match(
     };
     let values: Option<Vec<(Vec<ValueId>, Option<String>)>> = (scope.is_none() && !tracked_arms)
         .then(|| {
-            (match_.arms.iter())
+            match_
+                .arms
+                .iter()
                 .map(|arm| {
                     let result = arm.body.result;
                     let mut bound = false;
-                    (arm.pattern).for_each_binding(&mut |binder| bound |= binder.var == result);
+                    arm.pattern
+                        .for_each_binding(&mut |binder| bound |= binder.var == result);
                     match arm.body.bindings.as_slice() {
                         [] if bound => Some((vec![result], None)),
                         [] => Some((Vec::new(), Some(read(analysis, result)))),
@@ -609,12 +631,15 @@ fn write_match(
             continue;
         }
         let mut binds = Vec::new();
-        (arm.pattern).for_each_binding(&mut |binder| binds.push(binder.clone()));
+        arm.pattern
+            .for_each_binding(&mut |binder| binds.push(binder.clone()));
         match tracked_arms {
             true => {
                 let names = join(binds.iter().map(|binder| binder.var), ", ");
                 let tuple = join(
-                    (binds.iter()).map(|binder| format!("Tracked<{}>", types::data(&binder.typ))),
+                    binds
+                        .iter()
+                        .map(|binder| format!("Tracked<{}>", types::data(&binder.typ))),
                     ", ",
                 );
                 out.line(format!(
@@ -632,7 +657,8 @@ fn write_match(
                 });
             }
             false => {
-                let parameters = (binds.iter())
+                let parameters = binds
+                    .iter()
                     .map(|binder| format!("{} /*: {} */", binder.var, types::data(&binder.typ)));
                 out.line(format!(
                     "const {var}a{index} = ({}) /*: {result} */ => {{",
@@ -754,8 +780,10 @@ fn statements(
     match decision {
         Decision::Success(body) => {
             let arm = &match_.arms[body.value];
-            (arm.pattern).for_each_binding(&mut |binder| {
-                let source = (body.bindings.iter())
+            arm.pattern.for_each_binding(&mut |binder| {
+                let source = body
+                    .bindings
+                    .iter()
                     .find(|binding| binding.binder.var == binder.var)
                     .expect("a leaf binds what the pattern of its arm binds")
                     .source;
@@ -880,7 +908,9 @@ fn tree(
     match decision {
         Decision::Success(body) => {
             let args = binders[body.value].iter().map(|var| {
-                let binding = (body.bindings.iter())
+                let binding = body
+                    .bindings
+                    .iter()
                     .find(|binding| binding.binder.var == *var)
                     .expect("a leaf binds what the pattern of its arm binds");
                 paths[&binding.source].clone()
@@ -967,7 +997,8 @@ fn tree(
 fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
     let r = |var: &ValueId| read(analysis, *var);
     let object_fields = |fields: &[(FieldName, ValueId)]| {
-        let fields = (fields.iter())
+        let fields = fields
+            .iter()
             .map(|(name, value)| format!("{}: {}", js_string(name.as_str()), r(value)));
         join(fields, ", ").to_string()
     };
@@ -1115,13 +1146,13 @@ mod tests {
                 Err(_) => return Ok(()),
             };
             let context = || format!("Flat:\n{flat}\nJS:\n{js}");
-            (worker.mount(&flat, entry))
+            worker.mount(&flat, entry)
                 .and_then(|()| worker.check(&runtime))
                 .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
-            (worker.load(&flat, entry, false))
+            worker.load(&flat, entry, false)
                 .and_then(|()| worker.check(&runtime))
                 .unwrap_or_else(|error| panic!("after loading again: {error}\n\n{}", context()));
-            (worker.mount(&flat, entry))
+            worker.mount(&flat, entry)
                 .and_then(|()| worker.check(&runtime))
                 .unwrap_or_else(|error| {
                     panic!("after mounting in a second root: {error}\n\n{}", context())
@@ -1130,7 +1161,7 @@ mod tests {
             for (position, choice) in choices.into_iter().enumerate() {
                 if position == choices.len() / 2 {
                     runtime.reload();
-                    (worker.load(&flat, entry, true))
+                    worker.load(&flat, entry, true)
                         .and_then(|()| worker.check(&runtime))
                         .unwrap_or_else(|error| {
                             panic!(
@@ -1139,7 +1170,7 @@ mod tests {
                             )
                         });
                 }
-                let inputs: Vec<usize> = (runtime.shown().iter().enumerate())
+                let inputs: Vec<usize> = runtime.shown().iter().enumerate()
                     .filter(|(_, shown)| shown.text_input)
                     .map(|(index, _)| index)
                     .collect();
@@ -1154,7 +1185,7 @@ mod tests {
                     if runtime.type_into(label, text).is_err() {
                         break;
                     }
-                    (worker.type_into(index, text))
+                    worker.type_into(index, text)
                         .and_then(|()| worker.check(&runtime))
                         .unwrap_or_else(|error| {
                             panic!("after events {steps:?}: {error}\n\n{}", context())
@@ -1168,14 +1199,14 @@ mod tests {
                     if runtime.tick(*label).is_err() {
                         break;
                     }
-                    (worker.tick(path, *var))
+                    worker.tick(path, *var)
                         .and_then(|()| worker.check(&runtime))
                         .unwrap_or_else(|error| {
                             panic!("after events {steps:?}: {error}\n\n{}", context())
                         });
                     continue;
                 }
-                let clickable: Vec<usize> = (runtime.shown().iter().enumerate())
+                let clickable: Vec<usize> = runtime.shown().iter().enumerate()
                     .filter(|(_, shown)| shown.clickable || shown.checkbox)
                     .map(|(index, _)| index)
                     .collect();
@@ -1191,14 +1222,14 @@ mod tests {
                 if runtime.click(label).is_err() {
                     break;
                 }
-                (worker.click(index))
+                worker.click(index)
                     .and_then(|()| worker.check(&runtime))
                     .unwrap_or_else(|error| {
                         panic!("after events {steps:?}: {error}\n\n{}", context())
                     });
             }
             runtime.reload();
-            (worker.load(&flat, entry, true))
+            worker.load(&flat, entry, true)
                 .and_then(|()| worker.check(&runtime))
                 .unwrap_or_else(|error| {
                     panic!(
@@ -1208,7 +1239,7 @@ mod tests {
                 });
             let reopened = PageRuntime::open(&flat, entry, HashMap::new())
                 .expect("the evaluator opens the program again");
-            (worker.load(&flat, entry, false))
+            worker.load(&flat, entry, false)
                 .and_then(|()| worker.check(&reopened))
                 .unwrap_or_else(|error| {
                     panic!(
@@ -1217,7 +1248,7 @@ mod tests {
                     )
                 });
             if let Ok(other_runtime) = PageRuntime::open(&other, entry, HashMap::new()) {
-                (worker.load(&other, entry, false))
+                worker.load(&other, entry, false)
                     .and_then(|()| worker.check(&other_runtime))
                     .unwrap_or_else(|error| {
                         panic!(
@@ -1284,7 +1315,8 @@ mod tests {
         let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
         let (program, pages) = session.compile_flat(Some(&page), None);
         let program = inline_function_calls(program, should_inline);
-        let body = (pages.iter())
+        let body = pages
+            .iter()
             .find(|ir_page| ir_page.name == page)
             .expect("the program compiles the page")
             .body;
@@ -3986,7 +4018,8 @@ mod tests {
         let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
         let (program, pages) = session.compile_flat(Some(&page), None);
         let program = inline_function_calls(program, should_inline);
-        let body = (pages.iter())
+        let body = pages
+            .iter()
             .find(|ir_page| ir_page.name == page)
             .expect("the program compiles the page")
             .body;
@@ -4046,9 +4079,11 @@ mod tests {
                 .collect();
             let mut counts = Table::new(&columns.join("  "));
             counts.add_row(
-                (names.iter()).fold(Row::new().with_cell(prefix), |row, name| {
-                    row.with_cell(name)
-                }),
+                names
+                    .iter()
+                    .fold(Row::new().with_cell(prefix), |row, name| {
+                        row.with_cell(name)
+                    }),
             );
             for (step, step_counts) in &counted {
                 counts.add_row(names.iter().fold(Row::new().with_cell(step), |row, name| {

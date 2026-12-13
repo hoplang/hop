@@ -111,7 +111,8 @@ impl Chromium {
         };
         let exception = &reply["result"]["exceptionDetails"];
         if !exception.is_null() {
-            let thrown = (exception["exception"]["description"].as_str())
+            let thrown = exception["exception"]["description"]
+                .as_str()
                 .or(exception["text"].as_str())
                 .unwrap_or("the expression threw");
             return Err(thrown.to_string());
@@ -176,7 +177,7 @@ impl Chromium {
         };
         let mut encoded = String::with_capacity(body.len().div_ceil(3) * 4);
         for chunk in body.chunks(3) {
-            let bits = (chunk.iter().enumerate()).fold(0u32, |bits, (i, byte)| {
+            let bits = chunk.iter().enumerate().fold(0u32, |bits, (i, byte)| {
                 bits | u32::from(*byte) << (16 - 8 * i)
             });
             for i in 0..4 {
@@ -303,7 +304,9 @@ mod tests {
     #[ignore]
     fn should_fail_to_import_a_module_it_does_not_serve() {
         let mut chromium = Chromium::start(LIMIT);
-        let error = (chromium.evaluate(&format!("import('{ORIGIN}/a.js')"))).unwrap_err();
+        let error = chromium
+            .evaluate(&format!("import('{ORIGIN}/a.js')"))
+            .unwrap_err();
         assert!(error.starts_with("TypeError"), "{error}");
         assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
     }

@@ -28,7 +28,8 @@ impl Worker {
         for (name, source) in RUNTIME_MODULES.into_iter().chain([probes]) {
             chromium.serve_module(&format!("/{name}"), source);
         }
-        (chromium.evaluate(include_str!("harness.js")))
+        chromium
+            .evaluate(include_str!("harness.js"))
             .unwrap_or_else(|error| panic!("harness.js failed: {error}"));
         Worker {
             chromium,
@@ -43,14 +44,17 @@ impl Worker {
         }
         self.mounts += 1;
         self.labels.clear();
-        (self.chromium).serve_module("/program.js", &emit(program, &[("body", entrypoint)]));
-        let mounted = (self.chromium.evaluate(&format!(
-            "Promise.all([import(\"{ORIGIN}/runtime.js\"), import(\"{ORIGIN}/program.js?{}\")])
+        self.chromium
+            .serve_module("/program.js", &emit(program, &[("body", entrypoint)]));
+        let mounted = self
+            .chromium
+            .evaluate(&format!(
+                "Promise.all([import(\"{ORIGIN}/runtime.js\"), import(\"{ORIGIN}/program.js?{}\")])
               .then(([runtime, program]) => harness.mount(runtime, program.body))",
-            self.mounts
-        )))
-        .map(drop)
-        .map_err(|error| format!("the JS failed: {error}"));
+                self.mounts
+            ))
+            .map(drop)
+            .map_err(|error| format!("the JS failed: {error}"));
         // Necessary to avoid accumulation of memory usage.
         self.chromium.collect_garbage();
         mounted
@@ -64,19 +68,22 @@ impl Worker {
     ) -> Result<(), String> {
         self.mounts += 1;
         self.labels.clear();
-        (self.chromium).serve_module("/program.js", &emit(program, &[("body", entrypoint)]));
-        let loaded = (self.chromium.evaluate(&format!(
-            "Promise.all([
+        self.chromium
+            .serve_module("/program.js", &emit(program, &[("body", entrypoint)]));
+        let loaded = self
+            .chromium
+            .evaluate(&format!(
+                "Promise.all([
                 import(\"{ORIGIN}/runtime.js\"),
                 import(\"{ORIGIN}/program.js?{}\"),
                 import(\"{ORIGIN}/hot_reload.js\"),
               ])
               .then(([runtime, program, {{ HotReload }}]) =>
                 harness.load(runtime, program.body, {hot_reload} ? new HotReload() : null))",
-            self.mounts
-        )))
-        .map(drop)
-        .map_err(|error| format!("the JS failed: {error}"));
+                self.mounts
+            ))
+            .map(drop)
+            .map_err(|error| format!("the JS failed: {error}"));
         self.chromium.collect_garbage();
         loaded
     }
@@ -92,7 +99,8 @@ impl Worker {
     }
 
     pub fn click(&mut self, index: usize) -> Result<(), String> {
-        (self.chromium.evaluate(&format!("harness.click({index})")))
+        self.chromium
+            .evaluate(&format!("harness.click({index})"))
             .map(drop)
             .map_err(|error| format!("the JS failed: {error}"))
     }
@@ -100,20 +108,21 @@ impl Worker {
     pub fn type_into(&mut self, index: usize, text: &str) -> Result<(), String> {
         let text = serde_json::to_string(text).expect("a string serializes");
         let script = format!("harness.typeInto({index}, {text})");
-        (self.chromium.evaluate(&script))
+        self.chromium
+            .evaluate(&script)
             .map(drop)
             .map_err(|error| format!("the JS failed: {error}"))
     }
 
     pub fn check(&mut self, runtime: &PageRuntime<'_>) -> Result<(), String> {
-        let labels: Vec<usize> = (runtime.shown().iter()).map(|shown| shown.label).collect();
-        let text_inputs: Vec<bool> = (runtime.shown().iter())
+        let labels: Vec<usize> = runtime.shown().iter().map(|shown| shown.label).collect();
+        let text_inputs: Vec<bool> = runtime
+            .shown()
+            .iter()
             .map(|shown| shown.text_input)
             .collect();
-        let checkboxes: Vec<bool> = (runtime.shown().iter())
-            .map(|shown| shown.checkbox)
-            .collect();
-        let shown = (self.chromium).evaluate(&format!(
+        let checkboxes: Vec<bool> = runtime.shown().iter().map(|shown| shown.checkbox).collect();
+        let shown = self.chromium.evaluate(&format!(
             "harness.serializeDom({}, {}, {})",
             serde_json::json!(labels),
             serde_json::json!(text_inputs),
@@ -127,7 +136,8 @@ impl Worker {
                 "the runtime and the page disagree\n runtime: {expected:?}\n    page: {got:?}"
             ));
         }
-        let expected: Vec<Option<usize>> = (labels.iter())
+        let expected: Vec<Option<usize>> = labels
+            .iter()
             .map(|label| self.labels.contains(label).then_some(*label))
             .collect();
         if expected != before {
@@ -137,7 +147,9 @@ impl Worker {
             ));
         }
         self.labels.extend(labels);
-        let mut expected: Vec<String> = (runtime.cell_paths().iter())
+        let mut expected: Vec<String> = runtime
+            .cell_paths()
+            .iter()
             .map(|(path, cell)| site_json(path, *cell).to_string())
             .collect();
         expected.sort();
@@ -151,7 +163,9 @@ impl Worker {
                 "the runtime and the page disagree on the cells\n runtime: {expected:?}\n    page: {got:?}"
             ));
         }
-        let mut expected: Vec<String> = (runtime.interval_paths().iter())
+        let mut expected: Vec<String> = runtime
+            .interval_paths()
+            .iter()
             .map(|(_, path, var, period)| {
                 let serde_json::Value::Array(mut entry) = site_json(path, *var) else {
                     unreachable!("a site is a path and a binding");
@@ -176,14 +190,16 @@ impl Worker {
     pub fn tick(&mut self, path: &[Step], var: ValueId) -> Result<(), String> {
         let site = site_json(path, var);
         let (intervals, _) = self.intervals()?;
-        let index = (intervals.iter())
+        let index = intervals
+            .iter()
             .position(|interval| {
                 interval
                     .as_array()
                     .is_some_and(|entry| entry[..2] == site.as_array().unwrap()[..])
             })
             .ok_or_else(|| format!("the page declares no interval at {site}"))?;
-        (self.chromium.evaluate(&format!("harness.tick({index})")))
+        self.chromium
+            .evaluate(&format!("harness.tick({index})"))
             .map(drop)
             .map_err(|error| format!("the JS failed: {error}"))
     }
@@ -195,7 +211,8 @@ impl Worker {
 }
 
 fn site_json(path: &[Step], var: ValueId) -> serde_json::Value {
-    let path: Vec<serde_json::Value> = (path.iter())
+    let path: Vec<serde_json::Value> = path
+        .iter()
         .map(|step| match step {
             Step::Call(var) => serde_json::json!({"kind": 0, "site": var.index()}),
             Step::Arm(var, arm) => {

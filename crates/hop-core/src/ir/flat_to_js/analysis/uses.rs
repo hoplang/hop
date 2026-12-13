@@ -33,12 +33,17 @@ pub fn analyze(program: &FlatProgram) -> Uses {
     for_each_block(program, &mut |block| {
         for binding in &block.bindings {
             uses.blocks.insert(binding.binder.var, count);
-            (binding.op).for_each_operand(&mut |operand| {
-                (uses.readers.entry(operand).or_default())
+            binding.op.for_each_operand(&mut |operand| {
+                uses.readers
+                    .entry(operand)
+                    .or_default()
                     .push(Reader::Binding(binding.binder.var));
             });
         }
-        (uses.readers.entry(block.result).or_default()).push(Reader::Result);
+        uses.readers
+            .entry(block.result)
+            .or_default()
+            .push(Reader::Result);
         count += 1;
     });
     uses

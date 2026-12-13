@@ -114,7 +114,7 @@ impl Effects {
                     match &binding.op {
                         FlatOp::Match(match_) => {
                             for arm in &match_.arms {
-                                (arm.pattern).for_each_binding(&mut |binder| {
+                                arm.pattern.for_each_binding(&mut |binder| {
                                     if renders(&binder.typ) {
                                         render_closures.insert(binder.var);
                                     }
@@ -136,7 +136,9 @@ impl Effects {
             });
         }
         Effects {
-            render_functions: (program.functions.iter())
+            render_functions: program
+                .functions
+                .iter()
                 .filter(|function| {
                     function.modifier == IrModifier::State || function.return_type == FlatType::Html
                 })
@@ -147,12 +149,12 @@ impl Effects {
     }
 
     fn has_effect(&self, op: &FlatOp) -> bool {
-        let block = |block: &FlatBlock| (block.bindings.iter()).any(|b| self.has_effect(&b.op));
+        let block = |block: &FlatBlock| block.bindings.iter().any(|b| self.has_effect(&b.op));
         match op {
             FlatOp::Interval(..) => true,
             FlatOp::Call(function, _) => self.render_functions.contains(function),
             FlatOp::Apply(closure, _) => self.render_closures.contains(closure),
-            FlatOp::Match(match_) => (match_.arms.iter()).any(|arm| block(&arm.body)),
+            FlatOp::Match(match_) => match_.arms.iter().any(|arm| block(&arm.body)),
             FlatOp::HtmlFor(for_) => block(&for_.body),
             FlatOp::ArrayLoop(loop_) => block(&loop_.body),
             FlatOp::OptionMap(map) => block(&map.body),

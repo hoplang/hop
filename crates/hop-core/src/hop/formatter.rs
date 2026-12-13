@@ -403,10 +403,15 @@ fn format_impl_declaration<'a>(
     } else {
         arena
             .text("[")
-            .append(arena.intersperse(
-                (implementation.type_params.iter()).map(|(name, _)| arena.text(name.as_str())),
-                arena.text(", "),
-            ))
+            .append(
+                arena.intersperse(
+                    implementation
+                        .type_params
+                        .iter()
+                        .map(|(name, _)| arena.text(name.as_str())),
+                    arena.text(", "),
+                ),
+            )
             .append(arena.text("]"))
     };
 
@@ -514,10 +519,15 @@ fn format_function_declaration<'a>(
     } else {
         arena
             .text("[")
-            .append(arena.intersperse(
-                (function.type_params.iter()).map(|(name, _)| arena.text(name.as_str())),
-                arena.text(", "),
-            ))
+            .append(
+                arena.intersperse(
+                    function
+                        .type_params
+                        .iter()
+                        .map(|(name, _)| arena.text(name.as_str())),
+                    arena.text(", "),
+                ),
+            )
             .append(arena.text("]"))
     };
     let pub_prefix = if function.pub_range.is_some() {

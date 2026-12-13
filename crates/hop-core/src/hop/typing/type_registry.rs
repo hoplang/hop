@@ -161,19 +161,20 @@ impl TypeRegistry {
                 DataType::Array(element) | DataType::Option(element) => {
                     is_data(registry, element, visiting)
                 }
-                DataType::Tuple(elements) => {
-                    (elements.iter()).all(|element| is_data(registry, element, visiting))
-                }
+                DataType::Tuple(elements) => elements
+                    .iter()
+                    .all(|element| is_data(registry, element, visiting)),
                 DataType::Named { module, name } => {
                     if visiting.contains(&(module, name)) {
                         return true;
                     }
                     visiting.push((module, name));
                     let data = match registry.defs.get(module).and_then(|defs| defs.get(name)) {
-                        Some(TypeDef::Record { fields }) => {
-                            (fields.iter()).all(|field| is_data(registry, &field.typ, visiting))
-                        }
-                        Some(TypeDef::Enum { variants }) => (variants.iter())
+                        Some(TypeDef::Record { fields }) => fields
+                            .iter()
+                            .all(|field| is_data(registry, &field.typ, visiting)),
+                        Some(TypeDef::Enum { variants }) => variants
+                            .iter()
                             .flat_map(|variant| &variant.fields)
                             .all(|field| is_data(registry, &field.typ, visiting)),
                         None => true,
@@ -203,9 +204,9 @@ impl TypeRegistry {
                 DataType::Array(element) | DataType::Option(element) => {
                     find(registry, element, field, visiting)
                 }
-                DataType::Tuple(elements) => {
-                    (elements.iter()).find_map(|element| find(registry, element, field, visiting))
-                }
+                DataType::Tuple(elements) => elements
+                    .iter()
+                    .find_map(|element| find(registry, element, field, visiting)),
                 DataType::Named { module, name } => {
                     if visiting.contains(&(module, name)) {
                         return None;
@@ -214,12 +215,13 @@ impl TypeRegistry {
                     let fields: Vec<&RecordField> =
                         match registry.defs.get(module).and_then(|defs| defs.get(name)) {
                             Some(TypeDef::Record { fields }) => fields.iter().collect(),
-                            Some(TypeDef::Enum { variants }) => (variants.iter())
+                            Some(TypeDef::Enum { variants }) => variants
+                                .iter()
                                 .flat_map(|variant| &variant.fields)
                                 .collect(),
                             None => Vec::new(),
                         };
-                    let part = (fields.into_iter()).find_map(|record_field| {
+                    let part = fields.into_iter().find_map(|record_field| {
                         find(
                             registry,
                             &record_field.typ,

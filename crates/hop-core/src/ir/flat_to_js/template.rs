@@ -316,7 +316,8 @@ impl<'a> Builder<'a> {
             .parent
             .expect("only the root has no parent");
         let siblings = &self.nodes[parent].children;
-        let position = (siblings.iter())
+        let position = siblings
+            .iter()
             .position(|sibling| *sibling == index)
             .expect("a node is a child of its parent");
         let (from, step) = match position {
@@ -340,7 +341,8 @@ impl<'a> Builder<'a> {
         let node = &self.nodes[index];
         match &node.shape {
             Shape::Element(kind, attributes) => {
-                let attributes = (attributes.iter())
+                let attributes = attributes
+                    .iter()
                     .flat_map(|(name, value)| [js_string(name), js_string(value)]);
                 let children = node.children.iter().map(|child| self.shape(*child));
                 format!(

@@ -48,7 +48,8 @@ fn push_html(html: &Html<'_>, state: &State<'_>, out: &mut Vec<Node>) {
                 Some(InputMode::Checkbox | InputMode::Attribute) => value.as_deref(),
                 Some(InputMode::Text | InputMode::Unmodelled) | None => None,
             };
-            let attributes = (attributes.iter())
+            let attributes = attributes
+                .iter()
                 .map(|attribute| {
                     let value = attribute.value.as_deref().unwrap_or("");
                     let name = element.dom_attribute_name(attribute.name.as_str());

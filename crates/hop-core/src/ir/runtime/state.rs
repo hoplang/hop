@@ -163,7 +163,11 @@ impl<'a> MutationTransaction<'a> {
     pub fn read(&self, cell: CellId) -> &Value<'a> {
         match self.writes.get(&cell) {
             Some(value) => value,
-            None => (self.old.cells.get(&cell)).expect("a read of a cell that is not bound"),
+            None => self
+                .old
+                .cells
+                .get(&cell)
+                .expect("a read of a cell that is not bound"),
         }
     }
 
@@ -300,7 +304,9 @@ impl<'a> RenderTransaction<'a> {
     }
 
     pub fn read(&self, cell: CellId) -> &Value<'a> {
-        (self.cells.get(&cell)).expect("a render reads only cells it has bound")
+        self.cells
+            .get(&cell)
+            .expect("a render reads only cells it has bound")
     }
 
     pub fn declare_interval(&mut self, var: ValueId, period: i32, handler: Rc<Closure<'a>>) {
@@ -352,7 +358,10 @@ mod test_support {
         fn eq(&self, other: &Self) -> bool {
             self.region_tree == other.region_tree
                 && self.cells.len() == other.cells.len()
-                && (self.cells.iter().zip(other.cells.iter()))
+                && self
+                    .cells
+                    .iter()
+                    .zip(other.cells.iter())
                     .all(|((a_cell, a), (b_cell, b))| a_cell == b_cell && a.total_eq(b))
                 && self.fields == other.fields
                 && self.next_region == other.next_region
@@ -380,7 +389,8 @@ mod test_support {
 
         pub fn cell_paths(&self) -> Vec<(Vec<Step>, ValueId)> {
             let paths = self.region_paths();
-            (self.cells.keys())
+            self.cells
+                .keys()
                 .map(|cell| (paths[&cell.region].clone(), cell.var))
                 .collect()
         }
@@ -441,11 +451,11 @@ mod tests {
         }
         if u.arbitrary()? {
             let step = Step::Call(names.next());
-            (block.held).push((step, random_block(u, names, depth - 1)?));
+            block.held.push((step, random_block(u, names, depth - 1)?));
         }
         if u.arbitrary()? {
             let step = Step::Apply(names.next(), LambdaIdCounter::new().next());
-            (block.held).push((step, random_block(u, names, depth - 1)?));
+            block.held.push((step, random_block(u, names, depth - 1)?));
         }
         if u.arbitrary()? {
             let arms = vec![
@@ -455,7 +465,9 @@ mod tests {
             block.matches.push((names.next(), arms));
         }
         if u.arbitrary()? {
-            (block.loops).push((names.next(), random_block(u, names, depth - 1)?));
+            block
+                .loops
+                .push((names.next(), random_block(u, names, depth - 1)?));
         }
         Ok(block)
     }
@@ -476,7 +488,9 @@ mod tests {
             let element = render.bind_element(*var);
             bound.elements.push(((path.clone(), *var), element));
         }
-        let mut held: Vec<(Step, &Block)> = (block.held.iter())
+        let mut held: Vec<(Step, &Block)> = block
+            .held
+            .iter()
             .map(|(step, block)| (step.clone(), block))
             .collect();
         for (var, arms) in &block.matches {

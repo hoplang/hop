@@ -65,7 +65,7 @@ pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
 fn is_relevant(result: &DebounceEventResult) -> bool {
     result.as_ref().map_or(true, |events| {
         let changes = events.iter().filter(|event| !event.kind.is_access());
-        (changes.flat_map(|event| &event.paths)).any(|path| {
+        changes.flat_map(|event| &event.paths).any(|path| {
             !path.components().any(|component| match component {
                 Component::Normal(name) => name.to_str().is_some_and(should_skip_directory),
                 _ => false,
@@ -129,7 +129,8 @@ impl Builder {
         let session = &mut self.session;
         let documents = &mut self.documents;
         let document_ids = self.project.documents()?;
-        let removed: Vec<RootContainedFilePath> = (documents.keys())
+        let removed: Vec<RootContainedFilePath> = documents
+            .keys()
             .filter(|document_id| !document_ids.contains(document_id))
             .cloned()
             .collect();
@@ -160,34 +161,42 @@ impl Builder {
         let mut diagnostics = session.diagnostics();
         for refs in session.asset_references().values() {
             diagnostics.extend(
-                (refs.iter())
+                refs.iter()
                     .filter(|asset_ref| !self.project.root().resolve(asset_ref.path()).is_file())
                     .map(AssetReference::not_found),
             );
         }
-        if (diagnostics.iter()).any(|d| d.severity() == DiagnosticSeverity::Error) {
+        if diagnostics
+            .iter()
+            .any(|d| d.severity() == DiagnosticSeverity::Error)
+        {
             anyhow::bail!("Compilation failed:\n{}", annotate(diagnostics));
         }
 
-        let asset_paths: BTreeSet<RootRelativeFilePath> = (session.asset_references().values())
+        let asset_paths: BTreeSet<RootRelativeFilePath> = session
+            .asset_references()
+            .values()
             .flatten()
             .map(|asset_ref| asset_ref.path().clone())
             .collect();
         let hashed_filenames = compute_hashed_filenames(&asset_paths, &self.project)?;
         self.asset_files = Arc::new(
-            (hashed_filenames.iter())
+            hashed_filenames
+                .iter()
                 .map(|(path, name)| (name.clone(), self.project.root().resolve(path)))
                 .collect(),
         );
         self.asset_urls = Arc::new(
-            (hashed_filenames.into_iter())
+            hashed_filenames
+                .into_iter()
                 .map(|(path, name)| (path, format!("/assets/{}", name.as_str())))
                 .collect(),
         );
 
         match config.css_input_path() {
             Some(css_input) => {
-                let css = (self.session)
+                let css = self
+                    .session
                     .compile_css_document(
                         &DocumentId::Project(css_input.clone()),
                         asset_path_rewriter(&self.asset_urls),
@@ -227,7 +236,8 @@ enum PageSnapshot {
 fn compile_page(build: &Build, page: &str, seed: u32) -> Result<String, String> {
     match &build.error {
         Some(error) => Err(error.clone()),
-        None => (build.session)
+        None => build
+            .session
             .compile_page_module(page, seed, Some(asset_path_rewriter(&build.asset_urls)))
             .map_err(|error| error.to_string()),
     }
@@ -269,7 +279,8 @@ fn annotate(diagnostics: impl IntoIterator<Item = Diagnostic>) -> String {
 
 async fn index(AxumState(dev): AxumState<Arc<Dev>>) -> Html<String> {
     let pages = dev.latest.borrow().session.page_names();
-    let links: String = (pages.iter())
+    let links: String = pages
+        .iter()
         .map(|page| format!("<li><a href=\"/{page}\">{page}</a></li>"))
         .collect();
     Html(format!(
@@ -316,7 +327,8 @@ async fn shell(Path(page): Path<String>, Query(query): Query<PageQuery>) -> Html
     let query = serde_urlencoded::to_string(&query).expect("a query serializes");
     let event_source_url =
         serde_json::to_string(&format!("/events?{query}")).expect("a string serializes");
-    let (before_event_source_url, rest) = (SHELL_HTML.split_once("{{event_source_url}}"))
+    let (before_event_source_url, rest) = SHELL_HTML
+        .split_once("{{event_source_url}}")
         .expect("the shell has a slot for the event source URL");
     Html(format!("{before_event_source_url}{event_source_url}{rest}"))
 }

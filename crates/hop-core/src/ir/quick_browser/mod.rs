@@ -69,7 +69,8 @@ impl QuickBrowser {
             let count = Function::new(ctx.clone(), move |name: String| {
                 *counter.borrow_mut().entry(name).or_default() += 1;
             });
-            (count.and_then(|count| ctx.globals().set("COUNT", count)))
+            count
+                .and_then(|count| ctx.globals().set("COUNT", count))
                 .expect("QuickJS installs COUNT");
         });
         let browser = QuickBrowser {
@@ -87,7 +88,7 @@ impl QuickBrowser {
 
     pub fn load(&self, page_module: &str) {
         self.context.with(|ctx| {
-            let loaded = ([("probes.js", include_str!("probes.js"))].into_iter())
+            let loaded = [("probes.js", include_str!("probes.js"))].into_iter()
                 .chain(RUNTIME_MODULES)
                 .try_for_each(|(name, source)| Module::declare(ctx.clone(), name, source).map(drop))
                 .and_then(|()| Module::declare(ctx.clone(), "page.js", page_module))
@@ -104,7 +105,7 @@ impl QuickBrowser {
                 .and_then(|(_, evaluated)| evaluated.finish::<()>());
             if let Err(error) = loaded {
                 let thrown = ctx.catch();
-                let thrown = (thrown.as_exception())
+                let thrown = thrown.as_exception()
                     .map(|exception| format!("{exception}"))
                     .unwrap_or_else(|| format!("{thrown:?}"));
                 panic!("QuickJS failed to load the page: {error}: {thrown}")
@@ -144,7 +145,8 @@ impl QuickBrowser {
             Ok(value) => value,
             Err(error) => {
                 let thrown = ctx.catch();
-                let thrown = (thrown.as_exception())
+                let thrown = thrown
+                    .as_exception()
                     .map(|exception| format!("{exception}"))
                     .unwrap_or_else(|| format!("{thrown:?}"));
                 panic!("QuickJS failed: {error}: {thrown}")

@@ -63,7 +63,8 @@ pub fn input_mode(element: &HtmlElementKind, attributes: &[HtmlAttribute]) -> Op
     if !matches!(element, HtmlElementKind::Input) {
         return None;
     }
-    let typ = (attributes.iter())
+    let typ = attributes
+        .iter()
         .find(|attribute| attribute.name.as_str().eq_ignore_ascii_case("type"))
         .and_then(|attribute| attribute.value.as_deref())
         .unwrap_or("")
@@ -147,9 +148,12 @@ impl<'a> PageRuntime<'a> {
             panic!("e{label} is not shown");
         };
         let identity = self.element_labels.identity(label);
-        let before =
-            (shown.checkbox).then(|| (self.state.checked(identity)).expect("an input is a field"));
-        let handlers = (self.targets.iter())
+        let before = shown
+            .checkbox
+            .then(|| self.state.checked(identity).expect("an input is a field"));
+        let handlers = self
+            .targets
+            .iter()
             .find(|(target, _)| *target == identity)
             .map(|(_, handlers)| handlers);
         if handlers.is_none() && before.is_none() {
@@ -216,7 +220,7 @@ impl<'a> PageRuntime<'a> {
         }
         let identity = self.element_labels.identity(label);
         let text: Rc<str> = text.replace(['\n', '\r'], "").into();
-        let checked = (self.state.checked(identity)).expect("an input is a field");
+        let checked = self.state.checked(identity).expect("an input is a field");
         let mut mutations = self.state.begin_mutations();
         mutations.type_text(identity, text.clone());
         let Some(handler) = self.input_handlers.get(&identity) else {
@@ -235,7 +239,8 @@ impl<'a> PageRuntime<'a> {
     }
 
     pub fn intervals(&self) -> Vec<(usize, i32)> {
-        (self.intervals.iter())
+        self.intervals
+            .iter()
             .map(|interval| (self.interval_labels.get(interval.identity), interval.period))
             .collect()
     }
@@ -249,7 +254,8 @@ impl<'a> PageRuntime<'a> {
         crate::ir::value_id::ValueId,
         i32,
     )> {
-        (self.intervals.iter())
+        self.intervals
+            .iter()
             .map(|interval| {
                 let (path, var) = self.state.interval_path(interval.identity);
                 let label = self.interval_labels.get(interval.identity);
@@ -260,7 +266,10 @@ impl<'a> PageRuntime<'a> {
 
     pub fn tick(&mut self, label: usize) -> Result<(), EvalError> {
         let identity = self.interval_labels.identity(label);
-        let Some(interval) = (self.intervals.iter()).find(|interval| interval.identity == identity)
+        let Some(interval) = self
+            .intervals
+            .iter()
+            .find(|interval| interval.identity == identity)
         else {
             panic!("i{label} is not declared");
         };

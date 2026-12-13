@@ -132,7 +132,9 @@ pub fn evaluate_test<'a>(
     function: FunctionId,
     run: &mut TestRun<'a>,
 ) -> Result<(), EvalError> {
-    let decl = (program.functions.iter())
+    let decl = program
+        .functions
+        .iter()
         .find(|decl| decl.function.id == function)
         .expect("the program declares the test");
     evaluate_function(program, decl, Vec::new(), Context::Test(run), 0, &mut 0)?;
@@ -152,7 +154,9 @@ fn evaluate_function<'a>(
             limit: MAX_CALL_DEPTH,
         });
     }
-    let bindings = (decl.parameters.iter())
+    let bindings = decl
+        .parameters
+        .iter()
         .map(|param| param.binder.var)
         .zip(args)
         .collect();
@@ -214,7 +218,9 @@ fn evaluate_apply<'a>(
         Closure::Lambda { lambda, captures } => {
             let body_env = Env {
                 parent: None,
-                bindings: (lambda.captures.iter())
+                bindings: lambda
+                    .captures
+                    .iter()
                     .chain(&lambda.parameters)
                     .map(|binder| binder.var)
                     .zip(captures.iter().cloned().chain(args))
@@ -260,7 +266,9 @@ pub(super) fn run_handlers<'a>(
     let prevented = Rc::new(Cell::new(false));
     let stopped = Rc::new(Cell::new(false));
     let event = Value::Record(
-        (FlatRecord::click_event().fields.into_iter())
+        FlatRecord::click_event()
+            .fields
+            .into_iter()
             .map(|field| {
                 let value = match field.name.as_str() {
                     "prevent_default" => {
@@ -319,7 +327,9 @@ pub(super) fn run_input_handler<'a>(
     program: &'a FlatProgram,
 ) -> Result<(), EvalError> {
     let event = Value::Record(
-        (FlatRecord::input_event().fields.into_iter())
+        FlatRecord::input_event()
+            .fields
+            .into_iter()
             .map(|field| {
                 let value = match field.name.as_str() {
                     "value" => Value::String(text.clone()),
@@ -636,7 +646,9 @@ fn evaluate_op<'a>(
         },
 
         FlatOp::Lambda(id, captures) => Value::Closure(Rc::new(Closure::Lambda {
-            lambda: (program.lambdas.iter())
+            lambda: program
+                .lambdas
+                .iter()
                 .find(|lambda| lambda.id == *id)
                 .unwrap(),
             captures: captures.iter().map(|name| env[name].clone()).collect(),
@@ -955,9 +967,10 @@ mod tests {
                 } => {
                     flush_text(text, out);
                     out.push_str(&format!("<{}", element.as_str()));
-                    let pushed = (value.iter()).map(|value| ("value", Some(value)));
+                    let pushed = value.iter().map(|value| ("value", Some(value)));
                     let ticked = (*checked == Some(true)).then_some(("checked", None));
-                    for (name, value) in (attributes.iter())
+                    for (name, value) in attributes
+                        .iter()
                         .map(|attribute| (attribute.name.as_str(), attribute.value.as_ref()))
                         .chain(pushed)
                         .chain(ticked)
@@ -2209,9 +2222,12 @@ mod tests {
         let (a_clicks, b_clicks) = (clicks(a), clicks(b));
         a_markup == b_markup
             && a_clicks.len() == b_clicks.len()
-            && (a_clicks.iter().zip(&b_clicks)).all(|((a_node, a), (b_node, b))| {
-                a_node == b_node && clicks_are_equal(program, state, a, b)
-            })
+            && a_clicks
+                .iter()
+                .zip(&b_clicks)
+                .all(|((a_node, a), (b_node, b))| {
+                    a_node == b_node && clicks_are_equal(program, state, a, b)
+                })
     }
 
     /// How many times `follow_clicks` draws arguments for the entrypoints of

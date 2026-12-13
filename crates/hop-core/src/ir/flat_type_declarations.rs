@@ -34,7 +34,8 @@ impl FlatRecord {
         FlatRecord {
             name: TypeName::new(CheapString::new("ClickEvent".to_string()))
                 .expect("ClickEvent is a type name"),
-            fields: (fields.into_iter())
+            fields: fields
+                .into_iter()
                 .map(|(name, typ)| FlatField {
                     name: FieldName::new(CheapString::new(name.to_string()))
                         .expect("the fields of ClickEvent have field names"),
@@ -116,9 +117,9 @@ impl FlatTypeDeclarations {
                 FlatDataType::Array(element) | FlatDataType::Option(element) => {
                     holds(declarations, element, float, visiting)
                 }
-                FlatDataType::Tuple(elements) => {
-                    (elements.iter()).any(|element| holds(declarations, element, float, visiting))
-                }
+                FlatDataType::Tuple(elements) => elements
+                    .iter()
+                    .any(|element| holds(declarations, element, float, visiting)),
                 FlatDataType::Record(name) | FlatDataType::Enum(name) => {
                     if visiting.contains(&name) {
                         return false;
@@ -126,7 +127,8 @@ impl FlatTypeDeclarations {
                     visiting.push(name);
                     let record = declarations.record(name).into_iter();
                     let enumeration = declarations.enumeration(name).into_iter();
-                    let held = (record.flat_map(|record| &record.fields))
+                    let held = record
+                        .flat_map(|record| &record.fields)
                         .chain(
                             enumeration
                                 .flat_map(|enumeration| &enumeration.variants)

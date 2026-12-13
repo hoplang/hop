@@ -142,7 +142,8 @@ impl TsTranspiler {
         fields: &'a [(FieldName, ValueId)],
     ) -> Doc<'a> {
         let tag_doc = variant_name.map(|name| arena.text(format!("_tag: \"{name}\"")));
-        let field_docs: Vec<_> = (tag_doc.into_iter())
+        let field_docs: Vec<_> = tag_doc
+            .into_iter()
             .chain(fields.iter().map(|(name, value)| {
                 arena
                     .text(name.as_str())
@@ -186,7 +187,9 @@ impl TsTranspiler {
         parameters: &[WriterType],
         result: Doc<'a>,
     ) -> Doc<'a> {
-        let param_docs: Vec<_> = (parameters.iter().enumerate())
+        let param_docs: Vec<_> = parameters
+            .iter()
+            .enumerate()
             .map(|(index, typ)| {
                 arena
                     .text(format!("a{index}: "))
@@ -1552,7 +1555,9 @@ impl Transpiler for TsTranspiler {
         lambda: &'a IrLambda<WriterType, WriterFunctionBody>,
         typ: &'a WriterType,
     ) -> Doc<'a> {
-        let param_docs: Vec<_> = (lambda.parameters.iter())
+        let param_docs: Vec<_> = lambda
+            .parameters
+            .iter()
             .map(|param| {
                 self.name_types.insert(param.var, param.typ.clone());
                 arena

@@ -92,7 +92,8 @@ pub fn flat_to_writer(
         entrypoints,
         value_ids,
     } = program;
-    let callees = (functions.iter())
+    let callees = functions
+        .iter()
         .map(|function| (function.function.id, function.function.clone()))
         .collect();
     let mut lowerer = Lowerer {
@@ -108,7 +109,8 @@ pub fn flat_to_writer(
         aliases: HashMap::new(),
         bound: HashSet::new(),
     };
-    let functions: Vec<FlatFunction> = (functions.into_iter())
+    let functions: Vec<FlatFunction> = functions
+        .into_iter()
         .filter(|function| !matches!(function.modifier, IrModifier::Mut | IrModifier::Test))
         .collect();
     for function in &functions {
@@ -137,7 +139,9 @@ pub fn flat_to_writer(
         }
         lowerer.analyze_block(&entrypoint.body);
     }
-    let mut page_entrypoints: HashMap<EntrypointId, _> = (entrypoints.iter().enumerate())
+    let mut page_entrypoints: HashMap<EntrypointId, _> = entrypoints
+        .iter()
+        .enumerate()
         .map(|(index, entrypoint)| (EntrypointId::new(index), entrypoint))
         .collect();
     let pages = pages
@@ -245,7 +249,8 @@ fn data_type(typ: &FlatDataType) -> WriterType {
 
 fn type_declarations(types: &FlatTypeDeclarations) -> WriterTypeDeclarations {
     let fields = |fields: &[FlatField]| {
-        (fields.iter())
+        fields
+            .iter()
             .map(|field| WriterField {
                 name: field.name.clone(),
                 typ: data_type(&field.typ),
@@ -253,16 +258,22 @@ fn type_declarations(types: &FlatTypeDeclarations) -> WriterTypeDeclarations {
             .collect()
     };
     WriterTypeDeclarations {
-        records: (types.records.iter())
+        records: types
+            .records
+            .iter()
             .map(|record| WriterRecord {
                 name: record.name.clone(),
                 fields: fields(&record.fields),
             })
             .collect(),
-        enums: (types.enums.iter())
+        enums: types
+            .enums
+            .iter()
             .map(|enumeration| WriterEnum {
                 name: enumeration.name.clone(),
-                variants: (enumeration.variants.iter())
+                variants: enumeration
+                    .variants
+                    .iter()
                     .map(|variant| WriterVariant {
                         name: variant.name.clone(),
                         fields: fields(&variant.fields),
@@ -289,11 +300,17 @@ enum Reader {
 }
 
 fn html_bindings(block: &FlatBlock) -> impl Iterator<Item = &FlatBinding> {
-    (block.bindings.iter()).filter(|binding| binding.binder.typ == FlatType::HTML)
+    block
+        .bindings
+        .iter()
+        .filter(|binding| binding.binder.typ == FlatType::HTML)
 }
 
 fn value_bindings(block: &FlatBlock) -> impl Iterator<Item = &FlatBinding> {
-    (block.bindings.iter()).filter(|binding| binding.binder.typ != FlatType::HTML)
+    block
+        .bindings
+        .iter()
+        .filter(|binding| binding.binder.typ != FlatType::HTML)
 }
 
 struct Lowerer<'a> {
@@ -335,7 +352,10 @@ impl<'a> Lowerer<'a> {
     /// Whether the name is Html.
     fn is_html(&self, name: ValueId) -> bool {
         self.html_parameters.contains(&name)
-            || (self.html.get(&name)).is_some_and(|binding| binding.binder.typ == FlatType::HTML)
+            || self
+                .html
+                .get(&name)
+                .is_some_and(|binding| binding.binder.typ == FlatType::HTML)
     }
 
     // An Html parameter takes a closure, and the type of a parameter of data
@@ -593,7 +613,9 @@ impl<'a> Lowerer<'a> {
         }
         WriterPageDeclaration {
             name,
-            parameters: (body.parameters.iter())
+            parameters: body
+                .parameters
+                .iter()
                 .map(|param| IrParameter {
                     name: param.name.clone(),
                     binder: IrBinder {
@@ -615,7 +637,9 @@ impl<'a> Lowerer<'a> {
             self.write_block(&decl.body, &mut statements);
             return WriterFunctionDeclaration {
                 function: decl.function.clone(),
-                parameters: (decl.parameters.iter())
+                parameters: decl
+                    .parameters
+                    .iter()
                     .map(|param| IrParameter {
                         name: param.name.clone(),
                         binder: IrBinder {
@@ -633,7 +657,9 @@ impl<'a> Lowerer<'a> {
         self.lower_value_bindings(&body.bindings, &mut bindings);
         WriterFunctionDeclaration {
             function: decl.function.clone(),
-            parameters: (decl.parameters.iter())
+            parameters: decl
+                .parameters
+                .iter()
                 .map(|param| IrParameter {
                     name: param.name.clone(),
                     binder: IrBinder {
@@ -727,7 +753,8 @@ impl<'a> Lowerer<'a> {
                     })
                 };
                 WriterOp::Lambda(IrLambda {
-                    parameters: (parameters.into_iter())
+                    parameters: parameters
+                        .into_iter()
                         .map(|param| IrBinder {
                             var: param.var,
                             typ: parameter_type(&param.typ),
@@ -827,7 +854,8 @@ impl<'a> Lowerer<'a> {
 
     // The parameters of a lambda, binding fresh names in a copy.
     fn bind_parameters<T: Clone>(&mut self, parameters: &[IrBinder<T>]) -> Vec<IrBinder<T>> {
-        (parameters.iter())
+        parameters
+            .iter()
             .map(|param| IrBinder {
                 var: self.bind(param.var),
                 typ: param.typ.clone(),

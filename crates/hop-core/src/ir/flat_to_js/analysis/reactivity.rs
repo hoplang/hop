@@ -151,7 +151,7 @@ impl Pass<'_> {
                     let fixed = reactive && !self.reactivity.is_tracked(match_.subject);
                     let data = reactive
                         && matches!(binding.binder.typ, FlatType::Data(_))
-                        && (match_.arms.iter()).all(|arm| self.only_data(arm));
+                        && match_.arms.iter().all(|arm| self.only_data(arm));
                     let mut sources = Vec::new();
                     if data {
                         self.reactivity.note_source(match_.subject, &mut sources);
@@ -168,7 +168,7 @@ impl Pass<'_> {
                     };
                     self.reactivity.matches.insert(binding.binder.var, kind);
                     for arm in &match_.arms {
-                        (arm.pattern).for_each_binding(&mut |binder| {
+                        arm.pattern.for_each_binding(&mut |binder| {
                             if fixed {
                                 self.reactivity.statics.insert(binder.var);
                             }
@@ -183,7 +183,8 @@ impl Pass<'_> {
                         continue;
                     }
                     if data {
-                        (self.reactivity.computations)
+                        self.reactivity
+                            .computations
                             .insert(binding.binder.var, (Computation::Memo, sources));
                     }
                 }
@@ -193,10 +194,13 @@ impl Pass<'_> {
                 }
                 FlatOp::HtmlFor(for_) => {
                     let kind = if !self.reactivity.is_tracked(for_.array)
-                        && (for_.key).is_none_or(|key| !self.reactivity.is_tracked(key))
+                        && for_.key.is_none_or(|key| !self.reactivity.is_tracked(key))
                     {
                         LoopKind::Static
-                    } else if (for_.key).is_some_and(|key| self.injective_keys.contains(&key)) {
+                    } else if for_
+                        .key
+                        .is_some_and(|key| self.injective_keys.contains(&key))
+                    {
                         LoopKind::StaticItems
                     } else {
                         LoopKind::TrackedItems
@@ -230,7 +234,8 @@ impl Pass<'_> {
                             self.reactivity.statics.insert(binding.binder.var);
                         } else {
                             self.reactivity.tracked.insert(binding.binder.var);
-                            (self.reactivity.computations)
+                            self.reactivity
+                                .computations
                                 .insert(binding.binder.var, (Computation::Memo, sources));
                         }
                     }
@@ -273,7 +278,8 @@ impl Pass<'_> {
             };
             if reactive && lifted {
                 let mut sources = Vec::new();
-                (binding.op)
+                binding
+                    .op
                     .for_each_operand(&mut |var| self.reactivity.note_source(var, &mut sources));
                 let computation = match binding.binder.typ {
                     FlatType::Data(_) => Some(Computation::Memo),
@@ -281,7 +287,8 @@ impl Pass<'_> {
                     FlatType::Html => Some(Computation::Show),
                 };
                 if let Some(computation) = computation {
-                    (self.reactivity.computations)
+                    self.reactivity
+                        .computations
                         .insert(binding.binder.var, (computation, sources));
                 }
             }
@@ -294,9 +301,10 @@ impl Pass<'_> {
                 if (signature.modifier == IrModifier::State || *signature.result == FlatType::Html))
         };
         let mut binds_data = true;
-        (arm.pattern).for_each_binding(&mut |binder| binds_data &= data(&binder.typ));
+        arm.pattern
+            .for_each_binding(&mut |binder| binds_data &= data(&binder.typ));
         binds_data
-            && (arm.body.bindings.iter()).all(|binding| {
+            && arm.body.bindings.iter().all(|binding| {
                 let FlatType::Data(typ) = &binding.binder.typ else {
                     return false;
                 };
@@ -308,9 +316,7 @@ impl Pass<'_> {
                         | FlatOp::OptionMap(_) => true,
                         FlatOp::Call(id, _) => !self.types.is_render_function(*id),
                         FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
-                        FlatOp::Match(match_) => {
-                            (match_.arms.iter()).all(|arm| self.only_data(arm))
-                        }
+                        FlatOp::Match(match_) => match_.arms.iter().all(|arm| self.only_data(arm)),
                         FlatOp::Cell(_)
                         | FlatOp::Interval(..)
                         | FlatOp::AssertEq(..)
@@ -334,7 +340,7 @@ impl Pass<'_> {
             _ => false,
         };
         let mut constant = pure;
-        (binding.op).for_each_operand(&mut |operand| {
+        binding.op.for_each_operand(&mut |operand| {
             constant &= !self.reactivity.is_tracked(operand);
         });
         constant

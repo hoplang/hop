@@ -134,7 +134,8 @@ impl<'a> Value<'a> {
         }
         fn fields(a: &[(FieldName, Value<'_>)], b: &[(FieldName, Value<'_>)]) -> bool {
             a.len() == b.len()
-                && (a.iter().zip(b))
+                && a.iter()
+                    .zip(b)
                     .all(|((a_name, a), (b_name, b))| a_name == b_name && a.total_eq(b))
         }
         match (self, other) {
@@ -379,7 +380,8 @@ impl<'a> Html<'a> {
                 value,
                 ..
             } => {
-                let values: usize = (attributes.iter())
+                let values: usize = attributes
+                    .iter()
                     .filter_map(|attribute| attribute.value.as_ref())
                     .chain(value)
                     .map(|value| value.len())

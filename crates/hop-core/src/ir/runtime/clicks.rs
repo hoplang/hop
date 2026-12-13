@@ -20,7 +20,9 @@ pub fn clicks<'a>(html: &Html<'a>) -> Vec<(ElementId, Vec<Rc<Closure<'a>>>)> {
                 identity,
                 ..
             } => {
-                let handlers: Vec<Rc<Closure<'a>>> = (on_click.iter().cloned())
+                let handlers: Vec<Rc<Closure<'a>>> = on_click
+                    .iter()
+                    .cloned()
                     .chain(around.iter().cloned())
                     .collect();
                 if !handlers.is_empty() {

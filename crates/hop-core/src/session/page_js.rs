@@ -27,7 +27,9 @@ pub enum PageJsError {
 
 impl Session {
     pub fn runtime_module(file: &str) -> Option<&'static str> {
-        (RUNTIME_MODULES.into_iter().chain([PROBES_MODULE]))
+        RUNTIME_MODULES
+            .into_iter()
+            .chain([PROBES_MODULE])
             .find(|(name, _)| *name == file)
             .map(|(_, source)| source)
     }
@@ -41,7 +43,8 @@ impl Session {
         let page_name = self.page_to_compile(page)?;
         let (program, pages) = self.compile_flat(Some(&page_name), asset_path_rewriter);
         let program = inline_function_calls(program, should_inline);
-        let ir_page = (pages.iter())
+        let ir_page = pages
+            .iter()
             .find(|ir_page| ir_page.name == page_name)
             .expect("the program compiles the page");
         let mut entrypoints = vec![("body", ir_page.body)];
@@ -69,7 +72,10 @@ impl Session {
         if self.parse_errors.values().any(|errors| !errors.is_empty()) {
             return Err(PageJsError::ParseErrors);
         }
-        if (self.type_errors.values().flatten())
+        if self
+            .type_errors
+            .values()
+            .flatten()
             .any(|error| error.severity() == DiagnosticSeverity::Error)
         {
             return Err(PageJsError::TypeErrors);
@@ -80,8 +86,12 @@ impl Session {
                 reason: error.to_string(),
             }
         })?;
-        let declared = (self.typed_modules.values())
-            .any(|module| (module.page_declarations().iter()).any(|decl| decl.name == page_name));
+        let declared = self.typed_modules.values().any(|module| {
+            module
+                .page_declarations()
+                .iter()
+                .any(|decl| decl.name == page_name)
+        });
         if !declared {
             return Err(PageJsError::PageNotFound {
                 page: page.to_string(),

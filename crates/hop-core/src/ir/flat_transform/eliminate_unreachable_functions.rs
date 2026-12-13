@@ -19,7 +19,9 @@ pub fn eliminate_unreachable_functions(program: FlatProgram) -> FlatProgram {
     let mut pending: Vec<FunctionId> = reached.iter().copied().collect();
     while let Some(id) = pending.pop() {
         let mut callees = BTreeSet::new();
-        let function = (program.functions.iter())
+        let function = program
+            .functions
+            .iter()
             .find(|function| function.function.id == id)
             .unwrap();
         collect_callees(&function.body, &program.lambdas, &mut created, &mut callees);
@@ -30,10 +32,14 @@ pub fn eliminate_unreachable_functions(program: FlatProgram) -> FlatProgram {
         }
     }
     FlatProgram {
-        functions: (program.functions.into_iter())
+        functions: program
+            .functions
+            .into_iter()
             .filter(|function| reached.contains(&function.function.id))
             .collect(),
-        lambdas: (program.lambdas.into_iter())
+        lambdas: program
+            .lambdas
+            .into_iter()
             .filter(|lambda| created.contains(&lambda.id))
             .collect(),
         ..program

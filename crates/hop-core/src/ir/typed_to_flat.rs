@@ -622,7 +622,8 @@ impl<'a> Compiler<'a> {
                 elements.iter().map(|e| self.compile_expr(e)).collect(),
             )),
             TypedExpr::Record { fields, .. } => {
-                let mut fields: Vec<_> = (fields.iter())
+                let mut fields: Vec<_> = fields
+                    .iter()
                     .map(|(k, v)| (k.clone(), self.compile_expr(v)))
                     .collect();
                 let registry = self.registry;
@@ -824,7 +825,8 @@ impl<'a> Compiler<'a> {
                 fields,
                 ..
             } => {
-                let mut fields: Vec<_> = (fields.iter())
+                let mut fields: Vec<_> = fields
+                    .iter()
                     .map(|(field_name, field_expr)| {
                         (field_name.clone(), self.compile_expr(field_expr))
                     })
@@ -835,7 +837,8 @@ impl<'a> Compiler<'a> {
                 else {
                     unreachable!("an enum expression is an enum, not {typ}");
                 };
-                let variant = (variants.iter())
+                let variant = variants
+                    .iter()
                     .find(|variant| variant.name == *variant_name)
                     .unwrap_or_else(|| panic!("{typ} has no variant {variant_name}"));
                 fields.sort_by_key(|(name, _)| variant.fields.iter().position(|f| f.name == *name));
@@ -1492,7 +1495,9 @@ fn lower_data_type(
         },
         DataType::Function(function) => FlatDataType::Function(FlatSignature {
             modifier: IrModifier::from_typed(function.modifier),
-            parameters: (function.parameters.iter())
+            parameters: function
+                .parameters
+                .iter()
                 .map(|parameter| lower_type(registry, type_args, parameter))
                 .collect(),
             result: Box::new(lower_type(registry, type_args, &function.result)),

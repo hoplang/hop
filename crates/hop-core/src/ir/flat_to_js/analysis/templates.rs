@@ -76,7 +76,9 @@ pub fn analyze(program: &FlatProgram) -> Templates {
                 let mut consumer = consumers.get(&binding.binder.var);
                 while let Some(var) = consumer {
                     if elements.contains(var) {
-                        (templates.parts).insert(binding.binder.var, binding.op.clone());
+                        templates
+                            .parts
+                            .insert(binding.binder.var, binding.op.clone());
                         break;
                     }
                     consumer = consumers.get(var);

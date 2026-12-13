@@ -143,7 +143,8 @@ fn main() -> anyhow::Result<()> {
                 anyhow::bail!("No test matched");
             }
 
-            let failed = (results.iter())
+            let failed = results
+                .iter()
                 .filter(|result| !result.failures.is_empty())
                 .count();
             print_header(&format!(

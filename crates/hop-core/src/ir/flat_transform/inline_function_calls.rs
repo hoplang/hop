@@ -48,7 +48,9 @@ pub fn inline_function_calls(
         .collect();
 
     let mut call_sites: HashMap<FunctionId, usize> = HashMap::new();
-    let bodies = (functions.iter().map(|function| &function.body))
+    let bodies = functions
+        .iter()
+        .map(|function| &function.body)
         .chain(lambdas.iter().map(|lambda| &lambda.body))
         .chain(entrypoints.iter().map(|entrypoint| &entrypoint.body));
     for body in bodies {
@@ -85,7 +87,9 @@ pub fn inline_function_calls(
         if !kept.contains(&id) {
             let mut size = 0;
             decl.body.for_each_block(&mut |block| {
-                size += (block.bindings.iter())
+                size += block
+                    .bindings
+                    .iter()
                     .filter(|binding| {
                         !matches!(
                             binding.op,
@@ -146,7 +150,9 @@ pub fn inline_function_calls(
         .collect();
 
     let mut called = BTreeSet::new();
-    let bodies = (lambdas.iter().map(|lambda| &lambda.body))
+    let bodies = lambdas
+        .iter()
+        .map(|lambda| &lambda.body)
         .chain(entrypoints.iter().map(|entrypoint| &entrypoint.body))
         .chain(kept.iter().map(|id| &decls[id].body));
     for body in bodies {

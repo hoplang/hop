@@ -9,19 +9,28 @@ pub fn eliminate_unused_types(program: FlatProgram) -> FlatProgram {
     let mut bodies = Vec::new();
     for entrypoint in &program.entrypoints {
         pending.extend(
-            (entrypoint.parameters.iter())
+            entrypoint
+                .parameters
+                .iter()
                 .map(|parameter| FlatType::Data(parameter.binder.typ.clone())),
         );
         bodies.push(&entrypoint.body);
     }
     for function in &program.functions {
-        pending.extend((function.parameters.iter()).map(|parameter| parameter.binder.typ.clone()));
+        pending.extend(
+            function
+                .parameters
+                .iter()
+                .map(|parameter| parameter.binder.typ.clone()),
+        );
         pending.push(function.return_type.clone());
         bodies.push(&function.body);
     }
     for lambda in &program.lambdas {
         pending.extend(
-            (lambda.captures.iter())
+            lambda
+                .captures
+                .iter()
                 .chain(&lambda.parameters)
                 .map(|binder| binder.typ.clone()),
         );
@@ -30,7 +39,12 @@ pub fn eliminate_unused_types(program: FlatProgram) -> FlatProgram {
     }
     for body in bodies {
         body.for_each_block(&mut |block| {
-            pending.extend((block.bindings.iter()).map(|binding| binding.binder.typ.clone()));
+            pending.extend(
+                block
+                    .bindings
+                    .iter()
+                    .map(|binding| binding.binder.typ.clone()),
+            );
         });
     }
 
@@ -57,7 +71,10 @@ pub fn eliminate_unused_types(program: FlatProgram) -> FlatProgram {
                     && used.insert(name)
                 {
                     pending.extend(
-                        (record.fields.iter()).map(|field| FlatType::Data(field.typ.clone())),
+                        record
+                            .fields
+                            .iter()
+                            .map(|field| FlatType::Data(field.typ.clone())),
                     );
                 }
             }
@@ -66,7 +83,9 @@ pub fn eliminate_unused_types(program: FlatProgram) -> FlatProgram {
                     && used.insert(name)
                 {
                     pending.extend(
-                        (enumeration.variants.iter())
+                        enumeration
+                            .variants
+                            .iter()
                             .flat_map(|variant| &variant.fields)
                             .map(|field| FlatType::Data(field.typ.clone())),
                     );
@@ -77,10 +96,16 @@ pub fn eliminate_unused_types(program: FlatProgram) -> FlatProgram {
 
     FlatProgram {
         types: FlatTypeDeclarations {
-            records: (program.types.records.into_iter())
+            records: program
+                .types
+                .records
+                .into_iter()
                 .filter(|record| used.contains(&record.name))
                 .collect(),
-            enums: (program.types.enums.into_iter())
+            enums: program
+                .types
+                .enums
+                .into_iter()
                 .filter(|enumeration| used.contains(&enumeration.name))
                 .collect(),
         },
@@ -140,10 +165,16 @@ mod tests {
 
     fn check(program: FlatProgram, expected: Expect) {
         let program = eliminate_unused_types(program);
-        let records =
-            (program.types.records.iter()).map(|record| format!("record {}\n", record.name));
-        let enums =
-            (program.types.enums.iter()).map(|enumeration| format!("enum {}\n", enumeration.name));
+        let records = program
+            .types
+            .records
+            .iter()
+            .map(|record| format!("record {}\n", record.name));
+        let enums = program
+            .types
+            .enums
+            .iter()
+            .map(|enumeration| format!("enum {}\n", enumeration.name));
         expected.assert_eq(&records.chain(enums).collect::<String>());
     }
 
