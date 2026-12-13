@@ -1692,6 +1692,122 @@ impl Transpiler for TsTranspiler {
 }
 
 #[cfg(test)]
+impl TsTranspiler {
+    pub(crate) fn page_literal(
+        program: &WriterProgram,
+        page: &WriterPageDeclaration,
+        args: &HashMap<
+            crate::symbols::attribute_name::AttributeName,
+            crate::ir::runtime::value::Value<'_>,
+        >,
+    ) -> String {
+        let mut transpiler = TsTranspiler::new();
+        let fields: Vec<String> = page
+            .parameters
+            .iter()
+            .map(|param| {
+                format!(
+                    "{}: {}",
+                    param.name().as_str(),
+                    transpiler.value_literal(program, &args[param.name()], &param.binder.typ)
+                )
+            })
+            .collect();
+        match fields.is_empty() {
+            true => format!("{}()", page.name.as_str()),
+            false => format!("{}({{ {} }})", page.name.as_str(), fields.join(", ")),
+        }
+    }
+
+    fn value_literal(
+        &mut self,
+        program: &WriterProgram,
+        value: &crate::ir::runtime::value::Value<'_>,
+        typ: &WriterType,
+    ) -> String {
+        use crate::ir::runtime::value::Value;
+        fn fields(
+            transpiler: &mut TsTranspiler,
+            program: &WriterProgram,
+            tag: Option<&TypeName>,
+            declared: &[crate::ir::writer_type::WriterField],
+            fields: &[(FieldName, Value<'_>)],
+        ) -> String {
+            let mut parts: Vec<String> = tag
+                .map(|tag| format!("_tag: {}", transpiler.quote_string(tag.as_str())))
+                .into_iter()
+                .collect();
+            for (name, value) in fields {
+                let typ = &declared
+                    .iter()
+                    .find(|field| field.name == *name)
+                    .expect("a value has the fields of its type")
+                    .typ;
+                parts.push(format!(
+                    "{}: {}",
+                    name.as_str(),
+                    transpiler.value_literal(program, value, typ)
+                ));
+            }
+            format!("{{ {} }}", parts.join(", "))
+        }
+        match (value, typ) {
+            (Value::String(string), WriterType::String) => self.quote_string(string),
+            (Value::Bool(bool), WriterType::Bool) => bool.to_string(),
+            (Value::Int(int), WriterType::Int) => int.to_string(),
+            (Value::Float(float), WriterType::Float) if float.is_nan() => {
+                "globalThis.NaN".to_string()
+            }
+            (Value::Float(float), WriterType::Float) if float.is_infinite() => match *float > 0.0 {
+                true => "globalThis.Infinity".to_string(),
+                false => "-globalThis.Infinity".to_string(),
+            },
+            (Value::Float(float), WriterType::Float) => format!("{float:?}"),
+            (Value::Array(elements), WriterType::Array(element)) => {
+                let elements: Vec<String> = elements
+                    .iter()
+                    .map(|value| self.value_literal(program, value, element))
+                    .collect();
+                format!("[{}]", elements.join(", "))
+            }
+            (Value::Option(None), WriterType::Option(_)) => "{ _tag: \"None\" }".to_string(),
+            (Value::Option(Some(value)), WriterType::Option(inner)) => format!(
+                "{{ _tag: \"Some\", value: {} }}",
+                self.value_literal(program, value, inner)
+            ),
+            (Value::Tuple(values), WriterType::Tuple(types)) => {
+                let elements: Vec<String> = values
+                    .iter()
+                    .zip(types)
+                    .map(|(value, typ)| self.value_literal(program, value, typ))
+                    .collect();
+                format!("[{}]", elements.join(", "))
+            }
+            (Value::Record(values), WriterType::Record(name)) => {
+                let record = program
+                    .types
+                    .record(name)
+                    .expect("a record value has a declared type");
+                fields(self, program, None, &record.fields, values)
+            }
+            (Value::Enum(variant, values), WriterType::Enum(name)) => {
+                let declared = &program
+                    .types
+                    .enumeration(name)
+                    .expect("an enum value has a declared type")
+                    .variants
+                    .iter()
+                    .find(|declared| declared.name == *variant)
+                    .expect("an enum value has a declared variant")
+                    .fields;
+                fields(self, program, Some(variant), declared, values)
+            }
+            (value, typ) => unreachable!("{value:?} is not a value of {typ:?}"),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -8,7 +8,7 @@ use crate::ir::flat_program_builder::{
 use crate::ir::flat_type::{FlatDataType, FlatSignature, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatRecord, FlatTypeDeclarations};
 use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
-use crate::ir::runtime::random::random_value;
+use crate::ir::runtime::random::{LeafValues, random_value};
 use crate::ir::runtime::value::Value;
 use crate::ir::value_id::ValueId;
 use crate::symbols::attribute_name::AttributeName;
@@ -340,15 +340,25 @@ fn input_handler_type() -> FlatType {
     )
 }
 
+enum Entrypoints {
+    Random,
+    TestView,
+    TestPage,
+}
+
 pub fn random_program(u: &mut Unstructured<'_>) -> FlatProgram {
-    random_program_inner(u, false)
+    random_program_inner(u, Entrypoints::Random)
 }
 
 pub fn random_program_with_test_view(u: &mut Unstructured<'_>) -> FlatProgram {
-    random_program_inner(u, true)
+    random_program_inner(u, Entrypoints::TestView)
 }
 
-fn random_program_inner(u: &mut Unstructured<'_>, single_test_entrypoint: bool) -> FlatProgram {
+pub fn random_program_with_test_page(u: &mut Unstructured<'_>) -> FlatProgram {
+    random_program_inner(u, Entrypoints::TestPage)
+}
+
+fn random_program_inner(u: &mut Unstructured<'_>, entrypoints: Entrypoints) -> FlatProgram {
     let mut g = FlatGenerator {
         u,
         declared_names: Vec::new(),
@@ -471,10 +481,20 @@ fn random_program_inner(u: &mut Unstructured<'_>, single_test_entrypoint: bool) 
         );
     }
 
-    let entrypoints: Vec<(String, IrModifier, Vec<(String, Ty)>)> = if single_test_entrypoint {
-        vec![("Test".to_string(), IrModifier::State, Vec::new())]
-    } else {
-        (0..g.count(1..=3))
+    let entrypoints: Vec<(String, IrModifier, Vec<(String, Ty)>)> = match entrypoints {
+        Entrypoints::TestView => vec![("Test".to_string(), IrModifier::State, Vec::new())],
+        Entrypoints::TestPage => {
+            let params = (0..g.count(0..=8))
+                .map(|i| {
+                    (
+                        format!("p{i}"),
+                        g.random_type_where(2, NamedTypes::Plain, false),
+                    )
+                })
+                .collect();
+            vec![("Test".to_string(), IrModifier::State, params)]
+        }
+        Entrypoints::Random => (0..g.count(1..=3))
             .map(|i| {
                 let modifier = if g.index(4) != 0 {
                     IrModifier::State
@@ -491,7 +511,7 @@ fn random_program_inner(u: &mut Unstructured<'_>, single_test_entrypoint: bool) 
                     .collect();
                 (format!("V{i}"), modifier, params)
             })
-            .collect()
+            .collect(),
     };
 
     for name in &function_names {
@@ -543,7 +563,12 @@ pub fn random_entrypoint_args(
                 .parameters
                 .iter()
                 .map(|param| {
-                    let value = random_value(&mut rng, &param.binder.typ, &program.types);
+                    let value = random_value(
+                        &mut rng,
+                        &param.binder.typ,
+                        &program.types,
+                        LeafValues::EdgeCases,
+                    );
                     (param.name.clone(), value)
                 })
                 .collect();

@@ -2,11 +2,11 @@ use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::config::TargetLanguage;
 use crate::document_annotator::DocumentAnnotator;
 use crate::ir::flat_program::FlatProgram;
-use crate::ir::flat_program_generator::random_program_with_test_view;
+use crate::ir::flat_program_generator::{random_entrypoint_args, random_program_with_test_page};
 use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::EvalError;
 use crate::ir::runtime::flat_evaluator;
-use crate::ir::{flat_to_writer, optimize_flat, transpile};
+use crate::ir::{RustTranspiler, TsTranspiler, flat_to_writer, optimize_flat, transpile};
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::root_relative_file_path::RootRelativeFilePath;
 use crate::session::Session;
@@ -20,16 +20,16 @@ use std::sync::Arc;
 use tempfile::TempDir;
 use txtar::Archive;
 
-fn execute_typescript(code: &str) -> Result<String, String> {
+fn execute_typescript(code: &str, page: &str) -> Result<String, String> {
     let temp_dir = TempDir::new().map_err(|e| format!("Failed to create temp dir: {}", e))?;
     let module_file = temp_dir.path().join("module.ts");
     let runner_file = temp_dir.path().join("runner.ts");
 
     fs::write(&module_file, code).map_err(|e| format!("Failed to write module file: {}", e))?;
 
-    let runner_code = indoc! {r#"
-      import { Test } from './module.ts';
-      console.log(Test());
+    let runner_code = formatdoc! {r#"
+      import {{ Test }} from './module.ts';
+      console.log({page});
     "#};
 
     fs::write(&runner_file, runner_code)
@@ -78,7 +78,7 @@ fn typecheck_typescript(code: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn execute_rust(code: &str) -> Result<String, String> {
+fn execute_rust(code: &str, page: &str) -> Result<String, String> {
     let temp_dir = TempDir::new().map_err(|e| format!("Failed to create temp dir: {}", e))?;
 
     let main_code = formatdoc! {r#"
@@ -95,7 +95,7 @@ fn execute_rust(code: &str) -> Result<String, String> {
         }}
 
         fn main() {{
-            print!("{{}}", Test {{}}.render(&Leak));
+            print!("{{}}", {page}.render(&Leak));
         }}
     "#};
 
@@ -255,7 +255,7 @@ fn check_with_asset_path_rewriter(
         }
     }
     if std::env::var_os("HOP_BUN").is_some() {
-        let ts_output = match execute_typescript(&ts_code) {
+        let ts_output = match execute_typescript(&ts_code, "Test()") {
             Ok(out) => out,
             Err(e) => panic!(
                 "TypeScript execution failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
@@ -277,7 +277,7 @@ fn check_with_asset_path_rewriter(
                 e, unoptimized_ir, rust_code
             );
         }
-        let rust_output = match execute_rust(&rust_code) {
+        let rust_output = match execute_rust(&rust_code, "Test {}") {
             Ok(out) => out,
             Err(e) => panic!(
                 "Rust execution failed (unoptimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
@@ -302,7 +302,7 @@ fn check_with_asset_path_rewriter(
         }
     }
     if std::env::var_os("HOP_BUN").is_some() {
-        let ts_output = match execute_typescript(&ts_code) {
+        let ts_output = match execute_typescript(&ts_code, "Test()") {
             Ok(out) => out,
             Err(e) => panic!(
                 "TypeScript execution failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
@@ -324,7 +324,7 @@ fn check_with_asset_path_rewriter(
                 e, optimized_ir, rust_code
             );
         }
-        let rust_output = match execute_rust(&rust_code) {
+        let rust_output = match execute_rust(&rust_code, "Test {}") {
             Ok(out) => out,
             Err(e) => panic!(
                 "Rust execution failed (optimized):\n{}\n\nIR:\n{}\nGenerated code:\n{}",
@@ -343,13 +343,13 @@ fn check_with_asset_path_rewriter(
 #[ignore]
 fn fuzz_transpile_ts_renders_identically() {
     arbtest::arbtest(|u| {
-        let program = random_program_with_test_view(u);
+        let program = random_program_with_test_page(u);
+        let (_, args) = random_entrypoint_args(&program, u)?.swap_remove(0);
         let flat = program.to_string();
         let pages = IrPage::for_entrypoints(&program);
         let page_name = TypeName::parse("Test").unwrap();
         let expected =
-            match flat_evaluator::evaluate_page(&program, &pages, &page_name, HashMap::new(), None)
-            {
+            match flat_evaluator::evaluate_page(&program, &pages, &page_name, args.clone(), None) {
                 Ok(output) => output.trim().to_string(),
                 Err(
                     EvalError::CallDepthLimit { .. }
@@ -363,17 +363,18 @@ fn fuzz_transpile_ts_renders_identically() {
         let program = flat_to_writer(optimize_flat(program), &pages, None);
         let ir = program.to_string();
         let ts_code = transpile(TargetLanguage::Typescript, &program);
+        let page = TsTranspiler::page_literal(&program, &program.pages[0], &args);
         if let Err(e) = typecheck_typescript(&ts_code) {
             panic!(
                 "TypeScript typecheck failed:\n{e}\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{ts_code}"
             );
         }
-        let ts_output = execute_typescript(&ts_code).unwrap_or_else(|e| {
-            panic!("TypeScript failed:\n{e}\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{ts_code}")
+        let ts_output = execute_typescript(&ts_code, &page).unwrap_or_else(|e| {
+            panic!("TypeScript failed:\n{e}\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{ts_code}\nPage:\n{page}")
         });
         assert_eq!(
             expected, ts_output,
-            "evaluator and TypeScript disagree\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{ts_code}"
+            "evaluator and TypeScript disagree\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{ts_code}\nPage:\n{page}"
         );
         Ok(())
     });
@@ -383,13 +384,13 @@ fn fuzz_transpile_ts_renders_identically() {
 #[ignore]
 fn fuzz_transpile_rust_renders_identically() {
     arbtest::arbtest(|u| {
-        let program = random_program_with_test_view(u);
+        let program = random_program_with_test_page(u);
+        let (_, args) = random_entrypoint_args(&program, u)?.swap_remove(0);
         let flat = program.to_string();
         let pages = IrPage::for_entrypoints(&program);
         let page_name = TypeName::parse("Test").unwrap();
         let expected =
-            match flat_evaluator::evaluate_page(&program, &pages, &page_name, HashMap::new(), None)
-            {
+            match flat_evaluator::evaluate_page(&program, &pages, &page_name, args.clone(), None) {
                 Ok(output) => output.trim().to_string(),
                 Err(
                     EvalError::CallDepthLimit { .. }
@@ -403,12 +404,15 @@ fn fuzz_transpile_rust_renders_identically() {
         let program = flat_to_writer(optimize_flat(program), &pages, None);
         let ir = program.to_string();
         let rust_code = transpile(TargetLanguage::Rust, &program);
-        let rust_output = execute_rust(&rust_code).unwrap_or_else(|e| {
-            panic!("Rust failed:\n{e}\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{rust_code}")
+        let page = RustTranspiler::page_literal(&program, &program.pages[0], &args);
+        let rust_output = execute_rust(&rust_code, &page).unwrap_or_else(|e| {
+            panic!(
+                "Rust failed:\n{e}\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{rust_code}\nPage:\n{page}"
+            )
         });
         assert_eq!(
             expected, rust_output,
-            "evaluator and Rust disagree\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{rust_code}"
+            "evaluator and Rust disagree\n\nFlat:\n{flat}\nIR:\n{ir}\nCode:\n{rust_code}\nPage:\n{page}"
         );
         Ok(())
     });

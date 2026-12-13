@@ -1094,7 +1094,7 @@ mod tests {
         }
         expect![[r#"
             program generation: 3115884 allocations
-            program evaluation: 14246 allocations
+            program evaluation: 16129 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

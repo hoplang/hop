@@ -7,7 +7,7 @@ use crate::ir;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::EvalError;
-use crate::ir::runtime::random::random_value;
+use crate::ir::runtime::random::{LeafValues, random_value};
 use crate::ir::runtime::value::Value;
 use crate::ir::{DocumentShell, TailwindInjection, optimize_flat};
 use crate::symbols::attribute_name::AttributeName;
@@ -171,7 +171,12 @@ impl Session {
                     .iter()
                     .find(|parameter| parameter.name == name)
                     .expect("the body declares every parameter of the page");
-                let value = random_value(&mut rng, &parameter.binder.typ, &program.types);
+                let value = random_value(
+                    &mut rng,
+                    &parameter.binder.typ,
+                    &program.types,
+                    LeafValues::Placeholders,
+                );
                 (name, value)
             })
             .collect()

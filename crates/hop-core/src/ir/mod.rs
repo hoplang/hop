@@ -46,4 +46,6 @@ pub use flat_optimizer::optimize_flat;
 pub use flat_to_writer::flat_to_writer;
 pub use flat_transform::{InlineCandidate, inline_function_calls};
 pub use transpile::transpile;
+#[cfg(test)]
+pub(crate) use transpile::{RustTranspiler, TsTranspiler};
 pub use typed_to_flat::typed_to_flat;

@@ -10,9 +10,80 @@ use std::rc::Rc;
 /// steers toward the shortest terminating value instead.
 const MAX_DEPTH: usize = 8;
 
+#[derive(Clone, Copy)]
+pub enum LeafValues {
+    Placeholders,
+    #[cfg(test)]
+    EdgeCases,
+}
+
 fn random_word(rng: &mut impl Rng) -> Value<'static> {
     const WORDS: &[&str] = &["foo", "bar", "baz"];
     Value::String(WORDS[rng.random_range(0..WORDS.len())].into())
+}
+
+#[cfg(test)]
+fn random_edge_string(rng: &mut impl Rng) -> Value<'static> {
+    const PIECES: &[&str] = &[
+        "foo",
+        " ",
+        "<",
+        ">",
+        "&",
+        "\"",
+        "'",
+        "\\",
+        "\u{8}",
+        "\u{c}",
+        "\r",
+        "\n",
+        "\t",
+        "\u{1}",
+        "é",
+        "😀",
+        "</script>",
+        "javascript:",
+    ];
+    let text: String = (0..rng.random_range(0..=3))
+        .map(|_| PIECES[rng.random_range(0..PIECES.len())])
+        .collect();
+    Value::String(text.into())
+}
+
+#[cfg(test)]
+fn random_edge_int(rng: &mut impl Rng) -> Value<'static> {
+    const INTS: &[i32] = &[0, 1, -1, 100, i32::MIN, i32::MAX];
+    match rng.random_bool(0.5) {
+        true => Value::Int(INTS[rng.random_range(0..INTS.len())]),
+        false => Value::Int(rng.random()),
+    }
+}
+
+#[cfg(test)]
+fn random_edge_float(rng: &mut impl Rng) -> Value<'static> {
+    const FLOATS: &[f64] = &[
+        0.0,
+        -0.0,
+        0.1,
+        -1.5,
+        100.0,
+        123.0,
+        1e20,
+        1e21,
+        0.000123,
+        1e-6,
+        1e-7,
+        5e-324,
+        f64::MIN_POSITIVE,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ];
+    match rng.random_bool(0.5) {
+        true => Value::Float(FLOATS[rng.random_range(0..FLOATS.len())]),
+        false => Value::Float(f64::from_bits(rng.random())),
+    }
 }
 
 /// Whether a value of the given type can be constructed without expanding
@@ -85,14 +156,16 @@ pub fn random_value(
     rng: &mut impl Rng,
     ty: &FlatDataType,
     types: &FlatTypeDeclarations,
+    leaves: LeafValues,
 ) -> Value<'static> {
-    random_value_at_depth(rng, ty, types, 0, &mut Vec::new())
+    random_value_at_depth(rng, ty, types, leaves, 0, &mut Vec::new())
 }
 
 fn random_value_at_depth(
     rng: &mut impl Rng,
     ty: &FlatDataType,
     types: &FlatTypeDeclarations,
+    leaves: LeafValues,
     depth: usize,
     visiting: &mut Vec<TypeName>,
 ) -> Value<'static> {
@@ -104,7 +177,7 @@ fn random_value_at_depth(
     {
         visiting.push(name.clone());
     }
-    let value = generate(rng, ty, types, depth, visiting);
+    let value = generate(rng, ty, types, leaves, depth, visiting);
     if depth >= MAX_DEPTH && named(ty).is_some() {
         visiting.pop();
     }
@@ -115,22 +188,35 @@ fn generate(
     rng: &mut impl Rng,
     ty: &FlatDataType,
     types: &FlatTypeDeclarations,
+    leaves: LeafValues,
     depth: usize,
     visiting: &mut Vec<TypeName>,
 ) -> Value<'static> {
     match ty {
-        FlatDataType::String => random_word(rng),
+        FlatDataType::String => match leaves {
+            LeafValues::Placeholders => random_word(rng),
+            #[cfg(test)]
+            LeafValues::EdgeCases => random_edge_string(rng),
+        },
         FlatDataType::Bool => Value::Bool(rng.random_bool(0.5)),
-        FlatDataType::Int => Value::Int(rng.random_range(0..=100)),
-        FlatDataType::Float => Value::Float(rng.random_range(0.0..100.0)),
+        FlatDataType::Int => match leaves {
+            LeafValues::Placeholders => Value::Int(rng.random_range(0..=100)),
+            #[cfg(test)]
+            LeafValues::EdgeCases => random_edge_int(rng),
+        },
+        FlatDataType::Float => match leaves {
+            LeafValues::Placeholders => Value::Float(rng.random_range(0.0..100.0)),
+            #[cfg(test)]
+            LeafValues::EdgeCases => random_edge_float(rng),
+        },
         FlatDataType::Array(inner) => {
             let len = if depth >= MAX_DEPTH {
                 0
             } else {
                 rng.random_range(0..=5)
             };
-            let elements =
-                (0..len).map(|_| random_value_at_depth(rng, inner, types, depth + 1, visiting));
+            let elements = (0..len)
+                .map(|_| random_value_at_depth(rng, inner, types, leaves, depth + 1, visiting));
             Value::Array(Rc::new(
                 BoundedVec::new(elements).expect("the length is within the limit"),
             ))
@@ -141,6 +227,7 @@ fn generate(
                     rng,
                     inner,
                     types,
+                    leaves,
                     depth + 1,
                     visiting,
                 ))))
@@ -151,7 +238,9 @@ fn generate(
         FlatDataType::Tuple(elements) => Value::Tuple(
             elements
                 .iter()
-                .map(|element| random_value_at_depth(rng, element, types, depth + 1, visiting))
+                .map(|element| {
+                    random_value_at_depth(rng, element, types, leaves, depth + 1, visiting)
+                })
                 .collect(),
         ),
         FlatDataType::Record(name) => {
@@ -160,7 +249,7 @@ fn generate(
                 .map(|field| {
                     (
                         field.name.clone(),
-                        random_value_at_depth(rng, &field.typ, types, depth + 1, visiting),
+                        random_value_at_depth(rng, &field.typ, types, leaves, depth + 1, visiting),
                     )
                 })
                 .collect();
@@ -189,7 +278,7 @@ fn generate(
                 .map(|field| {
                     (
                         field.name.clone(),
-                        random_value_at_depth(rng, &field.typ, types, depth + 1, visiting),
+                        random_value_at_depth(rng, &field.typ, types, leaves, depth + 1, visiting),
                     )
                 })
                 .collect();
@@ -228,7 +317,7 @@ mod tests {
         let ty = FlatDataType::Enum(TypeName::parse("Tree").unwrap());
         for seed in 0..50 {
             let mut rng = SmallRng::seed_from_u64(seed);
-            random_value(&mut rng, &ty, &types);
+            random_value(&mut rng, &ty, &types, LeafValues::Placeholders);
         }
     }
 
@@ -243,7 +332,7 @@ mod tests {
         let ty = FlatDataType::Record(TypeName::parse("Node").unwrap());
         for seed in 0..50 {
             let mut rng = SmallRng::seed_from_u64(seed);
-            random_value(&mut rng, &ty, &types);
+            random_value(&mut rng, &ty, &types, LeafValues::Placeholders);
         }
     }
 
@@ -271,7 +360,7 @@ mod tests {
         let ty = FlatDataType::Enum(TypeName::parse("Expr").unwrap());
         for seed in 0..50 {
             let mut rng = SmallRng::seed_from_u64(seed);
-            random_value(&mut rng, &ty, &types);
+            random_value(&mut rng, &ty, &types, LeafValues::Placeholders);
         }
     }
 
@@ -283,7 +372,7 @@ mod tests {
             .build();
         let ty = FlatDataType::Record(TypeName::parse("Node").unwrap());
         let mut rng = SmallRng::seed_from_u64(0);
-        random_value(&mut rng, &ty, &types);
+        random_value(&mut rng, &ty, &types, LeafValues::Placeholders);
     }
 
     #[test]
@@ -292,7 +381,7 @@ mod tests {
         let types = FlatTypeDeclarations::default();
         for seed in 0..50 {
             let mut rng = SmallRng::seed_from_u64(seed);
-            let value = random_value(&mut rng, &ty, &types);
+            let value = random_value(&mut rng, &ty, &types, LeafValues::Placeholders);
             let Value::Array(items) = value else {
                 panic!("expected Value::Array");
             };
