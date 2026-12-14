@@ -328,6 +328,21 @@ mod tests {
     use tempfile::TempDir;
     use txtar::{Archive, read_archive_from_dir, write_archive_to_dir};
 
+    #[test]
+    fn output_filenames_are_sanitized() {
+        let name = |filename| HashedFilename::new(filename, b"").0;
+        assert_eq!(name("logo.svg"), "logo-00000000.svg");
+        assert_eq!(name("My Logo.svg"), "My-Logo-00000000.svg");
+        assert_eq!(
+            name("Inter Variable (v3).woff2"),
+            "Inter-Variable-v3-00000000.woff2"
+        );
+        assert_eq!(name("ünicode#1.svg"), "nicode-1-00000000.svg");
+        assert_eq!(name("README"), "README-00000000");
+        assert_eq!(name(" "), "asset-00000000");
+        assert_eq!(name(".hidden.svg"), ".hidden-00000000.svg");
+    }
+
     fn check(input: &str, expected: Expect) {
         let archive = Archive::from(input);
         let temp_dir = TempDir::new().unwrap();
@@ -359,10 +374,156 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    fn missing_output_dir_is_rejected() {
+        check_error(
+            indoc! {r#"
+                -- hop.toml --
+                [compile]
+                target = "ts"
+                output_path = "app.ts"
+                -- main.hop --
+                page Home() {
+                    fn head() -> Html {
+                        <link rel="icon" href={asset!("/logo.svg")} />
+                    }
+                    fn body() -> Html {}
+                }
+                -- logo.svg --
+                <svg>logo</svg>
+            "#},
+            expect![[r#"
+                Build failed:
+                missing field `assets.output_dir` in hop.toml
+            "#]],
+        )
+    }
+
+    #[test]
+    fn missing_target_is_rejected() {
+        check_error(
+            indoc! {r#"
+                -- hop.toml --
+                [compile]
+                output_path = "app.ts"
+
+                [assets]
+                output_dir = "dist/public"
+                -- main.hop --
+                page Home() {
+                    fn body() -> Html {}
+                }
+            "#},
+            expect![[r#"
+                Build failed:
+                missing field `compile.target` in hop.toml
+            "#]],
+        )
+    }
+
+    #[test]
+    fn asset_missing_outside_project_root() {
+        check_error(
+            indoc! {r#"
+                -- hop/hop.toml --
+                [compile]
+                target = "ts"
+                output_path = "app.ts"
+
+                [assets]
+                output_dir = "dist/public"
+                -- hop/main.hop --
+                page Home() {
+                    fn body() -> Html {
+                        <img src={asset!("/../shared/missing.svg")} />
+                    }
+                }
+            "#},
+            expect![[r#"
+                Compilation failed:
+                error: asset `../shared/missing.svg` was not found
+                  --> main.hop (line 3, col 19)
+                2 |     fn body() -> Html {
+                3 |         <img src={asset!("/../shared/missing.svg")} />
+                  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        )
+    }
+
+    #[test]
+    fn css_asset_error_missing_file() {
+        check_error(
+            indoc! {r#"
+                -- hop.toml --
+                [compile]
+                target = "ts"
+                output_path = "app.ts"
+
+                [css]
+                input_path = "input.css"
+
+                [assets]
+                output_dir = "dist/public"
+                -- input.css --
+                @font-face {
+                    src: --asset("/fonts/missing.woff2");
+                }
+                -- main.hop --
+                page Home() {
+                  fn body() -> Html {
+                      <div>hi</div>
+                  }
+                }
+            "#},
+            expect![[r#"
+                Compilation failed:
+                error: asset `fonts/missing.woff2` was not found
+                  --> input.css (line 2, col 10)
+                1 | @font-face {
+                2 |     src: --asset("/fonts/missing.woff2");
+                  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        )
+    }
+
+    #[test]
+    fn css_asset_error_non_string_argument() {
+        check_error(
+            indoc! {r#"
+                -- hop.toml --
+                [compile]
+                target = "ts"
+                output_path = "app.ts"
+
+                [css]
+                input_path = "input.css"
+
+                [assets]
+                output_dir = "dist/public"
+                -- input.css --
+                @font-face {
+                    src: --asset(var(--x));
+                }
+                -- main.hop --
+                page Home() {
+                  fn body() -> Html {
+                      <div>hi</div>
+                  }
+                }
+            "#},
+            expect![[r#"
+                Compilation failed:
+                error: CSS `--asset()` call has a non-string-literal argument: `var(--x)`
+                  --> input.css (line 2, col 10)
+                1 | @font-face {
+                2 |     src: --asset(var(--x));
+                  |          ^^^^^^^^^^^^^^^^^
+            "#]],
+        )
+    }
+
+    #[test]
+    #[ignore = "needs tailwindcss"]
     fn deterministic_output_order_across_hop_modules() {
-        // Pages are sorted alphabetically by module name.
-        // With 8 modules, only 1/40320 chance of accidental success if HashMap iteration leaked.
         check(
             indoc! {r#"
                 -- style.css --
@@ -501,7 +662,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn copy_assets_to_output_dir() {
         check(
             indoc! {r#"
@@ -577,7 +738,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn production_prefix_does_not_affect_output_dir() {
         check(
             indoc! {r#"
@@ -648,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn copy_assets_to_output_dir_above_project_root() {
         check(
             indoc! {r#"
@@ -724,56 +885,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
-    fn missing_output_dir_is_rejected() {
-        check_error(
-            indoc! {r#"
-                -- hop.toml --
-                [compile]
-                target = "ts"
-                output_path = "app.ts"
-                -- main.hop --
-                page Home() {
-                    fn head() -> Html {
-                        <link rel="icon" href={asset!("/logo.svg")} />
-                    }
-                    fn body() -> Html {}
-                }
-                -- logo.svg --
-                <svg>logo</svg>
-            "#},
-            expect![[r#"
-                Build failed:
-                missing field `assets.output_dir` in hop.toml
-            "#]],
-        )
-    }
-
-    #[test]
-    #[ignore]
-    fn missing_target_is_rejected() {
-        check_error(
-            indoc! {r#"
-                -- hop.toml --
-                [compile]
-                output_path = "app.ts"
-
-                [assets]
-                output_dir = "dist/public"
-                -- main.hop --
-                page Home() {
-                    fn body() -> Html {}
-                }
-            "#},
-            expect![[r#"
-                Build failed:
-                missing field `compile.target` in hop.toml
-            "#]],
-        )
-    }
-
-    #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn copy_assets_with_content_hash() {
         check(
             indoc! {r#"
@@ -849,9 +961,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn copy_assets_same_content_different_paths() {
-        // Two assets with identical content but different paths, same hash suffix, different dirs.
         check(
             indoc! {r#"
                 -- style.css --
@@ -925,10 +1036,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn asset_outside_project_root() {
-        // `/../` climbs above the project root. The asset is still hashed and
-        // copied flat into the output dir.
         check(
             indoc! {r#"
                 -- hop/style.css --
@@ -990,25 +1099,8 @@ mod tests {
     }
 
     #[test]
-    fn output_filenames_are_sanitized() {
-        let name = |filename| HashedFilename::new(filename, b"").0;
-        assert_eq!(name("logo.svg"), "logo-00000000.svg");
-        assert_eq!(name("My Logo.svg"), "My-Logo-00000000.svg");
-        assert_eq!(
-            name("Inter Variable (v3).woff2"),
-            "Inter-Variable-v3-00000000.woff2"
-        );
-        assert_eq!(name("ünicode#1.svg"), "nicode-1-00000000.svg");
-        assert_eq!(name("README"), "README-00000000");
-        assert_eq!(name(" "), "asset-00000000");
-        assert_eq!(name(".hidden.svg"), ".hidden-00000000.svg");
-    }
-
-    #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn asset_with_spaces_in_name() {
-        // Spaces are allowed in the source path. The output filename (and
-        // hence the URL) is sanitized so it needs no encoding.
         check(
             indoc! {r#"
                 -- hop.toml --
@@ -1085,37 +1177,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
-    fn asset_missing_outside_project_root() {
-        check_error(
-            indoc! {r#"
-                -- hop/hop.toml --
-                [compile]
-                target = "ts"
-                output_path = "app.ts"
-
-                [assets]
-                output_dir = "dist/public"
-                -- hop/main.hop --
-                page Home() {
-                    fn body() -> Html {
-                        <img src={asset!("/../shared/missing.svg")} />
-                    }
-                }
-            "#},
-            expect![[r#"
-                Compilation failed:
-                error: asset `../shared/missing.svg` was not found
-                  --> main.hop (line 3, col 19)
-                2 |     fn body() -> Html {
-                3 |         <img src={asset!("/../shared/missing.svg")} />
-                  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-            "#]],
-        )
-    }
-
-    #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn tailwind_css_emitted_as_hashed_link() {
         check(
             indoc! {r#"
@@ -1172,7 +1234,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn page_with_explicit_head_and_body_compiles() {
         check(
             indoc! {r#"
@@ -1236,7 +1298,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn tailwind_css_link_uses_production_prefix() {
         check(
             indoc! {r#"
@@ -1295,12 +1357,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss and esbuild"]
     fn js_entrypoint_is_bundled_and_injected() {
-        // The single JS entrypoint configured via [js] is bundled with esbuild,
-        // emitted as a content-hashed scripts-<hash>.js under the assets output
-        // dir, and a <script type="module"> referencing it is injected into the
-        // <head> of every page (mirroring how the Tailwind CSS <link> works).
         check(
             indoc! {r#"
                 -- app.ts --
@@ -1393,7 +1451,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss and esbuild"]
     fn js_entrypoint_without_production_prefix() {
         check(
             indoc! {r#"
@@ -1464,7 +1522,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn css_asset_copies_referenced_file_and_rewrites_url() {
         check(
             indoc! {r#"
@@ -1536,7 +1594,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn css_asset_rewrites_with_production_prefix() {
         check(
             indoc! {r#"
@@ -1610,81 +1668,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
-    fn css_asset_error_missing_file() {
-        check_error(
-            indoc! {r#"
-                -- hop.toml --
-                [compile]
-                target = "ts"
-                output_path = "app.ts"
-
-                [css]
-                input_path = "input.css"
-
-                [assets]
-                output_dir = "dist/public"
-                -- input.css --
-                @font-face {
-                    src: --asset("/fonts/missing.woff2");
-                }
-                -- main.hop --
-                page Home() {
-                  fn body() -> Html {
-                      <div>hi</div>
-                  }
-                }
-            "#},
-            expect![[r#"
-                Compilation failed:
-                error: asset `fonts/missing.woff2` was not found
-                  --> input.css (line 2, col 10)
-                1 | @font-face {
-                2 |     src: --asset("/fonts/missing.woff2");
-                  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-            "#]],
-        )
-    }
-
-    #[test]
-    #[ignore]
-    fn css_asset_error_non_string_argument() {
-        check_error(
-            indoc! {r#"
-                -- hop.toml --
-                [compile]
-                target = "ts"
-                output_path = "app.ts"
-
-                [css]
-                input_path = "input.css"
-
-                [assets]
-                output_dir = "dist/public"
-                -- input.css --
-                @font-face {
-                    src: --asset(var(--x));
-                }
-                -- main.hop --
-                page Home() {
-                  fn body() -> Html {
-                      <div>hi</div>
-                  }
-                }
-            "#},
-            expect![[r#"
-                Compilation failed:
-                error: CSS `--asset()` call has a non-string-literal argument: `var(--x)`
-                  --> input.css (line 2, col 10)
-                1 | @font-face {
-                2 |     src: --asset(var(--x));
-                  |          ^^^^^^^^^^^^^^^^^
-            "#]],
-        )
-    }
-
-    #[test]
-    #[ignore]
+    #[ignore = "needs tailwindcss"]
     fn asset_with_production_prefix_logo() {
         check(
             indoc! {r#"
