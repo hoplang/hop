@@ -6564,3 +6564,98 @@ fn each_application_of_a_lambda_without_state_places_a_counter_of_its_own() {
         "#]],
     );
 }
+
+#[test]
+fn state_in_an_arm_starts_over_when_a_checkbox_click_leaves_the_arm_and_takes_it_again() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (on, set_on) = state!(false);
+                <div>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    on:click={mut |_| set_on(|curr| !curr)}
+                    on:input={mut |event| set_on(|_| !event.checked)}
+                  />
+                  {match on {
+                    true => <b>on</b>,
+                    false => {
+                      let (count, set_count) = state!(0);
+                      <button on:click={mut |_| set_count(|curr| curr + 1)}>
+                        {count.to_string()}
+                      </button>
+                    },
+                  }}
+                </div>
+              }
+            }
+        "#},
+        &[Event::Click(3), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>0</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e3>1</button>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: false}>
+              <button@e4>0</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+fn state_in_an_arm_stays_when_one_click_leaves_the_arm_and_takes_it_again() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (on, set_on) = state!(false);
+                let flip_twice = mut |_: ClickEvent| {
+                  set_on(|curr| !curr);
+                  set_on(|curr| !curr)
+                };
+                <div>
+                  <button on:click={flip_twice}>flip twice</button>
+                  {match on {
+                    true => <b>on</b>,
+                    false => {
+                      let (count, set_count) = state!(0);
+                      <button on:click={mut |_| set_count(|curr| curr + 1)}>
+                        {count.to_string()}
+                      </button>
+                    },
+                  }}
+                </div>
+              }
+            }
+        "#},
+        &[Event::Click(3), Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <button@e2>flip twice</button>
+              <button@e3>0</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <button@e2>flip twice</button>
+              <button@e3>1</button>
+            </div>
+            -- click button@e2 --
+            <div@e1>
+              <button@e2>flip twice</button>
+              <button@e3>1</button>
+            </div>
+        "#]],
+    );
+}
