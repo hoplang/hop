@@ -35,3 +35,4 @@ tempfile = "3.27"
 [lints.clippy]
 too_many_arguments = "allow"
 collapsible_if = "allow"
+ignore_without_reason = "warn"

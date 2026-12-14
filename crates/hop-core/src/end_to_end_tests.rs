@@ -340,7 +340,7 @@ fn check_with_asset_path_rewriter(
 }
 
 #[test]
-#[ignore]
+#[ignore = "needs tsc and bun"]
 fn fuzz_transpile_ts_renders_identically() {
     arbtest::arbtest(|u| {
         let program = random_program_with_test_page(u);
@@ -381,7 +381,7 @@ fn fuzz_transpile_ts_renders_identically() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "needs rustc"]
 fn fuzz_transpile_rust_renders_identically() {
     arbtest::arbtest(|u| {
         let program = random_program_with_test_page(u);

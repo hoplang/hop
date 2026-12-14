@@ -837,6 +837,67 @@ mod tests {
     use expect_test::{Expect, expect};
     use indoc::indoc;
 
+    #[test]
+    fn fuzz_generated_sources_parse() {
+        arbtest::arbtest(|u| {
+            let source = source_generator::random_source(u)?;
+            let mut errors = Vec::new();
+            let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
+            let document = Document::new(document_id, source.clone());
+            parse(document, &mut errors);
+            if !errors.is_empty() {
+                let rendered = DocumentAnnotator::new()
+                    .with_severity_label()
+                    .with_lines_before(1)
+                    .annotate(errors.iter().map(|e| e.to_diagnostic()))
+                    .render();
+                panic!("expected no parse errors, got:\n{rendered}\nsource:\n{source}");
+            }
+            Ok(())
+        });
+    }
+
+    #[test]
+    #[ignore = "needs tree-sitter"]
+    fn fuzz_tree_sitter_grammar_accepts_generated_sources() {
+        let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let grammar_dir = workspace.join("tree-sitter-hop");
+
+        let generate = std::process::Command::new("tree-sitter")
+            .arg("generate")
+            .current_dir(&grammar_dir)
+            .output()
+            .expect("`tree-sitter` must be on PATH");
+        assert!(
+            generate.status.success(),
+            "tree-sitter generate failed:\n{}{}",
+            String::from_utf8_lossy(&generate.stdout),
+            String::from_utf8_lossy(&generate.stderr),
+        );
+        let sample_dir = tempfile::TempDir::new().unwrap();
+        let sample = sample_dir.path().join("sample.hop");
+
+        arbtest::arbtest(|u| {
+            let source = source_generator::random_source(u)?;
+            std::fs::write(&sample, &source).unwrap();
+            let output = std::process::Command::new("tree-sitter")
+                .arg("parse")
+                .arg("--quiet")
+                .arg(&sample)
+                .current_dir(&grammar_dir)
+                .output()
+                .expect("`tree-sitter` must be on PATH");
+            if !output.status.success() {
+                panic!(
+                    "tree-sitter failed:\n{}{}\nsource:\n{source}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr),
+                );
+            }
+            Ok(())
+        });
+    }
+
     fn accept(input: &str, expected: Expect) {
         let mut errors = Vec::new();
         let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
@@ -7849,72 +7910,6 @@ mod tests {
                 }
             "#]],
         );
-    }
-
-    #[test]
-    fn fuzz_generated_sources_parse() {
-        arbtest::arbtest(|u| {
-            let source = source_generator::random_source(u)?;
-            let mut errors = Vec::new();
-            let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());
-            let document = Document::new(document_id, source.clone());
-            parse(document, &mut errors);
-            if !errors.is_empty() {
-                let rendered = DocumentAnnotator::new()
-                    .with_severity_label()
-                    .with_lines_before(1)
-                    .annotate(errors.iter().map(|e| e.to_diagnostic()))
-                    .render();
-                panic!("expected no parse errors, got:\n{rendered}\nsource:\n{source}");
-            }
-            Ok(())
-        });
-    }
-
-    /// Check that the tree-sitter grammar in `tree-sitter-hop/` accepts every
-    /// source the hand-written parser accepts.
-    ///
-    /// Ignored because it shells out to the `tree-sitter` CLI, which the dev
-    /// shell supplies.
-    #[test]
-    #[ignore]
-    fn fuzz_tree_sitter_grammar_accepts_generated_sources() {
-        let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let grammar_dir = workspace.join("tree-sitter-hop");
-
-        let generate = std::process::Command::new("tree-sitter")
-            .arg("generate")
-            .current_dir(&grammar_dir)
-            .output()
-            .expect("`tree-sitter` must be on PATH");
-        assert!(
-            generate.status.success(),
-            "tree-sitter generate failed:\n{}{}",
-            String::from_utf8_lossy(&generate.stdout),
-            String::from_utf8_lossy(&generate.stderr),
-        );
-        let sample_dir = tempfile::TempDir::new().unwrap();
-        let sample = sample_dir.path().join("sample.hop");
-
-        arbtest::arbtest(|u| {
-            let source = source_generator::random_source(u)?;
-            std::fs::write(&sample, &source).unwrap();
-            let output = std::process::Command::new("tree-sitter")
-                .arg("parse")
-                .arg("--quiet")
-                .arg(&sample)
-                .current_dir(&grammar_dir)
-                .output()
-                .expect("`tree-sitter` must be on PATH");
-            if !output.status.success() {
-                panic!(
-                    "tree-sitter failed:\n{}{}\nsource:\n{source}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr),
-                );
-            }
-            Ok(())
-        });
     }
 
     #[test]

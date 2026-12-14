@@ -231,7 +231,7 @@ mod tests {
     const LIMIT: Duration = Duration::from_secs(2);
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_evaluate_expressions_in_one_page() {
         let mut chromium = Chromium::start(LIMIT);
         assert_eq!(
@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_give_the_value_of_a_promise_once_it_settles() {
         let mut chromium = Chromium::start(LIMIT);
         assert_eq!(
@@ -260,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_import_modules_from_blob_urls() {
         let mut chromium = Chromium::start(LIMIT);
         let imported = chromium.evaluate(
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_serve_modules_that_import_each_other() {
         let mut chromium = Chromium::start(LIMIT);
         chromium.serve_module("/a.js", "export const a = 'å';");
@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_serve_a_new_module_for_each_query_of_a_path() {
         let mut chromium = Chromium::start(LIMIT);
         chromium.serve_module("/a.js", "export const a = {};");
@@ -301,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_fail_to_import_a_module_it_does_not_serve() {
         let mut chromium = Chromium::start(LIMIT);
         let error = chromium
@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_give_what_an_expression_throws() {
         let mut chromium = Chromium::start(LIMIT);
         let error = chromium.evaluate("null.a").unwrap_err();
@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_collect_the_garbage_of_the_page() {
         let mut chromium = Chromium::start(LIMIT);
         assert_eq!(
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_fail_at_once_when_the_page_has_crashed() {
         let mut chromium = Chromium::start(LIMIT);
         let started = std::time::Instant::now();
@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn should_stop_an_expression_that_runs_longer_than_the_limit() {
         let mut chromium = Chromium::start(Duration::from_millis(200));
         for expression in [

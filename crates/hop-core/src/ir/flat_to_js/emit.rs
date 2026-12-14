@@ -1125,7 +1125,7 @@ mod tests {
     const MAX_SEED_BYTES: u32 = 16_384;
 
     #[test]
-    #[ignore]
+    #[ignore = "needs chromium"]
     fn fuzz_emitted_js_follows_clicks_as_page_runtime() {
         let entry = EntrypointId::new(0);
         let mut worker = Worker::start();
@@ -1291,7 +1291,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "needs flow"]
     fn fuzz_emitted_js_typechecks() {
         arbtest::arbtest(|u| {
             let optimize: bool = u.arbitrary()?;
