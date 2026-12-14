@@ -2843,6 +2843,21 @@ fn character_references_in_text() {
 }
 
 #[test]
+fn carriage_return_in_string_is_written_as_character_reference() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                <p title={"a\rb"}>{"a\rb"}</p>
+              }
+            }
+        "#},
+        "<p title=\"a&#13;b\">a&#13;b</p>",
+    );
+}
+
+#[test]
 fn leading_newline_in_pre() {
     check(
         indoc! {r#"
