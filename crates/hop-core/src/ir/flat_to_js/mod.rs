@@ -1,10 +1,12 @@
 mod analysis;
 mod emit;
-mod printer;
+pub(crate) mod printer;
 mod template;
 mod types;
 
 pub use emit::{args_json, emit};
+#[cfg(test)]
+pub(crate) use emit::{data_op, js_string};
 
 use crate::ir::InlineCandidate;
 use crate::ir::flat_type::{FlatType, IrModifier};
@@ -18,7 +20,8 @@ pub fn should_inline(candidate: &InlineCandidate<'_>) -> bool {
 
 const RUNTIME_IMPORT: &str = "import * as $ from \"./runtime.js\";";
 
-pub const RUNTIME_MODULES: [(&str, &str); 4] = [
+pub const RUNTIME_MODULES: [(&str, &str); 5] = [
+    ("stdlib.js", include_str!("runtime/stdlib.js")),
     ("signals.js", include_str!("runtime/signals.js")),
     ("scopes.js", include_str!("runtime/scopes.js")),
     ("hot_reload.js", include_str!("runtime/hot_reload.js")),

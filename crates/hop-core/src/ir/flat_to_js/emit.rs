@@ -256,7 +256,10 @@ fn write_binding(
     let binder = format!("{var} /*: {annotation} */");
     match &binding.op {
         FlatOp::Data(op) => {
-            out.line(format!("const {binder} = {};", lift(data_op(analysis, op))));
+            out.line(format!(
+                "const {binder} = {};",
+                lift(data_op(&|var| read(analysis, var), op))
+            ));
         }
         FlatOp::Call(id, args) => {
             let code = match analysis.types.is_render_function(*id) {
@@ -603,7 +606,7 @@ fn write_match(
                                     ),
                             },
                         ] if binder.var == result => {
-                            Some((Vec::new(), Some(data_op(analysis, op))))
+                            Some((Vec::new(), Some(data_op(&|var| read(analysis, var), op))))
                         }
                         _ => None,
                     }
@@ -994,8 +997,8 @@ fn tree(
     lines
 }
 
-fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
-    let r = |var: &ValueId| read(analysis, *var);
+pub(crate) fn data_op(read: &dyn Fn(ValueId) -> String, op: &IrDataOp) -> String {
+    let r = |var: &ValueId| read(*var);
     let object_fields = |fields: &[(FieldName, ValueId)]| {
         let fields = fields
             .iter()
@@ -1012,10 +1015,7 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
         IrDataOp::FloatLiteral(value) => format!("{value:?}"),
         IrDataOp::BoolLiteral(value) => format!("{value}"),
         IrDataOp::Array(elements) | IrDataOp::Tuple(elements) => {
-            format!(
-                "[{}]",
-                join(elements.iter().map(|e| read(analysis, *e)), ", ")
-            )
+            format!("[{}]", join(elements.iter().map(r), ", "))
         }
         IrDataOp::Record(fields) => format!("({{{}}})", object_fields(fields)),
         IrDataOp::Enum(variant, fields) => {
@@ -1081,7 +1081,7 @@ fn data_op(analysis: &Analysis, op: &IrDataOp) -> String {
     }
 }
 
-pub(super) fn js_string(text: &str) -> String {
+pub(crate) fn js_string(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
         match c {
@@ -1103,165 +1103,20 @@ mod tests {
     use super::*;
     use crate::document::CheapString;
 
-    use crate::ir::browser::worker::Worker;
     use crate::ir::flat_program_generator::random_program_with_test_view;
     use crate::ir::flat_to_js::should_inline;
     use crate::ir::inline_function_calls;
     use crate::ir::optimize_flat;
     use crate::ir::quick_browser::{QuickBrowser, Usage};
-    use crate::ir::runtime::EvalError;
-    use crate::ir::runtime::page_runtime::PageRuntime;
     use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use crate::symbols::type_name::TypeName;
-    use arbitrary::Unstructured;
     use expect_test::{Expect, expect};
     use indoc::indoc;
-    use std::collections::{BTreeMap, BTreeSet, HashMap};
+    use std::collections::{BTreeMap, BTreeSet};
     use tabular::{Row, Table};
 
-    const TYPED: &[&str] = &["", "A", "AB", "<b>", "a\"b'c", "line\nbreak\r"];
-
     const MAX_SEED_BYTES: u32 = 16_384;
-
-    #[test]
-    #[ignore = "needs chromium"]
-    fn fuzz_emitted_js_follows_clicks_as_page_runtime() {
-        let entry = EntrypointId::new(0);
-        let mut worker = Worker::start();
-        arbtest::arbtest(|u| {
-            // Chosen before the Flat program, which may use up the bytes.
-            let choices: [u8; 10] = u.arbitrary()?;
-            let other_bytes: [u8; 256] = u.arbitrary()?;
-            let other = random_program_with_test_view(&mut Unstructured::new(&other_bytes));
-            let flat = random_program_with_test_view(u);
-            let js = emit(&flat, &[("entry", entry)]);
-            let mut runtime = match PageRuntime::open(&flat, entry, HashMap::new()) {
-                Ok(runtime) => runtime,
-                Err(
-                    error @ (EvalError::PageNotFound { .. } | EvalError::MissingParameter { .. }),
-                ) => {
-                    panic!("the evaluator failed: {error}\n\nFlat:\n{flat}")
-                }
-                Err(_) => return Ok(()),
-            };
-            let context = || format!("Flat:\n{flat}\nJS:\n{js}");
-            worker.mount(&flat, entry)
-                .and_then(|()| worker.check(&runtime))
-                .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
-            worker.load(&flat, entry, false)
-                .and_then(|()| worker.check(&runtime))
-                .unwrap_or_else(|error| panic!("after loading again: {error}\n\n{}", context()));
-            worker.mount(&flat, entry)
-                .and_then(|()| worker.check(&runtime))
-                .unwrap_or_else(|error| {
-                    panic!("after mounting in a second root: {error}\n\n{}", context())
-                });
-            let mut steps = Vec::new();
-            for (position, choice) in choices.into_iter().enumerate() {
-                if position == choices.len() / 2 {
-                    runtime.reload();
-                    worker.load(&flat, entry, true)
-                        .and_then(|()| worker.check(&runtime))
-                        .unwrap_or_else(|error| {
-                            panic!(
-                                "after events {steps:?} and a hot reload: {error}\n\n{}",
-                                context()
-                            )
-                        });
-                }
-                let inputs: Vec<usize> = runtime.shown().iter().enumerate()
-                    .filter(|(_, shown)| shown.text_input)
-                    .map(|(index, _)| index)
-                    .collect();
-                if choice % 4 == 0 && !inputs.is_empty() {
-                    let index = inputs[usize::from(choice / 4) % inputs.len()];
-                    let label = runtime.shown()[index].label;
-                    let text = TYPED[usize::from(choice / 16) % TYPED.len()];
-                    steps.push(format!("e{label}"));
-                    if worker.element_is_disabled(index) {
-                        continue;
-                    }
-                    if runtime.type_into(label, text).is_err() {
-                        break;
-                    }
-                    worker.type_into(index, text)
-                        .and_then(|()| worker.check(&runtime))
-                        .unwrap_or_else(|error| {
-                            panic!("after events {steps:?}: {error}\n\n{}", context())
-                        });
-                    continue;
-                }
-                let intervals = runtime.interval_paths();
-                if choice % 4 == 1 && !intervals.is_empty() {
-                    let (label, path, var, _) = &intervals[usize::from(choice / 4) % intervals.len()];
-                    steps.push(format!("i{label}"));
-                    if runtime.tick(*label).is_err() {
-                        break;
-                    }
-                    worker.tick(path, *var)
-                        .and_then(|()| worker.check(&runtime))
-                        .unwrap_or_else(|error| {
-                            panic!("after events {steps:?}: {error}\n\n{}", context())
-                        });
-                    continue;
-                }
-                let clickable: Vec<usize> = runtime.shown().iter().enumerate()
-                    .filter(|(_, shown)| shown.clickable || shown.checkbox)
-                    .map(|(index, _)| index)
-                    .collect();
-                if clickable.is_empty() {
-                    break;
-                }
-                let index = clickable[usize::from(choice) % clickable.len()];
-                let label = runtime.shown()[index].label;
-                steps.push(format!("e{label}"));
-                if worker.element_is_disabled(index) {
-                    continue;
-                }
-                if runtime.click(label).is_err() {
-                    break;
-                }
-                worker.click(index)
-                    .and_then(|()| worker.check(&runtime))
-                    .unwrap_or_else(|error| {
-                        panic!("after events {steps:?}: {error}\n\n{}", context())
-                    });
-            }
-            runtime.reload();
-            worker.load(&flat, entry, true)
-                .and_then(|()| worker.check(&runtime))
-                .unwrap_or_else(|error| {
-                    panic!(
-                        "after events {steps:?} and a hot reload: {error}\n\n{}",
-                        context()
-                    )
-                });
-            let reopened = PageRuntime::open(&flat, entry, HashMap::new())
-                .expect("the evaluator opens the program again");
-            worker.load(&flat, entry, false)
-                .and_then(|()| worker.check(&reopened))
-                .unwrap_or_else(|error| {
-                    panic!(
-                        "after events {steps:?} and loading again: {error}\n\n{}",
-                        context()
-                    )
-                });
-            if let Ok(other_runtime) = PageRuntime::open(&other, entry, HashMap::new()) {
-                worker.load(&other, entry, false)
-                    .and_then(|()| worker.check(&other_runtime))
-                    .unwrap_or_else(|error| {
-                        panic!(
-                            "after events {steps:?} and loading another program: {error}\n\n{}\nOther Flat:\n{other}\nOther JS:\n{}",
-                            context(),
-                            emit(&other, &[("entry", entry)])
-                        )
-                    });
-            }
-            Ok(())
-        })
-        .size_max(MAX_SEED_BYTES);
-    }
 
     fn typecheck(program: &FlatProgram) -> Result<(), String> {
         let dir = tempfile::TempDir::new().unwrap();

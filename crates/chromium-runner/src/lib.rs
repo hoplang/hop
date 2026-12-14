@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -89,6 +89,16 @@ impl Chromium {
     }
 
     pub fn evaluate(&mut self, expression: &str) -> Result<String, String> {
+        self.evaluate_in_time(expression).unwrap_or_else(|| {
+            panic!(
+                "the browser stopped the expression, which ran longer than {} ms",
+                self.limit.as_millis()
+            )
+        })
+    }
+
+    pub fn evaluate_in_time(&mut self, expression: &str) -> Option<Result<String, String>> {
+        let started = Instant::now();
         let reply = self.call(
             "Runtime.evaluate",
             json!({
@@ -101,6 +111,7 @@ impl Chromium {
         );
         let reply = match reply {
             Ok(reply) if reply["error"].is_null() => reply,
+            Ok(_) if started.elapsed() >= self.limit => return None,
             Err(error) if self.crashed => panic!("{error}"),
             failed => panic!(
                 "the browser did not evaluate the expression, as when it runs longer than \
@@ -115,13 +126,13 @@ impl Chromium {
                 .as_str()
                 .or(exception["text"].as_str())
                 .unwrap_or("the expression threw");
-            return Err(thrown.to_string());
+            return Some(Err(thrown.to_string()));
         }
-        Ok(match &reply["result"]["result"]["value"] {
+        Some(Ok(match &reply["result"]["result"]["value"] {
             Value::String(string) => string.clone(),
             Value::Null => String::new(),
             value => value.to_string(),
-        })
+        }))
     }
 
     pub fn collect_garbage(&mut self) {

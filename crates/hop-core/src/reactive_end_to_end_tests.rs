@@ -1,19 +1,18 @@
-use crate::ir::browser::worker::Worker;
+use crate::ir::browser::differential::{Differential, Snapshot};
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_to_js::emit;
+use crate::ir::frontend_reference::emit_reference;
 use crate::ir::ir_page::IrPage;
 use crate::ir::optimize_flat;
-use crate::ir::runtime::page_runtime::PageRuntime;
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::session::Session;
 use expect_test::{Expect, expect};
 use indoc::indoc;
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 enum Event {
     Click(usize),
-    Tick(usize),
+    Advance(u64),
     Input(usize, &'static str),
     Reload,
 }
@@ -29,174 +28,78 @@ fn check(source: &str, events: &[Event], expected: Expect) {
         .iter()
         .find(|page| page.name.as_str() == "Test")
         .expect("the source declares a page Test");
-    let out = run(&program, page, events);
-    let optimized = optimize_flat(program.clone());
+    let out = run(&program, page, events, false);
+    let optimized = optimize_flat(program);
     assert_eq!(
-        run(&optimized, page, events),
+        run(&optimized, page, events, true),
         out,
         "the optimized program renders differently"
     );
     expected.assert_eq(&out);
-    if std::env::var_os("HOP_CHROMIUM").is_some() {
-        run_in_browser(&program, page, events, false);
-        run_in_browser(&optimized, page, events, true);
-    }
 }
 
-static BROWSER: Mutex<Option<Worker>> = Mutex::new(None);
+static DIFFERENTIAL: Mutex<Option<Differential>> = Mutex::new(None);
 
-fn run_in_browser(program: &FlatProgram, page: &IrPage, events: &[Event], optimized: bool) {
+fn run(program: &FlatProgram, page: &IrPage, events: &[Event], optimized: bool) -> String {
     let context = || {
-        let js = emit(program, &[("entry", page.body)]);
-        format!("optimized: {optimized}\n\nFlat:\n{program}\nJS:\n{js}")
+        format!(
+            "optimized: {optimized}\n\nFlat:\n{program}\nJS:\n{}\nReference JS:\n{}",
+            emit(program, &[("body", page.body)]),
+            emit_reference(program, page.body)
+        )
     };
-    let mut browser = BROWSER.lock().unwrap_or_else(|poisoned| {
-        BROWSER.clear_poison();
-        let mut browser = poisoned.into_inner();
-        *browser = None;
-        browser
+    let agreed = |outcome: Result<Option<Snapshot>, String>, steps: &[String]| match outcome {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => panic!(
+            "after {steps:?}: the pages ran out of a budget\n\n{}",
+            context()
+        ),
+        Err(error) => panic!("after {steps:?}: {error}\n\n{}", context()),
+    };
+    let mut differential = DIFFERENTIAL.lock().unwrap_or_else(|poisoned| {
+        DIFFERENTIAL.clear_poison();
+        let mut differential = poisoned.into_inner();
+        *differential = None;
+        differential
     });
-    let worker = browser.get_or_insert_with(Worker::start);
-    let mut runtime = PageRuntime::open(program, page.body, HashMap::new()).unwrap();
-    worker
-        .mount(program, page.body)
-        .and_then(|()| worker.check(&runtime))
-        .unwrap_or_else(|error| panic!("after mounting: {error}\n\n{}", context()));
+    let differential = differential.get_or_insert_with(Differential::start);
     let mut steps = Vec::new();
+    let mut snapshot: Snapshot = agreed(differential.mount(program, page.body, &[]), &steps);
+    let mut out = format!("-- render --\n{}", snapshot.description);
     for event in events {
-        let label = match *event {
-            Event::Click(label) => label,
-            Event::Input(label, text) => {
-                steps.push(label);
-                let index = runtime
-                    .shown()
-                    .iter()
-                    .position(|shown| shown.label == label)
-                    .unwrap_or_else(|| panic!("e{label} is not shown"));
-                if worker.element_is_disabled(index) {
-                    continue;
-                }
-                if runtime.type_into(label, text).is_err() {
-                    return;
-                }
-                worker
-                    .type_into(index, text)
-                    .and_then(|()| worker.check(&runtime))
-                    .unwrap_or_else(|error| {
-                        panic!("after events {steps:?}: {error}\n\n{}", context())
-                    });
-                continue;
-            }
-            Event::Tick(label) => {
-                let (_, path, var, _) = runtime
-                    .interval_paths()
-                    .into_iter()
-                    .find(|(found, ..)| *found == label)
-                    .unwrap_or_else(|| panic!("i{label} is not declared"));
-                if runtime.tick(label).is_err() {
-                    return;
-                }
-                worker
-                    .tick(&path, var)
-                    .and_then(|()| worker.check(&runtime))
-                    .unwrap_or_else(|error| {
-                        panic!(
-                            "after events {steps:?} and a tick of i{label}: {error}\n\n{}",
-                            context()
-                        )
-                    });
-                continue;
-            }
-            Event::Reload => {
-                runtime.reload();
-                worker
-                    .load(program, page.body, true)
-                    .and_then(|()| worker.check(&runtime))
-                    .unwrap_or_else(|error| {
-                        panic!(
-                            "after events {steps:?} and a hot reload: {error}\n\n{}",
-                            context()
-                        )
-                    });
-                continue;
-            }
+        let tag = |label: usize| {
+            snapshot
+                .targets
+                .iter()
+                .find(|target| target.label == label)
+                .unwrap_or_else(|| panic!("e{label} is not shown"))
+                .tag
+                .clone()
         };
-        steps.push(label);
-        let index = runtime
-            .shown()
-            .iter()
-            .position(|shown| shown.label == label)
-            .unwrap_or_else(|| panic!("e{label} is not shown"));
-        if worker.element_is_disabled(index) {
-            continue;
-        }
-        if runtime.click(label).is_err() {
-            return;
-        }
-        worker
-            .click(index)
-            .and_then(|()| worker.check(&runtime))
-            .unwrap_or_else(|error| panic!("after events {steps:?}: {error}\n\n{}", context()));
-    }
-}
-
-fn run(program: &FlatProgram, page: &IrPage, events: &[Event]) -> String {
-    let mut runtime = PageRuntime::open(program, page.body, HashMap::new()).unwrap();
-    let describe = |runtime: &PageRuntime<'_>| {
-        let mut out = runtime.to_string();
-        for (label, period) in runtime.intervals() {
-            out.push_str(&format!("interval i{label} every {period}ms\n"));
-        }
-        out
-    };
-    let mut out = format!("-- render --\n{}", describe(&runtime));
-    for event in events {
-        match *event {
-            Event::Click(label) => {
-                let shown = runtime
-                    .shown()
-                    .iter()
-                    .find(|shown| shown.label == label)
-                    .unwrap_or_else(|| panic!("e{label} is not shown"));
-                out.push_str(&format!("-- click {}@e{label} --\n", shown.tag));
-                if let Err(error) = runtime.click(label) {
-                    out.push_str(&format!("error: {error}\n"));
-                    break;
-                }
-            }
-            Event::Input(label, text) => {
-                let shown = runtime
-                    .shown()
-                    .iter()
-                    .find(|shown| shown.label == label)
-                    .unwrap_or_else(|| panic!("e{label} is not shown"));
-                out.push_str(&format!(
-                    "-- type {text:?} into {}@e{label} --\n",
-                    shown.tag
-                ));
-                if let Err(error) = runtime.type_into(label, text) {
-                    out.push_str(&format!("error: {error}\n"));
-                    break;
-                }
-            }
-            Event::Tick(label) => {
-                out.push_str(&format!("-- tick i{label} --\n"));
-                if let Err(error) = runtime.tick(label) {
-                    out.push_str(&format!("error: {error}\n"));
-                    break;
-                }
-            }
-            Event::Reload => {
-                runtime.reload();
-                out.push_str("-- reload --\n");
-            }
-        }
-        out.push_str(&describe(&runtime));
+        let (step, outcome) = match *event {
+            Event::Click(label) => (
+                format!("-- click {}@e{label} --", tag(label)),
+                differential.click(label),
+            ),
+            Event::Input(label, text) => (
+                format!("-- type {text:?} into {}@e{label} --", tag(label)),
+                differential.type_into(label, text),
+            ),
+            Event::Advance(ms) => (format!("-- advance {ms}ms --"), differential.advance(ms)),
+            Event::Reload => (
+                "-- reload --".to_string(),
+                differential.reload(program, page.body),
+            ),
+        };
+        steps.push(step.clone());
+        snapshot = agreed(outcome, &steps);
+        out.push_str(&format!("{step}\n{}", snapshot.description));
     }
     out
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_that_stops_propagation_keeps_the_handlers_around_it_from_running() {
     check(
         indoc! {r#"
@@ -246,6 +149,7 @@ fn a_handler_that_stops_propagation_keeps_the_handlers_around_it_from_running() 
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_click_handler_forwarded_through_rests_runs_on_click() {
     check(
         indoc! {r#"
@@ -287,6 +191,7 @@ fn a_click_handler_forwarded_through_rests_runs_on_click() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_state_function_with_a_type_parameter_keeps_a_state_for_each_call() {
     check(
         indoc! {r#"
@@ -437,6 +342,7 @@ fn a_state_function_with_a_type_parameter_keeps_a_state_for_each_call() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn the_state_of_a_loop_without_a_key_follows_the_index() {
     check(
         indoc! {r#"
@@ -486,6 +392,7 @@ fn the_state_of_a_loop_without_a_key_follows_the_index() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_and_an_element_of_a_call_in_an_arm_start_over_when_the_match_takes_the_arm_again() {
     check(
         indoc! {r#"
@@ -540,6 +447,7 @@ fn state_and_an_element_of_a_call_in_an_arm_start_over_when_the_match_takes_the_
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_element_bound_outside_a_match_keeps_its_identity_in_each_arm() {
     check(
         indoc! {r#"
@@ -564,23 +472,24 @@ fn an_element_bound_outside_a_match_keeps_its_identity_in_each_arm() {
             -- render --
             <button@e1>toggle</button>
             <div@e2>
-              <input@e3>
+              <input@e3/>
             </div>
             -- click button@e1 --
             <button@e1>toggle</button>
             <p@e4>
-              <input@e3>
+              <input@e3/>
             </p>
             -- click button@e1 --
             <button@e1>toggle</button>
             <div@e5>
-              <input@e3>
+              <input@e3/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_click_runs_the_handlers_of_the_elements_around_it_innermost_first() {
     check(
         indoc! {r#"
@@ -621,6 +530,7 @@ fn a_click_runs_the_handlers_of_the_elements_around_it_innermost_first() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_element_a_match_hides_keeps_its_identity_while_it_is_evaluated() {
     check(
         indoc! {r#"
@@ -645,7 +555,7 @@ fn an_element_a_match_hides_keeps_its_identity_while_it_is_evaluated() {
             -- render --
             <button@e1>toggle</button>
             <div@e2>
-              <input@e3>
+              <input@e3/>
             </div>
             -- click button@e1 --
             <button@e1>toggle</button>
@@ -653,13 +563,14 @@ fn an_element_a_match_hides_keeps_its_identity_while_it_is_evaluated() {
             -- click button@e1 --
             <button@e1>toggle</button>
             <div@e5>
-              <input@e3>
+              <input@e3/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_a_match_hides_keeps_its_value_while_it_is_evaluated() {
     check(
         indoc! {r#"
@@ -699,6 +610,7 @@ fn state_a_match_hides_keeps_its_value_while_it_is_evaluated() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_that_writes_in_one_arm_of_a_match_writes_nothing_in_the_other() {
     check(
         indoc! {r#"
@@ -729,6 +641,7 @@ fn a_handler_that_writes_in_one_arm_of_a_match_writes_nothing_in_the_other() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_click_on_an_element_without_a_handler_runs_the_handlers_around_it() {
     check(
         indoc! {r#"
@@ -770,6 +683,7 @@ fn a_click_on_an_element_without_a_handler_runs_the_handlers_around_it() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_takes_its_initial_value_only_when_it_is_first_bound() {
     check(
         indoc! {r#"
@@ -810,6 +724,7 @@ fn state_takes_its_initial_value_only_when_it_is_first_bound() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_keeps_its_value_when_the_argument_its_initial_value_reads_changes() {
     check(
         indoc! {r#"
@@ -849,6 +764,7 @@ fn state_keeps_its_value_when_the_argument_its_initial_value_reads_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn each_application_of_a_lambda_has_states_of_its_own_and_shares_the_states_it_captures() {
     check(
         indoc! {r#"
@@ -896,6 +812,7 @@ fn each_application_of_a_lambda_has_states_of_its_own_and_shares_the_states_it_c
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_bound_in_an_arm_starts_over_when_the_match_takes_the_arm_again() {
     check(
         indoc! {r#"
@@ -963,6 +880,7 @@ fn state_bound_in_an_arm_starts_over_when_the_match_takes_the_arm_again() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_bound_in_a_loop_follows_its_key_and_starts_over_when_the_key_comes_back() {
     check(
         indoc! {r#"
@@ -1027,6 +945,7 @@ fn state_bound_in_a_loop_follows_its_key_and_starts_over_when_the_key_comes_back
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
     check(
         indoc! {r#"
@@ -1065,6 +984,7 @@ fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_slice_that_reads_a_cell_shows_the_items_in_its_clamped_window_after_each_click() {
     check(
         indoc! {r#"
@@ -1104,12 +1024,13 @@ fn a_slice_that_reads_a_cell_shows_the_items_in_its_clamped_window_after_each_cl
             </ul>
             -- click button@e1 --
             <button@e1>next</button>
-            <ul@e2></ul>
+            <ul@e2/>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_filter_that_reads_a_cell_keeps_what_passes_after_each_click() {
     check(
         indoc! {r#"
@@ -1146,12 +1067,13 @@ fn a_filter_that_reads_a_cell_keeps_what_passes_after_each_click() {
             </ul>
             -- click button@e1 --
             <button@e1>raise</button>
-            <ul@e2></ul>
+            <ul@e2/>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_negative_zero_reaches_what_divides_by_it_after_a_click() {
     check(
         indoc! {r#"
@@ -1191,6 +1113,7 @@ fn a_negative_zero_reaches_what_divides_by_it_after_a_click() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn float_to_int_gives_no_negative_zero_after_a_click() {
     check(
         indoc! {r#"
@@ -1219,6 +1142,7 @@ fn float_to_int_gives_no_negative_zero_after_a_click() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_record_cell_compared_to_a_saved_record_follows_clicks() {
     check(
         indoc! {r#"
@@ -1265,6 +1189,7 @@ fn a_record_cell_compared_to_a_saved_record_follows_clicks() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_any_that_reads_a_cell_flips_after_a_click() {
     check(
         indoc! {r#"
@@ -1298,6 +1223,7 @@ fn an_any_that_reads_a_cell_flips_after_a_click() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_find_that_reads_a_cell_finds_another_element_after_each_click() {
     check(
         indoc! {r#"
@@ -1334,6 +1260,7 @@ fn a_find_that_reads_a_cell_finds_another_element_after_each_click() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_option_map_that_reads_a_cell_maps_another_value_after_each_click() {
     check(
         indoc! {r#"
@@ -1374,6 +1301,7 @@ fn an_option_map_that_reads_a_cell_maps_another_value_after_each_click() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_option_and_then_that_reads_a_cell_gives_another_option_after_each_click() {
     check(
         indoc! {r#"
@@ -1417,6 +1345,7 @@ fn an_option_and_then_that_reads_a_cell_gives_another_option_after_each_click() 
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_setter_that_filters_a_keyed_loop_removes_the_item_it_drops() {
     check(
         indoc! {r#"
@@ -1451,6 +1380,7 @@ fn a_setter_that_filters_a_keyed_loop_removes_the_item_it_drops() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_setter_that_maps_a_keyed_loop_updates_only_the_items_it_changes() {
     check(
         indoc! {r#"
@@ -1509,6 +1439,7 @@ fn a_setter_that_maps_a_keyed_loop_updates_only_the_items_it_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_loop_that_moves_from_all_an_element_holds_to_among_siblings_updates_where_it_moved() {
     check(
         indoc! {r#"
@@ -1556,6 +1487,7 @@ fn a_loop_that_moves_from_all_an_element_holds_to_among_siblings_updates_where_i
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn the_iterations_of_a_repeated_key_follow_the_order_they_take_it_in() {
     check(
         indoc! {r#"
@@ -1598,6 +1530,7 @@ fn the_iterations_of_a_repeated_key_follow_the_order_they_take_it_in() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn the_states_of_nested_loops_follow_the_keys_of_both_loops() {
     check(
         indoc! {r#"
@@ -1649,6 +1582,7 @@ fn the_states_of_nested_loops_follow_the_keys_of_both_loops() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_element_keeps_its_identity_when_the_value_of_an_attribute_changes() {
     check(
         indoc! {r#"
@@ -1682,6 +1616,7 @@ fn an_element_keeps_its_identity_when_the_value_of_an_attribute_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn each_level_of_a_recursive_call_has_states_of_its_own() {
     check(
         indoc! {r#"
@@ -1754,6 +1689,7 @@ fn each_level_of_a_recursive_call_has_states_of_its_own() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_calls_a_mut_fn_that_applies_the_mut_fns_it_takes() {
     check(
         indoc! {r#"
@@ -1792,6 +1728,7 @@ fn a_handler_calls_a_mut_fn_that_applies_the_mut_fns_it_takes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_passed_as_a_parameter_is_the_click_of_the_element_that_takes_it() {
     check(
         indoc! {r#"
@@ -1837,6 +1774,7 @@ fn a_handler_passed_as_a_parameter_is_the_click_of_the_element_that_takes_it() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_updates_a_field_of_a_record_in_state_and_keeps_the_others() {
     check(
         indoc! {r#"
@@ -1884,6 +1822,7 @@ fn a_handler_updates_a_field_of_a_record_in_state_and_keeps_the_others() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn each_call_has_state_of_its_own() {
     check(
         indoc! {r#"
@@ -1920,6 +1859,7 @@ fn each_call_has_state_of_its_own() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_update_of_state_takes_the_value_an_earlier_update_of_the_click_gave() {
     check(
         indoc! {r#"
@@ -1949,6 +1889,7 @@ fn an_update_of_state_takes_the_value_an_earlier_update_of_the_click_gave() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_reads_state_as_the_value_the_render_gave() {
     check(
         indoc! {r#"
@@ -1978,6 +1919,7 @@ fn a_handler_reads_state_as_the_value_the_render_gave() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_that_updates_a_record_state_twice_applies_both_updates() {
     check(
         indoc! {r#"
@@ -2010,6 +1952,7 @@ fn a_handler_that_updates_a_record_state_twice_applies_both_updates() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn the_states_of_a_keyed_loop_follow_the_keys() {
     check(
         indoc! {r#"
@@ -2057,6 +2000,7 @@ fn the_states_of_a_keyed_loop_follow_the_keys() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_component_reads_and_writes_a_state_its_caller_passes() {
     check(
         indoc! {r#"
@@ -2103,6 +2047,7 @@ fn a_component_reads_and_writes_a_state_its_caller_passes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_let_pattern_takes_apart_state_that_holds_a_tuple() {
     check(
         indoc! {r#"
@@ -2134,6 +2079,7 @@ fn a_let_pattern_takes_apart_state_that_holds_a_tuple() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn each_closure_a_state_fn_returns_reads_and_writes_the_state_of_its_own_call() {
     check(
         indoc! {r#"
@@ -2179,6 +2125,7 @@ fn each_closure_a_state_fn_returns_reads_and_writes_the_state_of_its_own_call() 
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_a_state_fn_returns_writes_the_state_of_its_own_call() {
     check(
         indoc! {r#"
@@ -2227,6 +2174,7 @@ fn a_handler_a_state_fn_returns_writes_the_state_of_its_own_call() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_that_a_match_produces_runs_the_arm_of_the_latest_render() {
     check(
         indoc! {r#"
@@ -2256,6 +2204,7 @@ fn a_handler_that_a_match_produces_runs_the_arm_of_the_latest_render() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_handler_that_a_state_fn_returns_from_a_match_runs_the_arm_of_the_latest_render() {
     check(
         indoc! {r#"
@@ -2289,6 +2238,7 @@ fn a_handler_that_a_state_fn_returns_from_a_match_runs_the_arm_of_the_latest_ren
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_of_a_closure_starts_over_when_a_match_produces_another_lambda() {
     check(
         indoc! {r#"
@@ -2346,6 +2296,7 @@ fn state_of_a_closure_starts_over_when_a_match_produces_another_lambda() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_of_a_closure_stays_when_every_arm_of_a_match_produces_the_same_closure() {
     check(
         indoc! {r#"
@@ -2400,6 +2351,7 @@ fn state_of_a_closure_stays_when_every_arm_of_a_match_produces_the_same_closure(
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_of_a_closure_stays_when_a_match_produces_the_same_lambda_with_other_captures() {
     check(
         indoc! {r#"
@@ -2457,6 +2409,7 @@ fn state_of_a_closure_stays_when_a_match_produces_the_same_lambda_with_other_cap
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_of_a_closure_applied_in_each_arm_starts_over_when_the_match_takes_another_arm() {
     check(
         indoc! {r#"
@@ -2506,6 +2459,7 @@ fn state_of_a_closure_applied_in_each_arm_starts_over_when_the_match_takes_anoth
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
     check(
         indoc! {r#"
@@ -2604,6 +2558,7 @@ fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn handlers_in_an_array_of_tuples_update_the_cell_they_capture() {
     check(
         indoc! {r#"
@@ -2649,6 +2604,7 @@ fn handlers_in_an_array_of_tuples_update_the_cell_they_capture() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_applies_them() {
     check(
         indoc! {r#"
@@ -2723,6 +2679,7 @@ fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_a
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_keyed_for_pattern_reads_the_parts_of_a_row_that_changes_in_place() {
     check(
         indoc! {r#"
@@ -2783,6 +2740,7 @@ fn a_keyed_for_pattern_reads_the_parts_of_a_row_that_changes_in_place() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn lambda_parameter_patterns_read_the_parts_of_values_that_change() {
     check(
         indoc! {r#"
@@ -2833,6 +2791,7 @@ fn lambda_parameter_patterns_read_the_parts_of_values_that_change() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_of_a_closure_in_an_option_starts_over_when_the_option_holds_another_lambda() {
     check(
         indoc! {r#"
@@ -2892,6 +2851,7 @@ fn state_of_a_closure_in_an_option_starts_over_when_the_option_holds_another_lam
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_match_that_gives_data_applies_a_state_closure_it_binds() {
     check(
         indoc! {r#"
@@ -2933,6 +2893,7 @@ fn a_match_that_gives_data_applies_a_state_closure_it_binds() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn closures_that_two_calls_of_a_function_make_capture_values_of_their_own() {
     check(
         indoc! {r#"
@@ -2966,6 +2927,7 @@ fn closures_that_two_calls_of_a_function_make_capture_values_of_their_own() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn each_call_of_a_state_fn_that_returns_a_state_has_a_state_of_its_own() {
     check(
         indoc! {r#"
@@ -3003,6 +2965,7 @@ fn each_call_of_a_state_fn_that_returns_a_state_has_a_state_of_its_own() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_updater_chooses_the_next_record_state_from_the_current_one() {
     check(
         indoc! {r#"
@@ -3113,6 +3076,7 @@ fn an_updater_chooses_the_next_record_state_from_the_current_one() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn the_text_an_arm_binds_stays_when_the_subject_is_set_to_an_equal_value() {
     check(
         indoc! {r#"
@@ -3147,6 +3111,7 @@ fn the_text_an_arm_binds_stays_when_the_subject_is_set_to_an_equal_value() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_stays_when_a_state_the_match_no_longer_chooses_changes() {
     check(
         indoc! {r#"
@@ -3188,6 +3153,7 @@ fn a_text_stays_when_a_state_the_match_no_longer_chooses_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_arm_a_match_leaves_does_not_take_the_element_the_new_arm_shows() {
     check(
         indoc! {r#"
@@ -3223,12 +3189,13 @@ fn an_arm_a_match_leaves_does_not_take_the_element_the_new_arm_shows() {
             </div>
             -- click b@e1 --
             <b@e1>toggle</b>
-            <input@e4>
+            <input@e4/>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_presence_attribute_follows_its_state_on_and_off() {
     check(
         indoc! {r#"
@@ -3248,18 +3215,19 @@ fn a_presence_attribute_follows_its_state_on_and_off() {
         expect![[r#"
             -- render --
             <b@e1>toggle</b>
-            <input@e2>
+            <input@e2/>
             -- click b@e1 --
             <b@e1>toggle</b>
-            <input@e2 readonly>
+            <input@e2 readonly=""/>
             -- click b@e1 --
             <b@e1>toggle</b>
-            <input@e2>
+            <input@e2/>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn each_lambda_in_an_array_has_state_of_its_own() {
     check(
         indoc! {r#"
@@ -3326,6 +3294,7 @@ fn each_lambda_in_an_array_has_state_of_its_own() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_of_lambdas_in_an_array_starts_over_when_a_loop_without_a_key_applies_another_at_the_index()
 {
     check(
@@ -3418,6 +3387,7 @@ fn state_of_lambdas_in_an_array_starts_over_when_a_loop_without_a_key_applies_an
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() {
     check(
         indoc! {r#"
@@ -3521,6 +3491,7 @@ fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() 
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_arm_stays_when_the_updates_of_a_click_leave_its_subject_the_same() {
     check(
         indoc! {r#"
@@ -3559,6 +3530,7 @@ fn an_arm_stays_when_the_updates_of_a_click_leave_its_subject_the_same() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn the_rows_a_loop_keeps_show_state_bound_outside_the_loop() {
     check(
         indoc! {r#"
@@ -3591,6 +3563,7 @@ fn the_rows_a_loop_keeps_show_state_bound_outside_the_loop() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_arm_stays_when_the_value_its_pattern_binds_changes() {
     check(
         indoc! {r#"
@@ -3625,6 +3598,7 @@ fn an_arm_stays_when_the_value_its_pattern_binds_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_closures_in_an_array_applied_outside_a_match_keep_their_state_and_elements() {
     check(
         indoc! {r#"
@@ -3698,6 +3672,7 @@ fn state_closures_in_an_array_applied_outside_a_match_keep_their_state_and_eleme
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_match_keeps_its_arm_when_a_nested_match_changes_arm_and_gives_the_same_value() {
     check(
         indoc! {r#"
@@ -3745,6 +3720,7 @@ fn a_match_keeps_its_arm_when_a_nested_match_changes_arm_and_gives_the_same_valu
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_stays_when_the_match_takes_an_arm_that_gives_the_same_value() {
     check(
         indoc! {r#"
@@ -3777,6 +3753,7 @@ fn a_text_stays_when_the_match_takes_an_arm_that_gives_the_same_value() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn text_reading_a_nested_match_in_an_arm() {
     check(
         indoc! {r#"
@@ -3825,6 +3802,7 @@ fn text_reading_a_nested_match_in_an_arm() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match() {
     check(
         indoc! {r#"
@@ -3875,6 +3853,7 @@ fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn nested_loops_over_the_same_keys_both_follow_a_reorder() {
     check(
         indoc! {r#"
@@ -3913,6 +3892,7 @@ fn nested_loops_over_the_same_keys_both_follow_a_reorder() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_bound_in_an_arm_takes_the_latest_value_that_an_arm_two_matches_out_binds() {
     check(
         indoc! {r#"
@@ -3963,6 +3943,7 @@ fn state_bound_in_an_arm_takes_the_latest_value_that_an_arm_two_matches_out_bind
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_bound_in_an_arm_starts_when_the_match_takes_the_arm_before_anything_reads_its_value() {
     check(
         indoc! {r#"
@@ -4031,6 +4012,7 @@ fn state_bound_in_an_arm_starts_when_the_match_takes_the_arm_before_anything_rea
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match_that_binds_state_in_an_arm() {
     check(
         indoc! {r#"
@@ -4084,6 +4066,7 @@ fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match_that_binds_sta
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn text_reading_a_value_that_a_nested_match_in_an_arm_binds() {
     check(
         indoc! {r#"
@@ -4132,6 +4115,7 @@ fn text_reading_a_value_that_a_nested_match_in_an_arm_binds() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_match_that_changes_as_the_arm_around_it_drops_it_leaves_the_page() {
     check(
         indoc! {r#"
@@ -4167,6 +4151,7 @@ fn a_match_that_changes_as_the_arm_around_it_drops_it_leaves_the_page() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_match_that_changes_as_the_arm_around_it_moves_it_shows_its_new_arm_where_it_moves() {
     check(
         indoc! {r#"
@@ -4195,22 +4180,23 @@ fn a_match_that_changes_as_the_arm_around_it_moves_it_shows_its_new_arm_where_it
             -- render --
             <button@e1>toggle</button>
             <i@e2>a</i>
-            <input@e3>
-            <input@e4>
-            <input@e5>
-            <input@e6>
+            <input@e3/>
+            <input@e4/>
+            <input@e5/>
+            <input@e6/>
             -- click button@e1 --
             <button@e1>toggle</button>
-            <input@e3>
-            <input@e4>
-            <input@e5>
-            <input@e6>
+            <input@e3/>
+            <input@e4/>
+            <input@e5/>
+            <input@e6/>
             <b@e7>b</b>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_pure_function_that_makes_a_state_closure_of_data() {
     check(
         indoc! {r#"
@@ -4234,6 +4220,7 @@ fn a_pure_function_that_makes_a_state_closure_of_data() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_that_an_arm_of_a_match_returns_updates_while_the_match_keeps_the_arm() {
     check(
         indoc! {r#"
@@ -4284,6 +4271,7 @@ fn state_that_an_arm_of_a_match_returns_updates_while_the_match_keeps_the_arm() 
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_value_that_an_arm_binding_state_gives_follows_a_state_bound_outside_the_match() {
     check(
         indoc! {r#"
@@ -4345,6 +4333,7 @@ fn a_value_that_an_arm_binding_state_gives_follows_a_state_bound_outside_the_mat
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_a_match_gives_starts_over_when_the_match_takes_the_arm_again() {
     check(
         indoc! {r#"
@@ -4398,6 +4387,7 @@ fn state_a_match_gives_starts_over_when_the_match_takes_the_arm_again() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_reload_keeps_the_state_of_a_keyed_loop_by_its_keys() {
     check(
         indoc! {r#"
@@ -4460,6 +4450,7 @@ fn a_reload_keeps_the_state_of_a_keyed_loop_by_its_keys() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_a_reload_kept_starts_over_when_the_match_takes_the_arm_again() {
     check(
         indoc! {r#"
@@ -4513,6 +4504,7 @@ fn state_a_reload_kept_starts_over_when_the_match_takes_the_arm_again() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_reload_keeps_the_states_of_a_repeated_key_by_the_order_they_take_it_in() {
     check(
         indoc! {r#"
@@ -4550,6 +4542,7 @@ fn a_reload_keeps_the_states_of_a_repeated_key_by_the_order_they_take_it_in() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_keeps_what_is_typed_until_its_value_changes() {
     check(
         indoc! {r#"
@@ -4574,37 +4567,37 @@ fn a_text_input_keeps_what_is_typed_until_its_value_changes() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <button@e3>clear</button>
               <button@e4>set B</button>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>clear</button>
               <button@e4>set B</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 {value: ""}>
+              <input@e2/>
               <button@e3>clear</button>
               <button@e4>set B</button>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>clear</button>
               <button@e4>set B</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>clear</button>
               <button@e4>set B</button>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 {value: "B"}>
+              <input@e2 {value: "B"}/>
               <button@e3>clear</button>
               <button@e4>set B</button>
             </div>
@@ -4613,6 +4606,7 @@ fn a_text_input_keeps_what_is_typed_until_its_value_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
     check(
         indoc! {r#"
@@ -4634,22 +4628,22 @@ fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <p@e3>A</p>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <p@e3>AB</p>
             </div>
             -- type "" into input@e2 --
             <div@e1>
-              <input@e2 {value: ""}>
-              <p@e3></p>
+              <input@e2/>
+              <p@e3/>
             </div>
             -- type "A\nB\r" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <p@e3>AB</p>
             </div>
         "#]],
@@ -4657,6 +4651,7 @@ fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_input_handler_that_does_not_store_the_text_leaves_it_in_the_field() {
     check(
         indoc! {r#"
@@ -4677,17 +4672,17 @@ fn an_input_handler_that_does_not_store_the_text_leaves_it_in_the_field() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <p@e3>A</p>
             </div>
             -- type "AC" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AC"}>
+              <input@e2 {value: "AC"}/>
               <p@e3>AC</p>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <p@e3>AC</p>
             </div>
         "#]],
@@ -4695,6 +4690,7 @@ fn an_input_handler_that_does_not_store_the_text_leaves_it_in_the_field() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_input_handler_that_stores_the_value_it_had_leaves_the_typed_text_in_the_field() {
     check(
         indoc! {r#"
@@ -4719,22 +4715,22 @@ fn an_input_handler_that_stores_the_value_it_had_leaves_the_typed_text_in_the_fi
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <p@e3>A</p>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <p@e3>A</p>
             </div>
             -- type "C" into input@e2 --
             <div@e1>
-              <input@e2 {value: "C"}>
+              <input@e2 {value: "C"}/>
               <p@e3>C</p>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <p@e3>C</p>
             </div>
         "#]],
@@ -4742,6 +4738,7 @@ fn an_input_handler_that_stores_the_value_it_had_leaves_the_typed_text_in_the_fi
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_input_handler_that_changes_the_text_shows_the_changed_text() {
     check(
         indoc! {r#"
@@ -4755,16 +4752,17 @@ fn an_input_handler_that_changes_the_text_shows_the_changed_text() {
         &[Event::Input(1, "AB"), Event::Input(1, "AB!C")],
         expect![[r#"
             -- render --
-            <input@e1 {value: "A"}>
+            <input@e1 {value: "A"}/>
             -- type "AB" into input@e1 --
-            <input@e1 {value: "AB!"}>
+            <input@e1 {value: "AB!"}/>
             -- type "AB!C" into input@e1 --
-            <input@e1 {value: "AB!C!"}>
+            <input@e1 {value: "AB!C!"}/>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_contains_on_the_text_of_an_input_follows_what_is_typed() {
     check(
         indoc! {r#"
@@ -4798,31 +4796,31 @@ fn a_contains_on_the_text_of_an_input_follows_what_is_typed() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <p@e3>lacks</p>
               <p@e4>part</p>
             </div>
             -- type "A😀B" into input@e2 --
             <div@e1>
-              <input@e2 {value: "A😀B"}>
+              <input@e2 {value: "A😀B"}/>
               <p@e3>has</p>
               <p@e4>part</p>
             </div>
             -- type "😀BA" into input@e2 --
             <div@e1>
-              <input@e2 {value: "😀BA"}>
+              <input@e2 {value: "😀BA"}/>
               <p@e3>has</p>
               <p@e4>other</p>
             </div>
             -- type "" into input@e2 --
             <div@e1>
-              <input@e2 {value: ""}>
+              <input@e2/>
               <p@e3>lacks</p>
               <p@e4>part</p>
             </div>
             -- type "B" into input@e2 --
             <div@e1>
-              <input@e2 {value: "B"}>
+              <input@e2 {value: "B"}/>
               <p@e3>lacks</p>
               <p@e4>part</p>
             </div>
@@ -4831,6 +4829,7 @@ fn a_contains_on_the_text_of_an_input_follows_what_is_typed() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_encode_uri_component_on_the_text_of_an_input_follows_what_is_typed() {
     check(
         indoc! {r#"
@@ -4852,29 +4851,30 @@ fn an_encode_uri_component_on_the_text_of_an_input_follows_what_is_typed() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A B"}>
+              <input@e2 {value: "A B"}/>
               <a@e3 href="/search?q=A%20B">A B</a>
             </div>
             -- type "A&B=😀" into input@e2 --
             <div@e1>
-              <input@e2 {value: "A&amp;B=😀"}>
+              <input@e2 {value: "A&amp;B=😀"}/>
               <a@e3 href="/search?q=A%26B%3D%F0%9F%98%80">A&amp;B=😀</a>
             </div>
             -- type "!'()*~" into input@e2 --
             <div@e1>
-              <input@e2 {value: "!'()*~"}>
+              <input@e2 {value: "!'()*~"}/>
               <a@e3 href="/search?q=%21%27%28%29%2A~">!'()*~</a>
             </div>
             -- type "" into input@e2 --
             <div@e1>
-              <input@e2 {value: ""}>
-              <a@e3 href="/search?q="></a>
+              <input@e2/>
+              <a@e3 href="/search?q="/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_takes_its_value_and_its_handlers_from_a_rest() {
     check(
         indoc! {r#"
@@ -4900,17 +4900,17 @@ fn a_text_input_takes_its_value_and_its_handlers_from_a_rest() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <p@e3>A 0</p>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <p@e3>AB 0</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <p@e3>AB 1</p>
             </div>
         "#]],
@@ -4918,6 +4918,7 @@ fn a_text_input_takes_its_value_and_its_handlers_from_a_rest() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn two_text_inputs_with_the_value_of_one_state_show_what_is_typed_into_either() {
     check(
         indoc! {r#"
@@ -4935,24 +4936,25 @@ fn two_text_inputs_with_the_value_of_one_state_show_what_is_typed_into_either() 
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
-              <input@e3 {value: "A"}>
+              <input@e2 {value: "A"}/>
+              <input@e3 {value: "A"}/>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
-              <input@e3 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
+              <input@e3 {value: "AB"}/>
             </div>
             -- type "B" into input@e3 --
             <div@e1>
-              <input@e2 {value: "B"}>
-              <input@e3 {value: "B"}>
+              <input@e2 {value: "B"}/>
+              <input@e3 {value: "B"}/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_a_match_hides_shows_the_value_its_state_has_when_it_comes_back() {
     check(
         indoc! {r#"
@@ -4978,7 +4980,7 @@ fn a_text_input_a_match_hides_shows_the_value_its_state_has_when_it_comes_back()
             <button@e1>toggle</button>
             <button@e2>set B</button>
             <div@e3>
-              <input@e4 {value: "A"}>
+              <input@e4 {value: "A"}/>
             </div>
             -- click button@e1 --
             <button@e1>toggle</button>
@@ -4992,13 +4994,14 @@ fn a_text_input_a_match_hides_shows_the_value_its_state_has_when_it_comes_back()
             <button@e1>toggle</button>
             <button@e2>set B</button>
             <div@e6>
-              <input@e4 {value: "B"}>
+              <input@e4 {value: "B"}/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_reload_keeps_the_value_a_text_input_takes_from_state() {
     check(
         indoc! {r#"
@@ -5012,16 +5015,17 @@ fn a_reload_keeps_the_value_a_text_input_takes_from_state() {
         &[Event::Input(1, "AB"), Event::Reload],
         expect![[r#"
             -- render --
-            <input@e1 {value: "A"}>
+            <input@e1 {value: "A"}/>
             -- type "AB" into input@e1 --
-            <input@e1 {value: "AB"}>
+            <input@e1 {value: "AB"}/>
             -- reload --
-            <input@e1 {value: "AB"}>
+            <input@e1 {value: "AB"}/>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_without_a_value_keeps_what_is_typed() {
     check(
         indoc! {r#"
@@ -5041,37 +5045,38 @@ fn a_text_input_without_a_value_keeps_what_is_typed() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2>
-              <input@e3>
+              <input@e2/>
+              <input@e3/>
               <button@e4>clear</button>
               <p@e5>A</p>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
-              <input@e3>
+              <input@e2 {value: "AB"}/>
+              <input@e3/>
               <button@e4>clear</button>
               <p@e5>AB</p>
             </div>
             -- type "B" into input@e3 --
             <div@e1>
-              <input@e2 {value: "AB"}>
-              <input@e3 {value: "B"}>
+              <input@e2 {value: "AB"}/>
+              <input@e3 {value: "B"}/>
               <button@e4>clear</button>
               <p@e5>AB</p>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 {value: "AB"}>
-              <input@e3 {value: "B"}>
+              <input@e2 {value: "AB"}/>
+              <input@e3 {value: "B"}/>
               <button@e4>clear</button>
-              <p@e5></p>
+              <p@e5/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_reload_shows_the_value_of_a_text_input_in_place_of_text_that_is_not_in_state() {
     check(
         indoc! {r#"
@@ -5095,32 +5100,32 @@ fn a_reload_shows_the_value_of_a_text_input_in_place_of_text_that_is_not_in_stat
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
-              <input@e3>
+              <input@e2 {value: "A"}/>
+              <input@e3/>
               <button@e4>set B</button>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
-              <input@e3>
+              <input@e2 {value: "AB"}/>
+              <input@e3/>
               <button@e4>set B</button>
             </div>
             -- type "B" into input@e3 --
             <div@e1>
-              <input@e2 {value: "AB"}>
-              <input@e3 {value: "B"}>
+              <input@e2 {value: "AB"}/>
+              <input@e3 {value: "B"}/>
               <button@e4>set B</button>
             </div>
             -- reload --
             <div@e1>
-              <input@e2 {value: "A"}>
-              <input@e3>
+              <input@e2 {value: "A"}/>
+              <input@e3/>
               <button@e4>set B</button>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 {value: "B"}>
-              <input@e3>
+              <input@e2 {value: "B"}/>
+              <input@e3/>
               <button@e4>set B</button>
             </div>
         "#]],
@@ -5128,6 +5133,7 @@ fn a_reload_shows_the_value_of_a_text_input_in_place_of_text_that_is_not_in_stat
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_a_match_hides_keeps_what_is_typed_unless_its_value_changes() {
     check(
         indoc! {r#"
@@ -5165,13 +5171,13 @@ fn a_text_input_a_match_hides_keeps_what_is_typed_unless_its_value_changes() {
             <button@e1>toggle</button>
             <button@e2>swap</button>
             <div@e3>
-              <input@e4 {value: "A"}>
+              <input@e4 {value: "A"}/>
             </div>
             -- type "AB" into input@e4 --
             <button@e1>toggle</button>
             <button@e2>swap</button>
             <div@e3>
-              <input@e4 {value: "AB"}>
+              <input@e4 {value: "AB"}/>
             </div>
             -- click button@e1 --
             <button@e1>toggle</button>
@@ -5181,13 +5187,13 @@ fn a_text_input_a_match_hides_keeps_what_is_typed_unless_its_value_changes() {
             <button@e1>toggle</button>
             <button@e2>swap</button>
             <div@e6>
-              <input@e4 {value: "AB"}>
+              <input@e4 {value: "AB"}/>
             </div>
             -- type "AB" into input@e4 --
             <button@e1>toggle</button>
             <button@e2>swap</button>
             <div@e6>
-              <input@e4 {value: "AB"}>
+              <input@e4 {value: "AB"}/>
             </div>
             -- click button@e1 --
             <button@e1>toggle</button>
@@ -5205,13 +5211,14 @@ fn a_text_input_a_match_hides_keeps_what_is_typed_unless_its_value_changes() {
             <button@e1>toggle</button>
             <button@e2>swap</button>
             <div@e8>
-              <input@e4 {value: "A"}>
+              <input@e4 {value: "A"}/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_input_that_is_not_a_text_field_takes_its_value_as_its_type_does() {
     check(
         indoc! {r#"
@@ -5232,18 +5239,18 @@ fn an_input_that_is_not_a_text_field_takes_its_value_as_its_type_does() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox">
-              <input@e3 type="checkbox" value="A">
-              <input@e4 type="hidden" value="A">
-              <input@e5 type="number">
+              <input@e2 type="checkbox"/>
+              <input@e3 type="checkbox" value="A"/>
+              <input@e4 type="hidden" value="A"/>
+              <input@e5 type="number"/>
               <button@e6>set B</button>
             </div>
             -- click button@e6 --
             <div@e1>
-              <input@e2 type="checkbox">
-              <input@e3 type="checkbox" value="B">
-              <input@e4 type="hidden" value="B">
-              <input@e5 type="number">
+              <input@e2 type="checkbox"/>
+              <input@e3 type="checkbox" value="B"/>
+              <input@e4 type="hidden" value="B"/>
+              <input@e5 type="number"/>
               <button@e6>set B</button>
             </div>
         "#]],
@@ -5251,6 +5258,7 @@ fn an_input_that_is_not_a_text_field_takes_its_value_as_its_type_does() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_keeps_what_is_typed_when_a_handler_sets_its_value_and_sets_it_back() {
     check(
         indoc! {r#"
@@ -5279,43 +5287,43 @@ fn a_text_input_keeps_what_is_typed_when_a_handler_sets_its_value_and_sets_it_ba
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <button@e3>there and back</button>
               <button@e4>set B</button>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>there and back</button>
               <button@e4>set B</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>there and back</button>
               <button@e4>set B</button>
             </div>
             -- reload --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <button@e3>there and back</button>
               <button@e4>set B</button>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>there and back</button>
               <button@e4>set B</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>there and back</button>
               <button@e4>set B</button>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 {value: "B"}>
+              <input@e2 {value: "B"}/>
               <button@e3>there and back</button>
               <button@e4>set B</button>
             </div>
@@ -5324,6 +5332,7 @@ fn a_text_input_keeps_what_is_typed_when_a_handler_sets_its_value_and_sets_it_ba
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
     check(
         indoc! {r#"
@@ -5358,7 +5367,7 @@ fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
             <button@e2>same</button>
             <button@e3>set B</button>
             <div@e4>
-              <input@e5 {value: "A"}>
+              <input@e5 {value: "A"}/>
               <p@e6>0</p>
             </div>
             -- type "AB" into input@e5 --
@@ -5366,7 +5375,7 @@ fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
             <button@e2>same</button>
             <button@e3>set B</button>
             <div@e4>
-              <input@e5 {value: "AB"}>
+              <input@e5 {value: "AB"}/>
               <p@e6>0</p>
             </div>
             -- click button@e1 --
@@ -5374,7 +5383,7 @@ fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
             <button@e2>same</button>
             <button@e3>set B</button>
             <div@e4>
-              <input@e5 {value: "AB"}>
+              <input@e5 {value: "AB"}/>
               <p@e6>1</p>
             </div>
             -- click button@e2 --
@@ -5382,7 +5391,7 @@ fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
             <button@e2>same</button>
             <button@e3>set B</button>
             <div@e4>
-              <input@e5 {value: "AB"}>
+              <input@e5 {value: "AB"}/>
               <p@e6>1</p>
             </div>
             -- click button@e3 --
@@ -5390,7 +5399,7 @@ fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
             <button@e2>same</button>
             <button@e3>set B</button>
             <div@e4>
-              <input@e5 {value: "B"}>
+              <input@e5 {value: "B"}/>
               <p@e6>1</p>
             </div>
         "#]],
@@ -5398,6 +5407,7 @@ fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_keeps_what_is_typed_when_another_field_of_its_record_changes() {
     check(
         indoc! {r#"
@@ -5421,28 +5431,28 @@ fn a_text_input_keeps_what_is_typed_when_another_field_of_its_record_changes() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>0</p>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>0</p>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>1</p>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 {value: "B"}>
+              <input@e2 {value: "B"}/>
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>1</p>
@@ -5452,6 +5462,7 @@ fn a_text_input_keeps_what_is_typed_when_another_field_of_its_record_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_in_a_keyed_loop_keeps_what_is_typed_when_its_item_moves() {
     check(
         indoc! {r#"
@@ -5479,44 +5490,45 @@ fn a_text_input_in_a_keyed_loop_keeps_what_is_typed_when_its_item_moves() {
             <div@e1>
               <button@e2>swap</button>
               <button@e3>grow</button>
-              <input@e4 {value: "A"}>
-              <input@e5 {value: "B"}>
+              <input@e4 {value: "A"}/>
+              <input@e5 {value: "B"}/>
             </div>
             -- type "AB" into input@e4 --
             <div@e1>
               <button@e2>swap</button>
               <button@e3>grow</button>
-              <input@e4 {value: "AB"}>
-              <input@e5 {value: "B"}>
+              <input@e4 {value: "AB"}/>
+              <input@e5 {value: "B"}/>
             </div>
             -- click button@e2 --
             <div@e1>
               <button@e2>swap</button>
               <button@e3>grow</button>
-              <input@e5 {value: "B"}>
-              <input@e4 {value: "AB"}>
+              <input@e5 {value: "B"}/>
+              <input@e4 {value: "AB"}/>
             </div>
             -- click button@e3 --
             <div@e1>
               <button@e2>swap</button>
               <button@e3>grow</button>
-              <input@e4 {value: "AB"}>
-              <input@e5 {value: "B"}>
-              <input@e6 {value: "C"}>
+              <input@e4 {value: "AB"}/>
+              <input@e5 {value: "B"}/>
+              <input@e6 {value: "C"}/>
             </div>
             -- click button@e3 --
             <div@e1>
               <button@e2>swap</button>
               <button@e3>grow</button>
-              <input@e4 {value: "AB"}>
-              <input@e5 {value: "B"}>
-              <input@e6 {value: "C"}>
+              <input@e4 {value: "AB"}/>
+              <input@e5 {value: "B"}/>
+              <input@e6 {value: "C"}/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
     check(
         indoc! {r#"
@@ -5556,8 +5568,8 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>
-                <input@e6 {value: "A"}>
-                <input@e7 {value: "C"}>
+                <input@e6 {value: "A"}/>
+                <input@e7 {value: "C"}/>
                 0
               </p>
             </div>
@@ -5567,8 +5579,8 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>
-                <input@e6 {value: "AB"}>
-                <input@e7 {value: "C"}>
+                <input@e6 {value: "AB"}/>
+                <input@e7 {value: "C"}/>
                 0
               </p>
             </div>
@@ -5578,8 +5590,8 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>
-                <input@e6 {value: "AB"}>
-                <input@e7 {value: "CD"}>
+                <input@e6 {value: "AB"}/>
+                <input@e7 {value: "CD"}/>
                 0
               </p>
             </div>
@@ -5589,8 +5601,8 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>
-                <input@e6 {value: "AB"}>
-                <input@e7 {value: "CD"}>
+                <input@e6 {value: "AB"}/>
+                <input@e7 {value: "CD"}/>
                 0
               </p>
             </div>
@@ -5600,8 +5612,8 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>
-                <input@e6 {value: "AB"}>
-                <input@e7 {value: "CD"}>
+                <input@e6 {value: "AB"}/>
+                <input@e7 {value: "CD"}/>
                 1
               </p>
             </div>
@@ -5611,8 +5623,8 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
               <button@e3>bump</button>
               <button@e4>set B</button>
               <p@e5>
-                <input@e6 {value: "B"}>
-                <input@e7 {value: "CD"}>
+                <input@e6 {value: "B"}/>
+                <input@e7 {value: "CD"}/>
                 1
               </p>
             </div>
@@ -5621,6 +5633,7 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_text_input_keeps_what_is_typed_when_another_arm_gives_an_equal_value() {
     check(
         indoc! {r#"
@@ -5653,56 +5666,56 @@ fn a_text_input_keeps_what_is_typed_when_another_arm_gives_an_equal_value() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 {value: "A"}>
+              <input@e2 {value: "A"}/>
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 {value: "B"}>
+              <input@e2 {value: "B"}/>
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
             </div>
             -- type "AB" into input@e2 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
             </div>
             -- click button@e5 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 {value: "AB"}>
+              <input@e2 {value: "AB"}/>
               <button@e3>toggle</button>
               <button@e4>set a</button>
               <button@e5>set b</button>
@@ -5712,6 +5725,7 @@ fn a_text_input_keeps_what_is_typed_when_another_arm_gives_an_equal_value() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_checkbox_keeps_what_is_clicked_until_its_checked_changes() {
     check(
         indoc! {r#"
@@ -5737,43 +5751,43 @@ fn a_checkbox_keeps_what_is_clicked_until_its_checked_changes() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" {checked: true}/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" {checked: true}/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" {checked: true}/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
@@ -5782,6 +5796,87 @@ fn a_checkbox_keeps_what_is_clicked_until_its_checked_changes() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
+fn a_click_on_a_radio_leaves_the_other_radio_of_its_group_unchecked() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (first, set_first) = state!(true);
+                let (count, set_count) = state!(0);
+                <div>
+                  <input type="radio" name="pick" checked={first}/>
+                  <input type="radio" name="pick" checked={!first}/>
+                  <button on:click={mut |_| set_first(|curr| !curr)}>swap</button>
+                  <button on:click={mut |_| set_count(|curr| curr + 1)}>{count.to_string()}</button>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Click(3),
+            Event::Click(5),
+            Event::Click(2),
+            Event::Click(5),
+            Event::Click(4),
+            Event::Click(5),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="radio" name="pick" {checked: true}/>
+              <input@e3 type="radio" name="pick"/>
+              <button@e4>swap</button>
+              <button@e5>0</button>
+            </div>
+            -- click input@e3 --
+            <div@e1>
+              <input@e2 type="radio" name="pick"/>
+              <input@e3 type="radio" name="pick" {checked: true}/>
+              <button@e4>swap</button>
+              <button@e5>0</button>
+            </div>
+            -- click button@e5 --
+            <div@e1>
+              <input@e2 type="radio" name="pick"/>
+              <input@e3 type="radio" name="pick" {checked: true}/>
+              <button@e4>swap</button>
+              <button@e5>1</button>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="radio" name="pick" {checked: true}/>
+              <input@e3 type="radio" name="pick"/>
+              <button@e4>swap</button>
+              <button@e5>1</button>
+            </div>
+            -- click button@e5 --
+            <div@e1>
+              <input@e2 type="radio" name="pick" {checked: true}/>
+              <input@e3 type="radio" name="pick"/>
+              <button@e4>swap</button>
+              <button@e5>2</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <input@e2 type="radio" name="pick"/>
+              <input@e3 type="radio" name="pick" {checked: true}/>
+              <button@e4>swap</button>
+              <button@e5>2</button>
+            </div>
+            -- click button@e5 --
+            <div@e1>
+              <input@e2 type="radio" name="pick"/>
+              <input@e3 type="radio" name="pick" {checked: true}/>
+              <button@e4>swap</button>
+              <button@e5>3</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
 fn an_input_handler_that_takes_the_checked_into_state_lets_the_checkbox_stay() {
     check(
         indoc! {r#"
@@ -5804,17 +5899,17 @@ fn an_input_handler_that_takes_the_checked_into_state_lets_the_checkbox_stay() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <p@e3>open</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" {checked: true}/>
               <p@e3>done</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <p@e3>open</p>
             </div>
         "#]],
@@ -5822,6 +5917,7 @@ fn an_input_handler_that_takes_the_checked_into_state_lets_the_checkbox_stay() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_and_gives_no_input() {
     check(
         indoc! {r#"
@@ -5855,17 +5951,17 @@ fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_and_gives_no_in
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <p@e3>0 open</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <p@e3>1 open</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <p@e3>2 open</p>
             </div>
         "#]],
@@ -5873,6 +5969,7 @@ fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_and_gives_no_in
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_though_its_checked_changes() {
     check(
         indoc! {r#"
@@ -5903,31 +6000,31 @@ fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_though_its_chec
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
             -- click button@e4 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" {checked: true}/>
               <button@e3>clear</button>
               <button@e4>set</button>
             </div>
@@ -5936,6 +6033,7 @@ fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_though_its_chec
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_checked_that_changes_in_a_click_on_its_checkbox_takes_the_place_of_the_click() {
     check(
         indoc! {r#"
@@ -5962,22 +6060,22 @@ fn a_checked_that_changes_in_a_click_on_its_checkbox_takes_the_place_of_the_clic
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <p@e3>0 none</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" {checked: true}/>
               <p@e3>1 checked</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" {checked: true}/>
               <p@e3>2 checked</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <p@e3>3 unchecked</p>
             </div>
         "#]],
@@ -5985,6 +6083,7 @@ fn a_checked_that_changes_in_a_click_on_its_checkbox_takes_the_place_of_the_clic
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_checkbox_that_its_click_hides_stays_clicked_and_gives_no_input() {
     check(
         indoc! {r#"
@@ -6014,7 +6113,7 @@ fn a_checkbox_that_its_click_hides_stays_clicked_and_gives_no_input() {
             <button@e1>show</button>
             <p@e2>none</p>
             <div@e3>
-              <input@e4 type="checkbox">
+              <input@e4 type="checkbox"/>
             </div>
             -- click input@e4 --
             <button@e1>show</button>
@@ -6024,13 +6123,14 @@ fn a_checkbox_that_its_click_hides_stays_clicked_and_gives_no_input() {
             <button@e1>show</button>
             <p@e2>none</p>
             <div@e6>
-              <input@e4 type="checkbox" {checked: true}>
+              <input@e4 type="checkbox" {checked: true}/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_reload_shows_the_checked_of_a_checkbox_in_place_of_a_click_that_is_not_in_state() {
     check(
         indoc! {r#"
@@ -6056,51 +6156,52 @@ fn a_reload_shows_the_checked_of_a_checkbox_in_place_of_a_click_that_is_not_in_s
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
-              <input@e3 type="checkbox" {checked: false}>
-              <input@e4 type="checkbox">
+              <input@e2 type="checkbox"/>
+              <input@e3 type="checkbox"/>
+              <input@e4 type="checkbox"/>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
-              <input@e3 type="checkbox" {checked: false}>
-              <input@e4 type="checkbox">
+              <input@e2 type="checkbox" {checked: true}/>
+              <input@e3 type="checkbox"/>
+              <input@e4 type="checkbox"/>
             </div>
             -- click input@e4 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
-              <input@e3 type="checkbox" {checked: false}>
-              <input@e4 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" {checked: true}/>
+              <input@e3 type="checkbox"/>
+              <input@e4 type="checkbox" {checked: true}/>
             </div>
             -- reload --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
-              <input@e3 type="checkbox" {checked: false}>
-              <input@e4 type="checkbox">
+              <input@e2 type="checkbox"/>
+              <input@e3 type="checkbox"/>
+              <input@e4 type="checkbox"/>
             </div>
             -- click input@e3 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
-              <input@e3 type="checkbox" {checked: true}>
-              <input@e4 type="checkbox">
+              <input@e2 type="checkbox" {checked: true}/>
+              <input@e3 type="checkbox" {checked: true}/>
+              <input@e4 type="checkbox"/>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
-              <input@e3 type="checkbox" {checked: true}>
-              <input@e4 type="checkbox">
+              <input@e2 type="checkbox"/>
+              <input@e3 type="checkbox" {checked: true}/>
+              <input@e4 type="checkbox"/>
             </div>
             -- reload --
             <div@e1>
-              <input@e2 type="checkbox" {checked: true}>
-              <input@e3 type="checkbox" {checked: true}>
-              <input@e4 type="checkbox">
+              <input@e2 type="checkbox" {checked: true}/>
+              <input@e3 type="checkbox" {checked: true}/>
+              <input@e4 type="checkbox"/>
             </div>
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
     check(
         indoc! {r#"
@@ -6130,20 +6231,20 @@ fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox" value="A" {checked: true}>
-              <input@e3 type="checkbox">
+              <input@e2 type="checkbox" value="A" {checked: true}/>
+              <input@e3 type="checkbox"/>
               <p@e4>none</p>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" value="A" {checked: false}>
-              <input@e3 type="checkbox">
+              <input@e2 type="checkbox" value="A"/>
+              <input@e3 type="checkbox"/>
               <p@e4>A</p>
             </div>
             -- click input@e3 --
             <div@e1>
-              <input@e2 type="checkbox" value="A" {checked: false}>
-              <input@e3 type="checkbox" {checked: true}>
+              <input@e2 type="checkbox" value="A"/>
+              <input@e3 type="checkbox" {checked: true}/>
               <p@e4>on</p>
             </div>
         "#]],
@@ -6151,6 +6252,7 @@ fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_tick_runs_the_handler_of_an_interval() {
     check(
         indoc! {r#"
@@ -6162,22 +6264,23 @@ fn a_tick_runs_the_handler_of_an_interval() {
               }
             }
         "#},
-        &[Event::Tick(1), Event::Tick(1)],
+        &[Event::Advance(1000), Event::Advance(1000)],
         expect![[r#"
             -- render --
             <b@e1>0</b>
-            interval i1 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 1000ms
+            -- advance 1000ms --
             <b@e1>1</b>
-            interval i1 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 2000ms
+            -- advance 1000ms --
             <b@e1>2</b>
-            interval i1 every 1000ms
+            interval every 1000ms, next at 3000ms
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_interval_in_an_arm_is_declared_only_while_the_match_takes_the_arm() {
     check(
         indoc! {r#"
@@ -6197,33 +6300,34 @@ fn an_interval_in_an_arm_is_declared_only_while_the_match_takes_the_arm() {
         "#},
         &[
             Event::Click(1),
-            Event::Tick(1),
+            Event::Advance(100),
             Event::Click(1),
             Event::Click(1),
-            Event::Tick(2),
+            Event::Advance(100),
         ],
         expect![[r#"
             -- render --
             <button@e1>0</button>
             -- click button@e1 --
             <button@e1>0</button>
-            interval i1 every 100ms
-            -- tick i1 --
+            interval every 100ms, next at 100ms
+            -- advance 100ms --
             <button@e1>1</button>
-            interval i1 every 100ms
+            interval every 100ms, next at 200ms
             -- click button@e1 --
             <button@e1>1</button>
             -- click button@e1 --
             <button@e1>1</button>
-            interval i2 every 100ms
-            -- tick i2 --
+            interval every 100ms, next at 200ms
+            -- advance 100ms --
             <button@e1>2</button>
-            interval i2 every 100ms
+            interval every 100ms, next at 300ms
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_state_fn_that_returns_data_keeps_its_interval() {
     check(
         indoc! {r#"
@@ -6239,22 +6343,23 @@ fn a_state_fn_that_returns_data_keeps_its_interval() {
               }
             }
         "#},
-        &[Event::Tick(1), Event::Tick(1)],
+        &[Event::Advance(1000), Event::Advance(1000)],
         expect![[r#"
             -- render --
             <b@e1>1</b>
-            interval i1 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 1000ms
+            -- advance 1000ms --
             <b@e1>2</b>
-            interval i1 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 2000ms
+            -- advance 1000ms --
             <b@e1>4</b>
-            interval i1 every 1000ms
+            interval every 1000ms, next at 3000ms
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn a_state_fn_keeps_its_interval_whether_or_not_its_result_is_shown() {
     check(
         indoc! {r#"
@@ -6284,32 +6389,33 @@ fn a_state_fn_keeps_its_interval_whether_or_not_its_result_is_shown() {
               }
             }
         "#},
-        &[Event::Tick(1), Event::Tick(2), Event::Click(1)],
+        &[Event::Advance(500), Event::Advance(500), Event::Click(1)],
         expect![[r#"
             -- render --
             <b@e1>0</b>
-            interval i1 every 1000ms
-            interval i2 every 500ms
-            -- tick i1 --
+            interval every 1000ms, next at 1000ms
+            interval every 500ms, next at 500ms
+            -- advance 500ms --
+            <b@e1>0</b>
+            interval every 1000ms, next at 1000ms
+            interval every 500ms, next at 1000ms
+            -- advance 500ms --
             <b@e1>1</b>
-            interval i1 every 1000ms
-            interval i2 every 500ms
-            -- tick i2 --
-            <b@e1>1</b>
-            interval i1 every 1000ms
-            interval i2 every 500ms
+            interval every 1000ms, next at 2000ms
+            interval every 500ms, next at 1500ms
             -- click b@e1 --
             <b@e1>
               1
-              <i@e2>1</i>
+              <i@e2>2</i>
             </b>
-            interval i1 every 1000ms
-            interval i2 every 500ms
+            interval every 1000ms, next at 2000ms
+            interval every 500ms, next at 1500ms
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn the_handler_of_an_interval_sees_the_latest_render() {
     check(
         indoc! {r#"
@@ -6324,31 +6430,32 @@ fn the_handler_of_an_interval_sees_the_latest_render() {
               }
             }
         "#},
-        &[Event::Click(1), Event::Click(1), Event::Tick(1)],
+        &[Event::Click(1), Event::Click(1), Event::Advance(1000)],
         expect![[r#"
             -- render --
             <button@e1>0 0</button>
-            interval i1 every 1000ms
+            interval every 1000ms, next at 1000ms
             -- click button@e1 --
             <button@e1>1 0</button>
-            interval i1 every 1000ms
+            interval every 1000ms, next at 1000ms
             -- click button@e1 --
             <button@e1>2 0</button>
-            interval i1 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 1000ms
+            -- advance 1000ms --
             <button@e1>2 2</button>
-            interval i1 every 1000ms
+            interval every 1000ms, next at 2000ms
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn the_intervals_of_a_keyed_loop_follow_their_keys() {
     check(
         indoc! {r#"
-            state fn Row(label: String) -> Html {
+            state fn Row(label: String, period: Int) -> Html {
               let (count, set_count) = state!(0);
-              interval!(1000, mut || set_count(|curr| curr + 1));
+              interval!(period, mut || set_count(|curr| curr + 1));
               <li>{label + count.to_string()}</li>
             }
 
@@ -6358,13 +6465,16 @@ fn the_intervals_of_a_keyed_loop_follow_their_keys() {
                 <ul>
                   <button on:click={mut |_| set_items(|_| ["B", "A"])}>flip</button>
                   {for item in items key item {
-                    <Row label={item}/>
+                    <Row label={item} period={match item == "A" {
+                      true => 1000,
+                      false => 1500,
+                    }}/>
                   }}
                 </ul>
               }
             }
         "#},
-        &[Event::Tick(1), Event::Click(2), Event::Tick(1)],
+        &[Event::Advance(1000), Event::Click(2), Event::Advance(1000)],
         expect![[r#"
             -- render --
             <ul@e1>
@@ -6372,37 +6482,38 @@ fn the_intervals_of_a_keyed_loop_follow_their_keys() {
               <li@e3>A0</li>
               <li@e4>B0</li>
             </ul>
-            interval i1 every 1000ms
-            interval i2 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 1000ms
+            interval every 1500ms, next at 1500ms
+            -- advance 1000ms --
             <ul@e1>
               <button@e2>flip</button>
               <li@e3>A1</li>
               <li@e4>B0</li>
             </ul>
-            interval i1 every 1000ms
-            interval i2 every 1000ms
+            interval every 1000ms, next at 2000ms
+            interval every 1500ms, next at 1500ms
             -- click button@e2 --
             <ul@e1>
               <button@e2>flip</button>
               <li@e4>B0</li>
               <li@e3>A1</li>
             </ul>
-            interval i2 every 1000ms
-            interval i1 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 2000ms
+            interval every 1500ms, next at 1500ms
+            -- advance 1000ms --
             <ul@e1>
               <button@e2>flip</button>
-              <li@e4>B0</li>
+              <li@e4>B1</li>
               <li@e3>A2</li>
             </ul>
-            interval i2 every 1000ms
-            interval i1 every 1000ms
+            interval every 1000ms, next at 3000ms
+            interval every 1500ms, next at 3000ms
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_interval_takes_the_period_of_the_latest_render() {
     check(
         indoc! {r#"
@@ -6414,22 +6525,23 @@ fn an_interval_takes_the_period_of_the_latest_render() {
               }
             }
         "#},
-        &[Event::Tick(1), Event::Tick(1)],
+        &[Event::Advance(100), Event::Advance(200)],
         expect![[r#"
             -- render --
             <b@e1>100</b>
-            interval i1 every 100ms
-            -- tick i1 --
+            interval every 100ms, next at 100ms
+            -- advance 100ms --
             <b@e1>200</b>
-            interval i1 every 200ms
-            -- tick i1 --
+            interval every 200ms, next at 300ms
+            -- advance 200ms --
             <b@e1>400</b>
-            interval i1 every 400ms
+            interval every 400ms, next at 700ms
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn an_interval_keeps_ticking_after_a_reload() {
     check(
         indoc! {r#"
@@ -6441,25 +6553,26 @@ fn an_interval_keeps_ticking_after_a_reload() {
               }
             }
         "#},
-        &[Event::Tick(1), Event::Reload, Event::Tick(1)],
+        &[Event::Advance(1000), Event::Reload, Event::Advance(1000)],
         expect![[r#"
             -- render --
             <b@e1>0</b>
-            interval i1 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 1000ms
+            -- advance 1000ms --
             <b@e1>1</b>
-            interval i1 every 1000ms
+            interval every 1000ms, next at 2000ms
             -- reload --
             <b@e1>1</b>
-            interval i1 every 1000ms
-            -- tick i1 --
+            interval every 1000ms, next at 2000ms
+            -- advance 1000ms --
             <b@e1>2</b>
-            interval i1 every 1000ms
+            interval every 1000ms, next at 3000ms
         "#]],
     );
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn counters_that_a_function_without_state_places_in_a_keyed_loop_follow_the_keys() {
     check(
         indoc! {r#"
@@ -6524,6 +6637,7 @@ fn counters_that_a_function_without_state_places_in_a_keyed_loop_follow_the_keys
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn each_application_of_a_lambda_without_state_places_a_counter_of_its_own() {
     check(
         indoc! {r#"
@@ -6566,6 +6680,7 @@ fn each_application_of_a_lambda_without_state_places_a_counter_of_its_own() {
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_in_an_arm_starts_over_when_a_checkbox_click_leaves_the_arm_and_takes_it_again() {
     check(
         indoc! {r#"
@@ -6596,17 +6711,17 @@ fn state_in_an_arm_starts_over_when_a_checkbox_click_leaves_the_arm_and_takes_it
         expect![[r#"
             -- render --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>0</button>
             </div>
             -- click button@e3 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e3>1</button>
             </div>
             -- click input@e2 --
             <div@e1>
-              <input@e2 type="checkbox" {checked: false}>
+              <input@e2 type="checkbox"/>
               <button@e4>0</button>
             </div>
         "#]],
@@ -6614,6 +6729,7 @@ fn state_in_an_arm_starts_over_when_a_checkbox_click_leaves_the_arm_and_takes_it
 }
 
 #[test]
+#[ignore = "needs chromium"]
 fn state_in_an_arm_stays_when_one_click_leaves_the_arm_and_takes_it_again() {
     check(
         indoc! {r#"

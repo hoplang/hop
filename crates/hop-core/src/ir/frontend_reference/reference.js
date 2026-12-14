@@ -1,0 +1,277 @@
+// @flow strict
+
+import { ASSERT } from "/hop/probes.js";
+
+/*::
+declare class DomEventTarget {}
+declare class DomEvent {
+  readonly target: DomEventTarget | null;
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  preventDefault(): void;
+}
+declare class DomNode extends DomEventTarget {
+  readonly parentNode: DomNode | null;
+  readonly childNodes: { readonly length: number, readonly [index: number]: DomNode, @@iterator(): Iterator<DomNode> };
+  insertBefore(node: DomNode, before: DomNode | null): DomNode;
+  removeChild(child: DomNode): DomNode;
+}
+declare class DomElement extends DomNode {
+  value: string;
+  checked: boolean;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  addEventListener(type: "click" | "input", listener: (event: DomEvent) => void): void;
+}
+declare var Element: typeof DomElement;
+declare opaque type Timer;
+declare function setInterval(callback: () => void, ms: number): Timer;
+declare function clearInterval(timer: Timer): void;
+declare var document: {
+  createTextNode(data: string): DomNode,
+  createElement(tag: string): DomElement,
+  createElementNS(namespace: string, tag: string): DomElement,
+  ...
+};
+
+type Scope = { readonly path: string, readonly page: Page, readonly next: Render | null };
+type Element = {
+  readonly node: DomElement,
+  readonly attributes: ReadonlyArray<Attribute>,
+  readonly children: Html,
+  readonly value: string | void,
+  readonly checked: boolean | void,
+  readonly onClick: Closure | void,
+  readonly onInput: Closure | void,
+};
+type Attribute = Readonly<[string, string | null]>;
+type Html = string | Element | ReadonlyArray<Html>;
+type Binding =
+  | { readonly kind: "cell", value: unknown }
+  | { readonly kind: "element", readonly element: Element }
+  | { readonly kind: "interval", readonly handler: Closure, readonly timer: Timer };
+type Render = Map<string, Binding>;
+type Closure = (scope: Scope, ...args: ReadonlyArray<any>) => unknown; // flowlint-line unclear-type:off
+type Page = {
+  readonly container: DomElement,
+  readonly entry: (scope: Scope, args: {...}) => Html,
+  readonly args: {...},
+  latest: Render,
+};
+*/
+
+const SVG = "http://www.w3.org/2000/svg";
+
+export function step(scope /*: Scope */, site /*: number | string */) /*: Scope */ {
+  return { ...scope, path: `${scope.path}/${site}` };
+}
+
+function bind(scope /*: Scope */, site /*: number | string */) /*: { readonly id: string, readonly kept: Binding | void, readonly next: Render } */ {
+  const { next } = scope;
+  ASSERT(next !== null, "only a render binds cells, elements and intervals");
+  const id = step(scope, site).path;
+  ASSERT(!next.has(id), "a render binds each identity once");
+  return { id, kept: scope.page.latest.get(id), next };
+}
+
+export function each(
+  scope /*: Scope */,
+  site /*: number */,
+  array /*: ReadonlyArray<unknown> */,
+  key /*: Closure | null */,
+  body /*: (scope: Scope, item: unknown) => Html */,
+) /*: Array<Html> */ {
+  const occurrences /*: Map<string | number, number> */ = new Map();
+  return array.map((item, index) => {
+    const id = key === null ? index : key(scope, item);
+    ASSERT(typeof id === "string" || typeof id === "number", "a key is an Int or a String");
+    const occurrence = occurrences.get(id) ?? 0;
+    occurrences.set(id, occurrence + 1);
+    return body({ ...scope, path: `${scope.path}/${site}${JSON.stringify([id, occurrence])}` }, item);
+  });
+}
+
+export function cell(scope /*: Scope */, site /*: number */, initial /*: () => unknown */) /*: Readonly<[unknown, Closure]> */ {
+  const { id, kept, next } = bind(scope, site);
+  const value = kept?.kind === "cell" ? kept.value : initial();
+  next.set(id, { kind: "cell", value });
+  const { page } = scope;
+  const setter = (_ /*: Scope */, update /*: Closure */) => {
+    const cell = page.latest.get(id);
+    ASSERT(cell?.kind === "cell", "a setter updates a cell the latest render binds");
+    cell.value = update({ path: "", page, next: null }, cell.value);
+    return [];
+  };
+  return [value, setter];
+}
+
+export function interval(scope /*: Scope */, site /*: number */, period /*: number */, handler /*: Closure */) /*: Readonly<[]> */ {
+  const ms = Math.max(period, 0);
+  const { id, kept, next } = bind(scope, `${site}@${ms}`);
+  const { page } = scope;
+  const fire = () => {
+    const interval = page.latest.get(id);
+    ASSERT(interval?.kind === "interval", "a timer fires for an interval the latest render declares");
+    interval.handler({ path: "", page, next: null });
+    render(page);
+  };
+  const timer = kept?.kind === "interval" ? kept.timer : setInterval(fire, ms);
+  next.set(id, { kind: "interval", handler, timer });
+  return [];
+}
+
+export function element(
+  scope /*: Scope */,
+  site /*: number */,
+  {
+    tag,
+    svg = false,
+    attributes = [],
+    children = [],
+    value,
+    checked,
+    onClick,
+    onInput,
+  } /*: {
+    readonly tag: string,
+    readonly svg?: boolean,
+    readonly attributes?: ReadonlyArray<Attribute>,
+    readonly children?: Html,
+    readonly value?: string,
+    readonly checked?: boolean,
+    readonly onClick?: Closure,
+    readonly onInput?: Closure,
+  } */,
+) /*: Html */ {
+  const { id, kept, next } = bind(scope, site);
+  const node = kept?.kind === "element" ? kept.element.node : svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
+  const element /*: Element */ = { node, attributes, children, value, checked, onClick, onInput };
+  next.set(id, { kind: "element", element });
+  return element;
+}
+
+export function mount(container /*: DomElement */, entry /*: (scope: Scope, args: {...}) => Html */, args /*: {...} */) /*: Page */ {
+  const page /*: Page */ = { container, entry, args, latest: new Map() };
+  container.addEventListener("click", (event) => onClick(page, event));
+  container.addEventListener("input", (event) => onInput(page, event));
+  render(page);
+  return page;
+}
+
+function render(page /*: Page */) /*: void */ {
+  const next /*: Render */ = new Map();
+  const tree = page.entry({ path: "", page, next }, page.args);
+  show(page, next, tree);
+  stopTimersNotKept(page.latest, next);
+  page.latest = next;
+}
+
+function show(page /*: Page */, next /*: Render */, tree /*: Html */) /*: void */ {
+  const placed /*: Set<DomNode> */ = new Set();
+  const writeAttributes = (shown /*: Element | void */, element /*: Element */) /*: void */ => {
+    const was = new Map(shown?.attributes ?? []);
+    const now = new Map(element.attributes);
+    for (const name of new Set([...was.keys(), ...now.keys()])) {
+      const value = now.get(name) ?? null;
+      if (value === (was.get(name) ?? null)) continue;
+      if (value === null) element.node.removeAttribute(name);
+      else element.node.setAttribute(name, value);
+    }
+  };
+  const placeChildren = (parent /*: DomNode */, html /*: Html */) /*: void */ => {
+    const wanted /*: Array<DomNode> */ = [];
+    const collect = (html /*: Html */) /*: void */ => {
+      if (Array.isArray(html)) {
+        for (const part of html) collect(part);
+        return;
+      }
+      if (typeof html === "string") {
+        wanted.push(document.createTextNode(html));
+        return;
+      }
+      ASSERT(!placed.has(html.node), "a render places each element once");
+      placed.add(html.node);
+      wanted.push(html.node);
+    };
+    collect(html);
+    for (let i = 0; i < wanted.length; i++) {
+      const current = parent.childNodes[i] ?? null;
+      if (current !== wanted[i]) parent.insertBefore(wanted[i], current);
+    }
+    while (parent.childNodes.length > wanted.length) parent.removeChild(parent.childNodes[wanted.length]);
+  };
+  for (const [id, binding] of next) {
+    if (binding.kind !== "element") continue;
+    const before = page.latest.get(id);
+    const shown = before?.kind === "element" ? before.element : undefined;
+    const { element } = binding;
+    writeAttributes(shown, element);
+    if (element.value !== undefined && element.value !== shown?.value) element.node.value = element.value;
+    if (element.checked !== undefined && element.checked !== shown?.checked) element.node.checked = element.checked;
+    placeChildren(element.node, element.children);
+  }
+  placeChildren(page.container, tree);
+}
+
+function latestElementOf(page /*: Page */, node /*: DomNode */) /*: Element | void */ {
+  for (const binding of page.latest.values()) {
+    if (binding.kind === "element" && binding.element.node === node) return binding.element;
+  }
+  return undefined;
+}
+
+function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
+  const target = event.target;
+  ASSERT(target instanceof Element, "a click targets an element");
+  const handlers /*: Array<Closure> */ = [];
+  for (let node /*: DomNode | null */ = target; node !== null && node !== page.container; node = node.parentNode) {
+    const handler = latestElementOf(page, node)?.onClick;
+    if (handler !== undefined) handlers.push(handler);
+  }
+  let stopped = false;
+  const click = {
+    shift: event.shiftKey,
+    ctrl: event.ctrlKey,
+    alt: event.altKey,
+    meta: event.metaKey,
+    prevent_default: () => {
+      event.preventDefault();
+      return [];
+    },
+    stop_propagation: () => {
+      stopped = true;
+      return [];
+    },
+  };
+  for (const handler of handlers) {
+    handler({ path: "", page, next: null }, click);
+    if (stopped) break;
+  }
+  render(page);
+}
+
+function onInput(page /*: Page */, event /*: DomEvent */) /*: void */ {
+  const target = event.target;
+  ASSERT(target instanceof Element, "an input targets an element");
+  latestElementOf(page, target)?.onInput?.({ path: "", page, next: null }, { value: target.value, checked: target.checked });
+  render(page);
+}
+
+export function reload(page /*: Page */) /*: void */ {
+  const previous = page.latest;
+  page.latest = new Map([...previous].filter(([, binding]) => binding.kind === "cell"));
+  stopTimersNotKept(previous, page.latest);
+  render(page);
+}
+
+export function unmount(page /*: Page */) /*: void */ {
+  stopTimersNotKept(page.latest, new Map());
+}
+
+function stopTimersNotKept(previous /*: Render */, next /*: Render */) /*: void */ {
+  for (const [id, binding] of previous) {
+    if (binding.kind === "interval" && !next.has(id)) clearInterval(binding.timer);
+  }
+}

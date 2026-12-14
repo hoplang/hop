@@ -1244,6 +1244,10 @@ impl FlatGenerator<'_, '_> {
             true => Some(self.op_of_type(b, scope, &handler_type(), depth, nesting)),
             false => None,
         };
+        let mut attributes = attributes;
+        if handler.is_some() {
+            attributes.push(b.attr_constant("data-clickable", ""));
+        }
         match (tag, handler) {
             ("input", _) => {
                 let on_input = match self.chance(CLICK_ODDS) {
@@ -1765,8 +1769,11 @@ impl FlatGenerator<'_, '_> {
             }))
         });
         let shown = (self.index(4) != 0).then_some(value);
-        let kind = b.attr_constant("type", "checkbox");
-        b.input(vec![kind], None, shown, on_click, Some(on_input))
+        let mut attributes = vec![b.attr_constant("type", "checkbox")];
+        if on_click.is_some() {
+            attributes.push(b.attr_constant("data-clickable", ""));
+        }
+        b.input(attributes, None, shown, on_click, Some(on_input))
     }
 
     // A cell, a click handler that updates it to a literal and a match on it
@@ -1800,7 +1807,7 @@ impl FlatGenerator<'_, '_> {
             .collect();
         b.element_on_click(
             self.u.choose(&tags).unwrap(),
-            Vec::new(),
+            vec![b.attr_constant("data-clickable", "")],
             handler,
             Some(shown),
         )
@@ -2973,7 +2980,7 @@ mod tests {
                   }
                   let v8: String = tuple_index(v7, 0)
                   let v9: Html = concat()
-                  let v10: Html = element("section", {class: v8}, v9) on_click v2
+                  let v10: Html = element("section", {class: v8, data-clickable: ""}, v9) on_click v2
                   let v11: E1 = W0
                   let v12: Tuple[E1, MutFn[Fn[E1, E1], Tuple[]]] = cell {
                     v11
@@ -3124,7 +3131,7 @@ mod tests {
                 entrypoint V1@e1() -> Html {
                   let v1: Html = concat()
                   let v8: MutFn[ClickEvent, Tuple[]] = l0[]
-                  let v9: Html = element("span", {}, v1) on_click v8
+                  let v9: Html = element("span", {data-clickable: ""}, v1) on_click v8
                   v9
                 }
             "#]],

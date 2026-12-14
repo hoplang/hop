@@ -14,20 +14,21 @@ pub fn optimize_flat(program: FlatProgram) -> FlatProgram {
 mod tests {
     use super::*;
     use crate::hop::typing::{NumericType, Ty};
+    use crate::ir::browser::differential::Differential;
     use crate::ir::entrypoint_id::EntrypointId;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_program_generator::{random_entrypoint_args, random_program};
     use crate::ir::flat_type::FlatType;
     use crate::ir::flat_typecheck;
-    use crate::ir::runtime::EvalError;
-    use crate::ir::runtime::page_runtime::PageRuntime;
     use crate::ir::runtime::value::Value;
     use crate::symbols::attribute_name::AttributeName;
     use expect_test::{Expect, expect};
     use std::collections::HashMap;
 
     #[test]
-    fn fuzz_random_programs_evaluate_identically_after_optimization() {
+    #[ignore = "needs chromium"]
+    fn fuzz_random_programs_render_identically_after_optimization() {
+        let mut differential = Differential::start();
         arbtest::arbtest(|u| {
             let program = random_program(u);
             let entrypoint_args = random_entrypoint_args(&program, u)?;
@@ -47,8 +48,8 @@ mod tests {
             flat_typecheck::typecheck(&optimized).unwrap();
 
             for ((entrypoint, args), clicked) in entrypoint_args.iter().zip(&clicked) {
-                let before = observe(&program, *entrypoint, args, clicked);
-                let after = observe(&optimized, *entrypoint, args, clicked);
+                let before = observe(&mut differential, &program, *entrypoint, args, clicked);
+                let after = observe(&mut differential, &optimized, *entrypoint, args, clicked);
                 // What follows a render or a click that hit a limit before
                 // has nothing to preserve.
                 assert!(
@@ -62,74 +63,37 @@ mod tests {
         });
     }
 
-    /// What a page shows over an invocation and a click or a tick after each
-    /// render: the markup of each render, how many of its elements have a
-    /// click, the tag and label of each element it shows, so that an element
-    /// keeps its label exactly when it keeps its node, and the label and
-    /// period of each interval it declares. Ends at the first invocation,
-    /// click or tick that hits a limit of the evaluator.
     fn observe(
+        differential: &mut Differential,
         program: &FlatProgram,
         entrypoint: EntrypointId,
         args: &HashMap<AttributeName, Value<'static>>,
         clicked: &[usize],
     ) -> Vec<String> {
-        let is_limit = |error: &EvalError| {
-            matches!(
-                error,
-                EvalError::CallDepthLimit { .. }
-                    | EvalError::OpCountLimit { .. }
-                    | EvalError::HtmlSizeLimit { .. }
-                    | EvalError::StringLengthLimit { .. }
-                    // A cell keeps a value from a click, so a range between
-                    // two cells may exceed the array length limit.
-                    | EvalError::ArrayLengthLimit { .. }
-            )
-        };
+        let args: Vec<(&AttributeName, &Value<'_>)> = args.iter().collect();
         let mut out = Vec::new();
-        let mut runtime = match PageRuntime::open(program, entrypoint, args.clone()) {
-            Ok(runtime) => runtime,
-            Err(error) if is_limit(&error) => return out,
-            Err(error) => panic!("{error}"),
-        };
+        let mut outcome = differential.mount(program, entrypoint, &args);
         for step in 0..=clicked.len() {
-            let shown = runtime.shown();
-            let clickable: Vec<usize> = shown
-                .iter()
-                .filter(|shown| shown.clickable || shown.checkbox)
-                .map(|shown| shown.label)
-                .collect();
-            let elements: Vec<String> = shown
-                .iter()
-                .map(|shown| format!("{}@e{}", shown.tag, shown.label))
-                .collect();
-            let intervals = runtime.intervals();
-            let declared: Vec<String> = intervals
-                .iter()
-                .map(|(label, period)| format!("i{label}@{period}"))
-                .collect();
-            out.push(format!(
-                "{}\n{} clicks, shown: {}\nintervals: {}",
-                runtime.markup(),
-                clickable.len(),
-                elements.join(" "),
-                declared.join(" ")
-            ));
+            let snapshot = match outcome {
+                Ok(Some(snapshot)) => snapshot,
+                Ok(None) => break,
+                Err(error) => panic!("{error}\n\n{program}"),
+            };
+            out.push(snapshot.description.clone());
             let Some(choice) = clicked.get(step) else {
                 break;
             };
-            let event = match (choice % 2, intervals.is_empty(), clickable.is_empty()) {
-                (1, false, _) | (_, false, true) => {
-                    runtime.tick(intervals[choice / 2 % intervals.len()].0)
-                }
-                (_, _, false) => runtime.click(clickable[choice / 2 % clickable.len()]),
-                (_, true, true) => break,
+            let clickable: Vec<usize> = snapshot
+                .targets
+                .iter()
+                .filter(|target| target.clickable)
+                .map(|target| target.label)
+                .collect();
+            outcome = match (choice % 2, snapshot.next_due, clickable.is_empty()) {
+                (1, Some(due), _) | (_, Some(due), true) => differential.advance(due),
+                (_, _, false) => differential.click(clickable[choice / 2 % clickable.len()]),
+                (_, None, true) => break,
             };
-            match event {
-                Ok(()) => {}
-                Err(error) if is_limit(&error) => break,
-                Err(error) => panic!("{error}"),
-            }
         }
         out
     }

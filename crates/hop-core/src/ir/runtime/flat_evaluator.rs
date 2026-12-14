@@ -1,9 +1,8 @@
-use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::hop::typing::{ComparableType, NumericType};
-use crate::html::{BLOCKED_URL, HtmlElementKind, encode_uri_component, url_filter};
+use crate::html::{BLOCKED_URL, encode_uri_component, url_filter};
 use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
@@ -11,16 +10,11 @@ use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatFor, FlatFunction, FlatMatch, FlatOp,
     FlatOptionMap, FlatProgram, OptionMapKind,
 };
-use crate::ir::flat_type::{FlatType, IrModifier};
-use crate::ir::flat_type_declarations::FlatRecord;
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::bounded_vec::BoundedVec;
 use crate::ir::runtime::eval_error::EvalError;
-use crate::ir::runtime::state::{
-    Interval, IterationKey, MutationTransaction, RenderTransaction, State, Step,
-};
 use crate::ir::runtime::test_run::{AssertionFailure, TestRun};
 use crate::ir::runtime::value::{
     Closure, Env, Html, HtmlAttribute, HtmlNode, MAX_ARRAY_LENGTH, MAX_STRING_LENGTH, Value,
@@ -87,8 +81,7 @@ pub fn evaluate_entrypoint<'a>(
     entrypoint_id: EntrypointId,
     args: HashMap<AttributeName, Value<'a>>,
 ) -> Result<String, EvalError> {
-    let render = State::default().begin_render();
-    let (value, _, _) = invoke_entrypoint(program, entrypoint_id, args, render)?;
+    let value = invoke_entrypoint(program, entrypoint_id, args)?;
     let mut markup = String::new();
     value.unwrap_html().write(&mut markup);
     Ok(markup)
@@ -98,8 +91,7 @@ pub(super) fn invoke_entrypoint<'a>(
     program: &'a FlatProgram,
     entrypoint_id: EntrypointId,
     mut args: HashMap<AttributeName, Value<'a>>,
-    mut render: RenderTransaction<'a>,
-) -> Result<(Value<'a>, State<'a>, Vec<Interval<'a>>), EvalError> {
+) -> Result<Value<'a>, EvalError> {
     let entrypoint = &program.entrypoints[entrypoint_id.index()];
     let mut env = Env::default();
     for param in &entrypoint.parameters {
@@ -111,16 +103,7 @@ pub(super) fn invoke_entrypoint<'a>(
             })?;
         env.bindings.push((param.binder.var, value));
     }
-    let value = evaluate_block(
-        &entrypoint.body,
-        env,
-        program,
-        Context::Render(&mut render),
-        1,
-        &mut 0,
-    )?;
-    let intervals = render.take_intervals();
-    Ok((value, render.commit(), intervals))
+    evaluate_block(&entrypoint.body, env, program, None, 1, &mut 0)
 }
 
 /// Evaluate a test, a function without parameters that tests, in the run.
@@ -137,7 +120,7 @@ pub fn evaluate_test<'a>(
         .iter()
         .find(|decl| decl.function.id == function)
         .expect("the program declares the test");
-    evaluate_function(program, decl, Vec::new(), Context::Test(run), 0, &mut 0)?;
+    evaluate_function(program, decl, Vec::new(), Some(run), 0, &mut 0)?;
     Ok(())
 }
 
@@ -145,7 +128,7 @@ fn evaluate_function<'a>(
     program: &'a FlatProgram,
     decl: &'a FlatFunction,
     args: Vec<Value<'a>>,
-    context: Context<'_, 'a>,
+    run: Option<&mut TestRun<'a>>,
     depth: usize,
     op_count: &mut usize,
 ) -> Result<Value<'a>, EvalError> {
@@ -167,7 +150,7 @@ fn evaluate_function<'a>(
             bindings,
         },
         program,
-        context,
+        run,
         depth + 1,
         op_count,
     )
@@ -177,7 +160,7 @@ fn evaluate_block<'a>(
     block: &'a FlatBlock,
     mut env: Env<'a>,
     program: &'a FlatProgram,
-    mut context: Context<'_, 'a>,
+    mut run: Option<&mut TestRun<'a>>,
     depth: usize,
     op_count: &mut usize,
 ) -> Result<Value<'a>, EvalError> {
@@ -192,7 +175,7 @@ fn evaluate_block<'a>(
             binding,
             &mut env,
             program,
-            context.reborrow(),
+            run.as_deref_mut(),
             depth,
             op_count,
         )?;
@@ -205,7 +188,7 @@ fn evaluate_apply<'a>(
     closure: &Closure<'a>,
     args: Vec<Value<'a>>,
     program: &'a FlatProgram,
-    context: Context<'_, 'a>,
+    run: Option<&mut TestRun<'a>>,
     depth: usize,
     op_count: &mut usize,
 ) -> Result<Value<'a>, EvalError> {
@@ -226,189 +209,58 @@ fn evaluate_apply<'a>(
                     .zip(captures.iter().cloned().chain(args))
                     .collect(),
             };
-            evaluate_block(
-                &lambda.body,
-                body_env,
-                program,
-                context,
-                depth + 1,
-                op_count,
-            )
+            evaluate_block(&lambda.body, body_env, program, run, depth + 1, op_count)
         }
-        Closure::Setter(cell) => {
-            let mutations = context.mutations("applies the setter of a cell");
-            let [update]: [Value<'a>; 1] = args.try_into().expect("a setter takes an update");
-            let current = mutations.read(*cell).clone();
-            let value = evaluate_apply(
-                update.as_closure(),
-                vec![current],
-                program,
-                Context::Pure,
-                depth + 1,
-                op_count,
-            )?;
-            mutations.write(*cell, value);
-            Ok(Value::Tuple(Rc::new([])))
-        }
-        Closure::PreventDefault(flag) | Closure::StopPropagation(flag) => {
-            flag.set(true);
-            Ok(Value::Tuple(Rc::new([])))
+        Closure::Setter => {
+            unreachable!("only mut code applies a setter, and no mut code is evaluated")
         }
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn run_handlers<'a>(
-    handlers: &[Rc<Closure<'a>>],
-    mutations: &mut MutationTransaction<'a>,
-    program: &'a FlatProgram,
-) -> Result<bool, EvalError> {
-    let prevented = Rc::new(Cell::new(false));
-    let stopped = Rc::new(Cell::new(false));
-    let event = Value::Record(
-        FlatRecord::click_event()
-            .fields
-            .into_iter()
-            .map(|field| {
-                let value = match field.name.as_str() {
-                    "prevent_default" => {
-                        Value::Closure(Rc::new(Closure::PreventDefault(prevented.clone())))
-                    }
-                    "stop_propagation" => {
-                        Value::Closure(Rc::new(Closure::StopPropagation(stopped.clone())))
-                    }
-                    "shift" | "ctrl" | "alt" | "meta" => Value::Bool(false),
-                    name => unreachable!("a ClickEvent has no field {name}"),
-                };
-                (field.name, value)
-            })
-            .collect(),
-    );
-    let mut op_count = 0;
-    for handler in handlers {
-        evaluate_apply(
-            handler,
-            vec![event.clone()],
-            program,
-            Context::Mut(mutations),
-            0,
-            &mut op_count,
-        )?;
-        if stopped.get() {
-            break;
-        }
-    }
-    Ok(prevented.get())
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn run_interval_handler<'a>(
-    handler: &Rc<Closure<'a>>,
-    mutations: &mut MutationTransaction<'a>,
-    program: &'a FlatProgram,
-) -> Result<(), EvalError> {
-    evaluate_apply(
-        handler,
-        Vec::new(),
-        program,
-        Context::Mut(mutations),
-        0,
-        &mut 0,
-    )?;
-    Ok(())
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn run_input_handler<'a>(
-    handler: &Rc<Closure<'a>>,
-    text: &Rc<str>,
-    checked: bool,
-    mutations: &mut MutationTransaction<'a>,
-    program: &'a FlatProgram,
-) -> Result<(), EvalError> {
-    let event = Value::Record(
-        FlatRecord::input_event()
-            .fields
-            .into_iter()
-            .map(|field| {
-                let value = match field.name.as_str() {
-                    "value" => Value::String(text.clone()),
-                    "checked" => Value::Bool(checked),
-                    name => unreachable!("an InputEvent has no field {name}"),
-                };
-                (field.name, value)
-            })
-            .collect(),
-    );
-    evaluate_apply(
-        handler,
-        vec![event],
-        program,
-        Context::Mut(mutations),
-        0,
-        &mut 0,
-    )?;
-    Ok(())
-}
-
-fn enter_arm<'a>(match_: &'a FlatMatch, env: &mut Env<'a>) -> (usize, &'a FlatBlock, Env<'a>) {
+fn enter_arm<'a>(match_: &'a FlatMatch, env: &mut Env<'a>) -> (&'a FlatBlock, Env<'a>) {
     let subject = &env[&match_.subject];
-    let (index, arm, bound) = match_
+    let (arm, bound) = match_
         .arms
         .iter()
-        .enumerate()
-        .find_map(|(index, arm)| {
+        .find_map(|arm| {
             let mut bound = Vec::new();
             subject
                 .matches(&arm.pattern, &mut bound)
-                .then_some((index, arm, bound))
+                .then_some((arm, bound))
         })
         .unwrap();
     let env = Env {
         parent: env.freeze(),
         bindings: bound,
     };
-    (index, &arm.body, env)
+    (&arm.body, env)
 }
 
-/// Evaluate the op of a binding. What renders enters a region of the render
-/// transaction, which a pure block does not have.
+/// Evaluate the op of a binding.
 fn evaluate_op<'a>(
     binding: &'a FlatBinding,
     env: &mut Env<'a>,
     program: &'a FlatProgram,
-    context: Context<'_, 'a>,
+    mut run: Option<&mut TestRun<'a>>,
     depth: usize,
     op_count: &mut usize,
 ) -> Result<Value<'a>, EvalError> {
-    let var = binding.binder.var;
     Ok(match &binding.op {
         FlatOp::Data(op) => evaluate_data_op(op, env)?,
 
         FlatOp::Cell(initial) => {
-            let render = context.render("binds a cell");
-            let cell = render.bind_cell(var, || {
-                let env = Env {
-                    parent: env.freeze(),
-                    bindings: Vec::new(),
-                };
-                evaluate_block(initial, env, program, Context::Pure, depth, op_count)
-            })?;
-            let setter = Value::Closure(Rc::new(Closure::Setter(cell)));
-            Value::Tuple(Rc::new([render.read(cell).clone(), setter]))
+            let env = Env {
+                parent: env.freeze(),
+                bindings: Vec::new(),
+            };
+            let value = evaluate_block(initial, env, program, run, depth, op_count)?;
+            Value::Tuple(Rc::new([value, Value::Closure(Rc::new(Closure::Setter))]))
         }
 
-        FlatOp::Interval(period, handler) => {
-            let render = context.render("declares an interval");
-            let Value::Int(period) = env[period] else {
-                panic!("the period of an interval is an Int");
-            };
-            render.declare_interval(var, period, env[handler].as_closure().clone());
-            Value::Tuple(Rc::new([]))
-        }
+        FlatOp::Interval(..) => Value::Tuple(Rc::new([])),
 
         FlatOp::AssertEq(assertion, left, right) => {
-            let run = context.test("asserts");
+            let run = run.expect("only a block that tests asserts");
             let (left, right) = (&env[left], &env[right]);
             if !left.equals(right) {
                 run.failures.push(AssertionFailure {
@@ -439,8 +291,7 @@ fn evaluate_op<'a>(
             children,
             value,
             checked,
-            on_click,
-            on_input,
+            ..
         }) => {
             let mut rendered = Vec::new();
             for (name, attribute) in attributes {
@@ -467,24 +318,14 @@ fn evaluate_op<'a>(
                 Some(children) => env[children].clone().unwrap_html(),
                 None => Html::new(HtmlNode::Concat(Vec::new()))?,
             };
-            let on_click = on_click.map(|handler| env[&handler].as_closure().clone());
-            let on_input = on_input.map(|handler| env[&handler].as_closure().clone());
             let value = value.map(|value| env[&value].as_string().clone());
             let checked = checked.map(|checked| env[&checked].as_bool());
-            let render = context.render("binds an element");
-            let identity = match element {
-                HtmlElementKind::Input => render.bind_field(var, value.as_ref(), checked),
-                _ => render.bind_element(var),
-            };
             Value::Html(Html::new(HtmlNode::Element {
                 element: element.clone(),
                 attributes: rendered,
                 children,
                 value,
                 checked,
-                on_click,
-                on_input,
-                identity,
             })?)
         }
 
@@ -495,63 +336,24 @@ fn evaluate_op<'a>(
                 .iter()
                 .find(|decl| decl.function.id == *function)
                 .unwrap();
-            match callee.modifier {
-                IrModifier::Mut | IrModifier::Test => {
-                    evaluate_function(program, callee, values, context, depth, op_count)?
-                }
-                IrModifier::Pure if callee.return_type != FlatType::Html => {
-                    evaluate_function(program, callee, values, Context::Pure, depth, op_count)?
-                }
-                IrModifier::Pure | IrModifier::State => {
-                    let render = context.render("calls a function that renders");
-                    render.enter(Step::Call(var));
-                    let value = evaluate_function(
-                        program,
-                        callee,
-                        values,
-                        Context::Render(&mut *render),
-                        depth,
-                        op_count,
-                    )?;
-                    render.exit();
-                    value
-                }
-            }
+            evaluate_function(program, callee, values, run, depth, op_count)?
         }
 
         FlatOp::Match(match_) => {
-            let (index, body, env) = enter_arm(match_, env);
-            match context {
-                Context::Render(render) => {
-                    render.enter(Step::Arm(var, index));
-                    let value = evaluate_block(
-                        body,
-                        env,
-                        program,
-                        Context::Render(&mut *render),
-                        depth,
-                        op_count,
-                    )?;
-                    render.exit();
-                    value
-                }
-                context => evaluate_block(body, env, program, context, depth, op_count)?,
-            }
+            let (body, env) = enter_arm(match_, env);
+            evaluate_block(body, env, program, run, depth, op_count)?
         }
 
         FlatOp::HtmlFor(FlatFor {
             var: loop_var,
             array,
-            key,
             body,
+            ..
         }) => {
-            let render = context.render("renders a loop");
             let mut parts = Vec::new();
-            let mut occurrences: BTreeMap<IterationKey, usize> = BTreeMap::new();
             let items = env[array].clone();
-            let key = key.map(|key| env[&key].clone());
             let parent = env.freeze();
-            for (index, item) in items.as_array().iter().enumerate() {
+            for item in items.as_array() {
                 let env = Env {
                     parent: parent.clone(),
                     bindings: loop_var
@@ -559,29 +361,7 @@ fn evaluate_op<'a>(
                         .map(|binder| (binder.var, item.clone()))
                         .collect(),
                 };
-                let key = match &key {
-                    Some(key) => IterationKey::from_value(evaluate_apply(
-                        key.as_closure(),
-                        vec![item.clone()],
-                        program,
-                        Context::Pure,
-                        depth,
-                        op_count,
-                    )?),
-                    None => IterationKey::Int(index as i32),
-                };
-                let occurrence = occurrences.entry(key.clone()).or_default();
-                render.enter(Step::Iteration(var, key, *occurrence));
-                *occurrence += 1;
-                let part = evaluate_block(
-                    body,
-                    env,
-                    program,
-                    Context::Render(&mut *render),
-                    depth,
-                    op_count,
-                )?;
-                render.exit();
+                let part = evaluate_block(body, env, program, run.as_deref_mut(), depth, op_count)?;
                 parts.push(part.unwrap_html());
             }
             Value::Html(Html::new(HtmlNode::Concat(parts))?)
@@ -601,7 +381,8 @@ fn evaluate_op<'a>(
                     parent: parent.clone(),
                     bindings: vec![(loop_var.var, item.clone())],
                 };
-                let value = evaluate_block(body, env, program, Context::Pure, depth, op_count)?;
+                let value =
+                    evaluate_block(body, env, program, run.as_deref_mut(), depth, op_count)?;
                 match kind {
                     ArrayLoopKind::Filter if value.as_bool() => out.push(item.clone()),
                     ArrayLoopKind::Filter => {}
@@ -636,7 +417,8 @@ fn evaluate_op<'a>(
                     parent: env.freeze(),
                     bindings,
                 };
-                let value = evaluate_block(body, env, program, Context::Pure, depth, op_count)?;
+                let value =
+                    evaluate_block(body, env, program, run.as_deref_mut(), depth, op_count)?;
                 match kind {
                     OptionMapKind::Map => Value::Option(Some(Rc::new(value))),
                     OptionMapKind::AndThen => value,
@@ -657,81 +439,9 @@ fn evaluate_op<'a>(
         FlatOp::Apply(closure, args) => {
             let args = args.iter().map(|arg| env[arg].clone()).collect();
             let closure = env[closure].as_closure();
-            match &**closure {
-                Closure::Lambda { lambda, .. }
-                    if (lambda.modifier == IrModifier::State
-                        || lambda.return_type == FlatType::Html) =>
-                {
-                    let render = context.render("applies a closure that renders");
-                    render.enter(Step::Apply(var, lambda.id));
-                    let value = evaluate_apply(
-                        closure,
-                        args,
-                        program,
-                        Context::Render(&mut *render),
-                        depth,
-                        op_count,
-                    )?;
-                    render.exit();
-                    value
-                }
-                Closure::Lambda { lambda, .. } if lambda.modifier == IrModifier::Pure => {
-                    evaluate_apply(closure, args, program, Context::Pure, depth, op_count)?
-                }
-                Closure::Lambda { .. }
-                | Closure::Setter(_)
-                | Closure::PreventDefault(_)
-                | Closure::StopPropagation(_) => {
-                    evaluate_apply(closure, args, program, context, depth, op_count)?
-                }
-            }
+            evaluate_apply(closure, args, program, run, depth, op_count)?
         }
     })
-}
-
-enum Context<'t, 'a> {
-    Pure,
-    Render(&'t mut RenderTransaction<'a>),
-    Mut(&'t mut MutationTransaction<'a>),
-    Test(&'t mut TestRun<'a>),
-}
-
-impl<'t, 'a> Context<'t, 'a> {
-    fn reborrow(&mut self) -> Context<'_, 'a> {
-        match self {
-            Context::Pure => Context::Pure,
-            Context::Render(render) => Context::Render(render),
-            Context::Mut(mutations) => Context::Mut(mutations),
-            Context::Test(run) => Context::Test(run),
-        }
-    }
-
-    fn render(self, what: &str) -> &'t mut RenderTransaction<'a> {
-        match self {
-            Context::Render(render) => render,
-            Context::Pure | Context::Mut(_) | Context::Test(_) => {
-                panic!("only a block that renders {what}")
-            }
-        }
-    }
-
-    fn mutations(self, what: &str) -> &'t mut MutationTransaction<'a> {
-        match self {
-            Context::Mut(mutations) => mutations,
-            Context::Pure | Context::Render(_) | Context::Test(_) => {
-                panic!("only a block that mutates {what}")
-            }
-        }
-    }
-
-    fn test(self, what: &str) -> &'t mut TestRun<'a> {
-        match self {
-            Context::Test(run) => run,
-            Context::Pure | Context::Render(_) | Context::Mut(_) => {
-                panic!("only a block that tests {what}")
-            }
-        }
-    }
 }
 
 fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalError> {
@@ -923,12 +633,9 @@ mod tests {
     use crate::ir::flat_program_generator::{random_entrypoint_args, random_program};
     use crate::ir::flat_type::FlatType;
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
-    use crate::ir::runtime::clicks::clicks;
     use crate::ir::runtime::value_builder::ValueBuilder;
     use crate::symbols::function_name::FunctionName;
-    use arbitrary::Unstructured;
     use expect_test::{Expect, expect};
-    use std::collections::BTreeSet;
 
     #[test]
     fn fuzz_random_programs_evaluate_without_panicking() {
@@ -1034,9 +741,8 @@ mod tests {
             use html5ever::tendril::TendrilSink;
             let program = random_program(u);
             for (entrypoint, args) in random_entrypoint_args(&program, u)? {
-                let render = State::default().begin_render();
-                let html = match invoke_entrypoint(&program, entrypoint, args, render) {
-                    Ok((value, _, _)) => value.unwrap_html(),
+                let html = match invoke_entrypoint(&program, entrypoint, args) {
+                    Ok(value) => value.unwrap_html(),
                     Err(
                         EvalError::CallDepthLimit { .. }
                         | EvalError::StringLengthLimit { .. }
@@ -1093,8 +799,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 3115884 allocations
-            program evaluation: 16129 allocations
+            program generation: 3126480 allocations
+            program evaluation: 14950 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"
@@ -2191,154 +1897,5 @@ mod tests {
                 param: AttributeName::parse("name").unwrap(),
             }
         );
-    }
-
-    fn clicks_are_equal<'a>(
-        program: &'a FlatProgram,
-        state: &State<'a>,
-        a: &[Rc<Closure<'a>>],
-        b: &[Rc<Closure<'a>>],
-    ) -> bool {
-        let (mut a_mutations, mut b_mutations) = (state.begin_mutations(), state.begin_mutations());
-        match (
-            run_handlers(a, &mut a_mutations, program),
-            run_handlers(b, &mut b_mutations, program),
-        ) {
-            (Ok(_), Ok(_)) => a_mutations.commit() == b_mutations.commit(),
-            (Err(a), Err(b)) => a == b,
-            _ => false,
-        }
-    }
-
-    fn observations_are_equal<'a>(
-        program: &'a FlatProgram,
-        state: &State<'a>,
-        a: &Html<'a>,
-        b: &Html<'a>,
-    ) -> bool {
-        let (mut a_markup, mut b_markup) = (String::new(), String::new());
-        a.write(&mut a_markup);
-        b.write(&mut b_markup);
-        let (a_clicks, b_clicks) = (clicks(a), clicks(b));
-        a_markup == b_markup
-            && a_clicks.len() == b_clicks.len()
-            && a_clicks
-                .iter()
-                .zip(&b_clicks)
-                .all(|((a_node, a), (b_node, b))| {
-                    a_node == b_node && clicks_are_equal(program, state, a, b)
-                })
-    }
-
-    /// How many times `follow_clicks` draws arguments for the entrypoints of
-    /// a program. Generating a program costs far more than evaluating it, so
-    /// each program is evaluated on several.
-    const ARGUMENT_SETS: usize = 4;
-
-    /// How many clicks `follow_clicks` follows after the first render of an
-    /// entrypoint, each followed by a render, unless a render has nothing to
-    /// click or hits a limit of the evaluator.
-    const CLICKS: usize = 8;
-
-    /// Follow clicks on `program` as a page does. For each of `ARGUMENT_SETS`
-    /// argument sets, each entrypoint is invoked on the state its invocation
-    /// before left, then up to `CLICKS` clicks follow, each followed by an
-    /// invocation on the same arguments. After each invocation, check that
-    /// each node occurs at most once in the Html, and that the state the
-    /// invocation leaves is a fixed point: invoking again on it with the
-    /// same arguments gives the same Html and the same state.
-    fn follow_clicks(program: &FlatProgram, u: &mut Unstructured<'_>) -> arbitrary::Result<()> {
-        // The state of each entrypoint, in the order the program declares
-        // them, which each invocation takes from the one before it and the
-        // mutations of the click after it.
-        let mut states = Vec::new();
-        for _ in 0..ARGUMENT_SETS {
-            let invocations = random_entrypoint_args(program, u)?;
-            states.resize(invocations.len(), State::default());
-            for ((entrypoint, args), state) in invocations.into_iter().zip(&mut states) {
-                for _ in 0..=CLICKS {
-                    let render = state.begin_render();
-                    let (value, new_state, _) =
-                        match invoke_entrypoint(program, entrypoint, args.clone(), render) {
-                            Ok(evaluated) => evaluated,
-                            // A cell keeps a value from an earlier invocation or
-                            // a click, so a range between two cells may exceed
-                            // the array length limit where the Flat program does
-                            // not.
-                            Err(
-                                EvalError::CallDepthLimit { .. }
-                                | EvalError::ArrayLengthLimit { .. }
-                                | EvalError::StringLengthLimit { .. }
-                                | EvalError::HtmlSizeLimit { .. }
-                                | EvalError::OpCountLimit { .. },
-                            ) => break,
-                            Err(error) => panic!("{error}"),
-                        };
-                    let html = value.unwrap_html();
-                    // Each node occurs at most once in the Html.
-                    let mut nodes = BTreeSet::new();
-                    let mut pending = vec![&html];
-                    while let Some(part) = pending.pop() {
-                        match part.node() {
-                            HtmlNode::Element {
-                                children, identity, ..
-                            } => {
-                                assert!(nodes.insert(*identity), "node {identity:?} occurs twice");
-                                pending.push(children);
-                            }
-                            HtmlNode::Concat(parts) => pending.extend(parts),
-                            HtmlNode::Text(_) | HtmlNode::Escape(_) => {}
-                        }
-                    }
-                    let targets = clicks(&html);
-                    // Invoking on the new state gives the same result and
-                    // state.
-                    let (again, again_state, _) = invoke_entrypoint(
-                        program,
-                        entrypoint,
-                        args.clone(),
-                        new_state.begin_render(),
-                    )
-                    .unwrap();
-                    assert!(observations_are_equal(
-                        program,
-                        &new_state,
-                        &again.unwrap_html(),
-                        &html
-                    ));
-                    assert_eq!(again_state, new_state);
-                    *state = new_state;
-                    if targets.is_empty() {
-                        break;
-                    }
-                    // A click whose handler reaches a limit of the evaluator
-                    // performs nothing to compare.
-                    let handlers = &u.choose(&targets)?.1;
-                    let mut mutations = state.begin_mutations();
-                    let ran =
-                        run_handlers(handlers, &mut mutations, program).map(|_| mutations.commit());
-                    match ran {
-                        Ok(clicked) => *state = clicked,
-                        Err(
-                            EvalError::CallDepthLimit { .. }
-                            | EvalError::ArrayLengthLimit { .. }
-                            | EvalError::StringLengthLimit { .. }
-                            | EvalError::HtmlSizeLimit { .. }
-                            | EvalError::OpCountLimit { .. },
-                        ) => break,
-                        Err(error) => panic!("{error}"),
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn fuzz_random_programs_keep_cells_and_clicks_and_evaluate_to_a_fixed_point() {
-        arbtest::arbtest(|u| {
-            let program = random_program(u);
-            follow_clicks(&program, u)
-        });
     }
 }

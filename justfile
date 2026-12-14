@@ -20,10 +20,6 @@ fuzz:
 fuzz-transpilers:
 	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core fuzz_transpile -- --ignored
 
-# run the tests that need headless Chromium
-test-chromium:
-	HOP_CHROMIUM=1 cargo test -p hop-core
-
 # run the end-to-end tests that need tsc
 test-tsc:
 	HOP_TSC=1 cargo test -p hop-core
@@ -36,9 +32,13 @@ test-bun:
 test-rustc:
 	HOP_RUSTC=1 cargo test -p hop-core
 
-# run the JS emitter on random Flat programs in headless Chromium
-fuzz-browser:
-	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core fuzz_emitted_js_follows_clicks -- --ignored
+# run the reactive end-to-end tests that need headless Chromium
+test-chromium:
+	cargo test -p hop-core reactive_end_to_end_tests -- --ignored
+
+# compare the incremental JS with the frontend reference, and random Flat programs before and after optimization, in headless Chromium
+fuzz-reference:
+	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core -- --ignored fuzz_incremental_js_follows_the_reference fuzz_random_programs_render_identically_after_optimization
 
 # typecheck the JS the JS emitter gives for random Flat programs with Flow
 fuzz-flow:
