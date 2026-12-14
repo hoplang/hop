@@ -20,7 +20,7 @@ impl DocumentShell {
             write_escaped_html(src, &mut after_head);
             after_head.push_str("\"></script>\n");
         }
-        after_head.push_str("</head>\n<body>\n");
+        after_head.push_str("</head>\n<body>");
         DocumentShell {
             before_head: concat!(
                 "<!doctype html>\n",
@@ -30,7 +30,7 @@ impl DocumentShell {
                 "<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n",
             ),
             after_head,
-            after_body: "</body>\n</html>\n",
+            after_body: "</body></html>",
         }
     }
 }
@@ -58,10 +58,7 @@ mod tests {
                 <meta charset="utf-8">
                 <meta content="width=device-width, initial-scale=1" name="viewport">
                 </head>
-                <body>
-                </body>
-                </html>
-            "#]],
+                <body></body></html>"#]],
         );
     }
 
@@ -77,10 +74,7 @@ mod tests {
                 <meta content="width=device-width, initial-scale=1" name="viewport">
                 <link rel="stylesheet" href="/styles-deadbeef.css">
                 </head>
-                <body>
-                </body>
-                </html>
-            "#]],
+                <body></body></html>"#]],
         );
     }
 
@@ -97,10 +91,7 @@ mod tests {
                 <link rel="stylesheet" href="/styles-deadbeef.css">
                 <script type="module" src="/scripts-deadbeef.js"></script>
                 </head>
-                <body>
-                </body>
-                </html>
-            "#]],
+                <body></body></html>"#]],
         );
     }
 
@@ -117,10 +108,7 @@ mod tests {
                 <link rel="stylesheet" href="/a&quot;b&amp;c.css">
                 <script type="module" src="/a&quot;b&amp;c.js"></script>
                 </head>
-                <body>
-                </body>
-                </html>
-            "#]],
+                <body></body></html>"#]],
         );
     }
 }

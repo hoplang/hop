@@ -2293,10 +2293,10 @@ mod tests {
                   write("<title>")
                   write_string(v4)
                   write("</title>")
-                  write("</head>\n<body>\n<h1>")
+                  write("</head>\n<body><h1>")
                   write_string(v4)
                   write("</h1>")
-                  write("</body>\n</html>\n")
+                  write("</body></html>")
                 }
             "#]],
         );

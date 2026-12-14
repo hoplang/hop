@@ -207,10 +207,7 @@ mod tests {
             <meta charset="utf-8">
             <meta content="width=device-width, initial-scale=1" name="viewport">
             <title>Hi</title></head>
-            <body>
-            <p>Hello</p></body>
-            </html>
-        "#]]
+            <body><p>Hello</p></body></html>"#]]
         .assert_eq(&result);
     }
 
