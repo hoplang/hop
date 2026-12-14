@@ -418,6 +418,10 @@ impl HtmlElementKind {
         matches!(self, HtmlElementKind::Pre | HtmlElementKind::Textarea)
     }
 
+    pub fn writes_value_as_content(&self) -> bool {
+        matches!(self, HtmlElementKind::Textarea)
+    }
+
     pub fn is_svg(&self) -> bool {
         matches!(
             self,

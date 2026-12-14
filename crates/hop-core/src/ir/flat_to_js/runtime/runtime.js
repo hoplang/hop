@@ -487,7 +487,7 @@ function dispatchInput(event /*: DomEvent */) /*: void */ {
   const handler = inputHandlers.get(target);
   if (handler === undefined) return;
   const run = typeof handler === "function" ? handler : read(handler);
-  const inputEvent /*: InputEvent */ = { value: target.value, checked: target.checked };
+  const inputEvent /*: InputEvent */ = { value: target.value, checked: target.checked === true };
   transaction(() => {
     run(inputEvent);
   });

@@ -380,7 +380,10 @@ impl<'a> Html<'a> {
                         out.push('"');
                     }
                 }
-                if let Some(value) = value {
+                if let Some(value) = value
+                    .as_ref()
+                    .filter(|_| !element.writes_value_as_content())
+                {
                     out.push_str(" value=\"");
                     write_escaped_html(value, out);
                     out.push('"');
@@ -391,6 +394,9 @@ impl<'a> Html<'a> {
                 out.push('>');
                 if element.drops_leading_newline() {
                     out.push('\n');
+                }
+                if let Some(value) = value.as_ref().filter(|_| element.writes_value_as_content()) {
+                    write_escaped_html(value, out);
                 }
                 if !element.is_void() {
                     children.write(out);

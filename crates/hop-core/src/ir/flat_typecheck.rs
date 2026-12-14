@@ -371,7 +371,11 @@ impl<'a> Checker<'a> {
                     })
                 })?;
                 let input = matches!(element.element, HtmlElementKind::Input);
-                if input
+                let has_value = matches!(
+                    element.element,
+                    HtmlElementKind::Input | HtmlElementKind::Textarea
+                );
+                if has_value
                     && element
                         .attributes
                         .iter()
@@ -388,7 +392,7 @@ impl<'a> Checker<'a> {
                     return Err(FlatTypeError::InputWithCheckedAttribute);
                 }
                 let value = match element.value {
-                    Some(_) if !input => return Err(FlatTypeError::ValueNotOnInput),
+                    Some(_) if !has_value => return Err(FlatTypeError::ValueNotOnInput),
                     Some(value) => self.read(value)?.is(&FlatType::STRING),
                     None => true,
                 };
@@ -397,7 +401,7 @@ impl<'a> Checker<'a> {
                     Some(checked) => self.read(checked)?.is(&FlatType::BOOL),
                     None => true,
                 };
-                if element.on_input.is_some() && !input {
+                if element.on_input.is_some() && !has_value {
                     return Err(FlatTypeError::InputHandlerNotOnInput);
                 }
                 let handlers = [

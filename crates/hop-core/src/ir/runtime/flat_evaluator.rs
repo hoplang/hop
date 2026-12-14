@@ -674,7 +674,10 @@ mod tests {
                 } => {
                     flush_text(text, out);
                     out.push_str(&format!("<{}", element.as_str()));
-                    let pushed = value.iter().map(|value| ("value", Some(value)));
+                    let pushed = value
+                        .iter()
+                        .filter(|_| !element.writes_value_as_content())
+                        .map(|value| ("value", Some(value)));
                     let ticked = (*checked == Some(true)).then_some(("checked", None));
                     for (name, value) in attributes
                         .iter()
@@ -688,6 +691,9 @@ mod tests {
                         }
                     }
                     out.push('>');
+                    if let Some(value) = value.iter().find(|_| element.writes_value_as_content()) {
+                        text.push_str(value);
+                    }
                     if !element.is_void() {
                         expected_tree(children, text, out);
                         flush_text(text, out);
@@ -799,8 +805,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 3115182 allocations
-            program evaluation: 15523 allocations
+            program generation: 2844004 allocations
+            program evaluation: 34524 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

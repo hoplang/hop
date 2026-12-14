@@ -816,6 +816,25 @@ impl<'a> FlatBlockBuilder<'a> {
         }))
     }
 
+    pub fn textarea(
+        &self,
+        attributes: impl IntoIterator<Item = (AttributeName, FlatAttribute)>,
+        children: ValueId,
+        value: Option<ValueId>,
+        on_click: Option<ValueId>,
+        on_input: Option<ValueId>,
+    ) -> ValueId {
+        self.push_html(FlatOp::HtmlElement(FlatHtmlElement {
+            element: HtmlElementKind::Textarea,
+            attributes: attributes.into_iter().collect(),
+            children: Some(children),
+            value,
+            checked: None,
+            on_click,
+            on_input,
+        }))
+    }
+
     fn push_element(
         &self,
         tag: &str,

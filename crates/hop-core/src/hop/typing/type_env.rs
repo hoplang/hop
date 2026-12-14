@@ -39,7 +39,9 @@ impl Row {
             fallback: Some(TypedExpr::HtmlConcat { parts: Vec::new() }),
         };
         Row {
-            fields: match element.is_void() || *element == HtmlElementKind::Iframe {
+            fields: match element.is_void()
+                || matches!(element, HtmlElementKind::Iframe | HtmlElementKind::Textarea)
+            {
                 true => Vec::new(),
                 false => vec![children],
             },

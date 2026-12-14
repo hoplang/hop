@@ -4652,6 +4652,58 @@ fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
 
 #[test]
 #[ignore = "needs chromium"]
+fn a_textarea_handler_that_takes_the_text_into_state_lets_the_text_stay() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (text, set_text) = state!("A");
+                <div>
+                  <textarea value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <p>{text}</p>
+                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
+                </div>
+              }
+            }
+        "#},
+        &[
+            Event::Input(2, "AB"),
+            Event::Input(2, "A\nB\r"),
+            Event::Click(4),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <textarea@e2 {value: "A"}/>
+              <p@e3>A</p>
+              <button@e4>set B</button>
+            </div>
+            -- type "AB" into textarea@e2 --
+            <div@e1>
+              <textarea@e2 {value: "AB"}/>
+              <p@e3>AB</p>
+              <button@e4>set B</button>
+            </div>
+            -- type "A\nB\r" into textarea@e2 --
+            <div@e1>
+              <textarea@e2 {value: "A\nB\n"}/>
+              <p@e3>A
+            B
+            </p>
+              <button@e4>set B</button>
+            </div>
+            -- click button@e4 --
+            <div@e1>
+              <textarea@e2 {value: "B"}/>
+              <p@e3>B</p>
+              <button@e4>set B</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
 fn an_input_handler_that_does_not_store_the_text_leaves_it_in_the_field() {
     check(
         indoc! {r#"
@@ -4856,7 +4908,7 @@ fn an_encode_uri_component_on_the_text_of_an_input_follows_what_is_typed() {
             </div>
             -- type "A&B=😀" into input@e2 --
             <div@e1>
-              <input@e2 {value: "A&amp;B=😀"}/>
+              <input@e2 {value: "A&B=😀"}/>
               <a@e3 href="/search?q=A%26B%3D%F0%9F%98%80">A&amp;B=😀</a>
             </div>
             -- type "!'()*~" into input@e2 --

@@ -1367,9 +1367,9 @@ impl<'a> Lowerer<'a> {
                 FlatAttribute::Constant(None) => write(&mut unit, &format!(" {}", name.as_str())),
             }
         }
-        if let Some(value) = value {
+        if let Some(value) = value.filter(|_| !element.writes_value_as_content()) {
             write(&mut unit, " value=\"");
-            self.write_escaped(*value, &mut unit);
+            self.write_escaped(value, &mut unit);
             write(&mut unit, "\"");
         }
         if let Some(checked) = checked {
@@ -1389,6 +1389,9 @@ impl<'a> Lowerer<'a> {
                 ">"
             },
         );
+        if let Some(value) = value.filter(|_| element.writes_value_as_content()) {
+            self.write_escaped(value, &mut unit);
+        }
         if let Some(children) = children {
             self.write_html(*children, &mut unit);
             write(&mut unit, &format!("</{}>", element.as_str()));

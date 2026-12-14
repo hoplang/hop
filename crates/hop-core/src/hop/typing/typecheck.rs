@@ -10906,6 +10906,53 @@ mod tests {
     }
 
     #[test]
+    fn rejects_textarea_with_end_tag() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Main(name: String) -> Html {
+                  <p>
+                    <textarea></textarea>
+                    <textarea>{name}</textarea>
+                    <textarea value={name}/>
+                  </p>
+                }
+            "#},
+            expect![[r#"
+                error: <textarea> does not accept attribute 'children'
+                  --> main.hop (line 3, col 17)
+                2 |   <p>
+                3 |     <textarea></textarea>
+                  |                 ^^^^^^^^
+
+                error: <textarea> does not accept attribute 'children'
+                  --> main.hop (line 4, col 15)
+                3 |     <textarea></textarea>
+                4 |     <textarea>{name}</textarea>
+                  |               ^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_children_in_the_row_of_a_textarea() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Field(...rest: Omit[HtmlTextareaParams, "children"]) -> Html {
+                  <textarea ...rest/>
+                }
+            "#},
+            expect![[r#"
+                error: HtmlTextareaParams has no parameter 'children'
+                  --> main.hop (line 1, col 44)
+                1 | fn Field(...rest: Omit[HtmlTextareaParams, "children"]) -> Html {
+                  |                                            ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_children_in_the_row_of_an_iframe() {
         reject(
             indoc! {r#"
@@ -21067,7 +21114,7 @@ mod tests {
                   <>
                     <input value="" on:input={mut |_: ClickEvent| ()}/>
                     <input value="" on:input={|| 1}/>
-                    <textarea on:input={mut |_| ()}></textarea>
+                    <button on:input={mut |_| ()}></button>
                     <div on:input={mut |_| ()}></div>
                   </>
                 }
@@ -21085,15 +21132,15 @@ mod tests {
                 4 |     <input value="" on:input={|| 1}/>
                   |                               ^^^^
 
-                error: <textarea> does not accept attribute 'on:input'
-                  --> main.hop (line 5, col 15)
+                error: <button> does not accept attribute 'on:input'
+                  --> main.hop (line 5, col 13)
                 4 |     <input value="" on:input={|| 1}/>
-                5 |     <textarea on:input={mut |_| ()}></textarea>
-                  |               ^^^^^^^^
+                5 |     <button on:input={mut |_| ()}></button>
+                  |             ^^^^^^^^
 
                 error: <div> does not accept attribute 'on:input'
                   --> main.hop (line 6, col 10)
-                5 |     <textarea on:input={mut |_| ()}></textarea>
+                5 |     <button on:input={mut |_| ()}></button>
                 6 |     <div on:input={mut |_| ()}></div>
                   |          ^^^^^^^^
             "#]],

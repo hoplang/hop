@@ -139,16 +139,17 @@ function tree(parent /*: DomElement */) /*: Array<Node> */ {
     else if (node.nodeType === 3) out.push({ kind: "text", text: node.data });
     else if (node.nodeType === 1) {
       const input = node.localName === "input";
+      const textarea = node.localName === "textarea";
       out.push({
         kind: "element",
         tag: node.localName,
         svg: node.namespaceURI === SVG,
         label: labels.get(node) ?? 0,
         attributes: [...node.attributes].map(({ name, value }) => [name, value]),
-        value: input ? node.value : null,
+        value: input || textarea ? node.value : null,
         checked: input ? node.checked : null,
         clickable: node.matches(CLICKABLE),
-        typeable: input && !node.matches(TOGGLES),
+        typeable: textarea || (input && !node.matches(TOGGLES)),
         children: tree(node),
       });
     }
@@ -211,7 +212,7 @@ export function typeInto(label /*: number */, text /*: string */) /*: Observatio
   const input = find(label);
   return observe(
     failure(() => {
-      if (input.localName !== "input") throw new Error(`<${input.localName}> is not an input`);
+      if (input.localName !== "input" && input.localName !== "textarea") throw new Error(`<${input.localName}> is not an input`);
       input.value = text;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }),

@@ -226,6 +226,7 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
                 | "readonly"
                 | "required"
                 | "rows"
+                | "value"
                 | "wrap"
         ),
         HtmlElementKind::Th => matches!(name, "abbr" | "colspan" | "headers" | "rowspan" | "scope"),
@@ -449,7 +450,7 @@ impl HtmlElementKind {
             return true;
         }
         if name == "on:input" {
-            return matches!(self, HtmlElementKind::Input);
+            return matches!(self, HtmlElementKind::Input | HtmlElementKind::Textarea);
         }
         if name.starts_with("on") {
             return false;

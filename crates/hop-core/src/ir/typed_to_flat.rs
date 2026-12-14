@@ -892,10 +892,12 @@ impl<'a> Compiler<'a> {
                 let mut shown = None;
                 let mut checked = None;
                 let input = matches!(element, HtmlElementKind::Input);
+                let has_value =
+                    matches!(element, HtmlElementKind::Input | HtmlElementKind::Textarea);
                 for (name, attr) in &attrs.attributes {
                     let attribute = match attr {
                         TypedAttribute::Value(text)
-                            if input && name.as_str().eq_ignore_ascii_case("value") =>
+                            if has_value && name.as_str().eq_ignore_ascii_case("value") =>
                         {
                             shown = Some(self.compile_expr(text));
                             continue;
@@ -955,7 +957,7 @@ impl<'a> Compiler<'a> {
                                 continue;
                             }
                             Type::BOOL => FlatAttribute::Presence(value),
-                            _ if input && name.as_str().eq_ignore_ascii_case("value") => {
+                            _ if has_value && name.as_str().eq_ignore_ascii_case("value") => {
                                 assert!(shown.is_none(), "a value is set twice");
                                 shown = Some(value);
                                 continue;

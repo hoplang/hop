@@ -1002,6 +1002,31 @@ fn rest_named_after_the_only_parameter_it_forwards() {
 }
 
 #[test]
+fn textarea_writes_its_value_as_its_content() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn Field(...rest: Omit[HtmlTextareaParams, "name"]) -> Html {
+              <textarea name="a" ...rest/>
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let lead = "\nB";
+                <>
+                  <textarea value="A & <b>"/>
+                  <textarea value={lead}/>
+                  <Field value="C"/>
+                  <textarea/>
+                </>
+              }
+            }
+        "#},
+        "<textarea>\nA &amp; &lt;b&gt;</textarea><textarea>\n\nB</textarea><textarea name=\"a\">\nC</textarea><textarea>\n</textarea>",
+    );
+}
+
+#[test]
 fn bool_attribute_is_present_when_true_and_absent_when_false() {
     check(
         indoc! {r#"

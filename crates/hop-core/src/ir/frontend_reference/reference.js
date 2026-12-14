@@ -255,7 +255,7 @@ function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
 function onInput(page /*: Page */, event /*: DomEvent */) /*: void */ {
   const target = event.target;
   ASSERT(target instanceof Element, "an input targets an element");
-  latestElementOf(page, target)?.onInput?.({ path: "", page, next: null }, { value: target.value, checked: target.checked });
+  latestElementOf(page, target)?.onInput?.({ path: "", page, next: null }, { value: target.value, checked: target.checked === true });
   render(page);
 }
 

@@ -311,7 +311,7 @@ fn describe(nodes: &[Node], depth: usize, f: &mut fmt::Formatter<'_>) -> fmt::Re
                 kind.eq_ignore_ascii_case("checkbox") || kind.eq_ignore_ascii_case("radio")
             });
             if value != attribute("value").unwrap_or(if toggle { "on" } else { "" }) {
-                write!(f, " {{value: \"{}\"}}", escape(value))?;
+                write!(f, " {{value: {value:?}}}")?;
             }
         }
         if element.checked == Some(true) {
