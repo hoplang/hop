@@ -450,21 +450,21 @@ fn parse_opening_tag(
         }
         // A page provides <html>, <head> and <body>, styling goes through the
         // project stylesheet, scripting through the project's JS entrypoint,
-        // a <base> changes how every URL on the page resolves, and <embed> and
+        // a <base> changes how every URL on the page resolves, <embed> and
         // <object> load external documents that <iframe>, <img> and <video>
-        // cover, so they are rejected. The content of a <script> or <style> is
-        // still read above, as raw text.
-        "html" | "head" | "body" | "script" | "style" | "base" | "embed" | "object" => {
-            ElementHeader::Html {
-                element: Err(errors.emit(
-                    ParseErrorKind::ElementNotAllowed {
-                        tag: tag_name_range.to_cheap_string(),
-                    },
-                    tag_name_range.clone(),
-                )),
-                attributes,
-            }
-        }
+        // cover, and a parser moves the content of a <template> out of the
+        // tree, where a client render cannot follow, so they are rejected. The
+        // content of a <script> or <style> is still read above, as raw text.
+        "html" | "head" | "body" | "script" | "style" | "base" | "embed" | "object"
+        | "template" => ElementHeader::Html {
+            element: Err(errors.emit(
+                ParseErrorKind::ElementNotAllowed {
+                    tag: tag_name_range.to_cheap_string(),
+                },
+                tag_name_range.clone(),
+            )),
+            attributes,
+        },
         _ => ElementHeader::Html {
             element: HtmlElementKind::parse(tag_name_range.as_str()).ok_or_else(|| {
                 errors.emit(

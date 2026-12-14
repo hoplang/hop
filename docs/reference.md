@@ -1074,7 +1074,9 @@ error.
 Using `<html>`, `<head>` or `<body>` is a compile error, since a
 [page](#page-declarations) provides them, and so is using `<style>`: styles go
 in the project stylesheet. Using `<script>`, `<base>`, `<embed>` or `<object>`
-is a compile error for [XSS safety](#xss-safety).
+is a compile error for [XSS safety](#xss-safety). Using `<template>` is a
+compile error too, since a parser moves its content out of the document tree,
+where a page rendered in the browser cannot follow.
 
 A void element is one of `area`, `br`, `col`, `hr`, `img`, `input`, `link`,
 `meta`, `source`, `track` and `wbr`. A void element with an end tag is a

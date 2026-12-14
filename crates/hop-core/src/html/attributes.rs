@@ -313,15 +313,6 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
         | HtmlElementKind::Legend
         | HtmlElementKind::Summary => false,
 
-        HtmlElementKind::Template => matches!(
-            name,
-            "shadowrootclonable"
-                | "shadowrootcustomelementregistry"
-                | "shadowrootdelegatesfocus"
-                | "shadowrootmode"
-                | "shadowrootserializable"
-        ),
-
         HtmlElementKind::Svg => matches!(
             name,
             "height" | "preserveaspectratio" | "viewbox" | "width" | "x" | "xmlns" | "y"
@@ -548,13 +539,6 @@ impl HtmlElementKind {
             HtmlElementKind::Select => {
                 matches!(name.as_str(), "disabled" | "multiple" | "required")
             }
-            HtmlElementKind::Template => matches!(
-                name.as_str(),
-                "shadowrootclonable"
-                    | "shadowrootcustomelementregistry"
-                    | "shadowrootdelegatesfocus"
-                    | "shadowrootserializable"
-            ),
             HtmlElementKind::Textarea => {
                 matches!(name.as_str(), "disabled" | "readonly" | "required")
             }

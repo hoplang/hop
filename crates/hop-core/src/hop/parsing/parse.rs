@@ -1832,6 +1832,40 @@ mod tests {
     }
 
     #[test]
+    fn rejects_template_elements() {
+        reject(
+            indoc! {"
+                fn Main() -> Html {
+                    <div>
+                        <template><p>A</p></template>
+                        <template shadowrootmode=\"open\"><p>B</p></template>
+                    </div>
+                }
+            "},
+            expect![[r#"
+                -- errors --
+                error: <template> elements are not allowed
+                2 |     <div>
+                3 |         <template><p>A</p></template>
+                  |          ^^^^^^^^
+
+                error: <template> elements are not allowed
+                3 |         <template><p>A</p></template>
+                4 |         <template shadowrootmode="open"><p>B</p></template>
+                  |          ^^^^^^^^
+                -- ast --
+                fn Main() -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: [],
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_base_embed_and_object_elements() {
         reject(
             indoc! {"
