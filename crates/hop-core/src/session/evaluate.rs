@@ -9,7 +9,7 @@ use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::EvalError;
 use crate::ir::runtime::random::{LeafValues, random_value};
 use crate::ir::runtime::value::Value;
-use crate::ir::{DocumentShell, TailwindInjection, optimize_flat};
+use crate::ir::{DocumentShell, Stylesheet, optimize_flat};
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::type_name::TypeName;
 use rand::SeedableRng;
@@ -68,7 +68,7 @@ impl Session {
             optimize_flat(flat_program)
         };
         let args = args(&flat_program, &pages);
-        let shell = DocumentShell::new(generated_tailwind_css.map(TailwindInjection::Inline), None);
+        let shell = DocumentShell::new(generated_tailwind_css.map(Stylesheet::Inline), None);
         let rendered = ir::runtime::flat_evaluator::evaluate_page(
             &flat_program,
             &pages,
@@ -216,7 +216,19 @@ mod tests {
             )
             .expect("Should evaluate successfully");
 
-        expect![[r#"<!doctype html><html><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1" name="viewport"><title>Hi</title><style>.text-red { color: red; }</style></head><body><p>Hello</p></body></html>"#]].assert_eq(&result);
+        expect![[r#"
+            <!doctype html>
+            <html>
+            <head>
+            <meta charset="utf-8">
+            <meta content="width=device-width, initial-scale=1" name="viewport">
+            <title>Hi</title><style>.text-red { color: red; }</style>
+            </head>
+            <body>
+            <p>Hello</p></body>
+            </html>
+        "#]]
+        .assert_eq(&result);
     }
 
     #[test]

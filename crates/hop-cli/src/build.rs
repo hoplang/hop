@@ -422,73 +422,73 @@ mod tests {
 
                 export function AlphaPage(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div>Alpha</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
 
                 export function BetaPage(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div>Beta</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
 
                 export function DeltaPage(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div>Delta</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
 
                 export function EpsilonPage(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div>Epsilon</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
 
                 export function EtaPage(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div>Eta</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
 
                 export function GammaPage(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div>Gamma</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
 
                 export function ThetaPage(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div>Theta</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
 
                 export function ZetaPage(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div>Zeta</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- style.css --
@@ -536,11 +536,11 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
                     output += "<link rel=\"icon\" href=\"/logo-ffe99b60.svg\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<img src=\"/star-890d8c02.svg\">";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/logo-ffe99b60.svg --
@@ -611,10 +611,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
                     output += "<link rel=\"icon\" href=\"/static/v1/logo-ffe99b60.svg\">";
-                    output += "<link rel=\"stylesheet\" href=\"/static/v1/styles-00000000.css\"></head><body>";
-                    output += "</body></html>";
+                    output += "<link rel=\"stylesheet\" href=\"/static/v1/styles-00000000.css\">\n</head>\n<body>\n";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/logo-ffe99b60.svg --
@@ -688,11 +688,11 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
                     output += "<link rel=\"icon\" href=\"/logo-ffe99b60.svg\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<img src=\"/star-890d8c02.svg\">";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- hop/hop.toml --
@@ -808,11 +808,11 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
                     output += "<link rel=\"icon\" href=\"/logo-ffe99b60.svg\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<img src=\"/star-890d8c02.svg\">";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/logo-ffe99b60.svg --
@@ -885,10 +885,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<img src=\"/a-d8c00d88.svg\"><img src=\"/b-d8c00d88.svg\">";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/a-d8c00d88.svg --
@@ -957,10 +957,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<img src=\"/logo-87e808bf.svg\">";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- hop/dist/public/logo-87e808bf.svg --
@@ -1045,10 +1045,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-79463e4b.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-79463e4b.css\">\n</head>\n<body>\n";
                     output += "<img src=\"/My-Logo-ffe99b60.svg\">";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/Inter-Variable-1c757f7b.woff2 --
@@ -1143,10 +1143,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div class=\"text-red-500\">hi</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/styles-00000000.css --
@@ -1203,11 +1203,11 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
                     output += "<title>My page</title>";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"></head><body>";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div class=\"text-red-500\">hi</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/styles-00000000.css --
@@ -1265,10 +1265,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/static/v1/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/static/v1/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<div class=\"text-red-500\">hi</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/styles-00000000.css --
@@ -1355,10 +1355,10 @@ mod tests {
                     }
 
                     fn write(self, arena: &'a impl Arena, output: &mut String) {
-                        output.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">");
-                        output.push_str("<link rel=\"stylesheet\" href=\"/static/v1/styles-00000000.css\"><script type=\"module\" src=\"/static/v1/scripts-27809078.js\"></script></head><body>");
+                        output.push_str("<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n");
+                        output.push_str("<link rel=\"stylesheet\" href=\"/static/v1/styles-00000000.css\">\n<script type=\"module\" src=\"/static/v1/scripts-27809078.js\"></script>\n</head>\n<body>\n");
                         output.push_str("<div class=\"text-red-500\">hi</div>");
-                        output.push_str("</body></html>");
+                        output.push_str("</body>\n</html>\n");
                     }
                 }
                 -- app.ts --
@@ -1452,10 +1452,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\"><script type=\"module\" src=\"/scripts-27809078.js\"></script></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-00000000.css\">\n<script type=\"module\" src=\"/scripts-27809078.js\"></script>\n</head>\n<body>\n";
                     output += "<div class=\"text-red-500\">hi</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- style.css --
@@ -1498,10 +1498,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/styles-779fe409.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/styles-779fe409.css\">\n</head>\n<body>\n";
                     output += "<div>hi</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/inter-1c757f7b.woff2 --
@@ -1571,10 +1571,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/static/v1/styles-19d4bb7c.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/static/v1/styles-19d4bb7c.css\">\n</head>\n<body>\n";
                     output += "<div>hi</div>";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/inter-1c757f7b.woff2 --
@@ -1715,10 +1715,10 @@ mod tests {
 
                 export function Home(): string {
                     let output: string = "";
-                    output += "<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">";
-                    output += "<link rel=\"stylesheet\" href=\"/assets/styles-00000000.css\"></head><body>";
+                    output += "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n";
+                    output += "<link rel=\"stylesheet\" href=\"/assets/styles-00000000.css\">\n</head>\n<body>\n";
                     output += "<img src=\"/assets/logo-ffe99b60.svg\">";
-                    output += "</body></html>";
+                    output += "</body>\n</html>\n";
                     return output;
                 }
                 -- dist/public/logo-ffe99b60.svg --

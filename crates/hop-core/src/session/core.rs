@@ -18,7 +18,7 @@ use crate::ir::flat_program::FlatProgram;
 use crate::ir::ir_page::IrPage;
 use crate::ir::ir_test::IrTests;
 use crate::ir::{
-    DocumentShell, TailwindInjection, flat_to_writer, optimize_flat, transpile, typed_to_flat,
+    DocumentShell, Stylesheet, flat_to_writer, optimize_flat, transpile, typed_to_flat,
 };
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::type_name::TypeName;
@@ -272,7 +272,7 @@ impl Session {
         asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
     ) -> String {
         let shell = DocumentShell::new(
-            Some(TailwindInjection::Link {
+            Some(Stylesheet::Link {
                 href: css_link_href,
             }),
             js_script_src,

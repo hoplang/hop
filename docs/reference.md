@@ -1575,7 +1575,7 @@ An implementation does not check that recursion terminates.
 ### Page declarations
 
 A page declaration `page P(…) { … }` declares the page `P`. Its parameters are
-in scope in `head` and `body`, and [rendering](#rendering) the page produces an
+in scope in `head` and `body`, and rendering the page produces an
 HTML document. An optional parameter on a page is a compile error, and so is a
 rest parameter.
 
@@ -1602,57 +1602,6 @@ A page parameter of type `Html` is a compile error, for
 [XSS safety](#xss-safety). So is a page parameter of a
 [function type](#types), or of a type that contains one.
 
-<a id="rendering"></a>
-
-## Rendering
-
-A page is rendered by the host, which supplies its arguments and receives the
-resulting document as UTF-8 text.
-
-The host passes each argument as a value of its own language, which must
-represent a value of the type of the parameter, as described in
-[Types](#types). Not every host value does: a JavaScript string that contains a
-lone surrogate represents no `String`, since a lone surrogate is not a Unicode
-scalar value, and a JavaScript number represents an `Int` only if it is an
-integer from `-2147483648` to `2147483647`. An implementation need not check
-the arguments, and if one represents no value of the type of its parameter, the
-behavior of rendering is undefined.
-
-If every argument represents a value of the type of its parameter, rendering is
-deterministic: the same page renders to the same bytes for arguments that
-represent the same values, whatever the host and the implementation.
-
-The document is the concatenation of these parts:
-
-1. `<!doctype html>`
-2. `<html><head>`
-3. `<meta charset="utf-8">`
-4. `<meta content="width=device-width, initial-scale=1" name="viewport">`
-5. the rendering of the value of `head`, if the page has one
-6. `</head><body>`
-7. the rendering of the value of `body`
-8. `</body></html>`
-
-A host can add further elements to the end of the `<head>`, such as a stylesheet
-or a script. What it adds is not part of the language.
-
-An `Html` value renders as the renderings of its elements and text in order.
-Text renders as its characters. An element renders as its start tag, its
-content and its end tag, except that a [void element](#element-expressions) has
-no end tag and no content. The start tag is `<`, the name, the attributes and
-`>`. Each attribute is a space followed by its name and, if it has a value,
-`="`, the value and `"`. The end tag is `</`, the name and `>`.
-
-For example, with the value of `v` [escaped](#escaping):
-
-```hop
-let v = "R&D";
-
-<br/>                              // <br>
-<div></div>                        // <div></div>
-<input disabled={true} value={v}/> // <input disabled value="R&amp;D">
-```
-
 <a id="xss-safety"></a>
 
 ## XSS safety
@@ -1664,7 +1613,7 @@ wherever it is inserted, as a [markup interpolation](#markup-interpolations) or
 as an [attribute value](#attributes), so it renders as text or as the value of
 a single attribute, and cannot start or end an element or an attribute.
 
-In the [rendering](#rendering) of a page, `<meta charset="utf-8">` comes before
+In the rendering of a page, `<meta charset="utf-8">` comes before
 the value of `head`, so a page cannot place anything before the character set
 declaration.
 

@@ -2289,14 +2289,14 @@ mod tests {
 
                 -- writer --
                 page Test(title@v4: String) {
-                  write("<!doctype html><html><head><meta charset=\"utf-8\"><meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">")
+                  write("<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n")
                   write("<title>")
                   write_string(v4)
                   write("</title>")
-                  write("</head><body><h1>")
+                  write("</head>\n<body>\n<h1>")
                   write_string(v4)
                   write("</h1>")
-                  write("</body></html>")
+                  write("</body>\n</html>\n")
                 }
             "#]],
         );
