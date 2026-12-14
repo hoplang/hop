@@ -5,19 +5,7 @@ import { createRootScope, state, memo, effect, onDispose, join, branch, loop, AR
 import { ASSERT, REGISTER_INTERVAL } from "./probes.js";
 export { read, constant } from "./signals.js";
 export { memo, effect, createCallScope, createArmScope, each } from "./scopes.js";
-export {
-  arrayFromRange,
-  arrayGet,
-  arrayFind,
-  optionMap,
-  optionAndThen,
-  equals,
-  floatToInt,
-  urlFilter,
-  encodeUriComponent,
-  intDivide,
-  intRemainder,
-} from "./stdlib.js";
+export { arrayFromRange, arrayGet, arrayFind, optionMap, optionAndThen, equals, floatToInt, urlFilter, encodeUriComponent, intDivide, intRemainder } from "./stdlib.js";
 
 /*::
 import type { Tracked, Writable } from "./signals.js";
