@@ -10,6 +10,7 @@ toml = "1"
 unicode-width = "0.2"
 thiserror = "2.0"
 pretty = "0.12"
+indoc = "2.0"
 rand = { version = "0.10", default-features = false, features = ["std"] }
 web_atoms = "0.3.0"
 
@@ -21,7 +22,6 @@ tempfile = "3.27"
 expect-test = "1.5"
 arbitrary = "1"
 arbtest = "0.3"
-indoc = "2.0"
 html5ever = "0.40.1"
 markup5ever_rcdom = "0.40.1"
 # 0.13+ pools small allocations in an arena the allocation tests can't see.
