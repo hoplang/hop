@@ -10872,6 +10872,58 @@ mod tests {
     }
 
     #[test]
+    fn rejects_iframe_with_end_tag() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Main(name: String) -> Html {
+                  <p>
+                    <iframe src="a.html"></iframe>
+                    <iframe src="a.html">{name}</iframe>
+                    <iframe src="a.html"/>
+                  </p>
+                }
+            "#},
+            expect![[r#"
+                warning: Unused variable name
+                  --> main.hop (line 1, col 9)
+                1 | fn Main(name: String) -> Html {
+                  |         ^^^^
+
+                error: <iframe> does not accept attribute 'children'
+                  --> main.hop (line 3, col 28)
+                2 |   <p>
+                3 |     <iframe src="a.html"></iframe>
+                  |                            ^^^^^^
+
+                error: <iframe> does not accept attribute 'children'
+                  --> main.hop (line 4, col 26)
+                3 |     <iframe src="a.html"></iframe>
+                4 |     <iframe src="a.html">{name}</iframe>
+                  |                          ^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_children_in_the_row_of_an_iframe() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Frame(...rest: Omit[HtmlIframeParams, "children"]) -> Html {
+                  <iframe ...rest/>
+                }
+            "#},
+            expect![[r#"
+                error: HtmlIframeParams has no parameter 'children'
+                  --> main.hop (line 1, col 42)
+                1 | fn Frame(...rest: Omit[HtmlIframeParams, "children"]) -> Html {
+                  |                                          ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_self_closing_tag_on_non_void_element() {
         accept(
             indoc! {r#"

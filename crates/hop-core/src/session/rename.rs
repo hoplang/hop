@@ -874,8 +874,7 @@ mod tests {
                         },
                       )
                     }>
-                      <iframe src={iframe_src} class="w-full h-full">
-                      </iframe>
+                      <iframe src={iframe_src} class="w-full h-full"/>
                     </div>
                   }
                 }

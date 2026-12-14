@@ -1078,15 +1078,20 @@ is a compile error for [XSS safety](#xss-safety).
 
 A void element is one of `area`, `br`, `col`, `hr`, `img`, `input`, `link`,
 `meta`, `source`, `track` and `wbr`. A void element with an end tag is a
-compile error. Any other element can be written either way.
+compile error. An `<iframe>` has no content either, since a parser reads its
+content as text that is never shown, so it is written as a self-closing tag
+and keeps its end tag in the HTML. Any other element can be written either
+way.
 
 ```hop
-<p class="note">Hello</p> // <p class="note">Hello</p>
-<div></div>               // <div></div>
-<div/>                    // <div></div>
-<br/>                     // <br>
-<path d="M0 0"/>          // <path d="M0 0"></path>
-<br></br>                 // error: <br> is a void element and cannot have an end tag
+<p class="note">Hello</p>    // <p class="note">Hello</p>
+<div></div>                  // <div></div>
+<div/>                       // <div></div>
+<br/>                        // <br>
+<path d="M0 0"/>             // <path d="M0 0"></path>
+<iframe src="/a"/>           // <iframe src="/a"></iframe>
+<br></br>                    // error: <br> is a void element and cannot have an end tag
+<iframe src="/a"></iframe>   // error: <iframe> does not accept attribute 'children'
 ```
 
 <a id="fragment-expressions"></a>
@@ -1347,11 +1352,12 @@ Every row is a base minus a set of names:
   parameter with a fallback value is optional in the row. Its base is `F`.
 - The row of an element has an optional parameter for each
   [attribute](#attributes) the element accepts, with the type of the
-  attribute, and, unless the element is void, the optional parameter
-  `children: Html`. Its base is the element. The row of each element that
-  markup can use is built in and needs no import. Its name is `Html`, followed
-  by the name of the element with its first letter in upper case, followed by
-  `Params`: `HtmlDivParams`, `HtmlInputParams`, `HtmlH1Params`.
+  attribute, and, unless the element is void or `iframe`, the optional
+  parameter `children: Html`. Its base is the element. The row of each
+  element that markup can use is built in and needs no import. Its name is
+  `Html`, followed by the name of the element with its first letter in upper
+  case, followed by `Params`: `HtmlDivParams`, `HtmlInputParams`,
+  `HtmlH1Params`.
 - `Omit[R, "a", "b"]` is `R` without the parameters `a` and `b`, and its base
   is the base of `R`. The names are written as strings and compared ignoring
   case. A name that `R` does not have is a compile error.
