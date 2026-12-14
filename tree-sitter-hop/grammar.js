@@ -104,7 +104,8 @@ module.exports = grammar({
     impl_declaration: ($) =>
       seq(
         "impl",
-        field("name", $.type_identifier),
+        optional(field("type_parameters", $.type_parameters)),
+        field("type", $._type),
         field("body", $.declaration_list),
       ),
 
@@ -120,7 +121,7 @@ module.exports = grammar({
         field("parameters", $.parameters),
         // Permissive: the parser requires a return type.
         optional(seq("->", field("return_type", $._type))),
-        field("body", $.block),
+        optional(field("body", $.block)),
       ),
 
     type_parameters: ($) => seq("[", commaSep($.type_identifier), "]"),

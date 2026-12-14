@@ -95,6 +95,80 @@ fn f() {
     (block)))
 
 ================================================================================
+function without a body
+================================================================================
+
+impl Item {
+  pub fn len(self) -> Int
+  pub fn is_empty(self) -> Bool {
+    true
+  }
+}
+
+fn f(x: Int) -> Int
+fn g() -> Int
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (type_identifier)
+    (declaration_list
+      (function_declaration
+        (visibility_modifier)
+        (identifier)
+        (parameters
+          (self_parameter))
+        (type_identifier))
+      (function_declaration
+        (visibility_modifier)
+        (identifier)
+        (parameters
+          (self_parameter))
+        (type_identifier)
+        (block
+          (boolean_literal)))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)))
+
+================================================================================
+impl with type parameters
+================================================================================
+
+impl[A, B] Tuple[A, B] {
+  pub fn first(self) -> A
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (type_parameters
+      (type_identifier)
+      (type_identifier))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)
+        (type_identifier)))
+    (declaration_list
+      (function_declaration
+        (visibility_modifier)
+        (identifier)
+        (parameters
+          (self_parameter))
+        (type_identifier)))))
+
+================================================================================
 function with type parameters
 ================================================================================
 
