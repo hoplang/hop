@@ -17,7 +17,7 @@
             pname = "hop";
             version = "0.2.0";
             src = ./.;
-            cargoHash = "sha256-HXjzY9oBJUPSIGMqx+K8yNa7deHcKyDkNPHF41KEU8s=";
+            cargoHash = "sha256-IuE9lIMywJK0eh668DzWwon6dAaaCYDI2p6UsJw+H1o=";
             buildAndTestSubdir = "crates/hop-cli";
           };
         };
@@ -27,7 +27,6 @@
           packages = [
             pkgs.just
             pkgs.rustup
-            pkgs.re2c
             pkgs.tailwindcss_4
             pkgs.esbuild
             pkgs.bun

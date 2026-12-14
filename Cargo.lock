@@ -1398,10 +1398,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9a2882c514780a1973df90de9d68adcd8871bacc9a6331c3f28e6d2ff91a3d1"
 
 [[package]]
-name = "tailwind-merge"
-version = "0.1.0"
-
-[[package]]
 name = "tailwind-runner"
 version = "0.1.0"
 dependencies = [
