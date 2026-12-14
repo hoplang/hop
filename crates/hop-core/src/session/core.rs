@@ -17,9 +17,7 @@ use crate::hover_annotation::HoverAnnotation;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::ir_page::IrPage;
 use crate::ir::ir_test::IrTests;
-use crate::ir::{
-    DocumentShell, Stylesheet, flat_to_writer, optimize_flat, transpile, typed_to_flat,
-};
+use crate::ir::{DocumentShell, flat_to_writer, optimize_flat, transpile, typed_to_flat};
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::type_name::TypeName;
 use std::collections::{BTreeSet, HashMap};
@@ -271,12 +269,7 @@ impl Session {
         skip_optimization: bool,
         asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
     ) -> String {
-        let shell = DocumentShell::new(
-            Some(Stylesheet::Link {
-                href: css_link_href,
-            }),
-            js_script_src,
-        );
+        let shell = DocumentShell::new(Some(css_link_href), js_script_src);
         let (flat, pages) = self.compile_flat(None, asset_path_rewriter);
         let flat = if skip_optimization {
             flat

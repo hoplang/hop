@@ -9,7 +9,7 @@ use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::EvalError;
 use crate::ir::runtime::random::{LeafValues, random_value};
 use crate::ir::runtime::value::Value;
-use crate::ir::{DocumentShell, Stylesheet, optimize_flat};
+use crate::ir::{DocumentShell, optimize_flat};
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::type_name::TypeName;
 use rand::SeedableRng;
@@ -24,14 +24,12 @@ impl Session {
         &self,
         page_name: &TypeName,
         args: HashMap<AttributeName, ir::runtime::value::Value<'static>>,
-        generated_tailwind_css: Option<&str>,
         skip_optimization: bool,
         asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
     ) -> Result<String, EvaluatePageError> {
         self.evaluate_page_with(
             page_name,
             |_, _| args,
-            generated_tailwind_css,
             skip_optimization,
             asset_path_rewriter,
         )
@@ -44,7 +42,6 @@ impl Session {
             &FlatProgram,
             &[IrPage],
         ) -> HashMap<AttributeName, ir::runtime::value::Value<'static>>,
-        generated_tailwind_css: Option<&str>,
         skip_optimization: bool,
         asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
     ) -> Result<String, EvaluatePageError> {
@@ -68,7 +65,7 @@ impl Session {
             optimize_flat(flat_program)
         };
         let args = args(&flat_program, &pages);
-        let shell = DocumentShell::new(generated_tailwind_css.map(Stylesheet::Inline), None);
+        let shell = DocumentShell::new(None, None);
         let rendered = ir::runtime::flat_evaluator::evaluate_page(
             &flat_program,
             &pages,
@@ -101,7 +98,6 @@ impl Session {
         &self,
         page: &str,
         seed: u32,
-        generated_tailwind_css: Option<&str>,
         skip_optimization: bool,
         asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
     ) -> Result<String, EvaluatePageError> {
@@ -130,13 +126,7 @@ impl Session {
             args.into_iter().collect()
         };
 
-        self.evaluate_page_with(
-            &page_name,
-            args,
-            generated_tailwind_css,
-            skip_optimization,
-            asset_path_rewriter,
-        )
+        self.evaluate_page_with(&page_name, args, skip_optimization, asset_path_rewriter)
     }
 
     pub(super) fn random_page_args(
@@ -207,13 +197,7 @@ mod tests {
 
         let main = TypeName::parse("Main").unwrap();
         let result = session
-            .evaluate_page_with_values(
-                &main,
-                HashMap::new(),
-                Some(".text-red { color: red; }"),
-                false,
-                None,
-            )
+            .evaluate_page_with_values(&main, HashMap::new(), false, None)
             .expect("Should evaluate successfully");
 
         expect![[r#"
@@ -222,8 +206,7 @@ mod tests {
             <head>
             <meta charset="utf-8">
             <meta content="width=device-width, initial-scale=1" name="viewport">
-            <title>Hi</title><style>.text-red { color: red; }</style>
-            </head>
+            <title>Hi</title></head>
             <body>
             <p>Hello</p></body>
             </html>
@@ -257,7 +240,7 @@ mod tests {
 
         let hello_world = TypeName::parse("HelloWorld").unwrap();
         let result = session
-            .evaluate_page_with_values(&hello_world, args, None, false, None)
+            .evaluate_page_with_values(&hello_world, args, false, None)
             .expect("Should evaluate successfully");
 
         assert!(result.contains("<h1>Hello Alice!</h1>"));
@@ -265,15 +248,14 @@ mod tests {
         // Test evaluating another-comp page without parameters
         let another_comp = TypeName::parse("AnotherComp").unwrap();
         let result = session
-            .evaluate_page_with_values(&another_comp, HashMap::new(), None, false, None)
+            .evaluate_page_with_values(&another_comp, HashMap::new(), false, None)
             .expect("Should evaluate successfully");
 
         assert!(result.contains("<p>Static content</p>"));
 
         // Test error when page doesn't exist
         let non_existent = TypeName::parse("NonExistent").unwrap();
-        let result =
-            session.evaluate_page_with_values(&non_existent, HashMap::new(), None, false, None);
+        let result = session.evaluate_page_with_values(&non_existent, HashMap::new(), false, None);
         assert!(
             matches!(result, Err(EvaluatePageError::PageNotFound { .. })),
             "Expected PageNotFound error, got: {:?}",

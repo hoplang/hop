@@ -41,7 +41,7 @@ pub(crate) mod quick_browser;
 pub mod runtime;
 mod transpile;
 
-pub use document_shell::{DocumentShell, Stylesheet};
+pub use document_shell::DocumentShell;
 pub use flat_optimizer::optimize_flat;
 pub use flat_to_writer::flat_to_writer;
 pub use flat_transform::{InlineCandidate, inline_function_calls};

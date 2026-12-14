@@ -7,27 +7,13 @@ pub struct DocumentShell {
     pub after_body: &'static str,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum Stylesheet<'a> {
-    Inline(&'a str),
-    Link { href: &'a str },
-}
-
 impl DocumentShell {
-    pub fn new(stylesheet: Option<Stylesheet<'_>>, script_src: Option<&str>) -> Self {
+    pub fn new(stylesheet_href: Option<&str>, script_src: Option<&str>) -> Self {
         let mut after_head = String::new();
-        match stylesheet {
-            Some(Stylesheet::Inline(css)) => {
-                after_head.push_str("<style>");
-                after_head.push_str(css);
-                after_head.push_str("</style>\n");
-            }
-            Some(Stylesheet::Link { href }) => {
-                after_head.push_str("<link rel=\"stylesheet\" href=\"");
-                write_escaped_html(href, &mut after_head);
-                after_head.push_str("\">\n");
-            }
-            None => {}
+        if let Some(href) = stylesheet_href {
+            after_head.push_str("<link rel=\"stylesheet\" href=\"");
+            write_escaped_html(href, &mut after_head);
+            after_head.push_str("\">\n");
         }
         if let Some(src) = script_src {
             after_head.push_str("<script type=\"module\" src=\"");
@@ -80,33 +66,9 @@ mod tests {
     }
 
     #[test]
-    fn adds_an_inline_stylesheet_to_the_end_of_the_head() {
-        check(
-            DocumentShell::new(Some(Stylesheet::Inline(".text-red { color: red; }")), None),
-            expect![[r#"
-                <!doctype html>
-                <html>
-                <head>
-                <meta charset="utf-8">
-                <meta content="width=device-width, initial-scale=1" name="viewport">
-                <style>.text-red { color: red; }</style>
-                </head>
-                <body>
-                </body>
-                </html>
-            "#]],
-        );
-    }
-
-    #[test]
     fn adds_a_stylesheet_link_to_the_end_of_the_head() {
         check(
-            DocumentShell::new(
-                Some(Stylesheet::Link {
-                    href: "/styles-deadbeef.css",
-                }),
-                None,
-            ),
+            DocumentShell::new(Some("/styles-deadbeef.css"), None),
             expect![[r#"
                 <!doctype html>
                 <html>
@@ -125,12 +87,7 @@ mod tests {
     #[test]
     fn adds_a_script_after_the_stylesheet() {
         check(
-            DocumentShell::new(
-                Some(Stylesheet::Link {
-                    href: "/styles-deadbeef.css",
-                }),
-                Some("/scripts-deadbeef.js"),
-            ),
+            DocumentShell::new(Some("/styles-deadbeef.css"), Some("/scripts-deadbeef.js")),
             expect![[r#"
                 <!doctype html>
                 <html>
@@ -150,12 +107,7 @@ mod tests {
     #[test]
     fn escapes_the_href_and_the_src() {
         check(
-            DocumentShell::new(
-                Some(Stylesheet::Link {
-                    href: "/a\"b&c.css",
-                }),
-                Some("/a\"b&c.js"),
-            ),
+            DocumentShell::new(Some("/a\"b&c.css"), Some("/a\"b&c.js")),
             expect![[r#"
                 <!doctype html>
                 <html>
