@@ -369,20 +369,20 @@ mod tests {
     #[ignore = "needs chromium"]
     fn should_stop_an_expression_that_runs_longer_than_the_limit() {
         let mut chromium = Chromium::start(Duration::from_millis(200));
-        for expression in [
-            "while (true) {}",
-            "(async () => { await null; while (true) {} })()",
+        for (expression, expected) in [
+            (
+                "while (true) {}",
+                "the browser stopped the expression, which ran longer than 200 ms",
+            ),
+            (
+                "(async () => { await null; while (true) {} })()",
+                "the browser did not evaluate the expression, as when it runs longer than 200 ms",
+            ),
         ] {
             let evaluated = catch_unwind(AssertUnwindSafe(|| chromium.evaluate(expression)));
             let panic = evaluated.unwrap_err();
             let message = panic.downcast_ref::<String>().unwrap();
-            assert!(
-                message.starts_with(
-                    "the browser did not evaluate the expression, as when it runs longer than \
-                     200 ms"
-                ),
-                "{message}"
-            );
+            assert!(message.starts_with(expected), "{message}");
             assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
         }
     }
