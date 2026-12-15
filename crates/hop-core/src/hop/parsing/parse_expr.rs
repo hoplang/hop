@@ -391,23 +391,13 @@ pub fn parse_primary(
             Some((ParsedModifier::Mut, mut_range)),
         )?
     } else if let Some(state_range) = next_if_eq(iter, comments, errors, LangToken::State) {
-        if let Some(bang_range) = next_if_eq(iter, comments, errors, LangToken::Not) {
-            parse_macro(
-                iter,
-                comments,
-                errors,
-                state_range.to_cheap_string(),
-                state_range.to(bang_range),
-            )?
-        } else {
-            parse_lambda(
-                iter,
-                comments,
-                errors,
-                restrictions,
-                Some((ParsedModifier::State, state_range)),
-            )?
-        }
+        parse_lambda(
+            iter,
+            comments,
+            errors,
+            restrictions,
+            Some((ParsedModifier::State, state_range)),
+        )?
     } else if let Some(some_range) = next_if_eq(iter, comments, errors, LangToken::Some) {
         let left_paren = expect_token(iter, comments, errors, &LangToken::LeftParen)?;
         let (value, parens) = parse_delimited(

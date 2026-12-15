@@ -1,5 +1,6 @@
 use super::context::Context;
 use super::context::GenericCall;
+use super::prelude::Primitive;
 use super::rest_spread::check_spread;
 use super::r#type::FunctionType;
 use super::type_env::{FunctionSignature, ParamEntry, Row, Tail};
@@ -191,7 +192,12 @@ pub fn typecheck_call(
                     Some(ScopeEntry::Function(FunctionScopeEntry {
                         signature: Some(signature),
                         range,
-                    })) => Some((signature.clone(), range.clone())),
+                    })) => {
+                        if *range.document_id() == DocumentId::Prelude {
+                            primitive = Primitive::of_function(name.as_str());
+                        }
+                        Some((signature.clone(), range.clone()))
+                    }
                     Some(ScopeEntry::Variable(variable)) => {
                         let typ = variable.typ.clone();
                         let var_name = VarName::new(name.to_cheap_string())
@@ -631,6 +637,7 @@ pub fn typecheck_call(
                 if !holds {
                     cx.errors.push(TypeError::new(
                         TypeErrorKind::TypeArgumentNotStorable {
+                            function: FunctionName::clone(name),
                             param: param.clone(),
                             typ: argument.clone(),
                         },

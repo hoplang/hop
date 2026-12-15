@@ -462,8 +462,8 @@ state bindings
 ================================================================================
 
 fn f() -> Html {
-  let (count, set_count) = state!(0);
-  let (open, set_open) = state!(false);
+  let (count, set_count) = create_state(0);
+  let (open, set_open) = create_state(false);
   <p>{count}</p>
 }
 
@@ -479,7 +479,7 @@ fn f() -> Html {
         (tuple_pattern
           (identifier)
           (identifier))
-        (macro_invocation
+        (call_expression
           (identifier)
           (arguments
             (integer_literal))))
@@ -487,7 +487,7 @@ fn f() -> Html {
         (tuple_pattern
           (identifier)
           (identifier))
-        (macro_invocation
+        (call_expression
           (identifier)
           (arguments
             (boolean_literal))))
@@ -504,7 +504,7 @@ let patterns
 ================================================================================
 
 fn f(user: User) -> Html {
-  let (count, _) = state!(0);
+  let (count, _) = create_state(0);
   let (User {name: n, age: _}, a): Tuple[User, Int] = (user, 1);
   <p>{n}</p>
 }
@@ -524,7 +524,7 @@ fn f(user: User) -> Html {
         (tuple_pattern
           (identifier)
           (wildcard_pattern))
-        (macro_invocation
+        (call_expression
           (identifier)
           (arguments
             (integer_literal))))
@@ -755,7 +755,7 @@ mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
 }
 
 fn Main() -> Int {
-  let (count, set_count) = state!(0);
+  let (count, set_count) = create_state(0);
   let reset = mut || { set_count(0); set_count(count + 1) };
   count
 }
@@ -795,7 +795,7 @@ fn Main() -> Int {
         (tuple_pattern
           (identifier)
           (identifier))
-        (macro_invocation
+        (call_expression
           (identifier)
           (arguments
             (integer_literal))))
@@ -823,7 +823,7 @@ state functions
 ================================================================================
 
 state fn first(start: Int, f: StateFn[Int, Int]) -> Int {
-  let (value, set_value) = state!(start);
+  let (value, set_value) = create_state(start);
   value
 }
 
@@ -855,7 +855,7 @@ pub state fn Card() -> Html {
         (tuple_pattern
           (identifier)
           (identifier))
-        (macro_invocation
+        (call_expression
           (identifier)
           (arguments
             (identifier))))

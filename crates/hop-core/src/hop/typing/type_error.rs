@@ -444,37 +444,6 @@ pub enum TypeErrorKind {
     )]
     DuplicateName { target: Target, name: AttributeName },
 
-    #[error(
-        "{}",
-        match position {
-            Position::PureFn => "state! needs a state fn",
-            Position::MutFn => "state! in a mut fn",
-            Position::TestFn => "state! in a test fn",
-            Position::Key => "state! in a key",
-        }
-    )]
-    StateMacroNotAllowed { position: Position },
-
-    #[error("state! cannot hold {typ}")]
-    StateMacroNotStorable { typ: Type },
-
-    #[error("state! takes exactly one argument, got {actual}")]
-    StateMacroArity { actual: usize },
-
-    #[error(
-        "{}",
-        match position {
-            Position::PureFn => "interval! needs a state fn",
-            Position::MutFn => "interval! in a mut fn",
-            Position::TestFn => "interval! in a test fn",
-            Position::Key => "interval! in a key",
-        }
-    )]
-    IntervalMacroNotAllowed { position: Position },
-
-    #[error("interval! takes exactly two arguments, got {actual}")]
-    IntervalMacroArity { actual: usize },
-
     #[error("A let pattern must match every value")]
     LetPatternRefutable,
 
@@ -528,8 +497,12 @@ pub enum TypeErrorKind {
     #[error("A mut fn can not return {result}")]
     MutFunctionReturnsNonStorable { result: Type },
 
-    #[error("{param} must be Storable, but it is {typ}")]
-    TypeArgumentNotStorable { param: TypeName, typ: DataType },
+    #[error("{typ} is not Storable, which {function} requires of {param}")]
+    TypeArgumentNotStorable {
+        function: FunctionName,
+        param: TypeName,
+        typ: DataType,
+    },
 
     #[error("Expected Int or String got {found}")]
     KeyTypeMismatch { found: Type },

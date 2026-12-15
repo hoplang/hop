@@ -10,7 +10,7 @@ use super::typecheck_call::{Argument, CallArguments, Callee, NamedArgument, type
 use super::typecheck_lambda::typecheck_lambda;
 use super::typecheck_macro::{
     typecheck_assert_eq_macro, typecheck_assert_macro, typecheck_asset, typecheck_format_macro,
-    typecheck_interval_macro, typecheck_join_macro, typecheck_state_macro,
+    typecheck_join_macro,
 };
 use super::typecheck_markup::typecheck_markup;
 use super::typecheck_match::typecheck_match;
@@ -1077,12 +1077,6 @@ pub fn typecheck_expr(
                     },
                     typecheck_asset(args, range, cx.asset_references, cx.errors),
                 ),
-                "state" => {
-                    return typecheck_state_macro(args, subject_range, range, cx);
-                }
-                "interval" => {
-                    return typecheck_interval_macro(args, subject_range, range, cx);
-                }
                 "assert" => {
                     return typecheck_assert_macro(args, subject_range, range, cx);
                 }

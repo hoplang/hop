@@ -1,7 +1,7 @@
 // @flow strict
 
 import { read, write, transaction } from "./signals.js";
-import { createRootScope, createState, memo, effect, onDispose, join, branch, loop, ARM, APPLY } from "./scopes.js";
+import { createRootScope, storeState, memo, effect, onDispose, join, branch, loop, ARM, APPLY } from "./scopes.js";
 import { ASSERT, REGISTER_INTERVAL } from "./probes.js";
 export { read, constant } from "./signals.js";
 export { memo, effect, createCallScope, createArmScope, each } from "./scopes.js";
@@ -213,7 +213,7 @@ export function state/*:: <T extends StorableValue> */(
   initial /*: T */,
 ) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
   const loadedValue /*: T | void */ = hotReload?.state(scope, site);
-  const value /*: Writable<T> */ = createState(scope, site, loadedValue ?? initial);
+  const value /*: Writable<T> */ = storeState(scope, site, loadedValue ?? initial);
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
     write(value, update(read(value)));
     return [];

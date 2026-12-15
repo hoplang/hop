@@ -372,7 +372,7 @@ pub enum TypedExpr {
         path: RootRelativeFilePath,
     },
 
-    /// A state, e.g. state!(0), which holds the value of `initial` until it
+    /// A state, e.g. create_state(0), which holds the value of `initial` until it
     /// is updated. Its value is a tuple of the value the state holds and a
     /// mut fn that updates the state with the function it takes.
     State {
@@ -756,9 +756,9 @@ impl Display for TypedExpr {
                 f.write_str("\n)")
             }
             TypedExpr::Asset { path } => write!(f, "asset!(\"/{}\")", path.as_str()),
-            TypedExpr::State { initial, .. } => write!(f, "state!({initial})"),
+            TypedExpr::State { initial, .. } => write!(f, "create_state({initial})"),
             TypedExpr::Interval { period, handler } => {
-                write!(f, "interval!({period}, {handler})")
+                write!(f, "create_interval({period}, {handler})")
             }
             TypedExpr::Assert { condition, .. } => write!(f, "assert!({condition})"),
             TypedExpr::AssertEq { left, right, .. } => write!(f, "assert_eq!({left}, {right})"),

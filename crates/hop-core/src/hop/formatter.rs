@@ -1924,7 +1924,7 @@ mod tests {
                 page Test() {
                   fn head() -> Html { <title>A</title> }
                   state   fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                   }
                 }
@@ -1937,7 +1937,7 @@ mod tests {
                     </title>
                   }
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     <button on:click={mut |_| set_count(|n| n + 1)}>
                       {count.to_string()}
                     </button>
@@ -2436,7 +2436,7 @@ mod tests {
                   press(); press()
                 }
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   let reset = mut || set_count(0);
                   <button on:click={mut |_| { set_count(count + 1); match count > 2 { true => set_count(0), false => () } }}>
                     {count.to_string()}
@@ -2450,7 +2450,7 @@ mod tests {
                 }
 
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   let reset = mut || set_count(0);
                   <button on:click={mut |_| {
                     set_count(count + 1);
@@ -2468,17 +2468,17 @@ mod tests {
         check(
             indoc! {r#"
                 state fn Main() -> Html {
-                  let (count,set_count)=state!(0);
+                  let (count,set_count)=create_state(0);
                   // the label
-                  let ( label , set_label ) = state!("none");
+                  let ( label , set_label ) = create_state("none");
                   <button on:click={mut |_| set_count(count + 1)}>{label}</button>
                 }
             "#},
             expect![[r#"
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   // the label
-                  let (label, set_label) = state!("none");
+                  let (label, set_label) = create_state("none");
                   <button on:click={mut |_| set_count(count + 1)}>
                     {label}
                   </button>
@@ -2492,7 +2492,7 @@ mod tests {
         check(
             indoc! {r#"
                 state fn Main(user: User) -> Html {
-                  let ( count , _ ) = state!(0);
+                  let ( count , _ ) = create_state(0);
                   // the parts
                   let (User{name:n,age:_},(a,b)):Tuple[User,Tuple[Int,Int]]=(user,(1,2));
                   <p>{n}</p>
@@ -2500,7 +2500,7 @@ mod tests {
             "#},
             expect![[r#"
                 state fn Main(user: User) -> Html {
-                  let (count, _) = state!(0);
+                  let (count, _) = create_state(0);
                   // the parts
                   let (User {
                     name: n,
@@ -2519,7 +2519,7 @@ mod tests {
         check(
             indoc! {r#"
                 state fn first(start: Int, f: StateFn[Int, Int]) -> Int {
-                  let (value, set_value) = state!(start); value
+                  let (value, set_value) = create_state(start); value
                 }
                 pub fn Card() -> Html {
                   let count = state || -> Int { 0 };
@@ -2531,7 +2531,7 @@ mod tests {
                   start: Int,
                   f: StateFn[Int, Int],
                 ) -> Int {
-                  let (value, set_value) = state!(start);
+                  let (value, set_value) = create_state(start);
                   value
                 }
 
@@ -6568,8 +6568,8 @@ mod tests {
         check(
             indoc! {r#"
                 state fn Counter(ids: Array[Int]) -> Html {
-                  let   (count,set_count)=state!(0);
-                  let (on, set_on) = state!(false);
+                  let   (count,set_count)=create_state(0);
+                  let (on, set_on) = create_state(false);
                   <ul on:click={mut |_| -> Tuple[] {set_count(count+1);set_on(!on)}}>
                     {for id in ids key id*2 {
                       <li>{id.to_string()}</li>
@@ -6582,8 +6582,8 @@ mod tests {
             "#},
             expect![[r#"
                 state fn Counter(ids: Array[Int]) -> Html {
-                  let (count, set_count) = state!(0);
-                  let (on, set_on) = state!(false);
+                  let (count, set_count) = create_state(0);
+                  let (on, set_on) = create_state(false);
                   <ul on:click={mut |_| -> Tuple[] {
                     set_count(count + 1);
                     set_on(!on)

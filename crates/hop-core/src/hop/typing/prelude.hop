@@ -149,3 +149,16 @@ pub record InputEvent {
   value: String,
   checked: Bool,
 }
+
+/// Creates a state that holds `initial` until it is updated. Returns the
+/// value the state holds and a function that updates the state to what the
+/// function it takes returns for the value the state holds.
+pub state fn create_state[T: Storable](
+  initial: T,
+) -> Tuple[T, MutFn[Fn[T, T], Tuple[]]]
+
+/// Calls `handler` every `period` milliseconds.
+pub state fn create_interval(
+  period: Int,
+  handler: MutFn[Tuple[]],
+) -> Tuple[]

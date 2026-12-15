@@ -22,6 +22,8 @@ pub enum Primitive {
     ArrayFind,
     OptionMap,
     OptionAndThen,
+    CreateState,
+    CreateInterval,
 }
 
 impl Primitive {
@@ -45,6 +47,16 @@ impl Primitive {
             (TypeHead::Array, "find") => Some(Primitive::ArrayFind),
             (TypeHead::Option, "map") => Some(Primitive::OptionMap),
             (TypeHead::Option, "and_then") => Some(Primitive::OptionAndThen),
+            _ => None,
+        }
+    }
+
+    /// The primitive that a function of the prelude without an owner or a
+    /// body is.
+    pub fn of_function(name: &str) -> Option<Primitive> {
+        match name {
+            "create_state" => Some(Primitive::CreateState),
+            "create_interval" => Some(Primitive::CreateInterval),
             _ => None,
         }
     }
@@ -111,6 +123,14 @@ impl Primitive {
                 option: arg(),
                 f: arg(),
                 typ,
+            },
+            Primitive::CreateState => TypedExpr::State {
+                initial: arg(),
+                typ,
+            },
+            Primitive::CreateInterval => TypedExpr::Interval {
+                period: arg(),
+                handler: arg(),
             },
         }
     }

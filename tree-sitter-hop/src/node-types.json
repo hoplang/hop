@@ -1782,11 +1782,6 @@
     }
   },
   {
-    "type": "state_modifier",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "string_literal",
     "named": true,
     "fields": {},
@@ -2144,8 +2139,8 @@
     "named": false
   },
   {
-    "type": "state",
-    "named": false
+    "type": "state_modifier",
+    "named": true
   },
   {
     "type": "string_content",

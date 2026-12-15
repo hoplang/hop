@@ -2179,7 +2179,7 @@ mod tests {
 
                 page Test() {
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     <>
                       <Button on:click={mut |_| set_count(|n| n + 1)} class="a"/>
                       <Button class={count.to_string()}/>
@@ -2711,7 +2711,7 @@ mod tests {
                   label: String,
                 }
                 state fn Counter(label: String) -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   <button on:click={mut |_| set_count(|old| old + 1)}>
                     {label} {count.to_string()}
                   </button>
@@ -2800,7 +2800,7 @@ mod tests {
                 }
                 page Test() {
                   state fn body() -> Html {
-                    let (on, set_on) = state!(false);
+                    let (on, set_on) = create_state(false);
                     <Button on_press={mut |_| set_on(|old| !old)}>
                       {match on {true => "on", false => "off"}}
                     </Button>
@@ -2864,7 +2864,7 @@ mod tests {
                 record User { name: String, age: Int }
                 page Test(user: User) {
                   state fn body() -> Html {
-                    let (count, _) = state!(0);
+                    let (count, _) = create_state(0);
                     let ((n, _), User {name: _, age: a}) = ((count, true), user);
                     <p>{n.to_string()}{a.to_string()}</p>
                   }
@@ -2904,7 +2904,7 @@ mod tests {
                 page Test {
                   state fn body() -> Html {
                     let row = {
-                      let (shown, set_shown) = state!(false);
+                      let (shown, set_shown) = create_state(false);
                       |label: String| <li on:click={mut |_| set_shown(|_| !shown)}>{label}</li>
                     };
                     <ul>{row("a")}{row("b")}</ul>
@@ -2971,7 +2971,7 @@ mod tests {
                 }
                 page Test() {
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     let rendered = count;
                     <button on:click={mut |_| {
                       twice(mut || set_count(|old| old + rendered));

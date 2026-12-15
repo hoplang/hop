@@ -105,29 +105,37 @@ fn typecheck_module(
     // a type, a page and a function cannot share a name. Duplicates are
     // reported at the second occurrence.
     let mut names: HashMap<CheapString, Name> = HashMap::new();
+    let mut imported_functions: HashMap<CheapString, FunctionSignature> = HashMap::new();
     if *document_id != DocumentId::Prelude {
         for (name, export) in exports.get(&DocumentId::Prelude).into_iter().flatten() {
-            if let Export::Type {
-                definition_range,
-                is_pub: true,
-            } = export
-            {
-                names.insert(
-                    name.clone(),
-                    Name {
-                        kind: NameKind::Type(DataType::Named {
-                            module: DocumentId::Prelude,
-                            name: TypeName::new(name.clone())
-                                .expect("an exported type has a valid type name"),
-                        }),
-                        definition_range: definition_range.clone(),
-                        import_range: None,
-                    },
-                );
-            }
+            let kind = match export {
+                Export::Type { is_pub: true, .. } => NameKind::Type(DataType::Named {
+                    module: DocumentId::Prelude,
+                    name: TypeName::new(name.clone())
+                        .expect("an exported type has a valid type name"),
+                }),
+                Export::Function {
+                    signature,
+                    is_pub: true,
+                    ..
+                } => {
+                    imported_functions.insert(name.clone(), signature.clone());
+                    NameKind::Function
+                }
+                Export::Type { is_pub: false, .. } | Export::Function { is_pub: false, .. } => {
+                    continue;
+                }
+            };
+            names.insert(
+                name.clone(),
+                Name {
+                    kind,
+                    definition_range: export.definition_range().clone(),
+                    import_range: None,
+                },
+            );
         }
     }
-    let mut imported_functions: HashMap<CheapString, FunctionSignature> = HashMap::new();
     for decl in parsed_module.declarations() {
         let (name, name_range, kind, export) = match decl {
             ParsedDeclaration::Import(import) => {
@@ -291,8 +299,13 @@ fn typecheck_module(
     let page_members = parsed_module
         .page_declarations()
         .flat_map(|page| page.members());
+    let in_prelude = *document_id == DocumentId::Prelude;
     for function in parsed_module.function_declarations().chain(page_members) {
-        if function.body.is_none() {
+        let primitive = match in_prelude {
+            true => Primitive::of_function(function.name.as_str()),
+            false => None,
+        };
+        if function.body.is_none() && primitive.is_none() {
             errors.push(TypeError::new(
                 TypeErrorKind::FunctionWithoutBody {
                     name: function.name.clone(),
@@ -301,7 +314,6 @@ fn typecheck_module(
             ));
         }
     }
-    let in_prelude = *document_id == DocumentId::Prelude;
     let mut pending_functions = Vec::new();
     for function in parsed_module.function_declarations() {
         pending_functions.extend(create_function_signature(
@@ -2171,12 +2183,12 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn missing_value() -> Int {
-                  let (a, set_a) = state!(0);
+                  let (a, set_a) = create_state(0);
                   let b: Int = missing;
                   a + b
                 }
                 fn clash() -> Int {
-                  let (c, set_c) = state!(0);
+                  let (c, set_c) = create_state(0);
                   let c = 1;
                   c
                 }
@@ -2185,36 +2197,36 @@ mod tests {
                 warning: Unused variable set_a
                   --> main.hop (line 2, col 11)
                  1 | fn missing_value() -> Int {
-                 2 |   let (a, set_a) = state!(0);
+                 2 |   let (a, set_a) = create_state(0);
                    |           ^^^^^
 
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 2, col 20)
                  1 | fn missing_value() -> Int {
-                 2 |   let (a, set_a) = state!(0);
-                   |                    ^^^^^^
+                 2 |   let (a, set_a) = create_state(0);
+                   |                    ^^^^^^^^^^^^^^^
 
                 error: Undefined variable: missing
                   --> main.hop (line 3, col 16)
-                 2 |   let (a, set_a) = state!(0);
+                 2 |   let (a, set_a) = create_state(0);
                  3 |   let b: Int = missing;
                    |                ^^^^^^^
 
                 warning: Unused variable set_c
                   --> main.hop (line 7, col 11)
                  6 | fn clash() -> Int {
-                 7 |   let (c, set_c) = state!(0);
+                 7 |   let (c, set_c) = create_state(0);
                    |           ^^^^^
 
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 7, col 20)
                  6 | fn clash() -> Int {
-                 7 |   let (c, set_c) = state!(0);
-                   |                    ^^^^^^
+                 7 |   let (c, set_c) = create_state(0);
+                   |                    ^^^^^^^^^^^^^^^
 
                 error: Variable c is already defined
                   --> main.hop (line 8, col 7)
-                 7 |   let (c, set_c) = state!(0);
+                 7 |   let (c, set_c) = create_state(0);
                  8 |   let c = 1;
                    |       ^
             "#]],
@@ -16017,42 +16029,42 @@ mod tests {
                   Node { children: Array[Tree], draw: Fn[Html] },
                 }
                 state fn A() -> Html {
-                  let (a, set_a) = state!((1, |n: Int| n));
+                  let (a, set_a) = create_state((1, |n: Int| n));
                   <></>
                 }
                 state fn B() -> Html {
-                  let (b, set_b) = state!([Column { cell: |n| <b></b> }]);
+                  let (b, set_b) = create_state([Column { cell: |n| <b></b> }]);
                   <></>
                 }
                 state fn C() -> Html {
-                  let (c, set_c) = state!(Tree::Leaf);
+                  let (c, set_c) = create_state(Tree::Leaf);
                   <></>
                 }
             "#},
             expect![[r#"
-                error: state! cannot hold Tuple[Int, Fn[Int, Int]]
-                  --> main.hop (line 9, col 27)
+                error: Tuple[Int, Fn[Int, Int]] is not Storable, which create_state requires of T
+                  --> main.hop (line 9, col 20)
                  8 | state fn A() -> Html {
-                 9 |   let (a, set_a) = state!((1, |n: Int| n));
-                   |                           ^^^^^^^^^^^^^^^
+                 9 |   let (a, set_a) = create_state((1, |n: Int| n));
+                   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-                error: state! cannot hold Array[Column]
-                  --> main.hop (line 13, col 27)
+                error: Array[Column] is not Storable, which create_state requires of T
+                  --> main.hop (line 13, col 20)
                 12 | state fn B() -> Html {
-                13 |   let (b, set_b) = state!([Column { cell: |n| <b></b> }]);
-                   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                13 |   let (b, set_b) = create_state([Column { cell: |n| <b></b> }]);
+                   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 warning: Unused variable n
-                  --> main.hop (line 13, col 44)
+                  --> main.hop (line 13, col 50)
                 12 | state fn B() -> Html {
-                13 |   let (b, set_b) = state!([Column { cell: |n| <b></b> }]);
-                   |                                            ^
+                13 |   let (b, set_b) = create_state([Column { cell: |n| <b></b> }]);
+                   |                                                  ^
 
-                error: state! cannot hold Tree
-                  --> main.hop (line 17, col 27)
+                error: Tree is not Storable, which create_state requires of T
+                  --> main.hop (line 17, col 20)
                 16 | state fn C() -> Html {
-                17 |   let (c, set_c) = state!(Tree::Leaf);
-                   |                           ^^^^^^^^^^
+                17 |   let (c, set_c) = create_state(Tree::Leaf);
+                   |                    ^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -16395,7 +16407,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Main(flag: Bool) -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   let step = match flag {
                     true => mut || set_count(|curr| curr + 1),
                     false => || (),
@@ -16407,7 +16419,7 @@ mod tests {
                 warning: Unused variable count
                   --> main.hop (line 2, col 8)
                 1 | state fn Main(flag: Bool) -> Html {
-                2 |   let (count, set_count) = state!(0);
+                2 |   let (count, set_count) = create_state(0);
                   |        ^^^^^
 
                 error: Expected MutFn[Tuple[]] got Fn[Tuple[]]
@@ -16866,8 +16878,8 @@ mod tests {
                   second()
                 }
                 state fn Main(ids: Array[Int]) -> Html {
-                  let (count, set_count) = state!(0);
-                  let (on, set_on) = state!(false);
+                  let (count, set_count) = create_state(0);
+                  let (on, set_on) = create_state(false);
                   let bump = mut || set_count(|old| old + 1);
                   let flip = mut || -> Tuple[] { set_on(|_| !on) };
                   <>
@@ -16883,7 +16895,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Main(ids: Array[Int]) -> Html {
-                  let (count, set_count) = state!(0) in let (on, set_on) = state!(false) in let bump = mut || -> Tuple[] {
+                  let (count, set_count) = create_state(0) in let (on, set_on) = create_state(false) in let bump = mut || -> Tuple[] {
                     set_count(|old: Int| -> Int {
                       add(old, 1)
                     })
@@ -16928,13 +16940,13 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn counter() -> Int {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   count
                 }
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   <button on:click={mut |_| {
-                    let (last, set_last) = state!(count);
+                    let (last, set_last) = create_state(count);
                     set_count(|_| last + 1)
                   }}>{count.to_string()}</button>
                 }
@@ -16943,26 +16955,26 @@ mod tests {
                 warning: Unused variable set_count
                   --> main.hop (line 2, col 15)
                  1 | fn counter() -> Int {
-                 2 |   let (count, set_count) = state!(0);
+                 2 |   let (count, set_count) = create_state(0);
                    |               ^^^^^^^^^
 
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 2, col 28)
                  1 | fn counter() -> Int {
-                 2 |   let (count, set_count) = state!(0);
-                   |                            ^^^^^^
+                 2 |   let (count, set_count) = create_state(0);
+                   |                            ^^^^^^^^^^^^^^^
 
                 warning: Unused variable set_last
                   --> main.hop (line 8, col 16)
                  7 |   <button on:click={mut |_| {
-                 8 |     let (last, set_last) = state!(count);
+                 8 |     let (last, set_last) = create_state(count);
                    |                ^^^^^^^^
 
-                error: state! in a mut fn
+                error: State fn called from a mut fn
                   --> main.hop (line 8, col 28)
                  7 |   <button on:click={mut |_| {
-                 8 |     let (last, set_last) = state!(count);
-                   |                            ^^^^^^
+                 8 |     let (last, set_last) = create_state(count);
+                   |                            ^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -16973,15 +16985,15 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn counter() -> Int {
-                  let (x, set_x) = state!(1);
-                  interval!(1000, mut || set_x(|old| old * 2));
+                  let (x, set_x) = create_state(1);
+                  create_interval(1000, mut || set_x(|old| old * 2));
                   x
                 }
             "#},
             expect![[r#"
                 -- main.hop --
                 state fn counter() -> Int {
-                  let (x, set_x) = state!(1) in interval!(1000, mut || -> Tuple[] {
+                  let (x, set_x) = create_state(1) in create_interval(1000, mut || -> Tuple[] {
                     set_x(|old: Int| -> Int {
                       mul(old, 2)
                     })
@@ -16997,61 +17009,61 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn pure() -> Int {
-                  interval!(1000, mut || ());
+                  create_interval(1000, mut || ());
                   1
                 }
                 mut fn effect() -> Tuple[] {
-                  interval!(1000, mut || ())
+                  create_interval(1000, mut || ())
                 }
                 test fn ticks() -> Tuple[] {
-                  interval!(1000, mut || ())
+                  create_interval(1000, mut || ())
                 }
                 state fn Main() -> Html {
-                  <button on:click={mut |_| interval!(1000, mut || ())}></button>
+                  <button on:click={mut |_| create_interval(1000, mut || ())}></button>
                 }
             "#},
             expect![[r#"
-                error: interval! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 2, col 3)
                  1 | fn pure() -> Int {
-                 2 |   interval!(1000, mut || ());
-                   |   ^^^^^^^^^
+                 2 |   create_interval(1000, mut || ());
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 error: This statement has no effect here
                   --> main.hop (line 2, col 3)
                  1 | fn pure() -> Int {
-                 2 |   interval!(1000, mut || ());
-                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                 2 |   create_interval(1000, mut || ());
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 error: A mut lambda can only be constructed inside a state fn
-                  --> main.hop (line 2, col 19)
+                  --> main.hop (line 2, col 25)
                  1 | fn pure() -> Int {
-                 2 |   interval!(1000, mut || ());
-                   |                   ^^^
+                 2 |   create_interval(1000, mut || ());
+                   |                         ^^^
 
-                error: interval! in a mut fn
+                error: State fn called from a mut fn
                   --> main.hop (line 6, col 3)
                  5 | mut fn effect() -> Tuple[] {
-                 6 |   interval!(1000, mut || ())
-                   |   ^^^^^^^^^
+                 6 |   create_interval(1000, mut || ())
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-                error: interval! in a test fn
+                error: State fn called from a test fn
                   --> main.hop (line 9, col 3)
                  8 | test fn ticks() -> Tuple[] {
-                 9 |   interval!(1000, mut || ())
-                   |   ^^^^^^^^^
+                 9 |   create_interval(1000, mut || ())
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 error: A mut lambda can only be constructed inside a state fn
-                  --> main.hop (line 9, col 19)
+                  --> main.hop (line 9, col 25)
                  8 | test fn ticks() -> Tuple[] {
-                 9 |   interval!(1000, mut || ())
-                   |                   ^^^
+                 9 |   create_interval(1000, mut || ())
+                   |                         ^^^
 
-                error: interval! in a mut fn
+                error: State fn called from a mut fn
                   --> main.hop (line 12, col 29)
                 11 | state fn Main() -> Html {
-                12 |   <button on:click={mut |_| interval!(1000, mut || ())}></button>
-                   |                             ^^^^^^^^^
+                12 |   <button on:click={mut |_| create_interval(1000, mut || ())}></button>
+                   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -17062,43 +17074,43 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Main() -> Html {
-                  interval!(1000);
-                  interval!("1000", mut || ());
-                  interval!(1000, mut |n: Int| ());
-                  interval!(1000, || ());
+                  create_interval(1000);
+                  create_interval("1000", mut || ());
+                  create_interval(1000, mut |n: Int| ());
+                  create_interval(1000, || ());
                   <b></b>
                 }
             "#},
             expect![[r#"
-                error: interval! takes exactly two arguments, got 1
+                error: Function create_interval requires arguments: handler
                   --> main.hop (line 2, col 3)
                 1 | state fn Main() -> Html {
-                2 |   interval!(1000);
-                  |   ^^^^^^^^^^^^^^^
+                2 |   create_interval(1000);
+                  |   ^^^^^^^^^^^^^^^^^^^^^
 
                 error: Expected Int got String
-                  --> main.hop (line 3, col 13)
-                2 |   interval!(1000);
-                3 |   interval!("1000", mut || ());
-                  |             ^^^^^^
+                  --> main.hop (line 3, col 19)
+                2 |   create_interval(1000);
+                3 |   create_interval("1000", mut || ());
+                  |                   ^^^^^^
 
                 error: Expected MutFn[Tuple[]] got MutFn[Int, Tuple[]]
-                  --> main.hop (line 4, col 19)
-                3 |   interval!("1000", mut || ());
-                4 |   interval!(1000, mut |n: Int| ());
-                  |                   ^^^^^^^^^^^^^^^
+                  --> main.hop (line 4, col 25)
+                3 |   create_interval("1000", mut || ());
+                4 |   create_interval(1000, mut |n: Int| ());
+                  |                         ^^^^^^^^^^^^^^^
 
                 warning: Unused variable n
-                  --> main.hop (line 4, col 24)
-                3 |   interval!("1000", mut || ());
-                4 |   interval!(1000, mut |n: Int| ());
-                  |                        ^
+                  --> main.hop (line 4, col 30)
+                3 |   create_interval("1000", mut || ());
+                4 |   create_interval(1000, mut |n: Int| ());
+                  |                              ^
 
                 error: Expected MutFn[Tuple[]] got Fn[Tuple[]]
-                  --> main.hop (line 5, col 19)
-                4 |   interval!(1000, mut |n: Int| ());
-                5 |   interval!(1000, || ());
-                  |                   ^^^^^
+                  --> main.hop (line 5, col 25)
+                4 |   create_interval(1000, mut |n: Int| ());
+                5 |   create_interval(1000, || ());
+                  |                         ^^^^^
             "#]],
         );
     }
@@ -17110,7 +17122,7 @@ mod tests {
                 -- main.hop --
                 state fn Main() -> Html {
                   let row = {
-                    let (open, set_open) = state!(false);
+                    let (open, set_open) = create_state(false);
                     |label: String| <li on:click={mut |_| set_open(|_| !open)}>{label}</li>
                   };
                   <ul>{row("a")}{row("b")}</ul>
@@ -17119,7 +17131,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Main() -> Html {
-                  let row = let (open, set_open) = state!(false) in |label: String| -> Html {
+                  let row = let (open, set_open) = create_state(false) in |label: String| -> Html {
                     element(
                       tag: "li",
                       attrs: [
@@ -17154,7 +17166,7 @@ mod tests {
                 state fn Main(open: Bool) -> Html {
                   match open {
                     true => {
-                      let (count, set_count) = state!(0);
+                      let (count, set_count) = create_state(0);
                       <button on:click={mut |_| set_count(|old| old + 1)}>{count.to_string()}</button>
                     },
                     false => <i>closed</i>,
@@ -17165,7 +17177,7 @@ mod tests {
                 -- main.hop --
                 state fn Main(open: Bool) -> Html {
                   match open {
-                    true => let (count, set_count) = state!(0) in element(
+                    true => let (count, set_count) = create_state(0) in element(
                       tag: "button",
                       attrs: [
                         on:click: mut |_: ClickEvent| -> Tuple[] {
@@ -17198,7 +17210,7 @@ mod tests {
                 -- main.hop --
                 state fn Main() -> Html {
                   let row = state |label: String| {
-                    let (open, set_open) = state!(false);
+                    let (open, set_open) = create_state(false);
                     <li on:click={mut |_| set_open(|_| !open)}>{label}</li>
                   };
                   <ul>{row("a")}{row("b")}</ul>
@@ -17208,7 +17220,7 @@ mod tests {
                 -- main.hop --
                 state fn Main() -> Html {
                   let row = state |label: String| -> Html {
-                    let (open, set_open) = state!(false) in element(
+                    let (open, set_open) = create_state(false) in element(
                       tag: "li",
                       attrs: [
                         on:click: mut |_: ClickEvent| -> Tuple[] {
@@ -17241,7 +17253,7 @@ mod tests {
                 -- main.hop --
                 state fn Seen(ids: Array[Int]) -> Html {
                   for id in ids key {
-                    let (seen, set_seen) = state!(id);
+                    let (seen, set_seen) = create_state(id);
                     seen
                   } {
                     <b>{id.to_string()}</b>
@@ -17257,14 +17269,14 @@ mod tests {
                 warning: Unused variable set_seen
                   --> main.hop (line 3, col 16)
                  2 |   for id in ids key {
-                 3 |     let (seen, set_seen) = state!(id);
+                 3 |     let (seen, set_seen) = create_state(id);
                    |                ^^^^^^^^
 
-                error: state! in a key
+                error: State fn called in a key
                   --> main.hop (line 3, col 28)
                  2 |   for id in ids key {
-                 3 |     let (seen, set_seen) = state!(id);
-                   |                            ^^^^^^
+                 3 |     let (seen, set_seen) = create_state(id);
+                   |                            ^^^^^^^^^^^^^^^^
 
                 error: Expected Int or String got Bool
                   --> main.hop (line 10, col 21)
@@ -17281,7 +17293,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   <>
                     <button on:click={|| count + 1}>{count.to_string()}</button>
                     <button on:click="go()">x</button>
@@ -17293,7 +17305,7 @@ mod tests {
                 warning: Unused variable set_count
                   --> main.hop (line 2, col 15)
                 1 | state fn Main() -> Html {
-                2 |   let (count, set_count) = state!(0);
+                2 |   let (count, set_count) = create_state(0);
                   |               ^^^^^^^^^
 
                 error: Expected MutFn[ClickEvent, Tuple[]] got Fn[Int]
@@ -17326,7 +17338,7 @@ mod tests {
                   <button ...rest></button>
                 }
                 state fn Tracked(...rest: Omit[HtmlButtonParams, "on:click", "children"]) -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   <button on:click={mut |_| set_count(|n| n + 1)} ...rest>{count.to_string()}</button>
                 }
                 fn Main() -> Html {
@@ -17368,32 +17380,32 @@ mod tests {
                   <button>{children}</button>
                 }
                 state fn Twice() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   <button on:click={mut |_| set_count(|_| 1)} on:click={mut |_| set_count(|_| 2)}>
                     {count.to_string()}
                   </button>
                 }
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   <Button on:click={mut |_| set_count(|old| old + 1)}>{count.to_string()}</Button>
                 }
             "#},
             expect![[r#"
                 error: Duplicate attribute 'on:click'
                   --> main.hop (line 6, col 47)
-                 5 |   let (count, set_count) = state!(0);
+                 5 |   let (count, set_count) = create_state(0);
                  6 |   <button on:click={mut |_| set_count(|_| 1)} on:click={mut |_| set_count(|_| 2)}>
                    |                                               ^^^^^^^^
 
                 warning: Unused variable set_count
                   --> main.hop (line 11, col 15)
                 10 | state fn Main() -> Html {
-                11 |   let (count, set_count) = state!(0);
+                11 |   let (count, set_count) = create_state(0);
                    |               ^^^^^^^^^
 
                 error: Function Button does not accept argument 'on:click'
                   --> main.hop (line 12, col 11)
-                11 |   let (count, set_count) = state!(0);
+                11 |   let (count, set_count) = create_state(0);
                 12 |   <Button on:click={mut |_| set_count(|old| old + 1)}>{count.to_string()}</Button>
                    |           ^^^^^^^^
             "#]],
@@ -17406,7 +17418,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Listed() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   let writes = [mut |_: ClickEvent| set_count(|_| 1)];
                   <>
                     {for write in writes { <button on:click={write}></button> }}
@@ -17417,7 +17429,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Listed() -> Html {
-                  let (count, set_count) = state!(0) in let writes = [mut |_: ClickEvent| -> Tuple[] {
+                  let (count, set_count) = create_state(0) in let writes = [mut |_: ClickEvent| -> Tuple[] {
                     set_count(|_: Int| -> Int {
                       1
                     })
@@ -17454,7 +17466,7 @@ mod tests {
                   press()
                 }
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   let bump = mut || set_count(|old| old + 1);
                   <button on:click={mut |_| {
                     twice(bump);
@@ -17465,7 +17477,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(0) in let bump = mut || -> Tuple[] {
+                  let (count, set_count) = create_state(0) in let bump = mut || -> Tuple[] {
                     set_count(|old: Int| -> Int {
                       add(old, 1)
                     })
@@ -17552,14 +17564,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn first(start: Int) -> Int {
-                  let (value, set_value) = state!(start);
+                  let (value, set_value) = create_state(start);
                   value
                 }
                 fn pure(n: Int) -> Int {
                   first(n)
                 }
                 state fn Main(items: Array[Int]) -> Html {
-                  let (a, set_a) = state!(1);
+                  let (a, set_a) = create_state(1);
                   let later = state || -> Int { 2 };
                   let f = || -> Int { first(3) };
                   let g = || later();
@@ -17576,7 +17588,7 @@ mod tests {
                 warning: Unused variable set_value
                   --> main.hop (line 2, col 15)
                  1 | state fn first(start: Int) -> Int {
-                 2 |   let (value, set_value) = state!(start);
+                 2 |   let (value, set_value) = create_state(start);
                    |               ^^^^^^^^^
 
                 error: State fn called from a non-state fn
@@ -17640,9 +17652,9 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Main() -> Html {
-                  let rows = state || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                  let rows = state || <>{for i in [1] { let (c, set_c) = create_state(i); <p>{c.to_string()}</p> }}</>;
                   let count = || {
-                    let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                    let shown = <>{for i in [1] { let (c, set_c) = create_state(i); <p>{c.to_string()}</p> }}</>;
                     1
                   };
                   <>{rows()}{count().to_string()}</>
@@ -17652,26 +17664,26 @@ mod tests {
                 warning: Unused variable set_c
                   --> main.hop (line 2, col 49)
                 1 | state fn Main() -> Html {
-                2 |   let rows = state || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                2 |   let rows = state || <>{for i in [1] { let (c, set_c) = create_state(i); <p>{c.to_string()}</p> }}</>;
                   |                                                 ^^^^^
 
                 error: Html value shown is never used
                   --> main.hop (line 4, col 9)
                 3 |   let count = || {
-                4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                4 |     let shown = <>{for i in [1] { let (c, set_c) = create_state(i); <p>{c.to_string()}</p> }}</>;
                   |         ^^^^^
 
                 warning: Unused variable set_c
                   --> main.hop (line 4, col 43)
                 3 |   let count = || {
-                4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
+                4 |     let shown = <>{for i in [1] { let (c, set_c) = create_state(i); <p>{c.to_string()}</p> }}</>;
                   |                                           ^^^^^
 
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 4, col 52)
                 3 |   let count = || {
-                4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
-                  |                                                    ^^^^^^
+                4 |     let shown = <>{for i in [1] { let (c, set_c) = create_state(i); <p>{c.to_string()}</p> }}</>;
+                  |                                                    ^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -17808,7 +17820,7 @@ mod tests {
                   <div>{label}{children}</div>
                 }
                 state fn Pick(item: Item, open?: Bool = false) -> Html {
-                  let (shown, set_shown) = state!(open);
+                  let (shown, set_shown) = create_state(open);
                   let toggle = mut |_: ClickEvent| set_shown(|curr| !curr);
                   <button on:click={toggle}>{item.label}{match shown { true => "A", false => "B" }}</button>
                 }
@@ -17854,7 +17866,7 @@ mod tests {
                 }
 
                 state fn Pick(item: Item, open: Bool) -> Html {
-                  let (shown, set_shown) = state!(open) in let toggle = mut |_: ClickEvent| -> Tuple[] {
+                  let (shown, set_shown) = create_state(open) in let toggle = mut |_: ClickEvent| -> Tuple[] {
                     set_shown(|curr: Bool| -> Bool {
                       not(curr)
                     })
@@ -18027,7 +18039,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   <button on:click={mut |_| set_count(|curr| curr + 1)}>
                     {count.to_string()}
                   </button>
@@ -18036,7 +18048,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let (count, set_count) = state!(0) in element(
+                  let (count, set_count) = create_state(0) in element(
                     tag: "button",
                     attrs: [
                       on:click: mut |_: ClickEvent| -> Tuple[] {
@@ -18060,11 +18072,11 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn plain() -> Int {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   count
                 }
                 mut fn writer() -> Tuple[] {
-                  let (count, set_count) = state!(0);
+                  let (count, set_count) = create_state(0);
                   set_count(|_| count)
                 }
             "#},
@@ -18072,20 +18084,20 @@ mod tests {
                 warning: Unused variable set_count
                   --> main.hop (line 2, col 15)
                 1 | fn plain() -> Int {
-                2 |   let (count, set_count) = state!(0);
+                2 |   let (count, set_count) = create_state(0);
                   |               ^^^^^^^^^
 
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 2, col 28)
                 1 | fn plain() -> Int {
-                2 |   let (count, set_count) = state!(0);
-                  |                            ^^^^^^
+                2 |   let (count, set_count) = create_state(0);
+                  |                            ^^^^^^^^^^^^^^^
 
-                error: state! in a mut fn
+                error: State fn called from a mut fn
                   --> main.hop (line 6, col 28)
                 5 | mut fn writer() -> Tuple[] {
-                6 |   let (count, set_count) = state!(0);
-                  |                            ^^^^^^
+                6 |   let (count, set_count) = create_state(0);
+                  |                            ^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -18237,7 +18249,7 @@ mod tests {
                   ()
                 }
                 state fn Counter(names: Array[String]) -> Html {
-                  let (count, set_count) = state!({ let zero = <i></i>; 0 });
+                  let (count, set_count) = create_state({ let zero = <i></i>; 0 });
                   <>{for name in names key { let k = <b></b>; name } { <>{name}{count.to_string()}</> }}</>
                 }
             "#},
@@ -18263,18 +18275,18 @@ mod tests {
                 warning: Unused variable set_count
                   --> main.hop (line 11, col 15)
                 10 | state fn Counter(names: Array[String]) -> Html {
-                11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
+                11 |   let (count, set_count) = create_state({ let zero = <i></i>; 0 });
                    |               ^^^^^^^^^
 
                 error: Html value zero is never used
-                  --> main.hop (line 11, col 41)
+                  --> main.hop (line 11, col 47)
                 10 | state fn Counter(names: Array[String]) -> Html {
-                11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
-                   |                                         ^^^^
+                11 |   let (count, set_count) = create_state({ let zero = <i></i>; 0 });
+                   |                                               ^^^^
 
                 error: Html value k is never used
                   --> main.hop (line 12, col 34)
-                11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
+                11 |   let (count, set_count) = create_state({ let zero = <i></i>; 0 });
                 12 |   <>{for name in names key { let k = <b></b>; name } { <>{name}{count.to_string()}</> }}</>
                    |                                  ^
             "#]],
@@ -18414,68 +18426,68 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Counter() -> Html {
-                  let (count, set_count) = state!(0);
-                  interval!(1000, mut || set_count(|n| n + 1));
+                  let (count, set_count) = create_state(0);
+                  create_interval(1000, mut || set_count(|n| n + 1));
                   <b>{count.to_string()}</b>
                 }
                 fn Main() -> Html {
                   let row = || {
-                    let (n, set_n) = state!(0);
+                    let (n, set_n) = create_state(0);
                     <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
                   };
                   let cell: Fn[Html] = || {
-                    let (n, set_n) = state!(0);
+                    let (n, set_n) = create_state(0);
                     <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
                   };
                   <>{row()}{cell()}</>
                 }
             "#},
             expect![[r#"
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 2, col 28)
                  1 | fn Counter() -> Html {
-                 2 |   let (count, set_count) = state!(0);
-                   |                            ^^^^^^
+                 2 |   let (count, set_count) = create_state(0);
+                   |                            ^^^^^^^^^^^^^^^
 
-                error: interval! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 3, col 3)
-                 2 |   let (count, set_count) = state!(0);
-                 3 |   interval!(1000, mut || set_count(|n| n + 1));
-                   |   ^^^^^^^^^
+                 2 |   let (count, set_count) = create_state(0);
+                 3 |   create_interval(1000, mut || set_count(|n| n + 1));
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 error: This statement has no effect here
                   --> main.hop (line 3, col 3)
-                 2 |   let (count, set_count) = state!(0);
-                 3 |   interval!(1000, mut || set_count(|n| n + 1));
-                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                 2 |   let (count, set_count) = create_state(0);
+                 3 |   create_interval(1000, mut || set_count(|n| n + 1));
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 error: A mut lambda can only be constructed inside a state fn
-                  --> main.hop (line 3, col 19)
-                 2 |   let (count, set_count) = state!(0);
-                 3 |   interval!(1000, mut || set_count(|n| n + 1));
-                   |                   ^^^
+                  --> main.hop (line 3, col 25)
+                 2 |   let (count, set_count) = create_state(0);
+                 3 |   create_interval(1000, mut || set_count(|n| n + 1));
+                   |                         ^^^
 
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 8, col 22)
                  7 |   let row = || {
-                 8 |     let (n, set_n) = state!(0);
-                   |                      ^^^^^^
+                 8 |     let (n, set_n) = create_state(0);
+                   |                      ^^^^^^^^^^^^^^^
 
                 error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 9, col 18)
-                 8 |     let (n, set_n) = state!(0);
+                 8 |     let (n, set_n) = create_state(0);
                  9 |     <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
                    |                  ^^^
 
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 12, col 22)
                 11 |   let cell: Fn[Html] = || {
-                12 |     let (n, set_n) = state!(0);
-                   |                      ^^^^^^
+                12 |     let (n, set_n) = create_state(0);
+                   |                      ^^^^^^^^^^^^^^^
 
                 error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 13, col 18)
-                12 |     let (n, set_n) = state!(0);
+                12 |     let (n, set_n) = create_state(0);
                 13 |     <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
                    |                  ^^^
             "#]],
@@ -18488,12 +18500,12 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Counter(start: Int) -> Html {
-                  let (count, set_count) = state!(start);
+                  let (count, set_count) = create_state(start);
                   <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                 }
                 state fn use_count() -> Int {
-                  let (count, set_count) = state!(0);
-                  interval!(1000, mut || set_count(|n| n + 1));
+                  let (count, set_count) = create_state(0);
+                  create_interval(1000, mut || set_count(|n| n + 1));
                   count
                 }
                 fn Board(rows: StateFn[Int, Html], count: StateFn[Int]) -> Html {
@@ -18542,7 +18554,7 @@ mod tests {
                   ()
                 }
                 state fn Main(items: Array[Int]) -> Html {
-                  let (a, set_a) = state!({ let badge = Badge("A"); 0 });
+                  let (a, set_a) = create_state({ let badge = Badge("A"); 0 });
                   <b on:click={mut |_| set_a(|n| n + 1)}>
                     {for item in items key { let badge = Badge("A"); item } { <i>{a.to_string()}</i> }}
                   </b>
@@ -18574,10 +18586,10 @@ mod tests {
                    |       ^^^^^
 
                 error: Html value badge is never used
-                  --> main.hop (line 15, col 33)
+                  --> main.hop (line 15, col 39)
                 14 | state fn Main(items: Array[Int]) -> Html {
-                15 |   let (a, set_a) = state!({ let badge = Badge("A"); 0 });
-                   |                                 ^^^^^
+                15 |   let (a, set_a) = create_state({ let badge = Badge("A"); 0 });
+                   |                                       ^^^^^
 
                 error: Html value badge is never used
                   --> main.hop (line 17, col 34)
@@ -18598,7 +18610,7 @@ mod tests {
                     <title text="A"/>
                   }
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                   }
                 }
@@ -18616,7 +18628,7 @@ mod tests {
                     )
                   }
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0) in element(
+                    let (count, set_count) = create_state(0) in element(
                       tag: "button",
                       attrs: [
                         on:click: mut |_: ClickEvent| -> Tuple[] {
@@ -18642,21 +18654,21 @@ mod tests {
                 -- main.hop --
                 page Home() {
                   fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                   }
                 }
             "#},
             expect![[r#"
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 3, col 30)
                 2 |   fn body() -> Html {
-                3 |     let (count, set_count) = state!(0);
-                  |                              ^^^^^^
+                3 |     let (count, set_count) = create_state(0);
+                  |                              ^^^^^^^^^^^^^^^
 
                 error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 4, col 23)
-                3 |     let (count, set_count) = state!(0);
+                3 |     let (count, set_count) = create_state(0);
                 4 |     <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                   |                       ^^^
             "#]],
@@ -18775,14 +18787,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn first() -> Int {
-                  let (value, set_value) = state!(1);
-                  interval!(1000, mut || set_value(|curr| curr + 1));
+                  let (value, set_value) = create_state(1);
+                  create_interval(1000, mut || set_value(|curr| curr + 1));
                   value
                 }
                 state fn Main() -> Html {
-                  let (count, set_count) = state!({
-                    let (inner, set_inner) = state!(first());
-                    interval!(1000, mut || set_inner(|curr| curr + 1));
+                  let (count, set_count) = create_state({
+                    let (inner, set_inner) = create_state(first());
+                    create_interval(1000, mut || set_inner(|curr| curr + 1));
                     inner * 10
                   });
                   <button on:click={mut |_| set_count(|curr| curr + 1)}>{count.to_string()}</button>
@@ -18791,7 +18803,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Main() -> Html {
-                  let (count, set_count) = state!(let (inner, set_inner) = state!(first()) in interval!(1000, mut || -> Tuple[] {
+                  let (count, set_count) = create_state(let (inner, set_inner) = create_state(first()) in create_interval(1000, mut || -> Tuple[] {
                     set_inner(|curr: Int| -> Int {
                       add(curr, 1)
                     })
@@ -18811,7 +18823,7 @@ mod tests {
                 }
 
                 state fn first() -> Int {
-                  let (value, set_value) = state!(1) in interval!(1000, mut || -> Tuple[] {
+                  let (value, set_value) = create_state(1) in create_interval(1000, mut || -> Tuple[] {
                     set_value(|curr: Int| -> Int {
                       add(curr, 1)
                     })
@@ -18827,18 +18839,18 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let pair = state!(0);
+                  let pair = create_state(0);
                   let (count, set_count) = pair;
                   <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                 }
                 state fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
-                  state!(start)
+                  create_state(start)
                 }
             "#},
             expect![[r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let pair = state!(0) in let (count, set_count) = pair in element(
+                  let pair = create_state(0) in let (count, set_count) = pair in element(
                     tag: "button",
                     attrs: [
                       on:click: mut |_: ClickEvent| -> Tuple[] {
@@ -18854,7 +18866,7 @@ mod tests {
                 }
 
                 state fn counter(start: Int) -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
-                  state!(start)
+                  create_state(start)
                 }
             "#]],
         );
@@ -18866,15 +18878,15 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn counter() -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
-                  state!(0)
+                  create_state(0)
                 }
             "#},
             expect![[r#"
-                error: state! needs a state fn
+                error: State fn called from a non-state fn
                   --> main.hop (line 2, col 3)
                 1 | fn counter() -> Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] {
-                2 |   state!(0)
-                  |   ^^^^^^
+                2 |   create_state(0)
+                  |   ^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -18944,14 +18956,14 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let (count, _) = state!(0);
+                  let (count, _) = create_state(0);
                   <p>{count.to_string()}</p>
                 }
             "#},
             expect![[r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let (count, _) = state!(0) in element(
+                  let (count, _) = create_state(0) in element(
                     tag: "p",
                     attrs: [],
                     children: concat(
@@ -19007,7 +19019,7 @@ mod tests {
                   <p>x</p>
                 }
                 state fn first() -> Int {
-                  let (_, _) = state!(0);
+                  let (_, _) = create_state(0);
                   1
                 }
             "#},
@@ -19027,7 +19039,7 @@ mod tests {
                 error: A let must bind a name
                   --> main.hop (line 10, col 7)
                  9 | state fn first() -> Int {
-                10 |   let (_, _) = state!(0);
+                10 |   let (_, _) = create_state(0);
                    |       ^^^^^^
             "#]],
         );
@@ -19109,16 +19121,16 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let (count, set_count) = state!(0, 1);
+                  let (count, set_count) = create_state(0, 1);
                   <p>{count.to_string()}</p>
                 }
             "#},
             expect![[r#"
-                error: state! takes exactly one argument, got 2
+                error: Function create_state expects 1 argument(s), got 2
                   --> main.hop (line 2, col 28)
                 1 | state fn Counter() -> Html {
-                2 |   let (count, set_count) = state!(0, 1);
-                  |                            ^^^^^^^^^^^^
+                2 |   let (count, set_count) = create_state(0, 1);
+                  |                            ^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -19129,16 +19141,16 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let (shown, set_shown) = state!(<p>x</p>);
+                  let (shown, set_shown) = create_state(<p>x</p>);
                   <button on:click={mut |_| set_shown(|old| old)}>{shown}</button>
                 }
             "#},
             expect![[r#"
-                error: state! cannot hold Html
-                  --> main.hop (line 2, col 35)
+                error: Expected T got Html
+                  --> main.hop (line 2, col 41)
                 1 | state fn Counter() -> Html {
-                2 |   let (shown, set_shown) = state!(<p>x</p>);
-                  |                                   ^^^^^^^^
+                2 |   let (shown, set_shown) = create_state(<p>x</p>);
+                  |                                         ^^^^^^^^
             "#]],
         );
     }
@@ -19149,7 +19161,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Counter() -> Html {
-                  let (count, count) = state!(0);
+                  let (count, count) = create_state(0);
                   <p>{count.to_string()}</p>
                 }
             "#},
@@ -19157,7 +19169,7 @@ mod tests {
                 error: Variable count is bound more than once in the pattern
                   --> main.hop (line 2, col 15)
                 1 | state fn Counter() -> Html {
-                2 |   let (count, count) = state!(0);
+                2 |   let (count, count) = create_state(0);
                   |               ^^^^^
             "#]],
         );
@@ -19406,7 +19418,7 @@ mod tests {
                 }
 
                 state fn use_count() -> Int {
-                  let (count, _) = state!(0);
+                  let (count, _) = create_state(0);
                   count
                 }
 
@@ -19415,22 +19427,22 @@ mod tests {
                 }
 
                 test fn renders() -> Tuple[] {
-                  let (count, _) = state!(0);
+                  let (count, _) = create_state(0);
                   assert_eq!(count, use_count());
                   press();
                   assert_eq!(<Badge label="A"/>, <span>A</span>)
                 }
             "#},
             expect![[r#"
-                error: state! in a test fn
+                error: State fn called from a test fn
                   --> main.hop (line 15, col 20)
                 14 | test fn renders() -> Tuple[] {
-                15 |   let (count, _) = state!(0);
-                   |                    ^^^^^^
+                15 |   let (count, _) = create_state(0);
+                   |                    ^^^^^^^^^^^^^^^
 
                 error: State fn called from a test fn
                   --> main.hop (line 16, col 21)
-                15 |   let (count, _) = state!(0);
+                15 |   let (count, _) = create_state(0);
                 16 |   assert_eq!(count, use_count());
                    |                     ^^^^^^^^^^^
 
@@ -20145,7 +20157,7 @@ mod tests {
                 }
 
                 state fn Keep[T: Storable](initial: T, show: Fn[T, Html]) -> Html {
-                  let (value, set_value) = state!(initial);
+                  let (value, set_value) = create_state(initial);
                   let again = mut |_: ClickEvent| {
                     let next = give(value);
                     set_value(|_| next)
@@ -20163,7 +20175,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Keep(initial: T, show: Fn[T, Html]) -> Html {
-                  let (value, set_value) = state!(initial) in let again = mut |_: ClickEvent| -> Tuple[] {
+                  let (value, set_value) = create_state(initial) in let again = mut |_: ClickEvent| -> Tuple[] {
                     let next = give[T](x: value) in set_value(|_: T| -> T {
                       next
                     })
@@ -20239,7 +20251,7 @@ mod tests {
                 }
 
                 state fn Keep[T](initial: T) -> Html {
-                  let (value, set_value) = state!(initial);
+                  let (value, set_value) = create_state(initial);
                   <button on:click={mut |_| set_value(|curr| curr)}>x</button>
                 }
 
@@ -20256,35 +20268,67 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: T must be Storable, but it is V
+                error: V is not Storable, which hold requires of T
                   --> main.hop (line 10, col 3)
                  9 | fn loose[V](x: V) -> V {
                 10 |   hold(x)
                    |   ^^^^^^^
 
-                error: state! cannot hold T
-                  --> main.hop (line 14, col 35)
+                error: T is not Storable, which create_state requires of T
+                  --> main.hop (line 14, col 28)
                 13 | state fn Keep[T](initial: T) -> Html {
-                14 |   let (value, set_value) = state!(initial);
-                   |                                   ^^^^^^^
+                14 |   let (value, set_value) = create_state(initial);
+                   |                            ^^^^^^^^^^^^^^^^^^^^^
 
-                error: T must be Storable, but it is Fn[Int, Int]
+                error: Fn[Int, Int] is not Storable, which hold requires of T
                   --> main.hop (line 19, col 3)
                 18 | fn with_function() -> Fn[Int, Int] {
                 19 |   hold(|n: Int| n)
                    |   ^^^^^^^^^^^^^^^^
 
-                error: T must be Storable, but it is Array[Column]
+                error: Array[Column] is not Storable, which hold requires of T
                   --> main.hop (line 23, col 3)
                 22 | fn with_record(column: Column) -> Array[Column] {
                 23 |   hold([column])
                    |   ^^^^^^^^^^^^^^
 
-                error: T must be Storable, but it is Tuple[Int, Fn[Int]]
+                error: Tuple[Int, Fn[Int]] is not Storable, which hold requires of T
                   --> main.hop (line 27, col 3)
                 26 | fn with_tuple() -> Tuple[Int, Fn[Int]] {
                 27 |   hold((1, || 2))
                    |   ^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_function_with_the_name_of_a_function_of_the_prelude() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn create_state(initial: Int) -> Int {
+                  initial
+                }
+
+                fn create_interval(period: Int) -> Int
+            "#},
+            expect![[r#"
+                error: create_state is already defined
+                  --> main.hop (line 1, col 4)
+                1 | fn create_state(initial: Int) -> Int {
+                  |    ^^^^^^^^^^^^
+
+                error: create_interval is already defined
+                  --> main.hop (line 5, col 4)
+                4 | 
+                5 | fn create_interval(period: Int) -> Int
+                  |    ^^^^^^^^^^^^^^^
+
+                error: Function create_interval is missing its { ... } block
+                  --> main.hop (line 5, col 4)
+                4 | 
+                5 | fn create_interval(period: Int) -> Int
+                  |    ^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -20463,7 +20507,7 @@ mod tests {
                 }
 
                 state fn Keep[T](a: T) -> Html {
-                  let (kept, _) = state!(a);
+                  let (kept, _) = create_state(a);
                   <p>{kept}</p>
                 }
             "#},
@@ -20522,11 +20566,11 @@ mod tests {
                 32 |   <p>{a}</p>
                    |       ^
 
-                error: state! cannot hold T
-                  --> main.hop (line 36, col 26)
+                error: T is not Storable, which create_state requires of T
+                  --> main.hop (line 36, col 19)
                 35 | state fn Keep[T](a: T) -> Html {
-                36 |   let (kept, _) = state!(a);
-                   |                          ^
+                36 |   let (kept, _) = create_state(a);
+                   |                   ^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -21432,7 +21476,7 @@ mod tests {
                   <input value={text} ...rest/>
                 }
                 state fn Main() -> Html {
-                  let (latest, set_latest) = state!(InputEvent {value: "", checked: false});
+                  let (latest, set_latest) = create_state(InputEvent {value: "", checked: false});
                   <Field text={latest.value} on:input={mut |event| set_latest(|_| event)}/>
                 }
             "#},
@@ -21449,7 +21493,7 @@ mod tests {
                 }
 
                 state fn Main() -> Html {
-                  let (latest, set_latest) = state!(InputEvent {value: "", checked: false}) in Field(text: latest.value, rest: [
+                  let (latest, set_latest) = create_state(InputEvent {value: "", checked: false}) in Field(text: latest.value, rest: [
                     on:input: mut |event: InputEvent| -> Tuple[] {
                       set_latest(|_: InputEvent| -> InputEvent {
                         event
@@ -21608,16 +21652,16 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 state fn Main(event: ClickEvent) -> Html {
-                  let (latest, set_latest) = state!(event);
+                  let (latest, set_latest) = create_state(event);
                   <p>{latest.shift}</p>
                 }
             "#},
             expect![[r#"
-                error: state! cannot hold ClickEvent
-                  --> main.hop (line 2, col 37)
+                error: ClickEvent is not Storable, which create_state requires of T
+                  --> main.hop (line 2, col 30)
                 1 | state fn Main(event: ClickEvent) -> Html {
-                2 |   let (latest, set_latest) = state!(event);
-                  |                                     ^^^^^
+                2 |   let (latest, set_latest) = create_state(event);
+                  |                              ^^^^^^^^^^^^^^^^^^^
             "#]],
         );
     }

@@ -105,7 +105,7 @@ export function each/*:: <T, R> */(
   return results;
 }
 
-export function createState/*:: <T> */(scope /*: Scope */, site /*: number */, value /*: T */) /*: Writable<T> */ {
+export function storeState/*:: <T> */(scope /*: Scope */, site /*: number */, value /*: T */) /*: Writable<T> */ {
   const stored = signal(value);
   scope.states.push({ site, signal: stored });
   return stored;

@@ -1,5 +1,5 @@
 use super::context::Context;
-use super::r#type::{DataType, FunctionType, Modifier, Type};
+use super::r#type::Type;
 use super::typecheck_expr::{not_equatable, typecheck_expr};
 use crate::asset_reference::AssetReference;
 use crate::document::{CheapString, DocumentRange};
@@ -184,96 +184,6 @@ pub fn typecheck_asset(
     });
 
     Some(TypedExpr::Asset { path: asset_path })
-}
-
-pub fn typecheck_state_macro(
-    args: &[ParsedExpr],
-    subject_range: &DocumentRange,
-    range: &DocumentRange,
-    cx: &mut Context<'_>,
-) -> Option<TypedExpr> {
-    let [initial] = args else {
-        cx.errors.push(TypeError::new(
-            TypeErrorKind::StateMacroArity { actual: args.len() },
-            range.clone(),
-        ));
-        return None;
-    };
-    cx.surroundings.require_state(
-        |position| TypeErrorKind::StateMacroNotAllowed { position },
-        subject_range,
-        cx.errors,
-    );
-    let typed_initial = typecheck_expr(initial, None, cx)?;
-    let data = match typed_initial.typ() {
-        Type::Data(data) if cx.registry.is_storable(&data) => data,
-        typ => {
-            cx.errors.push(TypeError::new(
-                TypeErrorKind::StateMacroNotStorable { typ },
-                initial.range().clone(),
-            ));
-            return None;
-        }
-    };
-    let setter = DataType::Function(FunctionType {
-        modifier: Modifier::Mut,
-        parameters: vec![Type::Data(DataType::Function(FunctionType {
-            modifier: Modifier::Pure,
-            parameters: vec![Type::Data(data.clone())],
-            result: Box::new(Type::Data(data.clone())),
-        }))],
-        result: Box::new(Type::UNIT),
-    });
-    Some(TypedExpr::State {
-        initial: Box::new(typed_initial),
-        typ: Type::Data(DataType::Tuple(vec![data, setter])),
-    })
-}
-
-pub fn typecheck_interval_macro(
-    args: &[ParsedExpr],
-    subject_range: &DocumentRange,
-    range: &DocumentRange,
-    cx: &mut Context<'_>,
-) -> Option<TypedExpr> {
-    let [period, handler] = args else {
-        cx.errors.push(TypeError::new(
-            TypeErrorKind::IntervalMacroArity { actual: args.len() },
-            range.clone(),
-        ));
-        return None;
-    };
-    cx.surroundings.require_state(
-        |position| TypeErrorKind::IntervalMacroNotAllowed { position },
-        subject_range,
-        cx.errors,
-    );
-    let handler_type = Type::Data(DataType::Function(FunctionType {
-        modifier: Modifier::Mut,
-        parameters: Vec::new(),
-        result: Box::new(Type::UNIT),
-    }));
-    let mut check = |arg: &ParsedExpr, expected: Type| {
-        let value = typecheck_expr(arg, Some(&expected), cx)?;
-        if value.typ() != expected {
-            cx.errors.push(TypeError::new(
-                TypeErrorKind::TypeMismatch {
-                    context: TypeMismatchContext::MacroArgument,
-                    expected,
-                    found: value.typ(),
-                },
-                arg.range().clone(),
-            ));
-            return None;
-        }
-        Some(value)
-    };
-    let period = check(period, Type::INT);
-    let handler = check(handler, handler_type);
-    Some(TypedExpr::Interval {
-        period: Box::new(period?),
-        handler: Box::new(handler?),
-    })
 }
 
 pub fn typecheck_assert_macro(

@@ -341,7 +341,7 @@ module.exports = grammar({
 
     macro_invocation: ($) =>
       seq(
-        field("macro", choice($.identifier, alias("state", $.identifier))),
+        field("macro", $.identifier),
         "!",
         field("arguments", $.arguments),
       ),

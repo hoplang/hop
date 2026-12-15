@@ -246,8 +246,8 @@ impl ParsedStatement {
 /// A let statement in a block, which binds the names of its pattern.
 ///
 /// ```text
-/// let (count, set_count) = state!(0);
-/// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/// let (count, set_count) = create_state(0);
+/// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 /// ```
 #[derive(Debug, Clone)]
 pub struct ParsedLetBinding {

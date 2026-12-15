@@ -399,7 +399,7 @@ fn block_body(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Resul
             ws(u, out)?;
             out.push('=');
             ws(u, out)?;
-            out.push_str("state!(");
+            out.push_str("create_state(");
             expr(u, depth, ANYWHERE, out)?;
             out.push_str(");");
             ws(u, out)?;

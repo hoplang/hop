@@ -1119,17 +1119,17 @@ mod tests {
         check(
             indoc! {r#"
                 state fn counter(step: Int) -> Int {
-                  let (x, set_x) = state!(1);
-                  interval!(1000, mut || set_x(|old| old + step));
+                  let (x, set_x) = create_state(1);
+                  create_interval(1000, mut || set_x(|old| old + step));
                   x
                 }
 
                 page Test() {
                   state fn body() -> Html {
-                    let (period, set_period) = state!(100);
-                    let (on, set_on) = state!(false);
+                    let (period, set_period) = create_state(100);
+                    let (on, set_on) = create_state(false);
                     match on {
-                      true => interval!(period, mut || set_period(|curr| curr * 2)),
+                      true => create_interval(period, mut || set_period(|curr| curr * 2)),
                       false => (),
                     };
                     <button on:click={mut |_| set_on(|curr| !curr)}>
@@ -1315,7 +1315,7 @@ mod tests {
             indoc! {r#"
                 page Test() {
                   state fn body() -> Html {
-                    let (done, set_done) = state!(false);
+                    let (done, set_done) = create_state(false);
                     <div>
                       <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.checked)}/>
                       <input type="checkbox" checked={true}/>
@@ -1410,7 +1410,7 @@ mod tests {
             indoc! {r#"
                 page Test() {
                   state fn body() -> Html {
-                    let (text, set_text) = state!("A");
+                    let (text, set_text) = create_state("A");
                     <div>
                       <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
                       <input value="B"/>
@@ -2487,7 +2487,7 @@ mod tests {
             indoc! {r#"
                 page Test(items: Array[Int]) {
                   state fn body() -> Html {
-                    let (min, _) = state!(1);
+                    let (min, _) = create_state(1);
                     <>{items.filter(|n| min < n).len().to_string()}</>
                   }
                 }
@@ -2596,7 +2596,7 @@ mod tests {
             indoc! {r#"
                 page Test() {
                   state fn body() -> Html {
-                    let counter = state!(0);
+                    let counter = create_state(0);
                     let (count, _) = counter;
                     <button on:click={mut |_| {
                       let (_, set_count) = counter;
@@ -2680,7 +2680,7 @@ mod tests {
             indoc! {r#"
                 page Test() {
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>
                   }
                 }
@@ -3349,7 +3349,7 @@ mod tests {
             indoc! {r#"
                 page Test(items: Array[String]) {
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     let picked = items.get(count);
                     <>
                       <button on:click={mut |_| set_count(|n| n + 1)}>next</button>
@@ -3522,7 +3522,7 @@ mod tests {
             indoc! {r#"
                 page Test(a: Option[String], items: Array[String]) {
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     let picked = items.get(count);
                     <>
                       <button on:click={mut |_| set_count(|n| n + 1)}>next</button>
@@ -3649,7 +3649,7 @@ mod tests {
 
                 page Test(a: Int) {
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     <>
                       <button on:click={mut |_| set_count(|n| n + 1)}>next</button>
                       <input disabled={is_even(a)}/>
@@ -3874,8 +3874,8 @@ mod tests {
 
                 page Test {
                   state fn body() -> Html {
-                    let (store, set_store) = state!(Store {rows: [], next_id: 1});
-                    let (selected, set_selected) = state!(0);
+                    let (store, set_store) = create_state(Store {rows: [], next_id: 1});
+                    let (selected, set_selected) = create_state(0);
                     let create_10 = mut |_: ClickEvent| set_store(|s| Store {rows: build(s.next_id, 10), next_id: s.next_id + 10});
                     let create_1000 = mut |_: ClickEvent| set_store(|s| Store {rows: build(s.next_id, 1000), next_id: s.next_id + 1000});
                     let append_10 = mut |_: ClickEvent| set_store(|s| Store {rows: s.rows.concat(build(s.next_id, 10)), next_id: s.next_id + 10});
@@ -4111,7 +4111,7 @@ mod tests {
 
                 page Test {
                   state fn body() -> Html {
-                    let (store, set_store) = state!(Store {items: [], count: 0});
+                    let (store, set_store) = create_state(Store {items: [], count: 0});
                     let create = mut |_: ClickEvent| set_store(|s| Store {
                       ...s,
                       items: (1..=1000).map(|id| Item {id: id, label: "item " + id.to_string()}),
@@ -4197,7 +4197,7 @@ mod tests {
             indoc! {r#"
                 page Test {
                   state fn body() -> Html {
-                    let (count, set_count) = state!(0);
+                    let (count, set_count) = create_state(0);
                     let bump = mut |_: ClickEvent| set_count(|c| c + 1);
                     <div>
                       <button on:click={bump}>bump</button>
@@ -4247,9 +4247,9 @@ mod tests {
             indoc! {r#"
                 page Test {
                   state fn body() -> Html {
-                    let (pair, set_pair) = state!(Some((0, 0)));
-                    let (label, _) = state!("a");
-                    let (count, set_count) = state!(0);
+                    let (pair, set_pair) = create_state(Some((0, 0)));
+                    let (label, _) = create_state("a");
+                    let (count, set_count) = create_state(0);
                     let bump_first = mut |_: ClickEvent| set_pair(|p| match p {
                       Some((a, b)) => Some((a + 1, b)),
                       None => None,
@@ -4317,7 +4317,7 @@ mod tests {
                 page Test {
                   state fn body() -> Html {
                     let rows = (1..=1000).map(|id| Row {id: id, label: "item " + id.to_string()});
-                    let (start, set_start) = state!(0);
+                    let (start, set_start) = create_state(0);
                     let forward_1 = mut |_: ClickEvent| set_start(|s| s + 1);
                     let forward_10 = mut |_: ClickEvent| set_start(|s| s + 10);
                     let forward_100 = mut |_: ClickEvent| set_start(|s| s + 100);
@@ -4423,7 +4423,7 @@ mod tests {
 
                 page Test {
                   state fn body() -> Html {
-                    let (rows, set_rows) = state!((1..=100).map(|id| Row {id: id, level: None}));
+                    let (rows, set_rows) = create_state((1..=100).map(|id| Row {id: id, level: None}));
                     let raise_first = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| match row.id == 1 {
                       true => Row {...row, level: raise(row.level)},
                       false => row,
