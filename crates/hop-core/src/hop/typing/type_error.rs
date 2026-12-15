@@ -456,7 +456,7 @@ pub enum TypeErrorKind {
     StateMacroNotAllowed { position: Position },
 
     #[error("state! cannot hold {typ}")]
-    StateMacroNotData { typ: Type },
+    StateMacroNotStorable { typ: Type },
 
     #[error("state! takes exactly one argument, got {actual}")]
     StateMacroArity { actual: usize },
@@ -526,7 +526,10 @@ pub enum TypeErrorKind {
     StateLambdaOutsideStateFn,
 
     #[error("A mut fn can not return {result}")]
-    MutFunctionReturnsNonData { result: Type },
+    MutFunctionReturnsNonStorable { result: Type },
+
+    #[error("{param} must be Storable, but it is {typ}")]
+    TypeArgumentNotStorable { param: TypeName, typ: DataType },
 
     #[error("Expected Int or String got {found}")]
     KeyTypeMismatch { found: Type },

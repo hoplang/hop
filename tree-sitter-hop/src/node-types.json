@@ -450,6 +450,32 @@
     }
   },
   {
+    "type": "constrained_type_parameter",
+    "named": true,
+    "fields": {
+      "bound": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "declaration_list",
     "named": true,
     "fields": {},
@@ -1832,6 +1858,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "constrained_type_parameter",
+          "named": true
+        },
         {
           "type": "type_identifier",
           "named": true

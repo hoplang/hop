@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use super::r#type::{DataType, Modifier, Type};
 use super::typed_expr::TypedExpr;
 use crate::document::{CheapString, DocumentRange};
+use crate::hop::parsing::Bound;
 use crate::html::HtmlElementKind;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::type_name::TypeName;
@@ -11,7 +12,9 @@ use crate::symbols::var_name::VarName;
 #[derive(Debug, Clone)]
 pub struct FunctionSignature {
     pub modifier: Modifier,
-    pub type_params: Vec<TypeName>,
+    /// The type parameters of the function, each with the bound it is
+    /// declared with.
+    pub type_params: Vec<(TypeName, Option<Bound>)>,
     /// How many fields of the row the function declares. They come first,
     /// and they are the only fields a caller can pass by position.
     pub declared: usize,

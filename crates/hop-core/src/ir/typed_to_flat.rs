@@ -1500,7 +1500,7 @@ fn lower_data_type(
             Some(ResolvedType::Enum { .. }) => FlatDataType::Enum(name.clone()),
             _ => panic!("type `{name}` must be declared"),
         },
-        DataType::Param(name) => match type_args.get(name) {
+        DataType::Param(name, _) => match type_args.get(name) {
             Some(argument) => lower_data_type(registry, &HashMap::new(), argument),
             None => panic!("type parameter `{name}` must have an argument"),
         },

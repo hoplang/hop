@@ -10,7 +10,7 @@ use super::variable_scope::{FunctionScopeEntry, ScopeEntry};
 use crate::definition_link::DefinitionLink;
 use crate::document::{CheapString, DocumentRange};
 use crate::document_id::DocumentId;
-use crate::hop::parsing::ParsedExpr;
+use crate::hop::parsing::{Bound, ParsedExpr};
 use crate::hop::typing::type_error::{Target, TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::hop::typing::{DataType, Modifier, Type, TypeHead, TypedAttribute, TypedAttrs};
 use crate::hop::uncooked_string::UncookedString;
@@ -619,6 +619,29 @@ pub fn typecheck_call(
             let (signature, definition_range) = function
                 .as_ref()
                 .expect("a function callee has its signature");
+            let mut bounds_hold = true;
+            for (param, bound) in &signature.type_params {
+                let argument = bindings
+                    .get(param)
+                    .expect("the receiver and the arguments bind every type parameter");
+                let holds = match bound {
+                    Some(Bound::Storable) => cx.registry.is_storable(argument),
+                    None => true,
+                };
+                if !holds {
+                    cx.errors.push(TypeError::new(
+                        TypeErrorKind::TypeArgumentNotStorable {
+                            param: param.clone(),
+                            typ: argument.clone(),
+                        },
+                        DocumentRange::clone(report_range),
+                    ));
+                    bounds_hold = false;
+                }
+            }
+            if !bounds_hold {
+                return None;
+            }
             let args: Vec<(VarName, TypedExpr)> = row
                 .fields
                 .iter()
@@ -657,7 +680,7 @@ pub fn typecheck_call(
             let type_args: Vec<(TypeName, DataType)> = signature
                 .type_params
                 .iter()
-                .map(|name| Some((name.clone(), bindings.get(name)?.clone())))
+                .map(|(name, _)| Some((name.clone(), bindings.get(name)?.clone())))
                 .collect::<Option<_>>()
                 .expect("the receiver and the arguments bind every type parameter");
             if !type_args.is_empty() {

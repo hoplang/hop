@@ -177,10 +177,10 @@ pub fn typecheck_lambda(
         result: Box::new(body_type),
     };
     if function.modifier == Modifier::Mut
-        && !matches!(&*function.result, Type::Data(result) if cx.registry.is_data(result))
+        && !matches!(&*function.result, Type::Data(result) if cx.registry.is_storable(result))
     {
         cx.errors.push(TypeError::new(
-            TypeErrorKind::MutFunctionReturnsNonData {
+            TypeErrorKind::MutFunctionReturnsNonStorable {
                 result: *function.result,
             },
             tail.range().clone(),

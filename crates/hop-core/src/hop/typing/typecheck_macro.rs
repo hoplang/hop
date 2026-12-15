@@ -206,10 +206,10 @@ pub fn typecheck_state_macro(
     );
     let typed_initial = typecheck_expr(initial, None, cx)?;
     let data = match typed_initial.typ() {
-        Type::Data(data) if cx.registry.is_data(&data) => data,
+        Type::Data(data) if cx.registry.is_storable(&data) => data,
         typ => {
             cx.errors.push(TypeError::new(
-                TypeErrorKind::StateMacroNotData { typ },
+                TypeErrorKind::StateMacroNotStorable { typ },
                 initial.range().clone(),
             ));
             return None;

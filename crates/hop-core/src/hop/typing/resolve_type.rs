@@ -114,7 +114,7 @@ pub fn check_function_type(function: &FunctionType) -> Option<TypeErrorKind> {
     if let Type::Html(_) | Type::Data(DataType::Function(_)) = &*function.result {
         let result = function.result.as_ref().clone();
         match function.modifier {
-            Modifier::Mut => return Some(TypeErrorKind::MutFunctionReturnsNonData { result }),
+            Modifier::Mut => return Some(TypeErrorKind::MutFunctionReturnsNonStorable { result }),
             Modifier::Pure | Modifier::State | Modifier::Test => {}
         }
     }

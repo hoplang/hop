@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::display::join;
 use crate::document_id::DocumentId;
-use crate::hop::parsing::ParsedModifier;
+use crate::hop::parsing::{Bound, ParsedModifier};
 use crate::symbols::type_name::TypeName;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,9 +51,14 @@ pub enum DataType {
     Array(Box<DataType>),
     Option(Box<DataType>),
     Tuple(Vec<DataType>),
-    Named { module: DocumentId, name: TypeName },
+    Named {
+        module: DocumentId,
+        name: TypeName,
+    },
     Function(FunctionType),
-    Param(TypeName),
+    /// A type parameter of the function or impl around it, and the bound
+    /// it is declared with.
+    Param(TypeName, Option<Bound>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -129,7 +134,7 @@ impl Type {
                 | DataType::Float
                 | DataType::Array(_)
                 | DataType::Function(_)
-                | DataType::Param(_),
+                | DataType::Param(..),
             )
             | Type::Html(_) => false,
         }
@@ -170,7 +175,7 @@ impl DataType {
             | DataType::Tuple(_)
             | DataType::Named { .. }
             | DataType::Function(_)
-            | DataType::Param(_) => None,
+            | DataType::Param(..) => None,
         }
     }
 
@@ -185,13 +190,13 @@ impl DataType {
             | DataType::Tuple(_)
             | DataType::Named { .. }
             | DataType::Function(_)
-            | DataType::Param(_) => None,
+            | DataType::Param(..) => None,
         }
     }
 
     pub fn bind(&self, actual: &DataType, bindings: &mut HashMap<TypeName, DataType>) -> bool {
         match (self, actual) {
-            (DataType::Param(name), _) => match bindings.get(name) {
+            (DataType::Param(name, _), _) => match bindings.get(name) {
                 Some(bound) => bound == actual,
                 None => {
                     bindings.insert(name.clone(), actual.clone());
@@ -225,7 +230,7 @@ impl DataType {
 
     pub fn substitute(&self, bindings: &HashMap<TypeName, DataType>) -> Option<DataType> {
         Some(match self {
-            DataType::Param(name) => bindings.get(name)?.clone(),
+            DataType::Param(name, _) => bindings.get(name)?.clone(),
             DataType::Array(element) => DataType::Array(Box::new(element.substitute(bindings)?)),
             DataType::Option(element) => DataType::Option(Box::new(element.substitute(bindings)?)),
             DataType::Tuple(elements) => DataType::Tuple(
@@ -253,7 +258,7 @@ impl DataType {
 
     pub fn collect_params(&self, found: &mut Vec<TypeName>) {
         match self {
-            DataType::Param(name) => found.push(name.clone()),
+            DataType::Param(name, _) => found.push(name.clone()),
             DataType::Array(element) | DataType::Option(element) => element.collect_params(found),
             DataType::Tuple(elements) => {
                 for element in elements {
@@ -312,7 +317,7 @@ impl fmt::Display for DataType {
             DataType::Option(element) => write!(f, "Option[{element}]"),
             DataType::Tuple(elements) => write!(f, "Tuple[{}]", join(elements, ", ")),
             DataType::Named { name, .. } => f.write_str(name.as_str()),
-            DataType::Param(name) => f.write_str(name.as_str()),
+            DataType::Param(name, _) => f.write_str(name.as_str()),
             DataType::Function(function) => {
                 f.write_str(match function.modifier {
                     Modifier::Pure => "Fn[",

@@ -138,6 +138,9 @@ pub enum ParseErrorKind {
     #[error("'pub' is not allowed here")]
     UnexpectedPubKeyword,
 
+    #[error("Unknown bound '{name}'")]
+    UnknownBound { name: CheapString },
+
     #[error("Unexpected end of expression")]
     UnexpectedEof,
 

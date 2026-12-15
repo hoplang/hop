@@ -313,6 +313,6 @@ fn assert_declared(registry: &TypeRegistry, typ: &DataType) {
                 }
             }
         }
-        DataType::Param(name) => panic!("type parameter `{}` is not declared", name.as_str()),
+        DataType::Param(name, _) => panic!("type parameter `{}` is not declared", name.as_str()),
     }
 }

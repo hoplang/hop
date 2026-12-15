@@ -1,7 +1,7 @@
 use crate::display::{Indent, join, write_lines, write_variant};
 use crate::document::DocumentRange;
+use crate::hop::parsing::{Bound, ParsedModifier, ParsedRow, ParsedType};
 use crate::hop::parsing::{ParsedBlock, ParsedExpr};
-use crate::hop::parsing::{ParsedModifier, ParsedRow, ParsedType};
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::module_name::ModuleName;
@@ -27,6 +27,24 @@ pub enum ParsedDeclaration {
     Impl(ParsedImplDeclaration),
 }
 
+/// A type parameter of a function or an impl, e.g. `T` or `T: Storable`.
+#[derive(Debug, Clone)]
+pub struct ParsedTypeParam {
+    pub name: TypeName,
+    pub range: DocumentRange,
+    pub bound: Option<Bound>,
+}
+
+impl Display for ParsedTypeParam {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name.as_str())?;
+        match self.bound {
+            Some(bound) => write!(f, ": {}", bound.as_str()),
+            None => Ok(()),
+        }
+    }
+}
+
 /// A function declaration.
 ///
 /// ```text
@@ -39,7 +57,7 @@ pub struct ParsedFunctionDeclaration {
     pub modifier: Option<(ParsedModifier, DocumentRange)>,
     pub name: FunctionName,
     pub name_range: DocumentRange,
-    pub type_params: Vec<(TypeName, DocumentRange)>,
+    pub type_params: Vec<ParsedTypeParam>,
     pub receiver: Option<DocumentRange>,
     pub params: Vec<ParsedParameter>,
     pub rest_param: Option<ParsedRestParam>,
@@ -95,7 +113,7 @@ impl ParsedPageDeclaration {
 
 #[derive(Debug, Clone)]
 pub struct ParsedImplDeclaration {
-    pub type_params: Vec<(TypeName, DocumentRange)>,
+    pub type_params: Vec<ParsedTypeParam>,
     pub target: ParsedType,
     pub functions: Vec<ParsedFunctionDeclaration>,
     pub range: DocumentRange,
@@ -362,8 +380,7 @@ impl Display for ParsedFunctionDeclaration {
             self.name.as_str(),
         )?;
         if !self.type_params.is_empty() {
-            let names = self.type_params.iter().map(|(name, _)| name.as_str());
-            write!(f, "[{}]", names.collect::<Vec<_>>().join(", "))?;
+            write!(f, "[{}]", join(&self.type_params, ", "))?;
         }
         write!(
             f,
@@ -397,8 +414,7 @@ impl Display for ParsedImplDeclaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("impl")?;
         if !self.type_params.is_empty() {
-            let names = self.type_params.iter().map(|(name, _)| name.as_str());
-            write!(f, "[{}]", names.collect::<Vec<_>>().join(", "))?;
+            write!(f, "[{}]", join(&self.type_params, ", "))?;
         }
         write!(f, " {} {{", self.target)?;
         {

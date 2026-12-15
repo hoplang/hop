@@ -408,7 +408,7 @@ fn format_impl_declaration<'a>(
                     implementation
                         .type_params
                         .iter()
-                        .map(|(name, _)| arena.text(name.as_str())),
+                        .map(|type_param| arena.text(type_param.to_string())),
                     arena.text(", "),
                 ),
             )
@@ -524,7 +524,7 @@ fn format_function_declaration<'a>(
                     function
                         .type_params
                         .iter()
-                        .map(|(name, _)| arena.text(name.as_str())),
+                        .map(|type_param| arena.text(type_param.to_string())),
                     arena.text(", "),
                 ),
             )
@@ -3519,6 +3519,24 @@ mod tests {
                   rows: Array[Tuple[]],
                 ) -> Html {
                   <></>
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn function_with_bounds_on_type_parameters() {
+        check(
+            indoc! {r#"
+                fn pair[A:Storable,B ,C :  Storable](first: A, second: B, third: C) -> Tuple[A, B, C] {(first, second, third)}
+            "#},
+            expect![[r#"
+                fn pair[A: Storable, B, C: Storable](
+                  first: A,
+                  second: B,
+                  third: C,
+                ) -> Tuple[A, B, C] {
+                  (first, second, third)
                 }
             "#]],
         );

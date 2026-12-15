@@ -7,7 +7,7 @@ use crate::hop::parsing::{
     ParsedBlock, ParsedDeclaration, ParsedEnumDeclaration, ParsedExpr, ParsedFunctionDeclaration,
     ParsedImplDeclaration, ParsedImportDeclaration, ParsedMarkup, ParsedModifier, ParsedModule,
     ParsedPageDeclaration, ParsedParameter, ParsedPattern, ParsedRecordDeclaration, ParsedRow,
-    ParsedType,
+    ParsedType, ParsedTypeParam,
 };
 use crate::hop::typing::context::Context;
 use crate::hop::typing::export::Export;
@@ -324,21 +324,21 @@ fn typecheck_module(
             functions,
             ..
         } = implementation;
-        if let ([(_, first), ..], [.., (_, last)], false) =
+        if let ([first, ..], [.., last], false) =
             (type_params.as_slice(), type_params.as_slice(), in_prelude)
         {
             errors.push(TypeError::new(
                 TypeErrorKind::ImplWithTypeParameters,
-                first.clone().to(last.clone()),
+                first.range.clone().to(last.range.clone()),
             ));
             continue;
         }
         let mut names = names.clone();
-        for (name, range) in type_params {
+        for ParsedTypeParam { name, range, bound } in type_params {
             names.insert(
                 name.to_cheap_string(),
                 Name {
-                    kind: NameKind::Type(DataType::Param(name.clone())),
+                    kind: NameKind::Type(DataType::Param(name.clone(), *bound)),
                     definition_range: range.clone(),
                     import_range: None,
                 },
@@ -373,7 +373,7 @@ fn typecheck_module(
             | DataType::Option(_)
             | DataType::Tuple(_)
             | DataType::Function(_)
-            | DataType::Param(_) => {
+            | DataType::Param(..) => {
                 errors.push(TypeError::new(
                     TypeErrorKind::ImplOfUnnamedType { typ: self_type },
                     target.range().clone(),
@@ -564,7 +564,7 @@ fn typecheck_module(
                     continue;
                 }
                 passes_type_params = true;
-                if grown.is_none() && !matches!(argument, DataType::Param(_)) {
+                if grown.is_none() && !matches!(argument, DataType::Param(..)) {
                     grown = Some((param, argument));
                 }
             }
@@ -845,7 +845,7 @@ fn typecheck_page_declaration(
             continue;
         };
 
-        if !matches!(&param_type, Type::Data(data) if cx.registry.is_data(data)) {
+        if !matches!(&param_type, Type::Data(data) if cx.registry.is_storable(data)) {
             cx.errors.push(TypeError::new(
                 TypeErrorKind::NotAllowedInPageParameter {
                     typ: param_type.clone(),
@@ -939,7 +939,7 @@ fn typecheck_page_declaration(
 struct PendingFunction<'a> {
     function: &'a ParsedFunctionDeclaration,
     owner: Option<TypeHead>,
-    type_params: Vec<(TypeName, DocumentRange)>,
+    type_params: Vec<ParsedTypeParam>,
     resolved_params: Vec<(VarName, DocumentRange, Type)>,
     typed_params: Vec<TypedParameter>,
     signature: FunctionSignature,
@@ -949,7 +949,7 @@ struct PendingFunction<'a> {
 fn create_function_signature<'a>(
     function: &'a ParsedFunctionDeclaration,
     owner: Option<(TypeHead, DataType)>,
-    impl_type_params: &[(TypeName, DocumentRange)],
+    impl_type_params: &[ParsedTypeParam],
     names: &HashMap<CheapString, Name>,
     registry: &TypeRegistry,
     errors: &mut Vec<TypeError>,
@@ -966,7 +966,7 @@ fn create_function_signature<'a>(
         names: names.clone(),
     };
     let mut type_params_are_usable = true;
-    for (name, range) in &function.type_params {
+    for ParsedTypeParam { name, range, bound } in &function.type_params {
         if type_env.names.contains_key(name.as_str()) {
             errors.push(TypeError::new(
                 TypeErrorKind::NameIsAlreadyDefined {
@@ -980,7 +980,7 @@ fn create_function_signature<'a>(
         type_env.names.insert(
             name.to_cheap_string(),
             Name {
-                kind: NameKind::Type(DataType::Param(name.clone())),
+                kind: NameKind::Type(DataType::Param(name.clone(), *bound)),
                 definition_range: range.clone(),
                 import_range: None,
             },
@@ -1084,11 +1084,12 @@ fn create_function_signature<'a>(
         });
     }
 
-    for (name, range) in impl_type_params.iter().chain(&function.type_params) {
+    for ParsedTypeParam { name, range, .. } in impl_type_params.iter().chain(&function.type_params)
+    {
         let is_declared = matches!(
             names.get(name.as_str()),
             Some(Name {
-                kind: NameKind::Type(DataType::Param(_)),
+                kind: NameKind::Type(DataType::Param(..)),
                 ..
             })
         );
@@ -1109,10 +1110,10 @@ fn create_function_signature<'a>(
     }
     let modifier = Modifier::of(function.modifier.as_ref().map(|(m, _)| *m));
     if modifier == Modifier::Mut
-        && !matches!(&return_type, Type::Data(result) if registry.is_data(result))
+        && !matches!(&return_type, Type::Data(result) if registry.is_storable(result))
     {
         errors.push(TypeError::new(
-            TypeErrorKind::MutFunctionReturnsNonData {
+            TypeErrorKind::MutFunctionReturnsNonStorable {
                 result: return_type,
             },
             function.return_type.range().clone(),
@@ -1153,7 +1154,7 @@ fn create_function_signature<'a>(
             type_params: impl_type_params
                 .iter()
                 .chain(&function.type_params)
-                .map(|(name, _)| name.clone())
+                .map(|type_param| (type_param.name.clone(), type_param.bound))
                 .collect(),
             declared: declared_params.len(),
             row: Row {
@@ -1233,11 +1234,11 @@ fn typecheck_function_body(
     }
 
     let mut body_type_env = cx.type_env.clone();
-    for (name, range) in type_params {
+    for ParsedTypeParam { name, range, bound } in type_params {
         body_type_env.names.insert(
             name.to_cheap_string(),
             Name {
-                kind: NameKind::Type(DataType::Param(name)),
+                kind: NameKind::Type(DataType::Param(name, bound)),
                 definition_range: range,
                 import_range: None,
             },
@@ -20118,6 +20119,172 @@ mod tests {
                 record T {
                   label: String,
                 }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_storable_types_for_type_parameters_bound_to_storable() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                }
+
+                fn hold[T: Storable](x: T) -> T {
+                  x
+                }
+
+                fn pass[U: Storable](x: U) -> Tuple[U, Array[U]] {
+                  (hold(x), hold([x]))
+                }
+
+                mut fn give[T: Storable](x: T) -> T {
+                  x
+                }
+
+                state fn Keep[T: Storable](initial: T, show: Fn[T, Html]) -> Html {
+                  let (value, set_value) = state!(initial);
+                  let again = mut |_: ClickEvent| {
+                    let next = give(value);
+                    set_value(|_| next)
+                  };
+                  <button on:click={again}>{show(value)}</button>
+                }
+
+                state fn Main() -> Html {
+                  <>
+                    <Keep initial={pass(Item {label: "a"})} show={|(item, _)| <b>{item.label}</b>}/>
+                    <Keep initial={hold(Some(1))} show={|n| <i>{n.unwrap_or(0).to_string()}</i>}/>
+                  </>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                state fn Keep(initial: T, show: Fn[T, Html]) -> Html {
+                  let (value, set_value) = state!(initial) in let again = mut |_: ClickEvent| -> Tuple[] {
+                    let next = give[T](x: value) in set_value(|_: T| -> T {
+                      next
+                    })
+                  } in element(
+                    tag: "button",
+                    attrs: [
+                      on:click: again,
+                    ],
+                    children: concat(
+                      show(value),
+                    ),
+                  )
+                }
+
+                state fn Main() -> Html {
+                  concat(
+                    Keep[Tuple[Item, Array[Item]]](initial: pass[Item](x: Item {label: "a"}), show: |(item, _): Tuple[Item, Array[Item]]| -> Html {
+                      element(
+                        tag: "b",
+                        attrs: [],
+                        children: concat(
+                          escape(item.label),
+                        ),
+                      )
+                    }),
+                    Keep[Option[Int]](initial: hold[Option[Int]](x: Some(1)), show: |n: Option[Int]| -> Html {
+                      element(
+                        tag: "i",
+                        attrs: [],
+                        children: concat(
+                          escape(Option::unwrap_or[Int](self: n, fallback: 0).to_string()),
+                        ),
+                      )
+                    }),
+                  )
+                }
+
+                mut fn give(x: T) -> T {
+                  x
+                }
+
+                fn hold(x: T) -> T {
+                  x
+                }
+
+                fn pass(x: U) -> Tuple[U, Array[U]] {
+                  (hold[U](x: x), hold[Array[U]](x: [x]))
+                }
+
+                -- type registry --
+                record Item {
+                  label: String,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_types_that_are_not_storable_for_type_parameters_bound_to_storable() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Column {
+                  cell: Fn[Int, Html],
+                }
+
+                fn hold[T: Storable](x: T) -> T {
+                  x
+                }
+
+                fn loose[V](x: V) -> V {
+                  hold(x)
+                }
+
+                state fn Keep[T](initial: T) -> Html {
+                  let (value, set_value) = state!(initial);
+                  <button on:click={mut |_| set_value(|curr| curr)}>x</button>
+                }
+
+                fn with_function() -> Fn[Int, Int] {
+                  hold(|n: Int| n)
+                }
+
+                fn with_record(column: Column) -> Array[Column] {
+                  hold([column])
+                }
+
+                fn with_tuple() -> Tuple[Int, Fn[Int]] {
+                  hold((1, || 2))
+                }
+            "#},
+            expect![[r#"
+                error: T must be Storable, but it is V
+                  --> main.hop (line 10, col 3)
+                 9 | fn loose[V](x: V) -> V {
+                10 |   hold(x)
+                   |   ^^^^^^^
+
+                error: state! cannot hold T
+                  --> main.hop (line 14, col 35)
+                13 | state fn Keep[T](initial: T) -> Html {
+                14 |   let (value, set_value) = state!(initial);
+                   |                                   ^^^^^^^
+
+                error: T must be Storable, but it is Fn[Int, Int]
+                  --> main.hop (line 19, col 3)
+                18 | fn with_function() -> Fn[Int, Int] {
+                19 |   hold(|n: Int| n)
+                   |   ^^^^^^^^^^^^^^^^
+
+                error: T must be Storable, but it is Array[Column]
+                  --> main.hop (line 23, col 3)
+                22 | fn with_record(column: Column) -> Array[Column] {
+                23 |   hold([column])
+                   |   ^^^^^^^^^^^^^^
+
+                error: T must be Storable, but it is Tuple[Int, Fn[Int]]
+                  --> main.hop (line 27, col 3)
+                26 | fn with_tuple() -> Tuple[Int, Fn[Int]] {
+                27 |   hold((1, || 2))
+                   |   ^^^^^^^^^^^^^^^
             "#]],
         );
     }

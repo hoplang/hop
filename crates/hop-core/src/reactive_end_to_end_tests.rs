@@ -6904,3 +6904,76 @@ fn a_state_keeps_the_initial_value_that_states_and_intervals_in_it_gave() {
         "#]],
     );
 }
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_state_function_keeps_a_value_of_a_type_parameter_bound_to_storable_in_a_state() {
+    check(
+        indoc! {r#"
+            state fn Toggle[T: Storable](
+              first: T,
+              second: T,
+              show: Fn[T, Html],
+            ) -> Html {
+              let ((value, _), set_shown) = state!((first, true));
+              let flip = mut |_: ClickEvent| set_shown(|(_, on)| match on {
+                true => (second, false),
+                false => (first, true),
+              });
+              <button on:click={flip}>{show(value)}</button>
+            }
+
+            page Test {
+              fn body() -> Html {
+                <>
+                  <Toggle first={1} second={2} show={|n| <i>{n.to_string()}</i>}/>
+                  <Toggle first={["a"]} second={["b", "c"]} show={|items| <b>{items.len().to_string()}</b>}/>
+                </>
+              }
+            }
+        "#},
+        &[
+            Event::Click(1),
+            Event::Click(3),
+            Event::Click(1),
+            Event::Reload,
+        ],
+        expect![[r#"
+            -- render --
+            <button@e1>
+              <i@e2>1</i>
+            </button>
+            <button@e3>
+              <b@e4>1</b>
+            </button>
+            -- click button@e1 --
+            <button@e1>
+              <i@e2>2</i>
+            </button>
+            <button@e3>
+              <b@e4>1</b>
+            </button>
+            -- click button@e3 --
+            <button@e1>
+              <i@e2>2</i>
+            </button>
+            <button@e3>
+              <b@e4>2</b>
+            </button>
+            -- click button@e1 --
+            <button@e1>
+              <i@e2>1</i>
+            </button>
+            <button@e3>
+              <b@e4>2</b>
+            </button>
+            -- reload --
+            <button@e1>
+              <i@e2>1</i>
+            </button>
+            <button@e3>
+              <b@e4>2</b>
+            </button>
+        "#]],
+    );
+}

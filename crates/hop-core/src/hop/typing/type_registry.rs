@@ -8,6 +8,7 @@ use super::type_env::FunctionSignature;
 use crate::display::{write_lines, write_variant};
 use crate::document::DocumentRange;
 use crate::document_id::DocumentId;
+use crate::hop::parsing::Bound;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
@@ -146,12 +147,12 @@ impl TypeRegistry {
                 TypeDef::Enum { variants } => Some(ResolvedType::Enum { name, variants }),
             },
             DataType::Function(_) => Some(ResolvedType::Function),
-            DataType::Param(_) => Some(ResolvedType::Param),
+            DataType::Param(..) => Some(ResolvedType::Param),
         }
     }
 
-    pub fn is_data(&self, typ: &DataType) -> bool {
-        fn is_data<'a>(
+    pub fn is_storable(&self, typ: &DataType) -> bool {
+        fn is_storable<'a>(
             registry: &'a TypeRegistry,
             typ: &'a DataType,
             visiting: &mut Vec<(&'a DocumentId, &'a TypeName)>,
@@ -159,11 +160,11 @@ impl TypeRegistry {
             match typ {
                 DataType::String | DataType::Bool | DataType::Int | DataType::Float => true,
                 DataType::Array(element) | DataType::Option(element) => {
-                    is_data(registry, element, visiting)
+                    is_storable(registry, element, visiting)
                 }
                 DataType::Tuple(elements) => elements
                     .iter()
-                    .all(|element| is_data(registry, element, visiting)),
+                    .all(|element| is_storable(registry, element, visiting)),
                 DataType::Named { module, name } => {
                     if visiting.contains(&(module, name)) {
                         return true;
@@ -172,20 +173,21 @@ impl TypeRegistry {
                     let data = match registry.defs.get(module).and_then(|defs| defs.get(name)) {
                         Some(TypeDef::Record { fields }) => fields
                             .iter()
-                            .all(|field| is_data(registry, &field.typ, visiting)),
+                            .all(|field| is_storable(registry, &field.typ, visiting)),
                         Some(TypeDef::Enum { variants }) => variants
                             .iter()
                             .flat_map(|variant| &variant.fields)
-                            .all(|field| is_data(registry, &field.typ, visiting)),
+                            .all(|field| is_storable(registry, &field.typ, visiting)),
                         None => true,
                     };
                     visiting.pop();
                     data
                 }
-                DataType::Function(_) | DataType::Param(_) => false,
+                DataType::Function(_) => false,
+                DataType::Param(_, bound) => *bound == Some(Bound::Storable),
             }
         }
-        is_data(self, typ, &mut Vec::new())
+        is_storable(self, typ, &mut Vec::new())
     }
 
     pub fn inequatable_part<'a>(
@@ -200,7 +202,7 @@ impl TypeRegistry {
         ) -> Option<(Option<(&'a TypeName, &'a FieldName)>, &'a DataType)> {
             match typ {
                 DataType::String | DataType::Bool | DataType::Int => None,
-                DataType::Float | DataType::Function(_) | DataType::Param(_) => Some((field, typ)),
+                DataType::Float | DataType::Function(_) | DataType::Param(..) => Some((field, typ)),
                 DataType::Array(element) | DataType::Option(element) => {
                     find(registry, element, field, visiting)
                 }

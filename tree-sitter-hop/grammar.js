@@ -124,7 +124,12 @@ module.exports = grammar({
         optional(field("body", $.block)),
       ),
 
-    type_parameters: ($) => seq("[", commaSep($.type_identifier), "]"),
+    type_parameters: ($) =>
+      seq("[", commaSep(choice($.type_identifier, $.constrained_type_parameter)), "]"),
+
+    // A type parameter with a bound, e.g. `T: Storable`.
+    constrained_type_parameter: ($) =>
+      seq(field("name", $.type_identifier), ":", field("bound", $.type_identifier)),
 
     visibility_modifier: (_) => "pub",
 

@@ -24,9 +24,9 @@ pub use parsed_markup::{ParsedAttribute, ParsedMarkup};
 pub use parsed_module::{
     ParsedDeclaration, ParsedEnumDeclaration, ParsedEnumDeclarationVariant, ParsedFieldDeclaration,
     ParsedFunctionDeclaration, ParsedImplDeclaration, ParsedImportDeclaration, ParsedModule,
-    ParsedPageDeclaration, ParsedParameter, ParsedRecordDeclaration,
+    ParsedPageDeclaration, ParsedParameter, ParsedRecordDeclaration, ParsedTypeParam,
 };
-pub use parsed_type::{ParsedModifier, ParsedRow, ParsedType};
+pub use parsed_type::{Bound, ParsedModifier, ParsedRow, ParsedType};
 
 #[cfg(test)]
 mod source_generator;

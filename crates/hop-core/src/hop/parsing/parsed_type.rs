@@ -117,6 +117,29 @@ impl ParsedModifier {
     }
 }
 
+/// What a type parameter requires of the types it stands for, e.g. the
+/// `Storable` of `T: Storable`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bound {
+    /// A state can hold a value of the type: it holds no function.
+    Storable,
+}
+
+impl Bound {
+    pub fn parse(name: &str) -> Option<Bound> {
+        match name {
+            "Storable" => Some(Bound::Storable),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Bound::Storable => "Storable",
+        }
+    }
+}
+
 impl ParsedType {
     pub fn range(&self) -> &DocumentRange {
         match self {

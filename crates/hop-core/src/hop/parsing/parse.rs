@@ -3,9 +3,9 @@ use super::parse_helpers;
 use super::parsed_module::{
     ParsedDeclaration, ParsedEnumDeclaration, ParsedEnumDeclarationVariant, ParsedFieldDeclaration,
     ParsedFunctionDeclaration, ParsedImplDeclaration, ParsedImportDeclaration, ParsedModule,
-    ParsedPageDeclaration, ParsedRecordDeclaration, ParsedRestParam,
+    ParsedPageDeclaration, ParsedRecordDeclaration, ParsedRestParam, ParsedTypeParam,
 };
-use super::parsed_type::{ParsedModifier, ParsedRow};
+use super::parsed_type::{Bound, ParsedModifier, ParsedRow};
 use super::tokenize_expr;
 use crate::document::{CheapString, Document, DocumentCursor, DocumentRange};
 
@@ -389,7 +389,7 @@ fn parse_page_declaration(
             member.params.first(),
             &member.rest_param,
         ) {
-            (Some((_, range)), _, _) => Some(range.clone()),
+            (Some(type_param), _, _) => Some(type_param.range.clone()),
             (None, Some(param), _) => Some(param.var_name_range.clone()),
             (None, None, Some(rest)) => Some(rest.range.clone()),
             (None, None, None) => None,
@@ -444,7 +444,7 @@ fn parse_type_parameters(
     iter: &mut DocumentCursor,
     comments: &mut Vec<DocumentRange>,
     errors: &mut Vec<ParseError>,
-) -> Result<Vec<(TypeName, DocumentRange)>, ErrorEmitted> {
+) -> Result<Vec<ParsedTypeParam>, ErrorEmitted> {
     let Some(left_bracket) =
         parse_helpers::next_if_eq(iter, comments, errors, LangToken::LeftBracket)
     else {
@@ -459,7 +459,21 @@ fn parse_type_parameters(
         &[],
         |iter, comments, errors| {
             let (name, range) = parse_helpers::expect_identifier(iter, comments, errors)?;
-            Ok((TypeName::new(name).or_emit(errors, &range)?, range))
+            let name = TypeName::new(name).or_emit(errors, &range)?;
+            let bound = match parse_helpers::next_if_eq(iter, comments, errors, LangToken::Colon) {
+                Some(_) => {
+                    let (bound, bound_range) =
+                        parse_helpers::expect_identifier(iter, comments, errors)?;
+                    let parsed = Bound::parse(bound.as_str());
+                    if parsed.is_none() {
+                        let _ =
+                            errors.emit(ParseErrorKind::UnknownBound { name: bound }, bound_range);
+                    }
+                    parsed
+                }
+                None => None,
+            };
+            Ok(ParsedTypeParam { name, range, bound })
         },
     )
     .map(|(type_params, _)| type_params)
@@ -8133,6 +8147,64 @@ mod tests {
 
                 fn pair[A, B](first: A, second: B) -> Tuple[A, B] {
                   (first, second)
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_type_parameters_with_a_bound() {
+        accept(
+            indoc! {r#"
+              impl[T: Storable] Array[T] {
+                pub fn keep[U: Storable](self, other: U) -> Array[T]
+              }
+
+              fn pair[A: Storable, B](first: A, second: B) -> Tuple[A, B] {
+                (first, second)
+              }
+            "#},
+            expect![[r#"
+                impl[T: Storable] Array[T] {
+                  pub fn keep[U: Storable](self, other: U) -> Array[T]
+                }
+
+                fn pair[A: Storable, B](first: A, second: B) -> Tuple[A, B] {
+                  (first, second)
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_type_parameter_with_an_unknown_or_missing_bound() {
+        reject(
+            indoc! {r#"
+              fn first[T: Eq](value: T) -> T {
+                value
+              }
+
+              fn second[T:](value: T) -> T {
+                value
+              }
+            "#},
+            expect![[r#"
+                -- errors --
+                error: Unknown bound 'Eq'
+                1 | fn first[T: Eq](value: T) -> T {
+                  |             ^^
+
+                error: Expected identifier but got ']'
+                4 | 
+                5 | fn second[T:](value: T) -> T {
+                  |             ^
+                -- ast --
+                fn first[T](value: T) -> T {
+                  value
+                }
+
+                fn second(value: T) -> T {
+                  value
                 }
             "#]],
         );

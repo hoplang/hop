@@ -1122,7 +1122,7 @@ pub fn typecheck_expr(
                 Type::Data(DataType::Bool) => TypeHead::Bool,
                 Type::Data(DataType::Array(_)) => TypeHead::Array,
                 Type::Data(DataType::Option(_)) => TypeHead::Option,
-                Type::Data(DataType::Tuple(_) | DataType::Function(_) | DataType::Param(_))
+                Type::Data(DataType::Tuple(_) | DataType::Function(_) | DataType::Param(..))
                 | Type::Html(_) => {
                     cx.errors.push(TypeError::new(
                         TypeErrorKind::MethodNotAvailable {
@@ -1178,7 +1178,7 @@ pub fn typecheck_expr(
                             DataType::Named { module, name } => {
                                 Some(TypeHead::Named { module, name })
                             }
-                            DataType::Param(name) => {
+                            DataType::Param(name, _) => {
                                 cx.errors.push(TypeError::new(
                                     TypeErrorKind::AssociatedFunctionOfTypeParameter { name },
                                     type_name_range.clone(),

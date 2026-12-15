@@ -169,6 +169,35 @@ impl[A, B] Tuple[A, B] {
         (type_identifier)))))
 
 ================================================================================
+function with bounds on type parameters
+================================================================================
+
+fn keep[T: Storable, U](value: T, other: U) -> T {
+  value
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (constrained_type_parameter
+        (type_identifier)
+        (type_identifier))
+      (type_identifier))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (identifier))))
+
+================================================================================
 function with type parameters
 ================================================================================
 
