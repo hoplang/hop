@@ -8,6 +8,7 @@ mod test;
 use clap::{CommandFactory, Parser, Subcommand};
 use project::Project;
 use std::path::Path;
+use std::process::ExitCode;
 
 #[derive(Parser)]
 #[command(name = "hop")]
@@ -72,21 +73,45 @@ fn print_header(message: &str) {
     println!();
 }
 
-fn main() -> anyhow::Result<()> {
+impl Commands {
+    fn name(&self) -> &'static str {
+        match self {
+            Commands::Build { .. } => "build",
+            Commands::Fmt { .. } => "fmt",
+            Commands::Test { .. } => "test",
+            Commands::Dev { .. } => "dev",
+            Commands::Lsp => "lsp",
+        }
+    }
+}
+
+fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    match &cli.command {
-        None => {
-            let mut cmd = Cli::command();
-            cmd.print_help().unwrap();
+    let Some(command) = &cli.command else {
+        Cli::command().print_help().unwrap();
+        return ExitCode::SUCCESS;
+    };
+
+    match run(command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            print_header(&format!("{} failed", command.name()));
+            eprintln!("{error:?}");
+            ExitCode::FAILURE
         }
-        Some(Commands::Lsp) => {
+    }
+}
+
+fn run(command: &Commands) -> anyhow::Result<()> {
+    match command {
+        Commands::Lsp => {
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?
                 .block_on(lsp::execute());
         }
-        Some(Commands::Dev { project, port }) => {
+        Commands::Dev { project, port } => {
             let proj = match project {
                 Some(d) => Project::open(Path::new(d))?,
                 None => Project::find_traversing_superdirectories(Path::new("."))?,
@@ -101,7 +126,7 @@ fn main() -> anyhow::Result<()> {
                     dev::serve(proj, listener).await
                 })?;
         }
-        Some(Commands::Fmt { project, file }) => {
+        Commands::Fmt { project, file } => {
             use std::time::Instant;
             let start_time = Instant::now();
 
@@ -121,11 +146,11 @@ fn main() -> anyhow::Result<()> {
 
             println!();
         }
-        Some(Commands::Test {
+        Commands::Test {
             project,
             file,
             name,
-        }) => {
+        } => {
             use std::time::Instant;
             let start_time = Instant::now();
 
@@ -158,11 +183,11 @@ fn main() -> anyhow::Result<()> {
                 std::process::exit(1);
             }
         }
-        Some(Commands::Build {
+        Commands::Build {
             project,
             no_optimize,
             silent,
-        }) => {
+        } => {
             use std::time::Instant;
             let start_time = Instant::now();
 

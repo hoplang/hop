@@ -20,12 +20,12 @@ fn annotated_config_error(error: Diagnostic) -> anyhow::Error {
         .with_lines_before(1)
         .with_location();
     annotator.annotate([error]);
-    anyhow::anyhow!("Configuration failed:\n{}", annotator.render())
+    anyhow::anyhow!("{}", annotator.render())
 }
 
 /// A value `hop build` needs but `hop.toml` leaves out.
 fn missing_config_value(field: &str) -> anyhow::Error {
-    anyhow::anyhow!("Build failed:\nmissing field `{field}` in hop.toml\n")
+    anyhow::anyhow!("missing field `{field}` in hop.toml\n")
 }
 
 pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResult> {
@@ -79,10 +79,7 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
                 .with_lines_before(1)
                 .with_location();
             annotator.annotate(diagnostics);
-            return Err(anyhow::anyhow!(
-                "Compilation failed:\n{}",
-                annotator.render()
-            ));
+            return Err(anyhow::anyhow!("{}", annotator.render()));
         }
     }
 
@@ -406,7 +403,6 @@ mod tests {
                 <svg>logo</svg>
             "#},
             expect![[r#"
-                Build failed:
                 missing field `assets.output_dir` in hop.toml
             "#]],
         )
@@ -428,7 +424,6 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                Build failed:
                 missing field `compile.target` in hop.toml
             "#]],
         )
@@ -453,7 +448,6 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                Compilation failed:
                 error: asset `../shared/missing.svg` was not found
                   --> main.hop (line 3, col 19)
                 2 |     fn body() -> Html {
@@ -489,7 +483,6 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                Compilation failed:
                 error: asset `fonts/missing.woff2` was not found
                   --> input.css (line 2, col 10)
                 1 | @font-face {
@@ -525,7 +518,6 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                Compilation failed:
                 error: CSS `--asset()` call has a non-string-literal argument: `var(--x)`
                   --> input.css (line 2, col 10)
                 1 | @font-face {

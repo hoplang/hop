@@ -31,7 +31,7 @@ pub fn execute(
             .with_lines_before(1)
             .with_location();
         annotator.annotate(diagnostics);
-        anyhow::bail!("Compilation failed:\n{}", annotator.render());
+        anyhow::bail!("{}", annotator.render());
     }
 
     Ok(session.run_tests(module.map(DocumentId::Project).as_ref(), name)?)
@@ -196,7 +196,6 @@ mod tests {
             None,
             None,
             expect![[r#"
-                Compilation failed:
                 error: Expected Int got String
                   --> main.hop (line 2, col 17)
                 1 | test fn doubles() -> Tuple[] {

@@ -50,7 +50,7 @@ pub fn execute(project: &Project, file: Option<&str>) -> Result<FmtResult> {
         annotator.annotate(unparsable.iter().flat_map(|document_id| {
             session.document_diagnostics(&DocumentId::Project((*document_id).clone()))
         }));
-        anyhow::bail!("Formatting failed:\n{}", annotator.render());
+        anyhow::bail!("{}", annotator.render());
     }
 
     let mut files_formatted = 0;
@@ -225,7 +225,6 @@ mod tests {
                   <div>
             "#},
             expect![[r#"
-                Formatting failed:
                 error: Unmatched '{'
                   --> broken.hop (line 1, col 21)
                 1 | fn Broken() -> Html {
