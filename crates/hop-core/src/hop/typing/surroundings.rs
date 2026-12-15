@@ -20,7 +20,6 @@ enum Body {
     },
     Lambda {
         variables_outside: usize,
-        needs_position: Option<Vec<TypeError>>,
         interacts_outside: bool,
     },
 }
@@ -28,9 +27,7 @@ enum Body {
 #[derive(Debug, Clone, Copy)]
 pub enum Mode {
     State,
-    Placed,
     Outside(Position),
-    Undecided,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,44 +94,6 @@ impl Surroundings {
         std::mem::replace(&mut self.mode, mode)
     }
 
-    pub fn enter_markup(&mut self) -> Mode {
-        match self.mode {
-            Mode::State => Mode::State,
-            outer @ (Mode::Placed | Mode::Outside(_) | Mode::Undecided) => {
-                self.mode = Mode::Placed;
-                outer
-            }
-        }
-    }
-
-    pub fn require_position(
-        &mut self,
-        error: impl FnOnce(Position) -> TypeErrorKind,
-        range: &DocumentRange,
-        errors: &mut Vec<TypeError>,
-    ) {
-        match self.mode {
-            Mode::State | Mode::Placed => {}
-            Mode::Outside(position) => {
-                errors.push(TypeError::new(error(position), range.clone()));
-            }
-            Mode::Undecided => {
-                let Some(Body::Lambda {
-                    needs_position: Some(needs_position),
-                    ..
-                }) = self
-                    .bodies
-                    .iter_mut()
-                    .rev()
-                    .find(|body| matches!(body, Body::Lambda { .. }))
-                else {
-                    unreachable!("an undecided mode is the body of an undecided lambda");
-                };
-                needs_position.push(TypeError::new(error(Position::PureFn), range.clone()));
-            }
-        }
-    }
-
     pub fn require_state(
         &mut self,
         error: impl FnOnce(Position) -> TypeErrorKind,
@@ -143,9 +102,6 @@ impl Surroundings {
     ) {
         match self.mode {
             Mode::State => {}
-            Mode::Placed | Mode::Undecided => {
-                errors.push(TypeError::new(error(Position::PureFn), range.clone()));
-            }
             Mode::Outside(position) => {
                 errors.push(TypeError::new(error(position), range.clone()));
             }
@@ -170,7 +126,6 @@ impl Surroundings {
     pub fn enter_lambda(&mut self, mode: Mode, variables_outside: usize) -> Mode {
         self.bodies.push(Body::Lambda {
             variables_outside,
-            needs_position: matches!(mode, Mode::Undecided).then(Vec::new),
             interacts_outside: self.interacts,
         });
         self.interacts |= matches!(mode, Mode::State | Mode::Outside(Position::MutFn));
@@ -178,20 +133,15 @@ impl Surroundings {
     }
 
     /// Leave the body of a lambda, back to the mode `outer` around it.
-    pub fn exit_lambda(&mut self, outer: Mode, is_html: Option<bool>, errors: &mut Vec<TypeError>) {
+    pub fn exit_lambda(&mut self, outer: Mode) {
         self.mode = outer;
         let Some(Body::Lambda {
-            needs_position,
-            interacts_outside,
-            ..
+            interacts_outside, ..
         }) = self.bodies.pop()
         else {
             panic!("exit_lambda without a matching enter_lambda");
         };
         self.interacts = interacts_outside;
-        if let (Some(needs_position), Some(false)) = (needs_position, is_html) {
-            errors.extend(needs_position);
-        }
     }
 
     /// The outermost loop or lambda body around the code being checked, in

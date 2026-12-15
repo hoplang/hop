@@ -30,9 +30,9 @@ pub enum IrModifier {
 }
 
 impl IrModifier {
-    pub fn can_call(self, renders: bool, callee: IrModifier, result: &FlatType) -> bool {
+    pub fn can_call(self, callee: IrModifier, result: &FlatType) -> bool {
         match callee {
-            _ if *result == FlatType::Html => renders,
+            _ if *result == FlatType::Html => true,
             IrModifier::Pure => true,
             IrModifier::State => self == IrModifier::State,
             IrModifier::Mut | IrModifier::Test => self == callee,

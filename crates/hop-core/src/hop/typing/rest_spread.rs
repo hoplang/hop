@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use super::r#type::Type;
 use super::type_env::{FunctionSignature, Name, NameKind, Row, Tail};
 use crate::definition_link::DefinitionLink;
 use crate::dependency_graph::DependencyGraph;
@@ -271,6 +272,14 @@ pub fn resolve_rest_rows(
             else {
                 continue;
             };
+            if signature.return_type != Type::HTML
+                && rest_row.fields.iter().any(|field| field.typ == Type::HTML)
+            {
+                errors.push(TypeError::new(
+                    TypeErrorKind::HtmlParameterWithoutHtmlResult,
+                    rest.range.clone(),
+                ));
+            }
             let mut fields = signature.row.fields[..signature.declared].to_vec();
             let colliding: Vec<_> = function
                 .params

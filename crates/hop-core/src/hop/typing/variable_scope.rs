@@ -110,12 +110,14 @@ impl VariableScope {
         let Some(entry) = self.variables.remove(name.as_str()) else {
             unreachable!("{name} was pushed");
         };
-        if !entry.accessed {
-            errors.push(TypeError::new(
-                TypeErrorKind::UnusedVariable { var_name: name },
-                entry.range,
-            ));
+        if entry.accessed {
+            return;
         }
+        let kind = match entry.typ {
+            Type::Html(_) => TypeErrorKind::HtmlUnused { name },
+            Type::Data(_) => TypeErrorKind::UnusedVariable { var_name: name },
+        };
+        errors.push(TypeError::new(kind, entry.range));
     }
 
     /// Record a use of the Html value bound to `name` on the path being

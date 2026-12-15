@@ -752,7 +752,7 @@ fn typecheck_fallback_value(
     // reference anything from the environment. The only markup among the
     // constants is the empty fragment, which renders nothing.
     let mut scope = VariableScope::new(HashMap::new());
-    let mut surroundings = Surroundings::new(Mode::Placed);
+    let mut surroundings = Surroundings::new(Mode::Outside(Position::PureFn));
     let typed_fallback = typecheck_expr(
         fallback_expr,
         Some(param_type),
@@ -880,7 +880,7 @@ fn typecheck_page_declaration(
             cx.surroundings,
             Surroundings::new(match head.modifier {
                 Some((ParsedModifier::State, _)) => Mode::State,
-                _ => Mode::Placed,
+                _ => Mode::Outside(Position::PureFn),
             }),
         );
         let typed = typecheck_block(block, None, cx);
@@ -892,7 +892,7 @@ fn typecheck_page_declaration(
             cx.surroundings,
             Surroundings::new(match body.modifier {
                 Some((ParsedModifier::State, _)) => Mode::State,
-                _ => Mode::Placed,
+                _ => Mode::Outside(Position::PureFn),
             }),
         );
         let typed = typecheck_block(block, None, cx);
@@ -1126,6 +1126,16 @@ fn create_function_signature<'a>(
         ));
         return None;
     }
+    if return_type != Type::HTML
+        && let Some((_, range, _)) = resolved_params
+            .iter()
+            .find(|(_, _, typ)| *typ == Type::HTML)
+    {
+        errors.push(TypeError::new(
+            TypeErrorKind::HtmlParameterWithoutHtmlResult,
+            range.clone(),
+        ));
+    }
 
     Some(PendingFunction {
         function,
@@ -1237,7 +1247,6 @@ fn typecheck_function_body(
     let outer = std::mem::replace(
         cx.surroundings,
         Surroundings::new(match modifier {
-            Modifier::Pure if return_type == Type::HTML => Mode::Placed,
             Modifier::Pure => Mode::Outside(Position::PureFn),
             Modifier::State => Mode::State,
             Modifier::Mut => Mode::Outside(Position::MutFn),
@@ -4085,7 +4094,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                warning: Unused variable content
+                error: Html value content is never used
                   --> main.hop (line 2, col 9)
                 1 | fn Card(children: Html) -> Html {
                 2 |     let content: Html = children;
@@ -14478,6 +14487,11 @@ mod tests {
                 }
             "#},
             expect![[r#"
+                error: A function that takes Html must return Html
+                  --> main.hop (line 1, col 19)
+                1 | fn Main(is_empty: Fn[Html, Bool], children: Html) -> Html {
+                  |                   ^^^^^^^^^^^^^^
+
                 error: Html value children is used more than once
                   --> main.hop (line 4, col 14)
                 3 |     true => <></>,
@@ -15274,12 +15288,6 @@ mod tests {
                 }
             "},
             expect![[r#"
-                error: Markup needs a function that returns Html
-                  --> main.hop (line 2, col 3)
-                 1 | fn card() -> String {
-                 2 |   <div></div>
-                   |   ^^^^^^^^^^^
-
                 error: Expected String got Html
                   --> main.hop (line 2, col 3)
                  1 | fn card() -> String {
@@ -16220,8 +16228,8 @@ mod tests {
     }
 
     #[test]
-    fn accepts_functions_that_return_data_and_take_html() {
-        accept(
+    fn rejects_functions_that_return_data_and_take_html() {
+        reject(
             indoc! {r#"
                 -- main.hop --
                 fn Main(measure: Fn[Html, Int]) -> Html {
@@ -16230,23 +16238,22 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                -- main.hop --
-                fn Main(measure: Fn[Html, Int]) -> Html {
-                  let count = |_: Html, n: Int| -> Int {
-                    add(n, 1)
-                  } in concat(
-                    escape(measure(element(
-                      tag: "b",
-                      attrs: [],
-                      children: concat(),
-                    )).to_string()),
-                    escape(count(element(
-                      tag: "i",
-                      attrs: [],
-                      children: concat(),
-                    ), 1).to_string()),
-                  )
-                }
+                error: A function that takes Html must return Html
+                  --> main.hop (line 1, col 18)
+                1 | fn Main(measure: Fn[Html, Int]) -> Html {
+                  |                  ^^^^^^^^^^^^^
+
+                error: Html cannot be discarded
+                  --> main.hop (line 2, col 16)
+                1 | fn Main(measure: Fn[Html, Int]) -> Html {
+                2 |   let count = |_: Html, n: Int| n + 1;
+                  |                ^
+
+                error: A function that takes Html must return Html
+                  --> main.hop (line 2, col 16)
+                1 | fn Main(measure: Fn[Html, Int]) -> Html {
+                2 |   let count = |_: Html, n: Int| n + 1;
+                  |                ^
             "#]],
         );
     }
@@ -17653,17 +17660,11 @@ mod tests {
                 2 |   let rows = state || <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
                   |                                                 ^^^^^
 
-                warning: Unused variable shown
+                error: Html value shown is never used
                   --> main.hop (line 4, col 9)
                 3 |   let count = || {
                 4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
                   |         ^^^^^
-
-                error: Markup needs a function that returns Html
-                  --> main.hop (line 4, col 17)
-                3 |   let count = || {
-                4 |     let shown = <>{for i in [1] { let (c, set_c) = state!(i); <p>{c.to_string()}</p> }}</>;
-                  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
                 warning: Unused variable set_c
                   --> main.hop (line 4, col 43)
@@ -18001,6 +18002,138 @@ mod tests {
     }
 
     #[test]
+    fn rejects_discarding_html() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Card(children: Html) -> Html {
+                  let wrap = |_: Html| <i></i>;
+                  <>{wrap(<u></u>)}{children}</>
+                }
+                state fn Panel() -> Html {
+                  <p></p>;
+                  <div></div>
+                }
+                mut fn press() -> Tuple[] {
+                  Card(children: <p></p>);
+                  ()
+                }
+            "#},
+            expect![[r#"
+                error: Html cannot be discarded
+                  --> main.hop (line 2, col 15)
+                 1 | fn Card(children: Html) -> Html {
+                 2 |   let wrap = |_: Html| <i></i>;
+                   |               ^
+
+                error: Html cannot be discarded
+                  --> main.hop (line 6, col 3)
+                 5 | state fn Panel() -> Html {
+                 6 |   <p></p>;
+                   |   ^^^^^^^^
+
+                error: Html cannot be discarded
+                  --> main.hop (line 10, col 3)
+                 9 | mut fn press() -> Tuple[] {
+                10 |   Card(children: <p></p>);
+                   |   ^^^^^^^^^^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_html_parameters_of_what_computes_a_value() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn sink(icon: Html, n: Int) -> Int {
+                  match n <= 0 {
+                    true => 0,
+                    false => sink(icon, n - 1),
+                  }
+                }
+                fn Card(children: Html) -> Html {
+                  children
+                }
+                fn width(...rest: Params[Card]) -> Int {
+                  let shown = Card(...rest);
+                  0
+                }
+                fn Main(measure: Fn[Html, Int]) -> Html {
+                  let size = |icon: Html| sink(icon, 1);
+                  <p>{size(<b></b>).to_string()}{measure(<i></i>).to_string()}</p>
+                }
+            "#},
+            expect![[r#"
+                error: A function that takes Html must return Html
+                  --> main.hop (line 1, col 9)
+                 1 | fn sink(icon: Html, n: Int) -> Int {
+                   |         ^^^^
+
+                error: A function that takes Html must return Html
+                  --> main.hop (line 10, col 10)
+                 9 | }
+                10 | fn width(...rest: Params[Card]) -> Int {
+                   |          ^^^^^^^
+
+                error: Html value shown is never used
+                  --> main.hop (line 11, col 7)
+                10 | fn width(...rest: Params[Card]) -> Int {
+                11 |   let shown = Card(...rest);
+                   |       ^^^^^
+
+                error: A function that takes Html must return Html
+                  --> main.hop (line 14, col 18)
+                13 | }
+                14 | fn Main(measure: Fn[Html, Int]) -> Html {
+                   |                  ^^^^^^^^^^^^^
+
+                error: A function that takes Html must return Html
+                  --> main.hop (line 15, col 15)
+                14 | fn Main(measure: Fn[Html, Int]) -> Html {
+                15 |   let size = |icon: Html| sink(icon, 1);
+                   |               ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_html_used_on_some_paths_only() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                fn Card(shown: Bool, children: Html) -> Html {
+                  let row = |label: String| <b>{label}</b>;
+                  match shown {
+                    true => <>{row("A")}{children}</>,
+                    false => <></>,
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                fn Card(shown: Bool, children: Html) -> Html {
+                  let row = |label: String| -> Html {
+                    element(
+                      tag: "b",
+                      attrs: [],
+                      children: concat(
+                        escape(label),
+                      ),
+                    )
+                  } in match shown {
+                    true => concat(
+                      row("A"),
+                      children,
+                    ),
+                    false => concat(),
+                  }
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_markup_outside_a_state_fn() {
         reject(
             indoc! {r#"
@@ -18020,41 +18153,23 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                warning: Unused variable list
+                error: Html value list is never used
                   --> main.hop (line 2, col 7)
                  1 | fn plain(names: Array[String]) -> Int {
                  2 |   let list = <ul>{for name in names { <li>{name}</li> }}</ul>;
                    |       ^^^^
 
-                error: Markup needs a function that returns Html
-                  --> main.hop (line 2, col 14)
-                 1 | fn plain(names: Array[String]) -> Int {
-                 2 |   let list = <ul>{for name in names { <li>{name}</li> }}</ul>;
-                   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-                warning: Unused variable rows
+                error: Html value rows is never used
                   --> main.hop (line 3, col 7)
                  2 |   let list = <ul>{for name in names { <li>{name}</li> }}</ul>;
                  3 |   let rows = for name in names { <>{name}</> };
                    |       ^^^^
 
-                error: Markup needs a function that returns Html
-                  --> main.hop (line 3, col 14)
-                 2 |   let list = <ul>{for name in names { <li>{name}</li> }}</ul>;
-                 3 |   let rows = for name in names { <>{name}</> };
-                   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-                warning: Unused variable note
+                error: Html value note is never used
                   --> main.hop (line 7, col 7)
                  6 | mut fn writer() -> Tuple[] {
                  7 |   let note = <>saved</>;
                    |       ^^^^
-
-                error: Markup in a mut fn
-                  --> main.hop (line 7, col 14)
-                 6 | mut fn writer() -> Tuple[] {
-                 7 |   let note = <>saved</>;
-                   |              ^^^^^^^^^^
 
                 warning: Unused variable set_count
                   --> main.hop (line 11, col 15)
@@ -18062,36 +18177,24 @@ mod tests {
                 11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
                    |               ^^^^^^^^^
 
-                warning: Unused variable zero
+                error: Html value zero is never used
                   --> main.hop (line 11, col 41)
                 10 | state fn Counter(names: Array[String]) -> Html {
                 11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
                    |                                         ^^^^
 
-                error: Markup in an initial value
-                  --> main.hop (line 11, col 48)
-                10 | state fn Counter(names: Array[String]) -> Html {
-                11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
-                   |                                                ^^^^^^^
-
-                warning: Unused variable k
+                error: Html value k is never used
                   --> main.hop (line 12, col 34)
                 11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
                 12 |   <>{for name in names key { let k = <b></b>; name } { <>{name}{count.to_string()}</> }}</>
                    |                                  ^
-
-                error: Markup in a key
-                  --> main.hop (line 12, col 38)
-                11 |   let (count, set_count) = state!({ let zero = <i></i>; 0 });
-                12 |   <>{for name in names key { let k = <b></b>; name } { <>{name}{count.to_string()}</> }}</>
-                   |                                      ^^^^^^^
             "#]],
         );
     }
 
     #[test]
-    fn accepts_markup_in_what_renders_inside_a_fn_that_does_not() {
-        accept(
+    fn rejects_html_passed_to_what_computes_a_value() {
+        reject(
             indoc! {r#"
                 -- main.hop --
                 state fn width(label: String) -> Int {
@@ -18110,35 +18213,17 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                -- main.hop --
-                fn count(icon: Html, mark: Fn[Html], n: Int) -> Int {
-                  match lt_eq(n, 0) {
-                    true => 0,
-                    false => add(count(icon: icon, mark: mark, n: sub(n, 1)), 1),
-                  }
-                }
+                error: A function that takes Html must return Html
+                  --> main.hop (line 5, col 10)
+                 4 | }
+                 5 | fn weigh(icon: Html, n: Int) -> Int {
+                   |          ^^^^
 
-                fn weigh(icon: Html, n: Int) -> Int {
-                  let again = || -> Html {
-                    element(
-                      tag: "i",
-                      attrs: [],
-                      children: concat(
-                        escape(n.to_string()),
-                      ),
-                    )
-                  } in count(icon: icon, mark: again, n: n)
-                }
-
-                state fn width(label: String) -> Int {
-                  let badge = element(
-                    tag: "b",
-                    attrs: [],
-                    children: concat(
-                      escape(label),
-                    ),
-                  ) in weigh(icon: badge, n: 1)
-                }
+                error: A function that takes Html must return Html
+                  --> main.hop (line 9, col 10)
+                 8 | }
+                 9 | fn count(icon: Html, mark: Fn[Html], n: Int) -> Int {
+                   |          ^^^^
             "#]],
         );
     }
@@ -18375,77 +18460,41 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                warning: Unused variable badge
+                error: Html value badge is never used
                   --> main.hop (line 5, col 7)
                  4 | fn width(row: Fn[String, Html]) -> Int {
                  5 |   let badge = Badge("A");
                    |       ^^^^^
 
-                error: A function that returns Html called from one that does not
-                  --> main.hop (line 5, col 15)
-                 4 | fn width(row: Fn[String, Html]) -> Int {
-                 5 |   let badge = Badge("A");
-                   |               ^^^^^^^^^^
-
-                warning: Unused variable cell
+                error: Html value cell is never used
                   --> main.hop (line 6, col 7)
                  5 |   let badge = Badge("A");
                  6 |   let cell = row("B");
                    |       ^^^^
 
-                error: A function that returns Html called from one that does not
-                  --> main.hop (line 6, col 14)
-                 5 |   let badge = Badge("A");
-                 6 |   let cell = row("B");
-                   |              ^^^^^^^^
-
-                warning: Unused variable inner
+                error: Html value inner is never used
                   --> main.hop (line 7, col 24)
                  6 |   let cell = row("B");
                  7 |   let count = || { let inner = Badge("C"); 1 };
                    |                        ^^^^^
 
-                error: A function that returns Html called from one that does not
-                  --> main.hop (line 7, col 32)
-                 6 |   let cell = row("B");
-                 7 |   let count = || { let inner = Badge("C"); 1 };
-                   |                                ^^^^^^^^^^
-
-                warning: Unused variable badge
+                error: Html value badge is never used
                   --> main.hop (line 11, col 7)
                 10 | mut fn press() -> Tuple[] {
                 11 |   let badge = Badge("A");
                    |       ^^^^^
 
-                error: A function that returns Html called from a mut fn
-                  --> main.hop (line 11, col 15)
-                10 | mut fn press() -> Tuple[] {
-                11 |   let badge = Badge("A");
-                   |               ^^^^^^^^^^
-
-                warning: Unused variable badge
+                error: Html value badge is never used
                   --> main.hop (line 15, col 33)
                 14 | state fn Main(items: Array[Int]) -> Html {
                 15 |   let (a, set_a) = state!({ let badge = Badge("A"); 0 });
                    |                                 ^^^^^
 
-                error: A function that returns Html called in an initial value
-                  --> main.hop (line 15, col 41)
-                14 | state fn Main(items: Array[Int]) -> Html {
-                15 |   let (a, set_a) = state!({ let badge = Badge("A"); 0 });
-                   |                                         ^^^^^^^^^^
-
-                warning: Unused variable badge
+                error: Html value badge is never used
                   --> main.hop (line 17, col 34)
                 16 |   <b on:click={mut |_| set_a(|n| n + 1)}>
                 17 |     {for item in items key { let badge = Badge("A"); item } { <i>{a.to_string()}</i> }}
                    |                                  ^^^^^
-
-                error: A function that returns Html called in a key
-                  --> main.hop (line 17, col 42)
-                16 |   <b on:click={mut |_| set_a(|n| n + 1)}>
-                17 |     {for item in items key { let badge = Badge("A"); item } { <i>{a.to_string()}</i> }}
-                   |                                          ^^^^^^^^^^
             "#]],
         );
     }
@@ -18616,29 +18665,17 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                warning: Unused variable badge
+                error: Html value badge is never used
                   --> main.hop (line 5, col 7)
                 4 | fn plain(row: StateFn[String, Html]) -> Int {
                 5 |   let badge = Badge("a");
                   |       ^^^^^
 
-                error: State fn called from a non-state fn
-                  --> main.hop (line 5, col 15)
-                4 | fn plain(row: StateFn[String, Html]) -> Int {
-                5 |   let badge = Badge("a");
-                  |               ^^^^^^^^^^
-
-                warning: Unused variable cell
+                error: Html value cell is never used
                   --> main.hop (line 6, col 7)
                 5 |   let badge = Badge("a");
                 6 |   let cell = row("b");
                   |       ^^^^
-
-                error: State fn called from a non-state fn
-                  --> main.hop (line 6, col 14)
-                5 |   let badge = Badge("a");
-                6 |   let cell = row("b");
-                  |              ^^^^^^^^
             "#]],
         );
     }
@@ -18991,12 +19028,6 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Markup in an initial value
-                  --> main.hop (line 2, col 35)
-                1 | state fn Counter() -> Html {
-                2 |   let (shown, set_shown) = state!(<p>x</p>);
-                  |                                   ^^^^^^^^
-
                 error: state! cannot hold Html
                   --> main.hop (line 2, col 35)
                 1 | state fn Counter() -> Html {
@@ -19303,23 +19334,11 @@ mod tests {
                 17 |   press();
                    |   ^^^^^^^
 
-                error: Markup in a test fn
-                  --> main.hop (line 18, col 14)
-                17 |   press();
-                18 |   assert_eq!(<Badge label="A"/>, <span>A</span>)
-                   |              ^^^^^^^^^^^^^^^^^^
-
                 error: Type Html can not be compared for equality
                   --> main.hop (line 18, col 14)
                 17 |   press();
                 18 |   assert_eq!(<Badge label="A"/>, <span>A</span>)
                    |              ^^^^^^^^^^^^^^^^^^
-
-                error: Markup in a test fn
-                  --> main.hop (line 18, col 34)
-                17 |   press();
-                18 |   assert_eq!(<Badge label="A"/>, <span>A</span>)
-                   |                                  ^^^^^^^^^^^^^^
             "#]],
         );
     }

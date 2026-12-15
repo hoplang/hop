@@ -63,14 +63,14 @@ pub enum FlatTypeError {
     /// An element that is not void has no children.
     ElementWithoutChildren,
     /// A block has an effect that its body does not allow. A cell and an
-    /// interval hold state, an element and a loop render, an assertion
-    /// tests, and a call or an application has the effect of what it calls:
-    /// it renders if that gives Html and otherwise has its modifier, so an
-    /// application of the setter of a cell mutates. A body renders when it
-    /// gives Html or holds state. A pure body that gives data allows none of
-    /// these, and a body that holds state, mutates or tests allows its own
-    /// effect.
+    /// interval hold state, an assertion tests, and a call or an application
+    /// of what gives a value has the modifier of what it calls, so an
+    /// application of the setter of a cell mutates. A pure body allows none
+    /// of these, and a body that holds state, mutates or tests allows its
+    /// own effect.
     EffectNotAllowed,
+    HtmlInValueBlock,
+    HtmlParameterWithoutHtmlResult,
     ModifierDisagreesWithResult,
     /// A cell holds a closure, or a value that holds one.
     CellHoldsClosure,
@@ -96,10 +96,13 @@ pub fn typecheck(program: &FlatProgram) -> Result<(), FlatTypeError> {
                 return Err(FlatTypeError::ModifierDisagreesWithResult);
             }
             for param in &function.parameters {
-                checker.bind(param.binder.var, BoundType::of(&param.binder.typ))?;
+                let typ = BoundType::of(&param.binder.typ);
+                if typ == BoundType::Html && !renders {
+                    return Err(FlatTypeError::HtmlParameterWithoutHtmlResult);
+                }
+                checker.bind(param.binder.var, typ)?;
             }
-            let renders = renders || function.modifier == IrModifier::State;
-            checker.block(&function.body, expected, function.modifier, renders)
+            checker.block(&function.body, expected, function.modifier)
         })?;
     }
     for lambda in &program.lambdas {
@@ -118,10 +121,13 @@ pub fn typecheck(program: &FlatProgram) -> Result<(), FlatTypeError> {
                 checker.bind(capture.var, typ)?;
             }
             for param in &lambda.parameters {
-                checker.bind(param.var, BoundType::of(&param.typ))?;
+                let typ = BoundType::of(&param.typ);
+                if typ == BoundType::Html && !renders {
+                    return Err(FlatTypeError::HtmlParameterWithoutHtmlResult);
+                }
+                checker.bind(param.var, typ)?;
             }
-            let renders = renders || lambda.modifier == IrModifier::State;
-            checker.block(&lambda.body, expected, lambda.modifier, renders)
+            checker.block(&lambda.body, expected, lambda.modifier)
         })?;
     }
     for entrypoint in &program.entrypoints {
@@ -136,7 +142,7 @@ pub fn typecheck(program: &FlatProgram) -> Result<(), FlatTypeError> {
                 }
                 checker.bind(param.binder.var, BoundType::Data(&param.binder.typ))?;
             }
-            checker.block(&entrypoint.body, BoundType::Html, entrypoint.modifier, true)
+            checker.block(&entrypoint.body, BoundType::Html, entrypoint.modifier)
         })?;
     }
     Ok(())
@@ -252,10 +258,12 @@ impl<'a> Checker<'a> {
         block: &'a FlatBlock,
         expected: BoundType<'a>,
         modifier: IrModifier,
-        renders: bool,
     ) -> Result<(), FlatTypeError> {
         for binding in &block.bindings {
-            self.binding(binding, modifier, renders)?;
+            if expected != BoundType::Html && binding.binder.typ == FlatType::Html {
+                return Err(FlatTypeError::HtmlInValueBlock);
+            }
+            self.binding(binding, modifier)?;
         }
         if self.read(block.result)? != expected {
             return Err(FlatTypeError::BlockOfWrongType);
@@ -267,11 +275,9 @@ impl<'a> Checker<'a> {
         &mut self,
         binding: &'a FlatBinding,
         modifier: IrModifier,
-        renders: bool,
     ) -> Result<(), FlatTypeError> {
         let allowed = match binding.op {
             FlatOp::Cell(_) | FlatOp::Interval(..) => modifier == IrModifier::State,
-            FlatOp::HtmlElement(_) | FlatOp::HtmlFor(_) => renders,
             FlatOp::AssertEq(..) => modifier == IrModifier::Test,
             _ => true,
         };
@@ -287,7 +293,7 @@ impl<'a> Checker<'a> {
             },
             FlatOp::Call(callee, args) => {
                 let callee = self.callee(*callee)?;
-                if !modifier.can_call(renders, callee.modifier, &callee.return_type) {
+                if !modifier.can_call(callee.modifier, &callee.return_type) {
                     return Err(FlatTypeError::EffectNotAllowed);
                 }
                 declared == BoundType::of(&callee.return_type)
@@ -313,7 +319,7 @@ impl<'a> Checker<'a> {
                     self.live = before.clone();
                     self.scoped(|checker| {
                         checker.data_pattern(&arm.pattern, subject)?;
-                        checker.block(&arm.body, declared, modifier, renders)
+                        checker.block(&arm.body, declared, modifier)
                     })?;
                     after.retain(|name| self.live.contains(name));
                 }
@@ -330,7 +336,7 @@ impl<'a> Checker<'a> {
                         return Err(FlatTypeError::CellHoldsClosure);
                     }
                     self.scoped(|checker| {
-                        checker.block(initial, BoundType::Data(value), IrModifier::Pure, false)
+                        checker.block(initial, BoundType::Data(value), IrModifier::Pure)
                     })?;
                     true
                 }
@@ -472,7 +478,7 @@ impl<'a> Checker<'a> {
                         }
                         checker.bind(var.var, BoundType::Data(&var.typ))?;
                     }
-                    checker.block(&for_.body, BoundType::Html, modifier, renders)
+                    checker.block(&for_.body, BoundType::Html, modifier)
                 })?;
                 self.live = outer;
                 html
@@ -505,12 +511,7 @@ impl<'a> Checker<'a> {
                 let outer = std::mem::take(&mut self.live);
                 self.scoped(|checker| {
                     checker.bind(loop_.var.var, BoundType::Data(&loop_.var.typ))?;
-                    checker.block(
-                        &loop_.body,
-                        BoundType::Data(result),
-                        IrModifier::Pure,
-                        false,
-                    )
+                    checker.block(&loop_.body, BoundType::Data(result), IrModifier::Pure)
                 })?;
                 self.live = outer;
                 true
@@ -532,7 +533,7 @@ impl<'a> Checker<'a> {
                 let outer = std::mem::take(&mut self.live);
                 self.scoped(|checker| {
                     checker.bind(map.var.var, BoundType::Data(&map.var.typ))?;
-                    checker.block(&map.body, BoundType::Data(result), IrModifier::Pure, false)
+                    checker.block(&map.body, BoundType::Data(result), IrModifier::Pure)
                 })?;
                 self.live = outer;
                 true
@@ -567,8 +568,13 @@ impl<'a> Checker<'a> {
                 else {
                     return Err(FlatTypeError::IllTypedBinding);
                 };
-                if !modifier.can_call(renders, signature.modifier, &signature.result) {
+                if !modifier.can_call(signature.modifier, &signature.result) {
                     return Err(FlatTypeError::EffectNotAllowed);
+                }
+                if *signature.result != FlatType::Html
+                    && signature.parameters.contains(&FlatType::Html)
+                {
+                    return Err(FlatTypeError::HtmlParameterWithoutHtmlResult);
                 }
                 declared == BoundType::of(&signature.result)
                     && self.args(args, signature.parameters.iter().map(BoundType::of))?
@@ -1735,16 +1741,52 @@ mod tests {
     #[test]
     fn rejects_an_element_in_a_pure_function_that_gives_a_value() {
         let error = FlatProgramBuilder::new()
-            .function("width", [("content", Ty::Html)], Ty::Int, |t| {
-                t.element("b", [], Some(t.param("content")));
+            .function("width", [], Ty::Int, |t| {
+                t.element("b", [], Some(t.text("a")));
                 t.int(0)
             })
             .entrypoint("Test", [], |t| {
-                t.escape(t.int_to_string(t.call("width", [t.text("a")])))
+                t.escape(t.int_to_string(t.call("width", [])))
             })
             .build()
             .unwrap_err();
-        assert_eq!(error, FlatTypeError::EffectNotAllowed);
+        assert_eq!(error, FlatTypeError::HtmlInValueBlock);
+    }
+
+    #[test]
+    fn rejects_an_element_in_an_arm_that_gives_a_value() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [("show", Ty::Bool)], |t| {
+                let count = t.match_(t.param("show"), |m| {
+                    m.arm(Pat::True, |t, _| {
+                        t.element("b", [], Some(t.text("a")));
+                        t.int(1)
+                    });
+                    m.arm(Pat::False, |t, _| t.int(0));
+                });
+                t.escape(t.int_to_string(count))
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::HtmlInValueBlock);
+    }
+
+    #[test]
+    fn rejects_an_application_that_takes_html_and_gives_a_value() {
+        let error = FlatProgramBuilder::new()
+            .function(
+                "Card",
+                [("measure", Ty::function([Ty::Html], Ty::Int))],
+                Ty::Html,
+                |t| {
+                    let count = t.apply(t.param("measure"), [t.text("a")]);
+                    t.escape(t.int_to_string(count))
+                },
+            )
+            .entrypoint("Test", [], |t| t.text("a"))
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::HtmlParameterWithoutHtmlResult);
     }
 
     #[test]
@@ -1760,12 +1802,12 @@ mod tests {
             })
             .build()
             .unwrap_err();
-        assert_eq!(error, FlatTypeError::EffectNotAllowed);
+        assert_eq!(error, FlatTypeError::HtmlInValueBlock);
     }
 
     #[test]
-    fn accepts_html_in_a_function_with_state_that_gives_a_value() {
-        FlatProgramBuilder::new()
+    fn rejects_html_in_a_function_with_state_that_gives_a_value() {
+        let error = FlatProgramBuilder::new()
             .state_function("count", [], Ty::Int, |t| {
                 t.text("x");
                 t.int(0)
@@ -1774,29 +1816,32 @@ mod tests {
                 t.escape(t.int_to_string(t.call("count", [])))
             })
             .build()
-            .unwrap();
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::HtmlInValueBlock);
     }
 
     #[test]
-    fn accepts_a_function_with_state_that_gives_a_value_and_takes_html() {
-        FlatProgramBuilder::new()
+    fn rejects_a_function_with_state_that_gives_a_value_and_takes_html() {
+        let error = FlatProgramBuilder::new()
             .state_function("count", [("content", Ty::Html)], Ty::Int, |t| t.int(0))
             .state_entrypoint("Test", [], |t| {
                 t.escape(t.int_to_string(t.call("count", [t.text("x")])))
             })
             .build()
-            .unwrap();
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::HtmlParameterWithoutHtmlResult);
     }
 
     #[test]
-    fn accepts_an_html_parameter_of_a_function_that_returns_a_value() {
-        FlatProgramBuilder::new()
+    fn rejects_an_html_parameter_of_a_function_that_returns_a_value() {
+        let error = FlatProgramBuilder::new()
             .function("count", [("content", Ty::Html)], Ty::Int, |t| t.int(0))
             .entrypoint("Test", [], |t| {
                 t.escape(t.int_to_string(t.call("count", [t.text("x")])))
             })
             .build()
-            .unwrap();
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::HtmlParameterWithoutHtmlResult);
     }
 
     #[test]
@@ -1853,8 +1898,8 @@ mod tests {
     }
 
     #[test]
-    fn accepts_an_application_of_a_closure_that_renders_html_in_a_block_that_produces_a_value() {
-        FlatProgramBuilder::new()
+    fn rejects_an_application_of_a_closure_that_renders_html_in_a_block_that_produces_a_value() {
+        let error = FlatProgramBuilder::new()
             .state_function(
                 "count",
                 [("row", Ty::function([], Ty::Html))],
@@ -1869,7 +1914,8 @@ mod tests {
                 t.escape(t.int_to_string(t.call("count", [row])))
             })
             .build()
-            .unwrap();
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::HtmlInValueBlock);
     }
 
     #[test]
@@ -1901,8 +1947,8 @@ mod tests {
     }
 
     #[test]
-    fn accepts_html_in_a_closure_with_state_that_gives_a_value() {
-        FlatProgramBuilder::new()
+    fn rejects_html_in_a_closure_with_state_that_gives_a_value() {
+        let error = FlatProgramBuilder::new()
             .state_entrypoint("Test", [], |t| {
                 let count = t.state_lambda([], |t, _| {
                     t.text("x");
@@ -1911,7 +1957,8 @@ mod tests {
                 t.escape(t.int_to_string(t.apply(count, [])))
             })
             .build()
-            .unwrap();
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::HtmlInValueBlock);
     }
 
     #[test]
@@ -1927,14 +1974,15 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_closure_that_returns_a_value_and_takes_html() {
-        FlatProgramBuilder::new()
+    fn rejects_a_closure_that_returns_a_value_and_takes_html() {
+        let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 t.lambda([FlatType::HTML], |t, _| t.int(0));
                 t.text("x")
             })
             .build()
-            .unwrap();
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::HtmlParameterWithoutHtmlResult);
     }
 
     #[test]

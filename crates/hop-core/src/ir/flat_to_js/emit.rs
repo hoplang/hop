@@ -459,6 +459,15 @@ fn write_binding(
         | FlatOp::HtmlEscape(_)
         | FlatOp::HtmlConcat(_)
         | FlatOp::HtmlElement(_)
+        | FlatOp::HtmlFor(_)
+            if scope.is_none() =>
+        {
+            unreachable!("only render code binds Html")
+        }
+        FlatOp::HtmlText(_)
+        | FlatOp::HtmlEscape(_)
+        | FlatOp::HtmlConcat(_)
+        | FlatOp::HtmlElement(_)
             if analysis.templates.part(var).is_some() => {}
         FlatOp::HtmlText(text) => {
             out.line(format!(
@@ -466,9 +475,7 @@ fn write_binding(
                 js_string(text.as_str())
             ));
         }
-        FlatOp::HtmlEscape(string)
-            if scope.is_some() && analysis.reactivity.is_tracked(*string) =>
-        {
+        FlatOp::HtmlEscape(string) if analysis.reactivity.is_tracked(*string) => {
             let scope = scope.expect("render code has a scope");
             out.line(format!("const {var} /*: DomText */ = $.text(\"\");"));
             out.line(format!(
@@ -478,9 +485,6 @@ fn write_binding(
         FlatOp::HtmlEscape(string) => {
             let string = read(analysis, *string);
             out.line(format!("const {var} /*: DomText */ = $.text({string});"));
-        }
-        FlatOp::HtmlElement(_) | FlatOp::HtmlFor(_) if scope.is_none() => {
-            unreachable!("only render code binds an element or renders a loop")
         }
         FlatOp::HtmlConcat(parts) => {
             out.line(format!("const {binder} = [{}];", join(parts, ", ")));

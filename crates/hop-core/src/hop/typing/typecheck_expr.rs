@@ -88,18 +88,7 @@ pub fn typecheck_expr(
             },
             cx,
         ),
-        ParsedExpr::Markup { markup } => {
-            cx.surroundings.require_position(
-                |position| TypeErrorKind::MarkupNotAllowed { position },
-                markup.range(),
-                cx.errors,
-            );
-            // Markup reported once is not reported again for its parts.
-            let outer = cx.surroundings.enter_markup();
-            let typed = typecheck_markup(markup, cx);
-            cx.surroundings.set_mode(outer);
-            typed
-        }
+        ParsedExpr::Markup { markup } => typecheck_markup(markup, cx),
 
         ParsedExpr::VariableReference {
             value: var_name, ..
@@ -1031,16 +1020,9 @@ pub fn typecheck_expr(
                 }
                 Some(typed_key)
             });
-            cx.surroundings.require_position(
-                |position| TypeErrorKind::MarkupNotAllowed { position },
-                parsed_expr.range(),
-                cx.errors,
-            );
-            let outer = cx.surroundings.enter_markup();
             cx.surroundings.enter_loop(cx.scope.variables_bound());
             let typed_body = typecheck_block(body, Some(&Type::HTML), cx);
             cx.surroundings.exit_loop();
-            cx.surroundings.set_mode(outer);
             for _ in pushed.iter().filter(|pushed| **pushed) {
                 cx.scope.pop(cx.errors);
             }
@@ -1265,7 +1247,14 @@ pub fn typecheck_block(
         let binding = match statement {
             ParsedStatement::Let(binding) => binding,
             ParsedStatement::Expr { expr, range } => {
-                if !cx.surroundings.mutates()
+                let typed = typecheck_expr(expr, None, cx);
+                if typed
+                    .as_ref()
+                    .is_some_and(|typed| typed.typ() == Type::HTML)
+                {
+                    cx.errors
+                        .push(TypeError::new(TypeErrorKind::HtmlDiscarded, range.clone()));
+                } else if !cx.surroundings.mutates()
                     && !cx.surroundings.tests()
                     && !cx.surroundings.holds_state()
                 {
@@ -1274,7 +1263,6 @@ pub fn typecheck_block(
                         range.clone(),
                     ));
                 }
-                let typed = typecheck_expr(expr, None, cx);
                 checked.push(Checked::Expr(typed));
                 continue;
             }

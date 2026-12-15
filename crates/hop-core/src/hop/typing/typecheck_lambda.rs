@@ -9,7 +9,9 @@ use super::typecheck_pattern::typecheck_irrefutable_pattern;
 use super::typed_expr::TypedExpr;
 use super::typed_pattern::TypedPattern;
 use crate::document::DocumentRange;
-use crate::hop::parsing::{ParsedExpr, ParsedLambdaParameter, ParsedModifier, ParsedType};
+use crate::hop::parsing::{
+    ParsedExpr, ParsedLambdaParameter, ParsedModifier, ParsedPattern, ParsedType,
+};
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::var_name::VarName;
@@ -81,6 +83,10 @@ pub fn typecheck_lambda(
             failed = true;
             continue;
         };
+        if let (ParsedPattern::Wildcard { range }, Type::Html(_)) = (&param.pattern, &typ) {
+            cx.errors
+                .push(TypeError::new(TypeErrorKind::HtmlDiscarded, range.clone()));
+        }
         let mut param_bindings = Vec::new();
         let Some(pattern) = typecheck_irrefutable_pattern(
             &param.pattern,
@@ -126,13 +132,11 @@ pub fn typecheck_lambda(
     let expected_result = declared_result.as_ref().or(expected_result);
 
     let outer = cx.surroundings.enter_lambda(
-        match (declared, expected_result) {
-            (Some(ParsedModifier::Mut), _) => Mode::Outside(Position::MutFn),
-            (Some(ParsedModifier::State), _) => Mode::State,
-            (Some(ParsedModifier::Test), _) => unreachable!("the parser has no test lambda"),
-            (None, Some(Type::Html(_))) => Mode::Placed,
-            (None, Some(Type::Data(_))) => Mode::Outside(Position::PureFn),
-            (None, None) => Mode::Undecided,
+        match declared {
+            Some(ParsedModifier::Mut) => Mode::Outside(Position::MutFn),
+            Some(ParsedModifier::State) => Mode::State,
+            Some(ParsedModifier::Test) => unreachable!("the parser has no test lambda"),
+            None => Mode::Outside(Position::PureFn),
         },
         cx.scope.variables_bound(),
     );
@@ -142,13 +146,7 @@ pub fn typecheck_lambda(
     for _ in pushed.iter().filter(|pushed| **pushed) {
         cx.scope.pop(cx.errors);
     }
-    cx.surroundings.exit_lambda(
-        outer,
-        typed_body
-            .as_ref()
-            .map(|typed_body| typed_body.typ() == Type::HTML),
-        cx.errors,
-    );
+    cx.surroundings.exit_lambda(outer);
 
     let typed_body = typed_body?;
     if failed {
@@ -189,6 +187,17 @@ pub fn typecheck_lambda(
         ));
         return None;
     }
+    if *function.result != Type::HTML
+        && let Some((param, _)) = params
+            .iter()
+            .zip(&typed_params)
+            .find(|(_, (_, typ))| *typ == Type::HTML)
+    {
+        cx.errors.push(TypeError::new(
+            TypeErrorKind::HtmlParameterWithoutHtmlResult,
+            param.pattern.range().clone(),
+        ));
+    }
     Some(TypedExpr::Lambda {
         params: typed_params,
         body: Box::new(typed_body),
@@ -219,23 +228,12 @@ pub fn typecheck_apply(
         ));
         return None;
     }
-    match function.modifier {
-        Modifier::State if *function.result == Type::HTML => cx.surroundings.require_position(
+    if function.modifier == Modifier::State && *function.result != Type::HTML {
+        cx.surroundings.require_state(
             |position| TypeErrorKind::StateCallNotAllowed { position },
             report_range,
             cx.errors,
-        ),
-        Modifier::State => cx.surroundings.require_state(
-            |position| TypeErrorKind::StateCallNotAllowed { position },
-            report_range,
-            cx.errors,
-        ),
-        Modifier::Pure if *function.result == Type::HTML => cx.surroundings.require_position(
-            |position| TypeErrorKind::HtmlCallNotAllowed { position },
-            report_range,
-            cx.errors,
-        ),
-        Modifier::Pure | Modifier::Mut | Modifier::Test => {}
+        );
     }
     if values.len() != function.parameters.len() {
         cx.errors.push(TypeError::new(

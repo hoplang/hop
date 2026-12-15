@@ -41,6 +41,12 @@ pub fn resolve_type(
                 errors.push(TypeError::new(error, parsed_type.range().clone()));
                 return None;
             }
+            if *function.result != Type::HTML && function.parameters.contains(&Type::HTML) {
+                errors.push(TypeError::new(
+                    TypeErrorKind::HtmlParameterWithoutHtmlResult,
+                    parsed_type.range().clone(),
+                ));
+            }
             DataType::Function(function)
         }
         ParsedType::Option { element, .. } => {

@@ -304,6 +304,15 @@ pub enum TypeErrorKind {
     #[error("Html value {name} is bound outside the {body} it is used in")]
     HtmlUsedOutside { name: VarName, body: RepeatedBody },
 
+    #[error("Html value {name} is never used")]
+    HtmlUnused { name: VarName },
+
+    #[error("Html cannot be discarded")]
+    HtmlDiscarded,
+
+    #[error("A function that takes Html must return Html")]
+    HtmlParameterWithoutHtmlResult,
+
     #[error("Variable {name} is bound more than once in the pattern")]
     DuplicatePatternBinding { name: VarName },
 
@@ -447,18 +456,6 @@ pub enum TypeErrorKind {
     )]
     StateMacroNotAllowed { position: Position },
 
-    #[error(
-        "{}",
-        match position {
-            Position::PureFn => "Markup needs a function that returns Html",
-            Position::MutFn => "Markup in a mut fn",
-            Position::TestFn => "Markup in a test fn",
-            Position::InitialValue => "Markup in an initial value",
-            Position::Key => "Markup in a key",
-        }
-    )]
-    MarkupNotAllowed { position: Position },
-
     #[error("state! cannot hold {typ}")]
     StateMacroNotData { typ: Type },
 
@@ -503,18 +500,6 @@ pub enum TypeErrorKind {
         }
     )]
     StateCallNotAllowed { position: Position },
-
-    #[error(
-        "{}",
-        match position {
-            Position::PureFn => "A function that returns Html called from one that does not",
-            Position::MutFn => "A function that returns Html called from a mut fn",
-            Position::TestFn => "A function that returns Html called from a test fn",
-            Position::InitialValue => "A function that returns Html called in an initial value",
-            Position::Key => "A function that returns Html called in a key",
-        }
-    )]
-    HtmlCallNotAllowed { position: Position },
 
     #[error("This statement has no effect here")]
     StatementWithoutEffect,

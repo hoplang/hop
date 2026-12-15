@@ -2463,7 +2463,7 @@ fn state_of_a_closure_applied_in_each_arm_starts_over_when_the_match_takes_anoth
 fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
     check(
         indoc! {r#"
-            enum Place { Wrap, Bare, Drop }
+            enum Place { Wrap, Bare, Strike }
 
             page Test {
               state fn body() -> Html {
@@ -2471,17 +2471,17 @@ fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
                 let (count, set_count) = state!(0);
                 let wrap = mut |_: ClickEvent| set_place(|_| Place::Wrap);
                 let bare = mut |_: ClickEvent| set_place(|_| Place::Bare);
-                let drop = mut |_: ClickEvent| set_place(|_| Place::Drop);
+                let strike = mut |_: ClickEvent| set_place(|_| Place::Strike);
                 let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
                 let show = match place {
                   Place::Wrap => |content: Html| -> Html { <b>{content}</b> },
                   Place::Bare => |content: Html| -> Html { content },
-                  Place::Drop => |_: Html| -> Html { <s>dropped</s> },
+                  Place::Strike => |content: Html| -> Html { <s>{content}</s> },
                 };
                 <>
                   <button on:click={wrap}>wrap</button>
                   <button on:click={bare}>bare</button>
-                  <button on:click={drop}>drop</button>
+                  <button on:click={strike}>strike</button>
                   {show(<i on:click={incr}>{count.to_string()}</i>)}
                 </>
               }
@@ -2501,55 +2501,59 @@ fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
             -- render --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
+            <button@e3>strike</button>
             <b@e4>
               <i@e5>0</i>
             </b>
             -- click i@e5 --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
+            <button@e3>strike</button>
             <b@e4>
               <i@e5>1</i>
             </b>
             -- click button@e2 --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
+            <button@e3>strike</button>
             <i@e5>1</i>
             -- click button@e1 --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
+            <button@e3>strike</button>
             <b@e6>
               <i@e5>1</i>
             </b>
             -- click button@e3 --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
-            <s@e7>dropped</s>
+            <button@e3>strike</button>
+            <s@e7>
+              <i@e5>1</i>
+            </s>
             -- click button@e2 --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
+            <button@e3>strike</button>
             <i@e5>1</i>
             -- click button@e3 --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
-            <s@e8>dropped</s>
+            <button@e3>strike</button>
+            <s@e8>
+              <i@e5>1</i>
+            </s>
             -- click button@e1 --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
+            <button@e3>strike</button>
             <b@e9>
               <i@e5>1</i>
             </b>
             -- click i@e5 --
             <button@e1>wrap</button>
             <button@e2>bare</button>
-            <button@e3>drop</button>
+            <button@e3>strike</button>
             <b@e9>
               <i@e5>2</i>
             </b>

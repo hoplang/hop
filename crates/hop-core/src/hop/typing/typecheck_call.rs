@@ -252,27 +252,12 @@ pub fn typecheck_call(
                 ));
                 return None;
             }
-            match signature.modifier {
-                Modifier::State if signature.return_type == Type::HTML => {
-                    cx.surroundings.require_position(
-                        |position| TypeErrorKind::StateCallNotAllowed { position },
-                        report_range,
-                        cx.errors,
-                    );
-                }
-                Modifier::State => cx.surroundings.require_state(
+            if signature.modifier == Modifier::State && signature.return_type != Type::HTML {
+                cx.surroundings.require_state(
                     |position| TypeErrorKind::StateCallNotAllowed { position },
                     report_range,
                     cx.errors,
-                ),
-                Modifier::Pure if signature.return_type == Type::HTML => {
-                    cx.surroundings.require_position(
-                        |position| TypeErrorKind::HtmlCallNotAllowed { position },
-                        report_range,
-                        cx.errors,
-                    );
-                }
-                Modifier::Pure | Modifier::Mut | Modifier::Test => {}
+                );
             }
             (
                 &signature.row,

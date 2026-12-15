@@ -805,8 +805,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2785527 allocations
-            program evaluation: 13290 allocations
+            program generation: 2000083 allocations
+            program evaluation: 20356 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

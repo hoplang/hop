@@ -175,7 +175,6 @@ struct Name {
 struct Scope {
     names: Vec<Name>,
     modifier: IrModifier,
-    renders: bool,
 }
 
 impl Scope {
@@ -190,7 +189,7 @@ impl Scope {
         }
     }
 
-    fn inner(&self, types: &[FlatType], modifier: IrModifier, renders: bool) -> Scope {
+    fn inner(&self, types: &[FlatType], modifier: IrModifier) -> Scope {
         Scope {
             names: self
                 .names
@@ -199,7 +198,6 @@ impl Scope {
                 .filter(|name| types[name.var.index()] != FlatType::Html)
                 .collect(),
             modifier,
-            renders,
         }
     }
 
@@ -469,7 +467,7 @@ fn random_program_inner(u: &mut Unstructured<'_>, entrypoints: Entrypoints) -> F
                 } else if g.index(8) == 0 {
                     handler_type()
                 } else {
-                    let ty = g.random_type_where(2, NamedTypes::Any, true);
+                    let ty = g.random_type_where(2, NamedTypes::Any, html);
                     g.flat_type(ty)
                 };
                 (format!("p{i}"), typ)
@@ -521,8 +519,6 @@ fn random_program_inner(u: &mut Unstructured<'_>, entrypoints: Entrypoints) -> F
             let mut scope = Scope {
                 names: Vec::new(),
                 modifier: declared.modifier,
-                renders: declared.modifier == IrModifier::State
-                    || declared.return_type == FlatType::Html,
             };
             for parameter in &declared.parameters {
                 scope.push(parameter.binder.var);
@@ -535,7 +531,6 @@ fn random_program_inner(u: &mut Unstructured<'_>, entrypoints: Entrypoints) -> F
             let mut scope = Scope {
                 names: Vec::new(),
                 modifier: *modifier,
-                renders: true,
             };
             for (n, _) in params {
                 scope.push(b.param(n));
@@ -649,11 +644,9 @@ impl FlatGenerator<'_, '_> {
             .iter()
             .filter(|function| {
                 function.return_type == *target
-                    && scope.modifier.can_call(
-                        scope.renders,
-                        function.modifier,
-                        &function.return_type,
-                    )
+                    && scope
+                        .modifier
+                        .can_call(function.modifier, &function.return_type)
             })
             .collect()
     }
@@ -754,8 +747,6 @@ impl FlatGenerator<'_, '_> {
                     self.random_closure_type(true, render, depth - 1)
                 } else if self.index(8) == 0 {
                     handler_type()
-                } else if self.index(8) == 0 {
-                    FlatType::HTML
                 } else {
                     FlatType::Data(self.random_data_type(1))
                 }
@@ -799,10 +790,6 @@ impl FlatGenerator<'_, '_> {
             parameters,
             result: Box::new(FlatType::Html),
         }
-    }
-
-    fn random_type(&mut self, depth: usize) -> Ty {
-        self.random_type_where(depth, NamedTypes::Any, true)
     }
 
     fn random_data_type(&mut self, depth: usize) -> FlatDataType {
@@ -858,10 +845,11 @@ impl FlatGenerator<'_, '_> {
                 Ty::tuple((0..arity).map(|_| self.random_type_where(depth - 1, named, false)))
             }
             P::Function => {
+                let kind = self.index(4);
                 let parameters: Vec<Ty> = (0..self.count(0..=2))
-                    .map(|_| self.random_type_where(depth - 1, NamedTypes::Any, true))
+                    .map(|_| self.random_type_where(depth - 1, NamedTypes::Any, kind == 1))
                     .collect();
-                match self.index(4) {
+                match kind {
                     0 => Ty::mut_function([], Ty::tuple([])),
                     1 if self.index(4) == 0 => Ty::function(parameters, Ty::Html),
                     1 => Ty::render_function(parameters, Ty::Html),
@@ -918,7 +906,7 @@ impl FlatGenerator<'_, '_> {
         var: ValueId,
         depth: usize,
     ) -> ValueId {
-        let mut scope = scope.inner(&b.value_types(), IrModifier::Pure, false);
+        let mut scope = scope.inner(&b.value_types(), IrModifier::Pure);
         scope.push(var);
         let typ = b.value_types()[var.index()].clone();
         if (typ == FlatType::INT || typ == FlatType::STRING) && self.index(4) != 0 {
@@ -939,7 +927,7 @@ impl FlatGenerator<'_, '_> {
         var: Option<ValueId>,
         depth: usize,
     ) -> ValueId {
-        let mut scope = scope.inner(&b.value_types(), scope.modifier, scope.renders);
+        let mut scope = scope.inner(&b.value_types(), scope.modifier);
         if let Some(var) = var {
             scope.push(var);
         }
@@ -948,7 +936,7 @@ impl FlatGenerator<'_, '_> {
 
     fn html_block(&mut self, b: &FlatBlockBuilder<'_>, scope: &mut Scope, depth: usize) -> ValueId {
         if self.chance(DEAD_BINDING_ODDS) {
-            let ty = self.random_type(1);
+            let ty = self.random_type_where(1, NamedTypes::Any, true);
             let typ = self.flat_type(ty);
             let dead = self.op_of_type(b, scope, &typ, depth, MAX_EXPRESSION_DEPTH);
             // Html that nothing has read yet, which a later op may read.
@@ -971,11 +959,9 @@ impl FlatGenerator<'_, '_> {
         depth: usize,
     ) -> ValueId {
         if self.chance(DEAD_BINDING_ODDS) {
-            let ty = self.random_type(1);
+            let ty = self.random_type_where(1, NamedTypes::Any, false);
             let typ = self.flat_type(ty);
-            let dead = self.op_of_type(b, scope, &typ, depth, MAX_EXPRESSION_DEPTH);
-            // Html that nothing has read yet, which a later op may pass on.
-            scope.set_used(dead, false);
+            self.op_of_type(b, scope, &typ, depth, MAX_EXPRESSION_DEPTH);
         }
         if scope.modifier == IrModifier::State && self.chance(INTERVAL_ODDS) {
             let (period, _) = self.operand(b, scope, &TyPat::Ground(FlatDataType::Int), depth, 2);
@@ -1059,7 +1045,7 @@ impl FlatGenerator<'_, '_> {
             let types = b.value_types();
             let producers: Vec<ValueId> = scope.names_where(&types, |candidate| {
                 matches!(candidate, FlatType::Data(FlatDataType::Function(signature))
-                    if *signature.result == *typ && scope.modifier.can_call(scope.renders, signature.modifier, &signature.result))
+                    if *signature.result == *typ && scope.modifier.can_call(signature.modifier, &signature.result))
             })
             .collect();
             drop(types);
@@ -1085,11 +1071,7 @@ impl FlatGenerator<'_, '_> {
         let mutates = signature.modifier == IrModifier::Mut;
         let handles_click = parameters == [click_event()];
         let handles_input = parameters == [input_event()];
-        let mut inner = scope.inner(
-            &b.value_types(),
-            signature.modifier,
-            signature.modifier == IrModifier::State || *signature.result == FlatType::Html,
-        );
+        let mut inner = scope.inner(&b.value_types(), signature.modifier);
         let depth = depth.saturating_sub(1);
         let nesting = nesting.saturating_sub(1);
         let body = |b: &FlatBlockBuilder<'_>, params: &[ValueId]| {
@@ -1148,7 +1130,7 @@ impl FlatGenerator<'_, '_> {
             FlatType::Data(FlatDataType::Function(signature)) => {
                 scope
                     .modifier
-                    .can_call(scope.renders, signature.modifier, &signature.result)
+                    .can_call(signature.modifier, &signature.result)
                     && *signature.result == *result
             }
             _ => false,
@@ -1209,8 +1191,7 @@ impl FlatGenerator<'_, '_> {
         let value = match self.name_in_scope(b, scope, &FlatType::HTML) {
             Some(name) => name,
             None => {
-                let literals = if scope.renders { 3 } else { 2 };
-                let literal = match self.index(literals) {
+                let literal = match self.index(3) {
                     0 => b.html_concat(Vec::new()),
                     1 => b.text(self.u.choose(TEXTS).unwrap()),
                     _ => {
@@ -1358,11 +1339,7 @@ impl FlatGenerator<'_, '_> {
                 b.tuple(values)
             }
             FlatDataType::Function(signature) => {
-                let mut inner = scope.inner(
-                    &b.value_types(),
-                    signature.modifier,
-                    signature.modifier == IrModifier::State || *signature.result == FlatType::Html,
-                );
+                let mut inner = scope.inner(&b.value_types(), signature.modifier);
                 let depth = depth.saturating_sub(1);
                 let body = |b: &FlatBlockBuilder<'_>, params: &[ValueId]| {
                     for param in params {
@@ -1596,18 +1573,14 @@ impl FlatGenerator<'_, '_> {
             Toggle,
             Field,
         }
-        let render = scope.renders;
-        let mut productions = vec![P::Escape, P::Concat];
-        if render {
-            productions.push(P::Element);
-        }
+        let mut productions = vec![P::Escape, P::Concat, P::Element];
         if !Self::callees(b, scope, &FlatType::HTML).is_empty() {
             productions.push(P::Call);
         }
         if depth > 0 {
             productions.push(P::Match);
         }
-        if depth > 0 && render {
+        if depth > 0 {
             productions.extend([P::ForArray, P::ForRange, P::Apply]);
         }
         if depth > 0 && scope.modifier == IrModifier::State && self.chance(TOGGLE_ODDS) {
@@ -1809,11 +1782,11 @@ impl FlatGenerator<'_, '_> {
     // far fewer clicks switch an arm.
     fn toggle(&mut self, b: &FlatBlockBuilder<'_>, scope: &mut Scope, depth: usize) -> ValueId {
         let subject_ty = self.branching_type(b.types(), NamedTypes::Plain);
-        let mut initial = scope.inner(&b.value_types(), IrModifier::Pure, false);
+        let mut initial = scope.inner(&b.value_types(), IrModifier::Pure);
         let cell =
             scope.push(b.cell(|b| self.literal(b, &mut initial, &subject_ty, MAX_LITERAL_DEPTH)));
         let value = scope.push(b.tuple_index(cell, 0));
-        let mut inner = scope.inner(&b.value_types(), IrModifier::Pure, false);
+        let mut inner = scope.inner(&b.value_types(), IrModifier::Pure);
         let handler = b.event_handler(|b| {
             let typ = FlatType::Data(subject_ty.clone());
             let update = b.lambda([typ], |b, _| {
@@ -2158,7 +2131,7 @@ impl FlatGenerator<'_, '_> {
                 let pattern = TyPat::Ground(target.clone());
                 let (array, _) = self.operand(b, scope, &pattern, depth, nesting - 1);
                 b.array_filter(array, |b, var| {
-                    let mut scope = scope.inner(&b.value_types(), IrModifier::Pure, false);
+                    let mut scope = scope.inner(&b.value_types(), IrModifier::Pure);
                     scope.push(var);
                     self.data_block(b, &mut scope, &FlatDataType::Bool, depth - 1)
                 })
@@ -2170,7 +2143,7 @@ impl FlatGenerator<'_, '_> {
                 let pattern = TyPat::Array(Box::new(TyPat::Var(0)));
                 let (array, _) = self.operand(b, scope, &pattern, depth, nesting - 1);
                 b.array_map(array, (**result).clone(), |b, var| {
-                    let mut scope = scope.inner(&b.value_types(), IrModifier::Pure, false);
+                    let mut scope = scope.inner(&b.value_types(), IrModifier::Pure);
                     scope.push(var);
                     self.data_block(b, &mut scope, result, depth - 1)
                 })
@@ -2187,7 +2160,7 @@ impl FlatGenerator<'_, '_> {
                 };
                 let (array, _) = self.operand(b, scope, &pattern, depth, nesting - 1);
                 b.array_predicate(kind, array, |b, var| {
-                    let mut scope = scope.inner(&b.value_types(), IrModifier::Pure, false);
+                    let mut scope = scope.inner(&b.value_types(), IrModifier::Pure);
                     scope.push(var);
                     self.data_block(b, &mut scope, &FlatDataType::Bool, depth - 1)
                 })
@@ -2203,7 +2176,7 @@ impl FlatGenerator<'_, '_> {
                 let pattern = TyPat::Option(Box::new(TyPat::Var(0)));
                 let (option, _) = self.operand(b, scope, &pattern, depth, nesting - 1);
                 b.option_map(kind, option, (**result).clone(), |b, var| {
-                    let mut scope = scope.inner(&b.value_types(), IrModifier::Pure, false);
+                    let mut scope = scope.inner(&b.value_types(), IrModifier::Pure);
                     scope.push(var);
                     self.data_block(b, &mut scope, body, depth - 1)
                 })
@@ -2846,94 +2819,93 @@ mod tests {
         }
         expect![[r#"
             -- generation --
-            20225 of 65536 input bytes consumed per program on average, at most 65536
-            2 of 32 programs exhaust the input
+            14884 of 65536 input bytes consumed per program on average, at most 53623
+            0 of 32 programs exhaust the input
 
             -- sizes --
-            under 256     0
-            under 1K      1  ##
-            under 4K      6  #################
-            under 16K     9  #########################
-            under 64K    14  ########################################
-            at 64K        2  #####
+            under 256     2  ####
+            under 1K      0
+            under 4K      2  ####
+            under 16K    19  ########################################
+            under 64K     9  ##################
+            at 64K        0
 
             -- programs --
-            165 of 15044 Html bindings have more than one reference
-            2.7 arms per match on average, at least 2 and at most 18
-            7054 of 16978 match arms bind names
-            1773 of 6377 matches produce a closure
-            7765 values are constructed of a type that holds a closure
-            7557 closures are taken out of a value that holds them
-            4485 cells
-            231 of 421 loops have a key
-            1595 of 2021 elements have a click
-            264 handlers have more than one click
-            397 clicks apply a handler bound outside their block, 17 of them a parameter
-            220 of 245 inputs have a handler
-            111 of 245 inputs are checkboxes
-            148 of 182 textareas have a handler, 62 a value
+            140 of 8534 Html bindings have more than one reference
+            2.6 arms per match on average, at least 2 and at most 18
+            5417 of 12977 match arms bind names
+            1340 of 4902 matches produce a closure
+            4423 values are constructed of a type that holds a closure
+            6472 closures are taken out of a value that holds them
+            4500 cells
+            166 of 275 loops have a key
+            1319 of 1679 elements have a click
+            199 handlers have more than one click
+            235 clicks apply a handler bound outside their block, 7 of them a parameter
+            167 of 187 inputs have a handler
+            72 of 187 inputs are checkboxes
+            146 of 180 textareas have a handler, 59 a value
 
             -- ops --
             op                       ops/program % progs  % live   % dyn
-            Apply                          313.8   100.0    98.0    88.5
-            Array                          158.2    96.9    96.3    33.6
-            ArrayAll                         1.4    62.5   100.0    76.1
-            ArrayAny                         1.8    62.5    98.2    71.4
-            ArrayConcat                      4.0    71.9    91.4    75.0
-            ArrayEnumerate                   1.8    68.8    96.6    65.5
-            ArrayFilter                     15.1    90.6    94.2    59.5
-            ArrayFind                        3.6    71.9    94.7    57.9
-            ArrayFromRange                   5.2    87.5    92.8     0.0
-            ArrayFromRangeInclusive          5.7    90.6    95.6     0.0
-            ArrayGet                        18.0    90.6    92.2    66.3
-            ArrayIsEmpty                     6.6    84.4    97.6    75.9
-            ArrayLength                     98.9   100.0    95.7    74.8
-            ArrayMap                        13.4    96.9    94.4    68.1
-            ArraySlice                       4.8    68.8    96.7    90.8
-            BoolLiteral                     51.1    96.9    96.9     0.0
-            BoolNegation                     7.7    81.2    98.4    74.8
-            Call                            26.1    65.6    96.3    85.6
-            Cell                           140.2   100.0    94.7    48.8
-            Enum                           120.6    84.4    96.9    34.7
-            Equals                           6.7    68.8    96.2    70.0
-            FieldAccess                    109.5   100.0   100.0    99.9
-            FloatLiteral                   117.9    96.9    96.8     0.0
-            FloatToInt                     100.6    96.9    95.9    61.3
-            HtmlApply                        9.4    96.9    97.7    76.2
-            HtmlFor                         13.2    96.9    94.5    65.6
-            HtmlHtmlConcat                 154.4   100.0    96.6    35.5
-            HtmlHtmlElement                 63.2   100.0    97.7    63.2
-            HtmlHtmlEscape                  94.2    96.9    95.9    49.4
-            HtmlHtmlText                    33.3   100.0    96.5     0.0
-            HtmlLambda                      54.5   100.0    95.2    39.7
-            HtmlTupleIndex                   0.0     3.1     0.0     0.0
-            IntLiteral                     214.2   100.0    95.9     0.0
-            IntRemainder                    95.8    96.9    95.9    76.3
-            IntToFloat                     149.0    93.8    95.4    66.0
-            IntToString                     67.9    96.9    97.4    69.4
-            Interval                         9.8    90.6    93.6    68.8
-            Lambda                         334.6   100.0    96.8    60.0
-            LessThan                         6.4    90.6    99.5    81.1
-            LessThanOrEqual                  5.9    78.1    97.9    76.6
-            Match                          199.3    96.9    96.0    88.3
-            MutLambda                      118.5   100.0    96.5    38.4
-            NumericAdd                     253.8   100.0    95.9    79.8
-            NumericDivide                  250.9   100.0    95.5    76.9
-            NumericMultiply                246.8   100.0    95.4    79.2
-            NumericNegation                250.1   100.0    95.3    67.6
-            NumericSubtract                253.8   100.0    95.3    79.0
-            OptionAndThen                    4.1    81.2    93.1    67.2
-            OptionMap                        4.3    84.4    96.4    69.3
-            OptionNone                      61.1    96.9    96.2     0.0
-            OptionSome                      51.4    96.9    96.9    44.0
-            Record                          94.9    81.2    96.5    49.4
-            StringConcat                    69.8   100.0    97.4    49.9
-            StringContains                   6.6    81.2    96.2    71.2
-            StringEncodeUriComponent        67.3    96.9    97.3    51.3
-            StringLiteral                   94.7    96.9    96.8     0.0
-            Tuple                          232.0   100.0    98.0    28.3
-            TupleIndex                     377.7   100.0    97.0    76.8
-            UrlFilter                       69.8    96.9    96.9    26.0
+            Apply                          258.3    96.9    97.7    90.6
+            Array                          123.5    96.9    94.7    33.0
+            ArrayAll                         0.9    43.8    89.7    75.9
+            ArrayAny                         1.0    46.9    90.3    71.0
+            ArrayConcat                      4.4    53.1    97.1    90.0
+            ArrayEnumerate                   1.2    43.8   100.0    82.1
+            ArrayFilter                     13.3    90.6    95.8    56.3
+            ArrayFind                        4.8    84.4    96.1    69.9
+            ArrayFromRange                   3.8    65.6    95.9     0.0
+            ArrayFromRangeInclusive          3.5    68.8    95.5     0.0
+            ArrayGet                        18.8    93.8    93.2    62.0
+            ArrayIsEmpty                     3.2    68.8    96.1    79.6
+            ArrayLength                     70.1    96.9    96.9    80.8
+            ArrayMap                        11.2    93.8    94.7    69.6
+            ArraySlice                       5.1    65.6    97.6    92.1
+            BoolLiteral                     39.6    96.9    95.7     0.0
+            BoolNegation                     4.4    75.0    99.3    66.7
+            Call                            14.3    50.0    96.9    85.3
+            Cell                           140.6   100.0    93.4    53.2
+            Enum                            86.8    81.2    93.9    29.6
+            Equals                           4.2    75.0    97.1    77.9
+            FieldAccess                     87.9    96.9    99.6    99.0
+            FloatLiteral                    84.1    93.8    96.4     0.0
+            FloatToInt                      68.2    93.8    96.8    66.5
+            HtmlApply                        7.0    90.6    99.1    79.4
+            HtmlFor                          8.6    96.9   100.0    80.0
+            HtmlHtmlConcat                  75.5    96.9    99.8    36.7
+            HtmlHtmlElement                 52.5    96.9    99.8    67.7
+            HtmlHtmlEscape                  36.4    96.9    99.7    49.3
+            HtmlHtmlText                    17.8    96.9   100.0     0.0
+            HtmlLambda                      51.3    96.9    95.7    34.6
+            IntLiteral                     160.3    96.9    96.3     0.0
+            IntRemainder                    66.0    96.9    97.0    80.0
+            IntToFloat                     100.7    93.8    96.4    74.7
+            IntToString                     36.8    93.8    98.8    75.4
+            Interval                        11.3    81.2    89.5    80.4
+            Lambda                         262.2   100.0    96.2    61.8
+            LessThan                         3.8    78.1    97.5    86.8
+            LessThanOrEqual                  4.2    78.1    97.0    83.5
+            Match                          153.2    96.9    94.5    89.7
+            MutLambda                       96.1    96.9    96.4    47.6
+            NumericAdd                     171.9    96.9    96.7    83.8
+            NumericDivide                  167.9    96.9    96.3    80.8
+            NumericMultiply                170.1    96.9    96.6    83.6
+            NumericNegation                169.4    96.9    96.3    72.7
+            NumericSubtract                166.4    93.8    96.3    84.0
+            OptionAndThen                    3.8    71.9    90.2    70.7
+            OptionMap                        4.3    81.2    94.9    71.5
+            OptionNone                      39.0    93.8    93.7     0.0
+            OptionSome                      36.4    93.8    94.9    35.4
+            Record                          57.8    81.2    97.0    36.7
+            StringConcat                    37.0    90.6    98.6    50.1
+            StringContains                   3.3    71.9    95.3    68.2
+            StringEncodeUriComponent        36.0    93.8    99.0    51.0
+            StringLiteral                   64.0    96.9    96.4     0.0
+            Tuple                          186.7   100.0    96.7    26.8
+            TupleIndex                     349.3   100.0    96.5    77.9
+            UrlFilter                       38.6    93.8    98.7    26.0
         "#]]
         .assert_eq(&report);
     }
@@ -2975,8 +2947,8 @@ mod tests {
             expect![[r#"
                 record R0 {
                   f0: R1,
-                  f1: MutFn[Tuple[]],
-                  f2: Array[Array[E1]],
+                  f1: MutFn[Array[String], Option[Float]],
+                  f2: Tuple[Tuple[Bool, R1, Bool], R1],
                 }
 
                 record R1 {
@@ -2999,133 +2971,49 @@ mod tests {
                 }
 
                 enum E0 {
-                  W0,
-                  W1,
-                  W2 {f0: Tuple[Option[Bool], Fn[R1, Html, R0]]},
+                  W0 {f0: StateFn[Tuple[], Tuple[Float, R0]], f1: Tuple[]},
+                  W1 {f0: Option[Array[Bool]], f1: Float},
                 }
 
                 enum E1 {
-                  W0,
-                  W1 {f0: Int},
+                  W0 {f0: Tuple[Bool], f1: Option[StateFn[Float, E1, Html]]},
+                  W1 {f0: Option[E0]},
+                  W2 {f0: MutFn[Option[R1], Array[Int]]},
                 }
 
                 state fn C0@f0(
-                  p0@v0: String,
-                  p1@v1: Option[Float],
-                  p2@v2: MutFn[ClickEvent, Tuple[]],
-                  p3@v3: StateFn[Html],
+                  p0@v0: Array[Option[E0]],
+                  p1@v1: Option[Tuple[E1, R0]],
+                  p2@v2: Fn[Html, Html],
                 ) -> Html {
-                  let v7: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = cell {
-                    v0
+                  let v4: Int = -2147483648
+                  let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    v4
                   }
-                  let v8: String = tuple_index(v7, 0)
-                  let v11: MutFn[InputEvent, Tuple[]] = l0[]
-                  let v12: Html = element("input", {class: v8, data-clickable: ""}) on_click v2 on_input v11
-                  let v13: E1 = W0
-                  let v14: Tuple[E1, MutFn[Fn[E1, E1], Tuple[]]] = cell {
-                    v13
+                  let v6: Int = tuple_index(v5, 0)
+                  let v7: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    v4
                   }
-                  let v15: E1 = tuple_index(v14, 0)
-                  let v16: Html = f1(v12, v15, v2)
-                  v16
+                  let v8: Int = tuple_index(v7, 0)
+                  let v10: MutFn[Tuple[]] = l0[]
+                  let v11: Tuple[] = interval(v8, v10)
+                  let v12: Html = concat()
+                  v12
                 }
-                state fn C1@f1(
-                  p0@v4: Html,
-                  p1@v5: E1,
-                  p2@v6: MutFn[ClickEvent, Tuple[]],
-                ) -> Html {
-                  let v17: Int = -2147483648
-                  let v18: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v17
-                  }
-                  let v19: Int = tuple_index(v18, 0)
-                  let v20: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v17
-                  }
-                  let v21: Int = tuple_index(v20, 0)
-                  let v23: MutFn[Tuple[]] = l1[]
-                  let v24: Tuple[] = interval(v21, v23)
-                  v4
+                fn C1@f1(
+                  p0@v3: Int,
+                ) -> Option[R1] {
+                  let v13: Option[R1] = None
+                  v13
                 }
-                mut lambda l0[](
-                  v9: InputEvent,
-                ) -> Tuple[] {
-                  let v10: Tuple[] = ()
-                  v10
+                mut lambda l0[]() -> Tuple[] {
+                  let v9: Tuple[] = ()
+                  v9
                 }
-                mut lambda l1[]() -> Tuple[] {
-                  let v22: Tuple[] = ()
-                  v22
-                }
-                mut lambda l2[]() -> Tuple[] {
-                  let v34: Tuple[] = ()
-                  v34
-                }
-                mut lambda l3[]() -> Tuple[] {
-                  let v48: Tuple[] = ()
-                  v48
-                }
-                mut lambda l4[]() -> Tuple[] {
-                  let v58: Tuple[] = ()
-                  v58
-                }
-                state entrypoint V0@e0(
-                  p0@v25: E1,
-                  p1@v26: Option[Array[Bool]],
-                  p2@v27: String,
-                  p3@v28: E1,
-                ) -> Html {
-                  let v29: Int = -2147483648
-                  let v30: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v29
-                  }
-                  let v31: Int = tuple_index(v30, 0)
-                  let v32: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v29
-                  }
-                  let v33: Int = tuple_index(v32, 0)
-                  let v35: MutFn[Tuple[]] = l2[]
-                  let v36: Tuple[] = interval(v33, v35)
-                  let v37: Html = concat()
-                  v37
-                }
-                state entrypoint V1@e1(
-                  p0@v38: E1,
-                  p1@v39: String,
-                  p2@v40: Option[Array[E1]],
-                  p3@v41: Tuple[Array[Bool], Option[E1]],
-                  p4@v42: E1,
-                ) -> Html {
-                  let v43: Int = -2147483648
-                  let v44: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v43
-                  }
-                  let v45: Int = tuple_index(v44, 0)
-                  let v46: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v43
-                  }
-                  let v47: Int = tuple_index(v46, 0)
-                  let v49: MutFn[Tuple[]] = l3[]
-                  let v50: Tuple[] = interval(v47, v49)
-                  let v51: Html = concat()
-                  v51
-                }
-                state entrypoint V2@e2(
-                  p0@v52: String,
-                ) -> Html {
-                  let v53: Int = -2147483648
-                  let v54: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v53
-                  }
-                  let v55: Int = tuple_index(v54, 0)
-                  let v56: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v53
-                  }
-                  let v57: Int = tuple_index(v56, 0)
-                  let v59: MutFn[Tuple[]] = l4[]
-                  let v60: Tuple[] = interval(v57, v59)
-                  let v61: Html = concat()
-                  v61
+                entrypoint V0@e0() -> Html {
+                  let v14: Int = -2147483648
+                  let v15: Html = concat()
+                  v15
                 }
             "#]],
         );
@@ -3152,30 +3040,112 @@ mod tests {
                 }
 
                 enum E0 {
-                  W0 {f0: Array[Bool]},
+                  W0 {f0: Bool, f1: Int},
+                  W1,
                 }
 
                 enum E1 {
-                  W0 {f0: StateFn[E1, Option[String], Html], f1: Float},
-                  W1 {f0: Bool},
+                  W0 {f0: Fn[MutFn[Tuple[]], Option[Float]], f1: Bool},
+                  W1,
                 }
 
-                mut lambda l0[](
-                  v1: InputEvent,
-                ) -> Tuple[] {
-                  let v2: String = v1.value
-                  let v3: Bool = v1.checked
-                  let v4: Tuple[] = ()
-                  v4
-                }
-                entrypoint V0@e0() -> Html {
-                  let v0: Html = text("")
-                  v0
-                }
-                entrypoint V1@e1() -> Html {
-                  let v5: MutFn[InputEvent, Tuple[]] = l0[]
-                  let v6: Html = element("input", {}) on_input v5
+                lambda l0[]() -> Option[E0] {
+                  let v6: Option[E0] = None
                   v6
+                }
+                lambda l1[
+                  v19: Option[Tuple[E0]],
+                ](
+                  v4: MutFn[E0, Float, E0],
+                ) -> Html {
+                  let v12: Option[E0] = option_and_then v5: Tuple[E0] in v19 {
+                    let v11: Option[E0] = match v19 {
+                      None => {
+                        let v7: Fn[Option[E0]] = l0[]
+                        let v8: Option[E0] = v7()
+                        v8
+                      }
+                      v9: Option[Tuple[E0]] => {
+                        let v10: Option[E0] = None
+                        v10
+                      }
+                    }
+                    v11
+                  }
+                  let v18: Html = match v12 {
+                    None => {
+                      let v13: Int = -2147483648
+                      let v14: Html = concat()
+                      v14
+                    }
+                    v15: Option[E0] => {
+                      let v16: Int = -2147483648
+                      let v17: Html = concat()
+                      v17
+                    }
+                  }
+                  v18
+                }
+                mut lambda l2[](
+                  v21: E0,
+                  v22: Float,
+                ) -> E0 {
+                  v21
+                }
+                mut lambda l3[]() -> Tuple[] {
+                  let v40: Tuple[] = ()
+                  v40
+                }
+                entrypoint V0@e0(
+                  p0@v0: Option[Tuple[E0]],
+                  p1@v1: Bool,
+                ) -> Html {
+                  let v28: Html = match v0 {
+                    None => {
+                      let v25: Html = match v0 {
+                        Some(_) => {
+                          let v2: String = "&amp;"
+                          let v3: Html = escape(v2)
+                          v3
+                        }
+                        None => {
+                          let v20: Fn[MutFn[E0, Float, E0], Html] = l1[v0]
+                          let v23: MutFn[E0, Float, E0] = l2[]
+                          let v24: Html = v20(v23)
+                          v24
+                        }
+                      }
+                      v25
+                    }
+                    _ => {
+                      let v26: Int = -2147483648
+                      let v27: Html = concat()
+                      v27
+                    }
+                  }
+                  v28
+                }
+                state entrypoint V1@e1(
+                  p0@v29: Array[E0],
+                  p1@v30: Tuple[Tuple[E0, Int]],
+                  p2@v31: Option[Tuple[Bool, E0]],
+                  p3@v32: E0,
+                  p4@v33: Option[String],
+                  p5@v34: String,
+                ) -> Html {
+                  let v35: Int = -2147483648
+                  let v36: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    v35
+                  }
+                  let v37: Int = tuple_index(v36, 0)
+                  let v38: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    v35
+                  }
+                  let v39: Int = tuple_index(v38, 0)
+                  let v41: MutFn[Tuple[]] = l3[]
+                  let v42: Tuple[] = interval(v39, v41)
+                  let v43: Html = concat()
+                  v43
                 }
             "#]],
         );

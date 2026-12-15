@@ -49,9 +49,8 @@ use crate::symbols::type_name::TypeName;
 /// that only escapes and attribute values read is escaped now, part by
 /// part.
 ///
-/// Html is never part of another type, so a value reads none. What computes
-/// a value only passes Html on, as a call does, and Html that nothing writes
-/// is left out.
+/// Html is never part of another type, and only what gives Html takes it,
+/// so what computes a value reads no Html.
 ///
 /// A click never happens on a page rendered to a string, so the clicks are
 /// left out.
@@ -405,7 +404,11 @@ impl<'a> Lowerer<'a> {
             FlatOp::Data(op) => {
                 op.for_each_operand(&mut |operand| self.read(operand, Reader::Value));
             }
-            FlatOp::Call(_, args) => self.read_args(args),
+            FlatOp::Call(_, args) => {
+                for arg in args {
+                    self.read(*arg, Reader::Value);
+                }
+            }
             FlatOp::Match(match_) => {
                 self.read_subject(match_);
                 for arm in &match_.arms {
@@ -425,7 +428,9 @@ impl<'a> Lowerer<'a> {
             }
             FlatOp::Apply(closure, args) => {
                 self.read(*closure, Reader::Value);
-                self.read_args(args);
+                for arg in args {
+                    self.read(*arg, Reader::Value);
+                }
             }
             FlatOp::Cell(initial) => self.analyze_block(initial),
             FlatOp::ArrayLoop(FlatArrayLoop {
@@ -723,10 +728,10 @@ impl<'a> Lowerer<'a> {
             }
             FlatOp::Interval(..) => WriterOp::Data(IrDataOp::Tuple(Vec::new())),
             FlatOp::AssertEq(..) => unreachable!("only what tests asserts"),
-            FlatOp::Call(function, args) => {
-                let args = self.lower_args(args, out);
-                WriterOp::Call(self.callees[function].clone(), args)
-            }
+            FlatOp::Call(function, args) => WriterOp::Call(
+                self.callees[function].clone(),
+                args.iter().map(|arg| self.name(*arg)).collect(),
+            ),
             FlatOp::Data(op) => {
                 let mut op = op.clone();
                 op.for_each_operand_mut(&mut |name| *name = self.name(*name));
@@ -763,10 +768,10 @@ impl<'a> Lowerer<'a> {
                     body,
                 })
             }
-            FlatOp::Apply(closure, args) => {
-                let args = self.lower_args(args, out);
-                WriterOp::Apply(self.name(*closure), args)
-            }
+            FlatOp::Apply(closure, args) => WriterOp::Apply(
+                self.name(*closure),
+                args.iter().map(|arg| self.name(*arg)).collect(),
+            ),
             FlatOp::ArrayLoop(FlatArrayLoop {
                 kind,
                 var,
@@ -2023,107 +2028,6 @@ mod tests {
                   }
                   let v13: Int = 2
                   write_function f0(v13, v12)
-                }
-            "#]],
-        );
-    }
-
-    #[test]
-    fn html_passed_to_a_function_that_returns_a_value() {
-        check_program(
-            FlatProgramBuilder::new()
-                .function(
-                    "Width",
-                    [("icon", Ty::Html), ("n", Ty::Int)],
-                    Ty::Int,
-                    |t| {
-                        t.match_(t.lte(ComparableType::Int, t.param("n"), t.int(0)), |m| {
-                            m.arm(Pat::True, |t, _| t.int(0));
-                            m.arm(Pat::False, |t, _| {
-                                let rest = t.sub(NumericType::Int, t.param("n"), t.int(1));
-                                let rest = t.call("Width", [t.param("icon"), rest]);
-                                t.add(NumericType::Int, t.int(2), rest)
-                            });
-                        })
-                    },
-                )
-                .entrypoint("Test", [("label", Ty::String)], |t| {
-                    t.element("i", [], Some(t.text("*")));
-                    let badge = t.element("b", [], Some(t.escape(t.param("label"))));
-                    let width = t.call("Width", [badge, t.int(3)]);
-                    t.escape(t.int_to_string(width))
-                })
-                .build()
-                .unwrap(),
-            expect![[r#"
-                -- flat --
-                fn Width@f0(
-                  icon@v0: Html,
-                  n@v1: Int,
-                ) -> Int {
-                  let v2: Int = 0
-                  let v3: Bool = int_lt_eq(v1, v2)
-                  let v10: Int = match v3 {
-                    true => {
-                      let v4: Int = 0
-                      v4
-                    }
-                    false => {
-                      let v5: Int = 1
-                      let v6: Int = int_sub(v1, v5)
-                      let v7: Int = f0(v0, v6)
-                      let v8: Int = 2
-                      let v9: Int = int_add(v8, v7)
-                      v9
-                    }
-                  }
-                  v10
-                }
-                entrypoint Test@e0(
-                  label@v11: String,
-                ) -> Html {
-                  let v14: Html = escape(v11)
-                  let v15: Html = element("b", {}, v14)
-                  let v16: Int = 3
-                  let v17: Int = f0(v15, v16)
-                  let v18: String = int_to_string(v17)
-                  let v19: Html = escape(v18)
-                  v19
-                }
-
-                -- writer --
-                fn Width@f0(
-                  icon@v0: Fn[Html],
-                  n@v1: Int,
-                ) -> Int {
-                  let v2: Int = 0
-                  let v3: Bool = int_lt_eq(v1, v2)
-                  let v21: Int = match v3 {
-                    true => {
-                      let v4: Int = 0
-                      v4
-                    }
-                    false => {
-                      let v5: Int = 1
-                      let v6: Int = int_sub(v1, v5)
-                      let v7: Int = f0(v0, v6)
-                      let v8: Int = 2
-                      let v9: Int = int_add(v8, v7)
-                      v9
-                    }
-                  }
-                  v21
-                }
-                page Test(label@v11: String) {
-                  let v16: Int = 3
-                  let v20: Fn[Html] = || {
-                    write("<b>")
-                    write_string(v11)
-                    write("</b>")
-                  }
-                  let v17: Int = f0(v20, v16)
-                  let v18: String = int_to_string(v17)
-                  write_string(v18)
                 }
             "#]],
         );

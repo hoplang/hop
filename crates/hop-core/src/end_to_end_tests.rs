@@ -8196,29 +8196,6 @@ fn lambda_that_renders_html_passed_to_what_computes_a_value() {
 }
 
 #[test]
-fn html_passed_to_what_computes_a_value() {
-    check(
-        indoc! {r#"
-            -- main.hop --
-            fn weigh(icon: Html, n: Int) -> Int {
-              match n <= 0 {
-                true => 0,
-                false => weigh(icon, n - 1) + 2,
-              }
-            }
-
-            page Test() {
-              fn body() -> Html {
-                let measure = |_: Html, n: Int| n * 10;
-                <>{weigh(<b>a</b>, 3).to_string()}<b>{measure(<i></i>, 2).to_string()}</b></>
-              }
-            }
-        "#},
-        "6<b>20</b>",
-    );
-}
-
-#[test]
 fn lambda_through_a_rest_specialization() {
     check(
         indoc! {r#"
