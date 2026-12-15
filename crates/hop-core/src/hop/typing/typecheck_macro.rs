@@ -136,7 +136,7 @@ pub fn typecheck_format_macro(
     Some(TypedExpr::StringConcat { parts })
 }
 
-pub fn typecheck_asset(
+pub fn typecheck_asset_macro(
     args: &[ParsedExpr],
     range: &DocumentRange,
     asset_references: &mut Vec<AssetReference>,

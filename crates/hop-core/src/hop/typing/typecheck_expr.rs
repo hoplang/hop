@@ -9,8 +9,8 @@ use super::type_registry::{ResolvedType, TypeRegistry};
 use super::typecheck_call::{Argument, CallArguments, Callee, NamedArgument, typecheck_call};
 use super::typecheck_lambda::typecheck_lambda;
 use super::typecheck_macro::{
-    typecheck_assert_eq_macro, typecheck_assert_macro, typecheck_asset, typecheck_format_macro,
-    typecheck_join_macro,
+    typecheck_assert_eq_macro, typecheck_assert_macro, typecheck_asset_macro,
+    typecheck_format_macro, typecheck_join_macro,
 };
 use super::typecheck_markup::typecheck_markup;
 use super::typecheck_match::typecheck_match;
@@ -1075,7 +1075,7 @@ pub fn typecheck_expr(
                     HoverAnnotation::Asset {
                         range: subject_range.clone(),
                     },
-                    typecheck_asset(args, range, cx.asset_references, cx.errors),
+                    typecheck_asset_macro(args, range, cx.asset_references, cx.errors),
                 ),
                 "assert" => {
                     return typecheck_assert_macro(args, subject_range, range, cx);
