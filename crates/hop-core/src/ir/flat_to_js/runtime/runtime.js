@@ -1,7 +1,7 @@
 // @flow strict
 
 import { read, write, transaction } from "./signals.js";
-import { createRootScope, state, memo, effect, onDispose, join, branch, loop, ARM, APPLY } from "./scopes.js";
+import { createRootScope, createState, memo, effect, onDispose, join, branch, loop, ARM, APPLY } from "./scopes.js";
 import { ASSERT, REGISTER_INTERVAL } from "./probes.js";
 export { read, constant } from "./signals.js";
 export { memo, effect, createCallScope, createArmScope, each } from "./scopes.js";
@@ -207,13 +207,13 @@ export function loopHtml/*:: <T extends Value> */(
   return show(scope, loop(scope, site, array, key, body));
 }
 
-export function cell/*:: <T extends StorableValue> */(
+export function state/*:: <T extends StorableValue> */(
   scope /*: Scope */,
   site /*: number */,
-  initial /*: () => T */,
+  initial /*: T */,
 ) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
-  const loadedValue /*: T | void */ = hotReload?.cell(scope, site);
-  const value /*: Writable<T> */ = state(scope, site, loadedValue ?? initial());
+  const loadedValue /*: T | void */ = hotReload?.state(scope, site);
+  const value /*: Writable<T> */ = createState(scope, site, loadedValue ?? initial);
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
     write(value, update(read(value)));
     return [];

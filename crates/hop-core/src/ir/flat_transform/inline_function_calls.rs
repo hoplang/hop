@@ -294,7 +294,6 @@ impl<'a> Inliner<'a> {
                 option,
                 body: self.block(body),
             }),
-            FlatOp::Cell(initial) => FlatOp::Cell(self.block(initial)),
             op => op,
         };
         out.push(IrBinding { binder, op });
@@ -792,7 +791,7 @@ mod tests {
         check(
             FlatProgramBuilder::new()
                 .state_function("Counter", [], Ty::Html, |t| {
-                    t.escape(t.int_to_string(t.tuple_index(t.cell(|t| t.int(0)), 0)))
+                    t.escape(t.int_to_string(t.tuple_index(t.state(t.int(0)), 0)))
                 })
                 .function("Pair", [], Ty::Html, |t| {
                     t.html_concat([t.call("Counter", []), t.call("Counter", [])])
@@ -805,10 +804,8 @@ mod tests {
             expect![[r#"
                 -- before --
                 state fn Counter@f0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: String = int_to_string(v2)
                   let v4: Html = escape(v3)
@@ -831,10 +828,8 @@ mod tests {
 
                 -- after --
                 state fn Counter@f0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: String = int_to_string(v2)
                   let v4: Html = escape(v3)
@@ -847,10 +842,8 @@ mod tests {
                   v12
                 }
                 state entrypoint Stateful@e1() -> Html {
-                  let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v13: Int = 0
-                    v13
-                  }
+                  let v13: Int = 0
+                  let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v13)
                   let v15: Int = tuple_index(v14, 0)
                   let v16: String = int_to_string(v15)
                   let v17: Html = escape(v16)
@@ -861,11 +854,11 @@ mod tests {
     }
 
     #[test]
-    fn should_give_each_copy_of_a_cell_a_fresh_cell_that_its_updates_update() {
+    fn should_give_each_copy_of_a_state_a_fresh_state_that_its_updates_update() {
         check(
             FlatProgramBuilder::new()
                 .state_function("counter", [], Ty::Html, |t| {
-                    let n = t.cell(|t| t.int(0));
+                    let n = t.state(t.int(0));
                     let count = t.tuple_index(n, 0);
                     let bump = t.event_handler(|t| {
                         let incr = t.lambda([FlatType::INT], |t, params| {
@@ -884,10 +877,8 @@ mod tests {
             expect![[r#"
                 -- before --
                 state fn counter@f0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v11: MutFn[ClickEvent, Tuple[]] = l1[v1]
                   let v12: String = int_to_string(v2)
@@ -938,19 +929,15 @@ mod tests {
                   v9
                 }
                 state entrypoint Test@e0() -> Html {
-                  let v19: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v18: Int = 0
-                    v18
-                  }
+                  let v18: Int = 0
+                  let v19: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v18)
                   let v20: Int = tuple_index(v19, 0)
                   let v21: MutFn[ClickEvent, Tuple[]] = l1[v19]
                   let v22: String = int_to_string(v20)
                   let v23: Html = escape(v22)
                   let v24: Html = element("button", {}, v23) on_click v21
-                  let v26: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v25: Int = 0
-                    v25
-                  }
+                  let v25: Int = 0
+                  let v26: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v25)
                   let v27: Int = tuple_index(v26, 0)
                   let v28: MutFn[ClickEvent, Tuple[]] = l1[v26]
                   let v29: String = int_to_string(v27)
@@ -980,8 +967,8 @@ mod tests {
                     },
                 )
                 .state_entrypoint("Test", [], |t| {
-                    let count = t.cell(|t| t.int(0));
-                    let on = t.cell(|t| t.bool(false));
+                    let count = t.state(t.int(0));
+                    let on = t.state(t.bool(false));
                     let n = t.tuple_index(count, 0);
                     let both = t.event_handler(|t| {
                         let bump = t.mut_lambda([], |t, _| {
@@ -1052,14 +1039,10 @@ mod tests {
                   v25
                 }
                 state entrypoint Test@e0() -> Html {
-                  let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v4: Int = 0
-                    v4
-                  }
-                  let v7: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
-                    let v6: Bool = false
-                    v6
-                  }
+                  let v4: Int = 0
+                  let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v4)
+                  let v6: Bool = false
+                  let v7: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v6)
                   let v8: Int = tuple_index(v5, 0)
                   let v28: MutFn[ClickEvent, Tuple[]] = l4[v5, v7]
                   let v29: String = int_to_string(v8)
@@ -1111,14 +1094,10 @@ mod tests {
                   v33
                 }
                 state entrypoint Test@e0() -> Html {
-                  let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v4: Int = 0
-                    v4
-                  }
-                  let v7: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
-                    let v6: Bool = false
-                    v6
-                  }
+                  let v4: Int = 0
+                  let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v4)
+                  let v6: Bool = false
+                  let v7: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v6)
                   let v8: Int = tuple_index(v5, 0)
                   let v28: MutFn[ClickEvent, Tuple[]] = l4[v5, v7]
                   let v29: String = int_to_string(v8)

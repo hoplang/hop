@@ -35,8 +35,8 @@ const MAX_PATTERN_DEPTH: usize = 2;
 /// How often a block binds a value nothing asked for.
 const DEAD_BINDING_ODDS: u8 = 10;
 
-/// How often a value that a block with state binds is a cell.
-const CELL_ODDS: u8 = 64;
+/// How often a value that a block with state binds is a state.
+const STATE_ODDS: u8 = 64;
 
 /// How often an element has a click.
 const CLICK_ODDS: u8 = 204;
@@ -60,7 +60,7 @@ const MATCHED_CLOSURE_ODDS: u8 = 32;
 /// How often a loop that binds its variable has a key.
 const KEY_ODDS: u8 = 204;
 
-/// How often an op that renders Html may be a toggle: a cell, a match on
+/// How often an op that renders Html may be a toggle: a state, a match on
 /// it and a click that writes it.
 const TOGGLE_ODDS: u8 = 64;
 
@@ -230,7 +230,7 @@ enum TyPat {
 
 enum Layer {
     Data,
-    Cell,
+    State,
 }
 
 type Subst = HashMap<usize, FlatDataType>;
@@ -678,7 +678,7 @@ impl FlatGenerator<'_, '_> {
     }
 
     /// The names in scope, by layer, that are values of a data type that
-    /// matches pattern, or cells whose values are, each with what the
+    /// matches pattern, or states whose values are, each with what the
     /// variables of the pattern bind to.
     fn candidates(
         b: &FlatBlockBuilder<'_>,
@@ -692,9 +692,9 @@ impl FlatGenerator<'_, '_> {
             .filter_map(|name| {
                 let typ = match (&layer, &types[name.index()]) {
                     (Layer::Data, FlatType::Data(typ)) => typ,
-                    (Layer::Cell, FlatType::Data(cell @ FlatDataType::Tuple(elements)))
+                    (Layer::State, FlatType::Data(state @ FlatDataType::Tuple(elements)))
                         if elements.len() == 2
-                            && *cell == FlatDataType::cell(elements[0].clone()) =>
+                            && *state == FlatDataType::state(elements[0].clone()) =>
                     {
                         &elements[0]
                     }
@@ -984,15 +984,15 @@ impl FlatGenerator<'_, '_> {
         nesting: usize,
     ) {
         for _ in 0..self.count(count) {
-            let mut cells = Self::candidates(b, scope, Layer::Cell, &TyPat::Var(0));
-            if cells.is_empty() || nesting == 0 {
+            let mut states = Self::candidates(b, scope, Layer::State, &TyPat::Var(0));
+            if states.is_empty() || nesting == 0 {
                 return;
             }
-            let (cell, subst) = cells.swap_remove(self.index(cells.len()));
+            let (state, subst) = states.swap_remove(self.index(states.len()));
             let typ = FlatType::Data(subst[&0].clone());
             let update_type = FlatType::function(IrModifier::Pure, [typ.clone()], typ);
             let update = self.op_of_type(b, scope, &update_type, depth, nesting - 1);
-            b.apply(b.tuple_index(cell, 1), [update]);
+            b.apply(b.tuple_index(state, 1), [update]);
         }
     }
 
@@ -1261,7 +1261,7 @@ impl FlatGenerator<'_, '_> {
         depth: usize,
     ) -> ValueId {
         if let Some(name) = self.name_in_scope(b, scope, &FlatType::Data(typ.clone())) {
-            return self.cell(b, scope, name);
+            return self.state(b, scope, name);
         }
         self.literal(b, scope, typ, depth)
     }
@@ -1711,8 +1711,8 @@ impl FlatGenerator<'_, '_> {
         }
         let initial = *self.u.choose(TEXTS).unwrap();
         let suffix = *self.u.choose(TEXTS).unwrap();
-        let cell = scope.push(b.cell(|b| b.str(initial)));
-        let value = scope.push(b.tuple_index(cell, 0));
+        let state = scope.push(b.state(b.str(initial)));
+        let value = scope.push(b.tuple_index(state, 0));
         let mode = self.index(4);
         let handler = scope.push(b.input_handler(|b, event| {
             if mode == 0 {
@@ -1724,7 +1724,7 @@ impl FlatGenerator<'_, '_> {
                 2 => params[0],
                 _ => b.string_concat([typed, b.str(suffix)]),
             });
-            b.apply(b.tuple_index(cell, 1), [update])
+            b.apply(b.tuple_index(state, 1), [update])
         }));
         let shown = (self.index(4) != 0).then_some(value);
         match self.coin() {
@@ -1741,8 +1741,8 @@ impl FlatGenerator<'_, '_> {
 
     fn checkbox(&mut self, b: &FlatBlockBuilder<'_>, scope: &mut Scope) -> ValueId {
         let initial = self.coin();
-        let cell = scope.push(b.cell(|b| b.bool(initial)));
-        let value = scope.push(b.tuple_index(cell, 0));
+        let state = scope.push(b.state(b.bool(initial)));
+        let value = scope.push(b.tuple_index(state, 0));
         let mode = self.index(4);
         let on_input = scope.push(b.input_handler(|b, event| {
             if mode == 0 {
@@ -1754,7 +1754,7 @@ impl FlatGenerator<'_, '_> {
                 2 => params[0],
                 _ => b.not(checked),
             });
-            b.apply(b.tuple_index(cell, 1), [update])
+            b.apply(b.tuple_index(state, 1), [update])
         }));
         let click = self.index(3);
         let on_click = (click != 0).then(|| {
@@ -1763,7 +1763,7 @@ impl FlatGenerator<'_, '_> {
                     b.apply(b.field_access(params[0], "prevent_default"), []);
                 }
                 let update = b.lambda([FlatType::BOOL], |b, params| b.not(params[0]));
-                b.apply(b.tuple_index(cell, 1), [update])
+                b.apply(b.tuple_index(state, 1), [update])
             }))
         });
         let shown = (self.index(4) != 0).then_some(value);
@@ -1774,25 +1774,24 @@ impl FlatGenerator<'_, '_> {
         b.input(attributes, None, shown, on_click, Some(on_input))
     }
 
-    // A cell, a click handler that updates it to a literal and a match on it
+    // A state, a click handler that updates it to a literal and a match on it
     // that renders Html, in an element with the handler. The handler is in
     // scope for the arms, so a click on an element of an arm can take the
-    // element away. A handler updating it to a value that a match on the cell gives
+    // element away. A handler updating it to a value that a match on the state gives
     // instead, or the handler only in scope and not around the match, makes
     // far fewer clicks switch an arm.
     fn toggle(&mut self, b: &FlatBlockBuilder<'_>, scope: &mut Scope, depth: usize) -> ValueId {
         let subject_ty = self.branching_type(b.types(), NamedTypes::Plain);
-        let mut initial = scope.inner(&b.value_types(), IrModifier::Pure);
-        let cell =
-            scope.push(b.cell(|b| self.literal(b, &mut initial, &subject_ty, MAX_LITERAL_DEPTH)));
-        let value = scope.push(b.tuple_index(cell, 0));
+        let initial = self.literal(b, scope, &subject_ty, MAX_LITERAL_DEPTH);
+        let state = scope.push(b.state(initial));
+        let value = scope.push(b.tuple_index(state, 0));
         let mut inner = scope.inner(&b.value_types(), IrModifier::Pure);
         let handler = b.event_handler(|b| {
             let typ = FlatType::Data(subject_ty.clone());
             let update = b.lambda([typ], |b, _| {
                 self.literal(b, &mut inner, &subject_ty, MAX_LITERAL_DEPTH)
             });
-            b.apply(b.tuple_index(cell, 1), [update])
+            b.apply(b.tuple_index(state, 1), [update])
         });
         let handler = scope.push(handler);
         let shown = self.match_on(b, scope, value, subject_ty, &FlatType::HTML, depth);
@@ -2262,11 +2261,11 @@ impl FlatGenerator<'_, '_> {
 
     fn bind(&mut self, b: &FlatBlockBuilder<'_>, scope: &mut Scope, value: ValueId) -> ValueId {
         scope.push(value);
-        self.cell(b, scope, value)
+        self.state(b, scope, value)
     }
 
-    fn cell(&mut self, b: &FlatBlockBuilder<'_>, scope: &mut Scope, value: ValueId) -> ValueId {
-        if scope.modifier != IrModifier::State || !self.chance(CELL_ODDS) {
+    fn state(&mut self, b: &FlatBlockBuilder<'_>, scope: &mut Scope, value: ValueId) -> ValueId {
+        if scope.modifier != IrModifier::State || !self.chance(STATE_ODDS) {
             return value;
         }
         let holds_closure = match &b.value_types()[value.index()] {
@@ -2276,8 +2275,8 @@ impl FlatGenerator<'_, '_> {
         if holds_closure {
             return value;
         }
-        let cell = scope.push(b.cell(|_| value));
-        scope.push(b.tuple_index(cell, 0))
+        let state = scope.push(b.state(value));
+        scope.push(b.tuple_index(state, 0))
     }
 
     fn call(
@@ -2373,7 +2372,7 @@ mod tests {
     fn kind(binding: &FlatBinding) -> String {
         let debug = match &binding.op {
             FlatOp::Match(_) => "Match".to_string(),
-            FlatOp::Cell(_) => "Cell".to_string(),
+            FlatOp::State(_) => "State".to_string(),
             FlatOp::HtmlFor(_) => "For".to_string(),
             FlatOp::ArrayLoop(loop_) => format!("Array{:?}", loop_.kind),
             FlatOp::OptionMap(map) => format!("Option{:?}", map.kind),
@@ -2425,7 +2424,6 @@ mod tests {
                 let var: Vec<ValueId> = for_.var.iter().map(|binder| binder.var).collect();
                 vec![(var, &for_.body)]
             }
-            FlatOp::Cell(initial) => vec![(Vec::new(), initial)],
             _ => Vec::new(),
         }
     }
@@ -2545,7 +2543,7 @@ mod tests {
         clicks_from_outside: usize,
         /// Clicks whose handler is a parameter.
         clicks_on_parameters: usize,
-        cells: usize,
+        states: usize,
     }
 
     impl ShapeStats {
@@ -2622,7 +2620,7 @@ mod tests {
                                 usize::from(self.parameters.contains(&handler));
                         }
                     }
-                    FlatOp::Cell(_) => self.cells += 1,
+                    FlatOp::State(_) => self.states += 1,
                     FlatOp::Match(match_) => {
                         assert!(match_.arms.len() > 1, "generated matches branch");
                         self.arm_counts.push(match_.arms.len());
@@ -2751,7 +2749,7 @@ mod tests {
             shared_handlers,
             clicks_from_outside,
             clicks_on_parameters,
-            cells,
+            states,
         } = shape_stats;
         let arms: usize = arm_counts.iter().sum();
         let fewest_arms = arm_counts.iter().min().unwrap();
@@ -2787,7 +2785,7 @@ mod tests {
              {closure_matches} of {} matches produce a closure\n\
              {closure_holders} values are constructed of a type that holds a closure\n\
              {closures_taken_out} closures are taken out of a value that holds them\n\
-             {cells} cells\n\
+             {states} states\n\
              {keyed_loops} of {loops} loops have a key\n\
              {clicks} of {elements} elements have a click\n\
              {shared_handlers} handlers have more than one click\n\
@@ -2819,93 +2817,93 @@ mod tests {
         }
         expect![[r#"
             -- generation --
-            14884 of 65536 input bytes consumed per program on average, at most 53623
+            13957 of 65536 input bytes consumed per program on average, at most 57885
             0 of 32 programs exhaust the input
 
             -- sizes --
             under 256     2  ####
             under 1K      0
-            under 4K      2  ####
-            under 16K    19  ########################################
-            under 64K     9  ##################
+            under 4K      3  ######
+            under 16K    18  ########################################
+            under 64K     9  ####################
             at 64K        0
 
             -- programs --
-            140 of 8534 Html bindings have more than one reference
-            2.6 arms per match on average, at least 2 and at most 18
-            5417 of 12977 match arms bind names
-            1340 of 4902 matches produce a closure
-            4423 values are constructed of a type that holds a closure
-            6472 closures are taken out of a value that holds them
-            4500 cells
-            166 of 275 loops have a key
-            1319 of 1679 elements have a click
-            199 handlers have more than one click
-            235 clicks apply a handler bound outside their block, 7 of them a parameter
-            167 of 187 inputs have a handler
-            72 of 187 inputs are checkboxes
-            146 of 180 textareas have a handler, 59 a value
+            139 of 8148 Html bindings have more than one reference
+            2.7 arms per match on average, at least 2 and at most 18
+            5429 of 12725 match arms bind names
+            1350 of 4771 matches produce a closure
+            4297 values are constructed of a type that holds a closure
+            6833 closures are taken out of a value that holds them
+            3697 states
+            144 of 263 loops have a key
+            1252 of 1585 elements have a click
+            180 handlers have more than one click
+            236 clicks apply a handler bound outside their block, 7 of them a parameter
+            166 of 186 inputs have a handler
+            74 of 186 inputs are checkboxes
+            132 of 160 textareas have a handler, 57 a value
 
             -- ops --
             op                       ops/program % progs  % live   % dyn
-            Apply                          258.3    96.9    97.7    90.6
-            Array                          123.5    96.9    94.7    33.0
-            ArrayAll                         0.9    43.8    89.7    75.9
-            ArrayAny                         1.0    46.9    90.3    71.0
-            ArrayConcat                      4.4    53.1    97.1    90.0
-            ArrayEnumerate                   1.2    43.8   100.0    82.1
-            ArrayFilter                     13.3    90.6    95.8    56.3
-            ArrayFind                        4.8    84.4    96.1    69.9
-            ArrayFromRange                   3.8    65.6    95.9     0.0
-            ArrayFromRangeInclusive          3.5    68.8    95.5     0.0
-            ArrayGet                        18.8    93.8    93.2    62.0
-            ArrayIsEmpty                     3.2    68.8    96.1    79.6
-            ArrayLength                     70.1    96.9    96.9    80.8
-            ArrayMap                        11.2    93.8    94.7    69.6
-            ArraySlice                       5.1    65.6    97.6    92.1
-            BoolLiteral                     39.6    96.9    95.7     0.0
-            BoolNegation                     4.4    75.0    99.3    66.7
-            Call                            14.3    50.0    96.9    85.3
-            Cell                           140.6   100.0    93.4    53.2
-            Enum                            86.8    81.2    93.9    29.6
-            Equals                           4.2    75.0    97.1    77.9
-            FieldAccess                     87.9    96.9    99.6    99.0
-            FloatLiteral                    84.1    93.8    96.4     0.0
-            FloatToInt                      68.2    93.8    96.8    66.5
-            HtmlApply                        7.0    90.6    99.1    79.4
-            HtmlFor                          8.6    96.9   100.0    80.0
-            HtmlHtmlConcat                  75.5    96.9    99.8    36.7
-            HtmlHtmlElement                 52.5    96.9    99.8    67.7
-            HtmlHtmlEscape                  36.4    96.9    99.7    49.3
-            HtmlHtmlText                    17.8    96.9   100.0     0.0
-            HtmlLambda                      51.3    96.9    95.7    34.6
-            IntLiteral                     160.3    96.9    96.3     0.0
-            IntRemainder                    66.0    96.9    97.0    80.0
-            IntToFloat                     100.7    93.8    96.4    74.7
-            IntToString                     36.8    93.8    98.8    75.4
-            Interval                        11.3    81.2    89.5    80.4
-            Lambda                         262.2   100.0    96.2    61.8
-            LessThan                         3.8    78.1    97.5    86.8
-            LessThanOrEqual                  4.2    78.1    97.0    83.5
-            Match                          153.2    96.9    94.5    89.7
-            MutLambda                       96.1    96.9    96.4    47.6
-            NumericAdd                     171.9    96.9    96.7    83.8
-            NumericDivide                  167.9    96.9    96.3    80.8
-            NumericMultiply                170.1    96.9    96.6    83.6
-            NumericNegation                169.4    96.9    96.3    72.7
-            NumericSubtract                166.4    93.8    96.3    84.0
-            OptionAndThen                    3.8    71.9    90.2    70.7
-            OptionMap                        4.3    81.2    94.9    71.5
-            OptionNone                      39.0    93.8    93.7     0.0
-            OptionSome                      36.4    93.8    94.9    35.4
-            Record                          57.8    81.2    97.0    36.7
-            StringConcat                    37.0    90.6    98.6    50.1
-            StringContains                   3.3    71.9    95.3    68.2
-            StringEncodeUriComponent        36.0    93.8    99.0    51.0
-            StringLiteral                   64.0    96.9    96.4     0.0
-            Tuple                          186.7   100.0    96.7    26.8
-            TupleIndex                     349.3   100.0    96.5    77.9
-            UrlFilter                       38.6    93.8    98.7    26.0
+            Apply                          259.3    96.9    98.0    91.8
+            Array                          113.5    96.9    95.6    33.9
+            ArrayAll                         0.7    40.6    86.4    77.3
+            ArrayAny                         0.9    46.9    93.1    79.3
+            ArrayConcat                      4.8    53.1    98.7    92.1
+            ArrayEnumerate                   1.1    53.1   100.0    77.1
+            ArrayFilter                     11.1    87.5    96.6    59.2
+            ArrayFind                        4.5    84.4    95.9    67.6
+            ArrayFromRange                   4.2    65.6    96.3     0.0
+            ArrayFromRangeInclusive          3.9    75.0    97.6     0.0
+            ArrayGet                        18.6    93.8    93.1    60.1
+            ArrayIsEmpty                     3.5    65.6    96.4    76.6
+            ArrayLength                     66.1    96.9    96.9    82.3
+            ArrayMap                         9.4    93.8    94.7    72.1
+            ArraySlice                       5.2    68.8    97.6    90.5
+            BoolLiteral                     38.9    96.9    96.8     0.0
+            BoolNegation                     5.0    71.9    99.4    73.6
+            Call                            16.1    50.0    97.7    84.6
+            Enum                            82.6    81.2    94.7    30.2
+            Equals                           4.5    68.8    98.6    79.0
+            FieldAccess                     87.7    96.9    99.6    99.0
+            FloatLiteral                    78.8    93.8    95.4     0.0
+            FloatToInt                      64.7    93.8    96.3    64.8
+            HtmlApply                        6.3    90.6    99.0    80.6
+            HtmlFor                          8.2    96.9    99.6    77.6
+            HtmlHtmlConcat                  71.7    96.9    99.4    36.4
+            HtmlHtmlElement                 49.5    96.9    99.6    66.8
+            HtmlHtmlEscape                  34.1    96.9    99.4    50.5
+            HtmlHtmlText                    16.8    93.8   100.0     0.0
+            HtmlLambda                      49.2    96.9    95.4    34.9
+            IntLiteral                     159.2    96.9    96.1     0.0
+            IntRemainder                    62.9    96.9    96.3    79.4
+            IntToFloat                      90.0    93.8    95.8    74.9
+            IntToString                     35.8    93.8    99.0    76.6
+            Interval                         9.0    81.2    87.9    75.8
+            Lambda                         257.4   100.0    96.5    63.3
+            LessThan                         3.8    75.0    98.4    88.5
+            LessThanOrEqual                  4.1    71.9    97.0    84.1
+            Match                          149.1    96.9    95.0    90.2
+            MutLambda                       94.6    96.9    96.7    47.0
+            NumericAdd                     159.1    96.9    96.5    84.2
+            NumericDivide                  154.2    96.9    95.9    80.3
+            NumericMultiply                156.7    96.9    96.1    83.1
+            NumericNegation                156.0    96.9    96.2    72.5
+            NumericSubtract                154.0    93.8    95.9    83.1
+            OptionAndThen                    3.8    71.9    94.2    73.3
+            OptionMap                        4.2    78.1    94.0    69.4
+            OptionNone                      36.3    93.8    94.1     0.0
+            OptionSome                      34.0    93.8    94.5    36.4
+            Record                          60.6    78.1    96.2    38.7
+            State                          115.5   100.0    92.2    51.2
+            StringConcat                    35.1    90.6    99.0    51.9
+            StringContains                   3.5    71.9    97.3    76.6
+            StringEncodeUriComponent        33.2    93.8    99.3    53.6
+            StringLiteral                   61.4    96.9    96.7     0.0
+            Tuple                          182.5   100.0    96.8    27.0
+            TupleIndex                     325.0   100.0    96.5    80.0
+            UrlFilter                       35.2    93.8    99.2    26.5
         "#]]
         .assert_eq(&report);
     }
@@ -2987,13 +2985,9 @@ mod tests {
                   p2@v2: Fn[Html, Html],
                 ) -> Html {
                   let v4: Int = -2147483648
-                  let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v4
-                  }
+                  let v5: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v4)
                   let v6: Int = tuple_index(v5, 0)
-                  let v7: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v4
-                  }
+                  let v7: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v4)
                   let v8: Int = tuple_index(v7, 0)
                   let v10: MutFn[Tuple[]] = l0[]
                   let v11: Tuple[] = interval(v8, v10)
@@ -3134,13 +3128,9 @@ mod tests {
                   p5@v34: String,
                 ) -> Html {
                   let v35: Int = -2147483648
-                  let v36: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v35
-                  }
+                  let v36: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v35)
                   let v37: Int = tuple_index(v36, 0)
-                  let v38: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v35
-                  }
+                  let v38: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v35)
                   let v39: Int = tuple_index(v38, 0)
                   let v41: MutFn[Tuple[]] = l3[]
                   let v42: Tuple[] = interval(v39, v41)

@@ -11,7 +11,7 @@ use crate::ir::ir_block::IrBlock;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
 
 /// Copies a block with fresh names, so the copy shares none of the names
-/// it binds, cells among them, with the original or any other copy. A name
+/// it binds, states among them, with the original or any other copy. A name
 /// that has an argument is read as the argument in the copy. Any other name
 /// the block reads or writes without binding it is read as it is.
 pub struct Freshener<'a> {
@@ -85,7 +85,6 @@ impl<'a> Freshener<'a> {
     ) -> IrBinding<FlatType, FlatOp> {
         let op = match &binding.op {
             FlatOp::Match(match_) => FlatOp::Match(self.freshen_match(match_)),
-            FlatOp::Cell(initial) => FlatOp::Cell(self.freshen_block(initial)),
             FlatOp::HtmlFor(FlatFor {
                 var,
                 array,

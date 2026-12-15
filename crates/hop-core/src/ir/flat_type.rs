@@ -74,10 +74,10 @@ impl FlatType {
 impl FlatDataType {
     pub const UNIT: FlatDataType = FlatDataType::Tuple(Vec::new());
 
-    /// What a cell of `value` binds: the value a render gives it, and the
+    /// What a state of `value` binds: the value a render gives it, and the
     /// setter that updates it to what a closure gives for the value it has.
     /// `Tuple[T, MutFn[Fn[T, T], Tuple[]]]`.
-    pub fn cell(value: FlatDataType) -> FlatDataType {
+    pub fn state(value: FlatDataType) -> FlatDataType {
         let update = FlatDataType::Function(FlatSignature {
             modifier: IrModifier::Pure,
             parameters: vec![FlatType::Data(value.clone())],

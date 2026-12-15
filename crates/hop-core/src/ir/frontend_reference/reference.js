@@ -49,7 +49,7 @@ type Element = {
 type Attribute = Readonly<[string, string | null]>;
 type Html = string | Element | ReadonlyArray<Html>;
 type Binding =
-  | { readonly kind: "cell", value: unknown }
+  | { readonly kind: "state", value: unknown }
   | { readonly kind: "element", readonly element: Element }
   | { readonly kind: "interval", readonly handler: Closure, readonly timer: Timer };
 type Render = Map<string, Binding>;
@@ -70,7 +70,7 @@ export function step(scope /*: Scope */, site /*: number | string */) /*: Scope 
 
 function bind(scope /*: Scope */, site /*: number | string */) /*: { readonly id: string, readonly kept: Binding | void, readonly next: Render } */ {
   const { next } = scope;
-  ASSERT(next !== null, "only a render binds cells, elements and intervals");
+  ASSERT(next !== null, "only a render binds states, elements and intervals");
   const id = step(scope, site).path;
   ASSERT(!next.has(id), "a render binds each identity once");
   return { id, kept: scope.page.latest.get(id), next };
@@ -93,15 +93,15 @@ export function each(
   });
 }
 
-export function cell(scope /*: Scope */, site /*: number */, initial /*: () => unknown */) /*: Readonly<[unknown, Closure]> */ {
+export function state(scope /*: Scope */, site /*: number */, initial /*: unknown */) /*: Readonly<[unknown, Closure]> */ {
   const { id, kept, next } = bind(scope, site);
-  const value = kept?.kind === "cell" ? kept.value : initial();
-  next.set(id, { kind: "cell", value });
+  const value = kept?.kind === "state" ? kept.value : initial;
+  next.set(id, { kind: "state", value });
   const { page } = scope;
   const setter = (_ /*: Scope */, update /*: Closure */) => {
-    const cell = page.latest.get(id);
-    ASSERT(cell?.kind === "cell", "a setter updates a cell the latest render binds");
-    cell.value = update({ path: "", page, next: null }, cell.value);
+    const latest = page.latest.get(id);
+    ASSERT(latest?.kind === "state", "a setter updates a state the latest render binds");
+    latest.value = update({ path: "", page, next: null }, latest.value);
     return [];
   };
   return [value, setter];
@@ -261,7 +261,7 @@ function onInput(page /*: Page */, event /*: DomEvent */) /*: void */ {
 
 export function reload(page /*: Page */) /*: void */ {
   const previous = page.latest;
-  page.latest = new Map([...previous].filter(([, binding]) => binding.kind === "cell"));
+  page.latest = new Map([...previous].filter(([, binding]) => binding.kind === "state"));
   stopTimersNotKept(previous, page.latest);
   render(page);
 }

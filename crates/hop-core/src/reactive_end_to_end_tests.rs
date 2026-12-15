@@ -985,7 +985,7 @@ fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn a_slice_that_reads_a_cell_shows_the_items_in_its_clamped_window_after_each_click() {
+fn a_slice_that_reads_a_state_shows_the_items_in_its_clamped_window_after_each_click() {
     check(
         indoc! {r#"
             page Test {
@@ -1031,7 +1031,7 @@ fn a_slice_that_reads_a_cell_shows_the_items_in_its_clamped_window_after_each_cl
 
 #[test]
 #[ignore = "needs chromium"]
-fn a_filter_that_reads_a_cell_keeps_what_passes_after_each_click() {
+fn a_filter_that_reads_a_state_keeps_what_passes_after_each_click() {
     check(
         indoc! {r#"
             page Test {
@@ -1143,7 +1143,7 @@ fn float_to_int_gives_no_negative_zero_after_a_click() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn a_record_cell_compared_to_a_saved_record_follows_clicks() {
+fn a_record_state_compared_to_a_saved_record_follows_clicks() {
     check(
         indoc! {r#"
             record Draft {
@@ -1190,7 +1190,7 @@ fn a_record_cell_compared_to_a_saved_record_follows_clicks() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn an_any_that_reads_a_cell_flips_after_a_click() {
+fn an_any_that_reads_a_state_flips_after_a_click() {
     check(
         indoc! {r#"
             page Test {
@@ -1224,7 +1224,7 @@ fn an_any_that_reads_a_cell_flips_after_a_click() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn a_find_that_reads_a_cell_finds_another_element_after_each_click() {
+fn a_find_that_reads_a_state_finds_another_element_after_each_click() {
     check(
         indoc! {r#"
             page Test {
@@ -1261,7 +1261,7 @@ fn a_find_that_reads_a_cell_finds_another_element_after_each_click() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn an_option_map_that_reads_a_cell_maps_another_value_after_each_click() {
+fn an_option_map_that_reads_a_state_maps_another_value_after_each_click() {
     check(
         indoc! {r#"
             page Test {
@@ -1302,7 +1302,7 @@ fn an_option_map_that_reads_a_cell_maps_another_value_after_each_click() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn an_option_and_then_that_reads_a_cell_gives_another_option_after_each_click() {
+fn an_option_and_then_that_reads_a_state_gives_another_option_after_each_click() {
     check(
         indoc! {r#"
             page Test {
@@ -2563,7 +2563,7 @@ fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn handlers_in_an_array_of_tuples_update_the_cell_they_capture() {
+fn handlers_in_an_array_of_tuples_update_the_state_they_capture() {
     check(
         indoc! {r#"
             page Test {
@@ -6835,6 +6835,72 @@ fn state_in_an_arm_stays_when_one_click_leaves_the_arm_and_takes_it_again() {
               <button@e2>flip twice</button>
               <button@e3>1</button>
             </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_state_keeps_the_initial_value_that_states_and_intervals_in_it_gave() {
+    check(
+        indoc! {r#"
+            state fn ticker() -> Int {
+              let (x, set_x) = state!(1);
+              interval!(1000, mut || set_x(|old| old * 2));
+              x
+            }
+
+            page Test {
+              state fn body() -> Html {
+                let (count, set_count) = state!({
+                  let (start, set_start) = state!(ticker());
+                  interval!(1000, mut || set_start(|old| old + 1));
+                  start * 10
+                });
+                <button on:click={mut |_| set_count(|curr| curr + 1)}>
+                  {count.to_string()} {ticker().to_string()}
+                </button>
+              }
+            }
+        "#},
+        &[
+            Event::Advance(1000),
+            Event::Click(1),
+            Event::Reload,
+            Event::Advance(1000),
+            Event::Click(1),
+        ],
+        expect![[r#"
+            -- render --
+            <button@e1>10 1</button>
+            interval every 1000ms, next at 1000ms
+            interval every 1000ms, next at 1000ms
+            interval every 1000ms, next at 1000ms
+            -- advance 1000ms --
+            <button@e1>10 2</button>
+            interval every 1000ms, next at 2000ms
+            interval every 1000ms, next at 2000ms
+            interval every 1000ms, next at 2000ms
+            -- click button@e1 --
+            <button@e1>11 2</button>
+            interval every 1000ms, next at 2000ms
+            interval every 1000ms, next at 2000ms
+            interval every 1000ms, next at 2000ms
+            -- reload --
+            <button@e1>11 2</button>
+            interval every 1000ms, next at 2000ms
+            interval every 1000ms, next at 2000ms
+            interval every 1000ms, next at 2000ms
+            -- advance 1000ms --
+            <button@e1>11 4</button>
+            interval every 1000ms, next at 3000ms
+            interval every 1000ms, next at 3000ms
+            interval every 1000ms, next at 3000ms
+            -- click button@e1 --
+            <button@e1>12 4</button>
+            interval every 1000ms, next at 3000ms
+            interval every 1000ms, next at 3000ms
+            interval every 1000ms, next at 3000ms
         "#]],
     );
 }

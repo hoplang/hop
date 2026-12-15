@@ -85,7 +85,7 @@ pub fn analyze(program: &FlatProgram) -> Types {
                 | FlatOp::Call(..)
                 | FlatOp::Lambda(..)
                 | FlatOp::Apply(..)
-                | FlatOp::Cell(_)
+                | FlatOp::State(_)
                 | FlatOp::Interval(..)
                 | FlatOp::AssertEq(..)
                 | FlatOp::HtmlText(_)

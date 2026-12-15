@@ -369,14 +369,13 @@ fn write_binding(
             let scope = scope.filter(|_| analysis.reactivity.match_kind(var) != MatchKind::Plain);
             write_match(out, program, analysis, scope, binding, match_);
         }
-        FlatOp::Cell(initial) => {
+        FlatOp::State(initial) => {
             out.line(format!(
-                "const {binder} = $.cell({}, {}, () => {{",
+                "const {binder} = $.state({}, {}, {});",
                 scope.expect("render code has a scope"),
-                var.index()
+                var.index(),
+                read(analysis, *initial)
             ));
-            out.nest(|out| write_block(out, program, analysis, None, initial, "return"));
-            out.line("});");
         }
         FlatOp::AssertEq(..) => unreachable!("only a test asserts"),
         FlatOp::Interval(period, handler) => {
@@ -1144,10 +1143,8 @@ mod tests {
                 state fn counter@f0(
                   step@v30: Int,
                 ) -> Int {
-                  let v32: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v31: Int = 1
-                    v31
-                  }
+                  let v31: Int = 1
+                  let v32: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v31)
                   let v33: Int = tuple_index(v32, 0)
                   let v34: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v32, 1)
                   let v35: Int = 1000
@@ -1201,16 +1198,12 @@ mod tests {
                   v40
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 100
-                    v0
-                  }
+                  let v0: Int = 100
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v5: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
-                    let v4: Bool = false
-                    v4
-                  }
+                  let v4: Bool = false
+                  let v5: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v4)
                   let v6: Bool = tuple_index(v5, 0)
                   let v7: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v5, 1)
                   let v17: Tuple[] = match v6 {
@@ -1242,10 +1235,8 @@ mod tests {
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 function f0(s /*: Scope */, v30 /*: Tracked<number> */) /*: Tracked<number> */ {
-                  const v32 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 32, () => {
-                    const v31 /*: number */ = 1;
-                    return v31;
-                  });
+                  const v31 /*: number */ = 1;
+                  const v32 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 32, v31);
                   const v33 /*: Tracked<number> */ = $.memo(s, [v32], () => $.read(v32)[0]);
                   const v34 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v32)[1];
                   const v35 /*: number */ = 1000;
@@ -1262,16 +1253,12 @@ mod tests {
                   return v33;
                 }
                 export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
-                    const v0 /*: number */ = 100;
-                    return v0;
-                  });
+                  const v0 /*: number */ = 100;
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
                   const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
-                  const v5 /*: Tracked<Readonly<[boolean, Fn<[Fn<[boolean], boolean>], Readonly<[]>>]>> */ = $.cell(s, 5, () => {
-                    const v4 /*: boolean */ = false;
-                    return v4;
-                  });
+                  const v4 /*: boolean */ = false;
+                  const v5 /*: Tracked<Readonly<[boolean, Fn<[Fn<[boolean], boolean>], Readonly<[]>>]>> */ = $.state(s, 5, v4);
                   const v6 /*: Tracked<boolean> */ = $.memo(s, [v5], () => $.read(v5)[0]);
                   const v7 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */ = $.read(v5)[1];
                   const v17a0 = (v17scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<Readonly<[]>> */ => {
@@ -1357,10 +1344,8 @@ mod tests {
                   v10
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
-                    let v0: Bool = false
-                    v0
-                  }
+                  let v0: Bool = false
+                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
                   let v2: Bool = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
                   let v4: String = "checkbox"
@@ -1385,10 +1370,8 @@ mod tests {
                 /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", ["type", "checkbox"], []], ["input", ["type", "checkbox"], []], ["input", ["type", "checkbox"], []]]]);
                 export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[boolean, Fn<[Fn<[boolean], boolean>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
-                    const v0 /*: boolean */ = false;
-                    return v0;
-                  });
+                  const v0 /*: boolean */ = false;
+                  const v1 /*: Tracked<Readonly<[boolean, Fn<[Fn<[boolean], boolean>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: () => boolean */ = () => $.read(v1)[0];
                   const v3 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */ = $.read(v1)[1];
                   const v4 /*: string */ = "checkbox";
@@ -1472,10 +1455,8 @@ mod tests {
                   v20
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = cell {
-                    let v0: String = "A"
-                    v0
-                  }
+                  let v0: String = "A"
+                  let v1: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = state(v0)
                   let v2: String = tuple_index(v1, 0)
                   let v3: MutFn[Fn[String, String], Tuple[]] = tuple_index(v1, 1)
                   let v11: MutFn[InputEvent, Tuple[]] = l1[v3]
@@ -1502,10 +1483,8 @@ mod tests {
                 /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", [], []], ["input", [], []], ["input", [], []], ["button", [], ["clear"]]]]);
                 export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[string, Fn<[Fn<[string], string>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
-                    const v0 /*: string */ = "A";
-                    return v0;
-                  });
+                  const v0 /*: string */ = "A";
+                  const v1 /*: Tracked<Readonly<[string, Fn<[Fn<[string], string>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: () => string */ = () => $.read(v1)[0];
                   const v3 /*: Fn<[Fn<[string], string>], Readonly<[]>> */ = $.read(v1)[1];
                   const v11 /*: Fn<[T_InputEvent], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[string], string>], Readonly<[]>> */) => (v4 /*: T_InputEvent */) /*: Readonly<[]> */ => {
@@ -2518,10 +2497,8 @@ mod tests {
                 state entrypoint body@e0(
                   items@v0: Array[Int],
                 ) -> Html {
-                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v1: Int = 1
-                    v1
-                  }
+                  let v1: Int = 1
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v1)
                   let v3: Int = tuple_index(v2, 0)
                   let v6: Array[Int] = array_filter v4: Int in v0 {
                     let v5: Bool = int_lt(v3, v4)
@@ -2542,10 +2519,8 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<number> */ = args["items"];
-                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
-                    const v1 /*: number */ = 1;
-                    return v1;
-                  });
+                  const v1 /*: number */ = 1;
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 2, v1);
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
                   const v6 /*: Tracked<ReadonlyArray<number>> */ = $.memo(s, [v3], () => v0.filter((v4 /*: number */) /*: boolean */ => {
                     const v5 /*: boolean */ = ($.read(v3) < v4);
@@ -2652,10 +2627,8 @@ mod tests {
                   v9
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v11: MutFn[ClickEvent, Tuple[]] = l1[v1]
                   let v12: String = int_to_string(v2)
@@ -2674,10 +2647,8 @@ mod tests {
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
-                    const v0 /*: number */ = 0;
-                    return v0;
-                  });
+                  const v0 /*: number */ = 0;
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
                   const v11 /*: Tracked<Fn<[T_ClickEvent], Readonly<[]>>> */ = $.memo(s, [v1], () => ((v10 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => (v3 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
                     const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v10[1];
@@ -2733,10 +2704,8 @@ mod tests {
                   v9
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
                   let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
@@ -2756,10 +2725,8 @@ mod tests {
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 1, () => {
-                    const v0 /*: number */ = 0;
-                    return v0;
-                  });
+                  const v0 /*: number */ = 0;
+                  const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
                   const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
                   const v11 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v4 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
@@ -3415,10 +3382,8 @@ mod tests {
                 state entrypoint body@e0(
                   items@v0: Array[String],
                 ) -> Html {
-                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v1: Int = 0
-                    v1
-                  }
+                  let v1: Int = 0
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v1)
                   let v3: Int = tuple_index(v2, 0)
                   let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
                   let v5: Option[String] = array_get(v0, v3)
@@ -3482,10 +3447,8 @@ mod tests {
                 const t4 /*: () => DomElement */ = $.template(["p", [], []]);
                 export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: ReadonlyArray<string> */ = args["items"];
-                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
-                    const v1 /*: number */ = 0;
-                    return v1;
-                  });
+                  const v1 /*: number */ = 0;
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 2, v1);
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
                   const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
                   const v5 /*: Tracked<Option<string>> */ = $.memo(s, [v3], () => $.arrayGet(v0, $.read(v3)));
@@ -3591,10 +3554,8 @@ mod tests {
                   a@v0: Option[String],
                   items@v1: Array[String],
                 ) -> Html {
-                  let v3: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v2: Int = 0
-                    v2
-                  }
+                  let v2: Int = 0
+                  let v3: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v2)
                   let v4: Int = tuple_index(v3, 0)
                   let v5: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v3, 1)
                   let v6: Option[String] = array_get(v1, v4)
@@ -3641,10 +3602,8 @@ mod tests {
                 export function body(s /*: Scope */, args /*: { "a": Option<string>, "items": ReadonlyArray<string> } */) /*: Html */ {
                   const v0 /*: Option<string> */ = args["a"];
                   const v1 /*: ReadonlyArray<string> */ = args["items"];
-                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 3, () => {
-                    const v2 /*: number */ = 0;
-                    return v2;
-                  });
+                  const v2 /*: number */ = 0;
+                  const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 3, v2);
                   const v4 /*: Tracked<number> */ = $.memo(s, [v3], () => $.read(v3)[0]);
                   const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v3)[1];
                   const v6 /*: Tracked<Option<string>> */ = $.memo(s, [v4], () => $.arrayGet(v1, $.read(v4)));
@@ -3729,10 +3688,8 @@ mod tests {
                 state entrypoint body@e0(
                   a@v0: Int,
                 ) -> Html {
-                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v1: Int = 0
-                    v1
-                  }
+                  let v1: Int = 0
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v1)
                   let v3: Int = tuple_index(v2, 0)
                   let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
                   let v12: MutFn[ClickEvent, Tuple[]] = l1[v4]
@@ -3766,10 +3723,8 @@ mod tests {
                 }
                 export function body(s /*: Scope */, args /*: { "a": number } */) /*: Html */ {
                   const v0 /*: number */ = args["a"];
-                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.cell(s, 2, () => {
-                    const v1 /*: number */ = 0;
-                    return v1;
-                  });
+                  const v1 /*: number */ = 0;
+                  const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 2, v1);
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
                   const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
                   const v12 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v5 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
@@ -3991,7 +3946,7 @@ mod tests {
             ],
             expect![[r#"
                 step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     477       33640      284        +295     +21184      +106       +25
+                mount                     473       33432      284        +295     +21184      +106       +25
                 create 10 rows           2988      195955     1379       +1905    +126152      +641      +210
                 replace 10 rows          2910      189749     1323        +326     +20088      +113       +50
                 select 2nd row             60        3765       26          +5       +432        +1        +0
@@ -4185,7 +4140,7 @@ mod tests {
             ],
             expect![[r#"
                 step               alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                366       24906      198        +237     +16552       +83       +23
+                mount                364       24802      198        +237     +16552       +83       +23
                 create 1000 items  67007     4196352    29124      +50024   +3171272    +18009     +7000
                 bump count            53        3527       21          +0         +0        +0        +0
                 bump count            53        3527       21          +0         +0        +0        +0
@@ -4261,7 +4216,7 @@ mod tests {
             &[("bump", "button", 0)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   7817      543051     4364       +3305    +243680     +1138      +207
+                mount   7815      542947     4364       +3305    +243680     +1138      +207
                 bump     156        7813       36          +7      +2624        +3        +0
 
                 computation  created  marked  queued  run
@@ -4318,7 +4273,7 @@ mod tests {
             &[("first", "button", 0), ("count", "button", 1)],
             expect![[r#"
                 step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    672       42452      344        +476     +31208      +165       +56
+                mount    666       42140      344        +476     +31208      +165       +56
                 first     72        4847       22          +7       +400        +3        +0
                 count     59        4199       21          +0         +0        +0        +0
 
@@ -4392,7 +4347,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12355      747232     3197       +8005    +528904     +2793      +722
+                mount        12353      747128     3197       +8005    +528904     +2793      +722
                 forward 1      771       44333      153         +17      +1000        +8        +0
                 forward 10    1249       75093      411          +0         +0        +0        +0
                 forward 100   6175      390101     2969          +0      +1024        +0        +0
@@ -4505,7 +4460,7 @@ mod tests {
             ],
             expect![[r#"
                 step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount            30554     1855532    12851      +22428   +1406312     +7880     +2919
+                mount            30551     1855420    12851      +22428   +1406312     +7880     +2919
                 raise first        815       47271      161         +44      +2744       +16        +3
                 raise all         9434      554629     3015       +2573    +152992      +792      +297
                 raise all again   2306      170509      522          +0         +0        +0        +0

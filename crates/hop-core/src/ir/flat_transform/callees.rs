@@ -33,8 +33,8 @@ pub fn collect_callees(
                     collect_callees(&lambda.body, lambdas, created, out);
                 }
             }
-            FlatOp::Cell(initial) => collect_callees(initial, lambdas, created, out),
             FlatOp::Data(_)
+            | FlatOp::State(_)
             | FlatOp::AssertEq(..)
             | FlatOp::Interval(..)
             | FlatOp::HtmlText(_)

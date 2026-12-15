@@ -390,10 +390,10 @@ impl<'a> Compiler<'a> {
         let bindings = std::mem::replace(&mut self.bindings, outer)
             .into_iter()
             .inspect(|binding| {
-                let stateful = matches!(binding.op, FlatOp::Cell(_) | FlatOp::Interval(..));
+                let stateful = matches!(binding.op, FlatOp::State(_) | FlatOp::Interval(..));
                 assert!(
                     holds_state || !stateful,
-                    "a block that computes a value outside state binds no cell or interval"
+                    "a block that computes a value outside a state fn binds no state or interval"
                 );
             })
             .collect();
@@ -1186,9 +1186,6 @@ impl<'a> Compiler<'a> {
                     body,
                 }));
             }
-            // A state binds a cell, whose initial value is compiled as a
-            // block of its own. Its value is a tuple of a read of the cell
-            // and a mut fn that updates the cell with the function it takes.
             TypedExpr::Assert { condition, range } => {
                 let condition = self.compile_expr(condition);
                 let expected = self.push(Type::BOOL, FlatOp::Data(IrDataOp::BoolLiteral(true)));
@@ -1209,7 +1206,7 @@ impl<'a> Compiler<'a> {
                 });
                 FlatOp::AssertEq(assertion, left, right)
             }
-            TypedExpr::State { initial, .. } => FlatOp::Cell(self.compile_value_block(initial)),
+            TypedExpr::State { initial, .. } => FlatOp::State(self.compile_expr(initial)),
             TypedExpr::Interval { period, handler } => {
                 let period = self.compile_expr(period);
                 let handler = self.compile_expr(handler);
@@ -2223,10 +2220,8 @@ mod tests {
                   v9
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
                   let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
@@ -2708,7 +2703,7 @@ mod tests {
     }
 
     #[test]
-    fn should_compile_cells_clicks_and_keys() {
+    fn should_compile_states_clicks_and_keys() {
         check(
             indoc! {r#"
                 record Item {
@@ -2736,10 +2731,8 @@ mod tests {
                 state fn Counter@f0(
                   label@v18: String,
                 ) -> Html {
-                  let v20: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v19: Int = 0
-                    v19
-                  }
+                  let v19: Int = 0
+                  let v20: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v19)
                   let v21: Int = tuple_index(v20, 0)
                   let v22: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v20, 1)
                   let v30: MutFn[ClickEvent, Tuple[]] = l2[v22]
@@ -2839,10 +2832,8 @@ mod tests {
                   v8
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
-                    let v0: Bool = false
-                    v0
-                  }
+                  let v0: Bool = false
+                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
                   let v2: Bool = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
                   let v10: MutFn[ClickEvent, Tuple[]] = l1[v3]
@@ -2883,10 +2874,8 @@ mod tests {
                 state entrypoint body@e0(
                   user@v0: User,
                 ) -> Html {
-                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v1: Int = 0
-                    v1
-                  }
+                  let v1: Int = 0
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v1)
                   let v3: Int = tuple_index(v2, 0)
                   let v4: Bool = true
                   let v5: Tuple[Int, Bool] = (v3, v4)
@@ -2909,7 +2898,7 @@ mod tests {
     }
 
     #[test]
-    fn should_compile_a_cell_in_a_block_that_returns_a_lambda_that_renders_html() {
+    fn should_compile_a_state_in_a_block_that_returns_a_lambda_that_renders_html() {
         check(
             indoc! {r#"
                 page Test {
@@ -2954,10 +2943,8 @@ mod tests {
                   v16
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = cell {
-                    let v0: Bool = false
-                    v0
-                  }
+                  let v0: Bool = false
+                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
                   let v2: Bool = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
                   let v19: Fn[String, Html] = l2[v2, v3]
@@ -2975,7 +2962,7 @@ mod tests {
     }
 
     #[test]
-    fn should_compile_mut_functions_assignments_and_reads_of_cells_in_what_mutates() {
+    fn should_compile_mut_functions_assignments_and_reads_of_states_in_what_mutates() {
         check(
             indoc! {r#"
                 mut fn twice(press: MutFn[Tuple[]]) -> Tuple[] {
@@ -3047,10 +3034,8 @@ mod tests {
                   v21
                 }
                 state entrypoint body@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
                   let v24: MutFn[ClickEvent, Tuple[]] = l3[v2, v3]

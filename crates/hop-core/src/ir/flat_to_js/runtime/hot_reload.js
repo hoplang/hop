@@ -5,14 +5,14 @@ import { inspectScope } from "./scopes.js";
 /*::
 import type { Scope, ScopeInfo } from "./scopes.js";
 type Snapshot = {
-  readonly cells: Map<number, unknown>,
+  readonly states: Map<number, unknown>,
   readonly children: Map<string, Snapshot>,
 };
 */
 
 function snapshot(info /*: ScopeInfo */) /*: Snapshot | null */ {
-  const cells /*: Map<number, unknown> */ = new Map();
-  for (const cell of info.cells) cells.set(cell.site, cell.value);
+  const states /*: Map<number, unknown> */ = new Map();
+  for (const state of info.states) states.set(state.site, state.value);
   const children /*: Map<string, Snapshot> */ = new Map();
   for (const sub of info.subScopes) {
     const subInfo = inspectScope(sub);
@@ -22,7 +22,7 @@ function snapshot(info /*: ScopeInfo */) /*: Snapshot | null */ {
       children.set(JSON.stringify([step.kind, step.site, step.id, step.occurrence]), node);
     }
   }
-  return cells.size > 0 || children.size > 0 ? { cells, children } : null;
+  return states.size > 0 || children.size > 0 ? { states, children } : null;
 }
 
 export class HotReload {
@@ -37,9 +37,9 @@ export class HotReload {
     return rendered;
   }
 
-  cell/*:: <T> */(scope /*: Scope */, site /*: number */) /*: T | void */ {
+  state/*:: <T> */(scope /*: Scope */, site /*: number */) /*: T | void */ {
     if (this.root === null) return undefined;
-    return this.nodeOf(scope)?.cells.get(site) /*:: as any */; // flowlint-line unclear-type:off
+    return this.nodeOf(scope)?.states.get(site) /*:: as any */; // flowlint-line unclear-type:off
   }
 
   nodeOf(scope /*: Scope */) /*: Snapshot | null */ {

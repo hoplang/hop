@@ -46,9 +46,9 @@ use crate::symbols::field_name::FieldName;
 ///   being evaluated has `APPLY_FUEL` left, which bounds how much copying
 ///   can grow a body.
 ///
-/// A cell is never constant, as a click may have set it. The bindings of
+/// A state is never constant, as a click may have set it. The bindings of
 /// an arm or of a copy keep their names, which are unique, and the arm
-/// runs in every invocation and the copy at every application, so a cell
+/// runs in every invocation and the copy at every application, so a state
 /// or an element among them is identified from one invocation to the next
 /// as before.
 ///
@@ -125,7 +125,6 @@ fn fits(block: &FlatBlock, budget: &mut usize) -> bool {
             FlatOp::HtmlFor(for_) => fits(&for_.body, budget),
             FlatOp::ArrayLoop(loop_) => fits(&loop_.body, budget),
             FlatOp::OptionMap(map) => fits(&map.body, budget),
-            FlatOp::Cell(initial) => fits(initial, budget),
             _ => true,
         }
     })
@@ -500,9 +499,9 @@ impl<'a> Evaluator<'a> {
                 }
                 FlatOp::HtmlElement(element)
             }
-            // A cell is never constant, as a click may have set it.
-            FlatOp::Cell(initial) => FlatOp::Cell(self.block(initial)),
-            op @ (FlatOp::Call(..)
+            // A state is never constant, as a click may have set it.
+            op @ (FlatOp::State(_)
+            | FlatOp::Call(..)
             | FlatOp::AssertEq(..)
             | FlatOp::Interval(..)
             | FlatOp::HtmlText(_)) => op,
@@ -903,13 +902,13 @@ mod tests {
             FlatProgramBuilder::new()
                 .entrypoint("Plain", [], |t| {
                     let counter = t.state_lambda([], |t, _| {
-                        t.escape(t.int_to_string(t.tuple_index(t.cell(|t| t.int(0)), 0)))
+                        t.escape(t.int_to_string(t.tuple_index(t.state(t.int(0)), 0)))
                     });
                     t.apply(counter, [])
                 })
                 .state_entrypoint("Stateful", [], |t| {
                     let counter = t.state_lambda([], |t, _| {
-                        t.escape(t.int_to_string(t.tuple_index(t.cell(|t| t.int(0)), 0)))
+                        t.escape(t.int_to_string(t.tuple_index(t.state(t.int(0)), 0)))
                     });
                     t.apply(counter, [])
                 })
@@ -918,20 +917,16 @@ mod tests {
             expect![[r#"
                 -- before --
                 state lambda l0[]() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: String = int_to_string(v2)
                   let v4: Html = escape(v3)
                   v4
                 }
                 state lambda l1[]() -> Html {
-                  let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v7: Int = 0
-                    v7
-                  }
+                  let v7: Int = 0
+                  let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v7)
                   let v9: Int = tuple_index(v8, 0)
                   let v10: String = int_to_string(v9)
                   let v11: Html = escape(v10)
@@ -950,20 +945,16 @@ mod tests {
 
                 -- after --
                 state lambda l0[]() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: String = int_to_string(v2)
                   let v4: Html = escape(v3)
                   v4
                 }
                 state lambda l1[]() -> Html {
-                  let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v7: Int = 0
-                    v7
-                  }
+                  let v7: Int = 0
+                  let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v7)
                   let v9: Int = tuple_index(v8, 0)
                   let v10: String = int_to_string(v9)
                   let v11: Html = escape(v10)
@@ -976,10 +967,8 @@ mod tests {
                 }
                 state entrypoint Stateful@e1() -> Html {
                   let v12: StateFn[Html] = l1[]
-                  let v15: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v14: Int = 0
-                    v14
-                  }
+                  let v14: Int = 0
+                  let v15: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v14)
                   let v16: Int = tuple_index(v15, 0)
                   let v17: String = int_to_string(v16)
                   let v18: Html = escape(v17)

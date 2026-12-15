@@ -853,13 +853,12 @@ impl<'a> FlatBlockBuilder<'a> {
         }))
     }
 
-    pub fn cell(&self, initial_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId) -> ValueId {
-        let initial = self.block(initial_fn);
-        let FlatType::Data(typ) = &initial.typ else {
-            panic!("a cell holds data, not {}", initial.typ);
+    pub fn state(&self, initial: ValueId) -> ValueId {
+        let FlatType::Data(typ) = self.typ(initial) else {
+            panic!("a state holds data, not {}", self.typ(initial));
         };
-        let typ = FlatType::Data(FlatDataType::cell(typ.clone()));
-        self.push(typ, FlatOp::Cell(initial.into_block()))
+        let typ = FlatType::Data(FlatDataType::state(typ));
+        self.push(typ, FlatOp::State(initial))
     }
 
     pub fn interval(&self, period: ValueId, handler: ValueId) -> ValueId {

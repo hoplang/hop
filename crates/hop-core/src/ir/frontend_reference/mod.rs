@@ -111,10 +111,10 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
             }
             out.line("}");
         }
-        FlatOp::Cell(initial) => {
-            out.line(format!("const {var} = reference.cell(s, {site}, () => {{"));
-            out.nest(|out| block(out, initial, "return"));
-            out.line("});");
+        FlatOp::State(initial) => {
+            out.line(format!(
+                "const {var} = reference.state(s, {site}, {initial});"
+            ));
         }
         FlatOp::Interval(period, handler) => out.line(format!(
             "const {var} = reference.interval(s, {site}, {period}, {handler});"

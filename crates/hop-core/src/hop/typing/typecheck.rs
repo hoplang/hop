@@ -17558,7 +17558,7 @@ mod tests {
                   first(n)
                 }
                 state fn Main(items: Array[Int]) -> Html {
-                  let (a, set_a) = state!(first(1));
+                  let (a, set_a) = state!(1);
                   let later = state || -> Int { 2 };
                   let f = || -> Int { first(3) };
                   let g = || later();
@@ -17583,12 +17583,6 @@ mod tests {
                  5 | fn pure(n: Int) -> Int {
                  6 |   first(n)
                    |   ^^^^^^^^
-
-                error: State fn called in an initial value
-                  --> main.hop (line 9, col 27)
-                 8 | state fn Main(items: Array[Int]) -> Html {
-                 9 |   let (a, set_a) = state!(first(1));
-                   |                           ^^^^^^^^
 
                 error: State fn called from a non-state fn
                   --> main.hop (line 11, col 23)
@@ -18775,36 +18769,53 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_state_in_the_initial_value_of_a_state() {
-        reject(
+    fn accepts_states_intervals_and_state_fn_calls_in_the_initial_value_of_a_state() {
+        accept(
             indoc! {r#"
                 -- main.hop --
                 state fn first() -> Int {
+                  let (value, set_value) = state!(1);
+                  interval!(1000, mut || set_value(|curr| curr + 1));
+                  value
+                }
+                state fn Main() -> Html {
                   let (count, set_count) = state!({
-                    let (inner, set_inner) = state!(0);
-                    inner
+                    let (inner, set_inner) = state!(first());
+                    interval!(1000, mut || set_inner(|curr| curr + 1));
+                    inner * 10
                   });
-                  count
+                  <button on:click={mut |_| set_count(|curr| curr + 1)}>{count.to_string()}</button>
                 }
             "#},
             expect![[r#"
-                warning: Unused variable set_count
-                  --> main.hop (line 2, col 15)
-                1 | state fn first() -> Int {
-                2 |   let (count, set_count) = state!({
-                  |               ^^^^^^^^^
+                -- main.hop --
+                state fn Main() -> Html {
+                  let (count, set_count) = state!(let (inner, set_inner) = state!(first()) in interval!(1000, mut || -> Tuple[] {
+                    set_inner(|curr: Int| -> Int {
+                      add(curr, 1)
+                    })
+                  }); mul(inner, 10)) in element(
+                    tag: "button",
+                    attrs: [
+                      on:click: mut |_: ClickEvent| -> Tuple[] {
+                        set_count(|curr: Int| -> Int {
+                          add(curr, 1)
+                        })
+                      },
+                    ],
+                    children: concat(
+                      escape(count.to_string()),
+                    ),
+                  )
+                }
 
-                warning: Unused variable set_inner
-                  --> main.hop (line 3, col 17)
-                2 |   let (count, set_count) = state!({
-                3 |     let (inner, set_inner) = state!(0);
-                  |                 ^^^^^^^^^
-
-                error: state! in an initial value
-                  --> main.hop (line 3, col 30)
-                2 |   let (count, set_count) = state!({
-                3 |     let (inner, set_inner) = state!(0);
-                  |                              ^^^^^^
+                state fn first() -> Int {
+                  let (value, set_value) = state!(1) in interval!(1000, mut || -> Tuple[] {
+                    set_value(|curr: Int| -> Int {
+                      add(curr, 1)
+                    })
+                  }); value
+                }
             "#]],
         );
     }
@@ -21425,7 +21436,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_click_event_in_a_cell() {
+    fn rejects_a_click_event_in_a_state() {
         reject(
             indoc! {r#"
                 -- main.hop --

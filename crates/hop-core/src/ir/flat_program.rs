@@ -63,12 +63,8 @@ pub enum FlatOp {
     Call(FunctionId, Vec<ValueId>),
     /// Match exhaustively.
     Match(FlatMatch),
-    /// Bind a cell. Only when its path is new does the block run, and the
-    /// cell takes the value it gives. Gives the value the render gives the
-    /// cell, and a setter that updates the cell to what a closure gives for
-    /// the value the cell has then, which earlier updates of the same click
-    /// have given it. `Tuple[T, MutFn[Fn[T, T], Tuple[]]]`.
-    Cell(FlatBlock),
+    /// `T -> Tuple[T, MutFn[Fn[T, T], Tuple[]]]`.
+    State(ValueId),
     Interval(ValueId, ValueId),
     /// Fail the assertion of the source unless the values are equal.
     /// `(T, T) -> Tuple[]`.
@@ -85,7 +81,7 @@ pub enum FlatOp {
     HtmlElement(FlatHtmlElement),
     /// Run a fold-map over an array, where each iteration produces a Html value.
     /// The key, when there is one, is a pure closure `T -> Int` or
-    /// `T -> String` that gives each element the identity its cells and
+    /// `T -> String` that gives each element the identity its states and
     /// elements keep across renders. `Array[T] -> Html`.
     HtmlFor(FlatFor),
     ArrayLoop(FlatArrayLoop),
@@ -191,7 +187,6 @@ impl FlatLambda {
                         bound.insert(map.var.var);
                         close_block(&mut map.body, bound, capture);
                     }
-                    FlatOp::Cell(initial) => close_block(initial, bound, capture),
                     _ => {}
                 }
                 bound.insert(binding.binder.var);
@@ -269,7 +264,6 @@ impl FlatBlock {
                         arm.body.for_each_block(f);
                     }
                 }
-                FlatOp::Cell(initial) => initial.for_each_block(f),
                 FlatOp::HtmlFor(for_) => for_.body.for_each_block(f),
                 FlatOp::ArrayLoop(loop_) => loop_.body.for_each_block(f),
                 FlatOp::OptionMap(map) => map.body.for_each_block(f),
@@ -277,6 +271,7 @@ impl FlatBlock {
                 | FlatOp::Call(..)
                 | FlatOp::Lambda(..)
                 | FlatOp::Apply(..)
+                | FlatOp::State(_)
                 | FlatOp::AssertEq(..)
                 | FlatOp::Interval(..)
                 | FlatOp::HtmlText(_)
@@ -292,8 +287,8 @@ impl FlatOp {
     pub fn for_each_operand(&self, f: &mut impl FnMut(ValueId)) {
         match self {
             FlatOp::Data(op) => op.for_each_operand(f),
-            FlatOp::HtmlText(_) | FlatOp::Cell(_) => {}
-            FlatOp::HtmlEscape(name) => f(*name),
+            FlatOp::HtmlText(_) => {}
+            FlatOp::HtmlEscape(name) | FlatOp::State(name) => f(*name),
             FlatOp::AssertEq(_, left, right) | FlatOp::Interval(left, right) => {
                 f(*left);
                 f(*right);
@@ -336,8 +331,8 @@ impl FlatOp {
     pub fn for_each_operand_mut(&mut self, f: &mut impl FnMut(&mut ValueId)) {
         match self {
             FlatOp::Data(op) => op.for_each_operand_mut(f),
-            FlatOp::HtmlText(_) | FlatOp::Cell(_) => {}
-            FlatOp::HtmlEscape(name) => f(name),
+            FlatOp::HtmlText(_) => {}
+            FlatOp::HtmlEscape(name) | FlatOp::State(name) => f(name),
             FlatOp::AssertEq(_, left, right) | FlatOp::Interval(left, right) => {
                 f(left);
                 f(right);
@@ -447,11 +442,7 @@ mod test_support {
                     }
                     f.write_str("\n}")
                 }
-                FlatOp::Cell(initial) => {
-                    f.write_str("cell {")?;
-                    write!(Indent::new(f), "\n{initial}")?;
-                    f.write_str("\n}")
-                }
+                FlatOp::State(initial) => write!(f, "state({initial})"),
                 FlatOp::AssertEq(assertion, left, right) => {
                     write!(f, "assert_eq#{assertion}({left}, {right})")
                 }

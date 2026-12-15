@@ -100,7 +100,7 @@ pub fn analyze(
     let mut pass = Pass {
         types,
         injective_keys,
-        cells: HashSet::new(),
+        states: HashSet::new(),
         reactivity: Reactivity::default(),
     };
     for function in &program.functions {
@@ -133,7 +133,7 @@ pub fn analyze(
 struct Pass<'a> {
     types: &'a Types,
     injective_keys: &'a HashSet<ValueId>,
-    cells: HashSet<ValueId>,
+    states: HashSet<ValueId>,
     reactivity: Reactivity,
 }
 
@@ -188,9 +188,8 @@ impl Pass<'_> {
                             .insert(binding.binder.var, (Computation::Memo, sources));
                     }
                 }
-                FlatOp::Cell(initial) => {
-                    self.cells.insert(binding.binder.var);
-                    self.block(initial, false);
+                FlatOp::State(_) => {
+                    self.states.insert(binding.binder.var);
                 }
                 FlatOp::HtmlFor(for_) => {
                     let kind = if !self.reactivity.is_tracked(for_.array)
@@ -241,8 +240,8 @@ impl Pass<'_> {
                     }
                     continue;
                 }
-                FlatOp::Data(IrDataOp::TupleIndex(cell, 1))
-                    if reactive && self.cells.contains(cell) =>
+                FlatOp::Data(IrDataOp::TupleIndex(state, 1))
+                    if reactive && self.states.contains(state) =>
                 {
                     self.reactivity.statics.insert(binding.binder.var);
                     continue;
@@ -317,7 +316,7 @@ impl Pass<'_> {
                         FlatOp::Call(id, _) => !self.types.is_render_function(*id),
                         FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
                         FlatOp::Match(match_) => match_.arms.iter().all(|arm| self.only_data(arm)),
-                        FlatOp::Cell(_)
+                        FlatOp::State(_)
                         | FlatOp::Interval(..)
                         | FlatOp::AssertEq(..)
                         | FlatOp::HtmlText(_)

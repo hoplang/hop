@@ -1,5 +1,4 @@
 use super::context::Context;
-use super::surroundings::{Mode, Position};
 use super::r#type::{DataType, FunctionType, Modifier, Type};
 use super::typecheck_expr::{not_equatable, typecheck_expr};
 use crate::asset_reference::AssetReference;
@@ -205,12 +204,7 @@ pub fn typecheck_state_macro(
         subject_range,
         cx.errors,
     );
-    let outer = cx
-        .surroundings
-        .set_mode(Mode::Outside(Position::InitialValue));
-    let typed_initial = typecheck_expr(initial, None, cx);
-    cx.surroundings.set_mode(outer);
-    let typed_initial = typed_initial?;
+    let typed_initial = typecheck_expr(initial, None, cx)?;
     let data = match typed_initial.typ() {
         Type::Data(data) if cx.registry.is_data(&data) => data,
         typ => {

@@ -248,14 +248,10 @@ fn evaluate_op<'a>(
     Ok(match &binding.op {
         FlatOp::Data(op) => evaluate_data_op(op, env)?,
 
-        FlatOp::Cell(initial) => {
-            let env = Env {
-                parent: env.freeze(),
-                bindings: Vec::new(),
-            };
-            let value = evaluate_block(initial, env, program, run, depth, op_count)?;
-            Value::Tuple(Rc::new([value, Value::Closure(Rc::new(Closure::Setter))]))
-        }
+        FlatOp::State(initial) => Value::Tuple(Rc::new([
+            env[initial].clone(),
+            Value::Closure(Rc::new(Closure::Setter)),
+        ])),
 
         FlatOp::Interval(..) => Value::Tuple(Rc::new([])),
 
@@ -805,8 +801,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2000083 allocations
-            program evaluation: 20356 allocations
+            program generation: 2081770 allocations
+            program evaluation: 19977 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"
@@ -1444,12 +1440,12 @@ mod tests {
     }
 
     #[test]
-    fn should_keep_a_cell_for_each_application_of_a_closure_with_state_that_gives_a_value() {
+    fn should_keep_a_state_for_each_application_of_a_closure_with_state_that_gives_a_value() {
         check(
             FlatProgramBuilder::new()
                 .state_entrypoint("Test", [], |t| {
                     let counter = t.state_lambda([FlatType::INT], |t, params| {
-                        t.tuple_index(t.cell(|_| params[0]), 0)
+                        t.tuple_index(t.state(params[0]), 0)
                     });
                     let one = t.apply(counter, [t.int(1)]);
                     let two = t.apply(counter, [t.int(2)]);
@@ -1466,9 +1462,7 @@ mod tests {
                 state lambda l0[](
                   v0: Int,
                 ) -> Int {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v0
-                  }
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   v2
                 }

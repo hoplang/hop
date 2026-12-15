@@ -17,7 +17,7 @@ export opaque type Scope = {
   readonly subScopes: Set<Scope>,
   readonly step: Step | null,
   readonly computations: Array<Computed<unknown>>,
-  readonly cells: Array<{ readonly site: number, readonly signal: Tracked<unknown> }>,
+  readonly states: Array<{ readonly site: number, readonly signal: Tracked<unknown> }>,
   readonly onDispose: Array<() => void>,
 };
 export type ScopeInfo = {
@@ -29,7 +29,7 @@ export type ScopeInfo = {
     readonly occurrence: number,
   } | null,
   readonly subScopes: ReadonlyArray<Scope>,
-  readonly cells: ReadonlyArray<{ readonly site: number, readonly value: unknown }>,
+  readonly states: ReadonlyArray<{ readonly site: number, readonly value: unknown }>,
 };
 */
 
@@ -39,7 +39,7 @@ const ITERATION = 2;
 export const APPLY = 3;
 
 function createScope(parentScope /*: Scope | null */, step /*: Step | null */) /*: Scope */ {
-  const scope /*: Scope */ = { parentScope, subScopes: new Set(), step, computations: [], cells: [], onDispose: [] };
+  const scope /*: Scope */ = { parentScope, subScopes: new Set(), step, computations: [], states: [], onDispose: [] };
   parentScope?.subScopes.add(scope);
   return scope;
 }
@@ -66,7 +66,7 @@ export function inspectScope(scope /*: Scope */) /*: ScopeInfo */ {
             occurrence: step.kind === ITERATION ? step.occurrence : 0,
           },
     subScopes: [...scope.subScopes],
-    cells: scope.cells.map((cell) => ({ site: cell.site, value: read(cell.signal) })),
+    states: scope.states.map((state) => ({ site: state.site, value: read(state.signal) })),
   };
 }
 
@@ -105,9 +105,9 @@ export function each/*:: <T, R> */(
   return results;
 }
 
-export function state/*:: <T> */(scope /*: Scope */, site /*: number */, value /*: T */) /*: Writable<T> */ {
+export function createState/*:: <T> */(scope /*: Scope */, site /*: number */, value /*: T */) /*: Writable<T> */ {
   const stored = signal(value);
-  scope.cells.push({ site, signal: stored });
+  scope.states.push({ site, signal: stored });
   return stored;
 }
 

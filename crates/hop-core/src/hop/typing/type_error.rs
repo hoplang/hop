@@ -450,7 +450,6 @@ pub enum TypeErrorKind {
             Position::PureFn => "state! needs a state fn",
             Position::MutFn => "state! in a mut fn",
             Position::TestFn => "state! in a test fn",
-            Position::InitialValue => "state! in an initial value",
             Position::Key => "state! in a key",
         }
     )]
@@ -468,7 +467,6 @@ pub enum TypeErrorKind {
             Position::PureFn => "interval! needs a state fn",
             Position::MutFn => "interval! in a mut fn",
             Position::TestFn => "interval! in a test fn",
-            Position::InitialValue => "interval! in an initial value",
             Position::Key => "interval! in a key",
         }
     )]
@@ -495,7 +493,6 @@ pub enum TypeErrorKind {
             Position::PureFn => "State fn called from a non-state fn",
             Position::MutFn => "State fn called from a mut fn",
             Position::TestFn => "State fn called from a test fn",
-            Position::InitialValue => "State fn called in an initial value",
             Position::Key => "State fn called in a key",
         }
     )]

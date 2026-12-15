@@ -62,18 +62,18 @@ pub enum FlatTypeError {
     VoidElementWithChildren,
     /// An element that is not void has no children.
     ElementWithoutChildren,
-    /// A block has an effect that its body does not allow. A cell and an
+    /// A block has an effect that its body does not allow. A state and an
     /// interval hold state, an assertion tests, and a call or an application
     /// of what gives a value has the modifier of what it calls, so an
-    /// application of the setter of a cell mutates. A pure body allows none
+    /// application of the setter of a state mutates. A pure body allows none
     /// of these, and a body that holds state, mutates or tests allows its
     /// own effect.
     EffectNotAllowed,
     HtmlInValueBlock,
     HtmlParameterWithoutHtmlResult,
     ModifierDisagreesWithResult,
-    /// A cell holds a closure, or a value that holds one.
-    CellHoldsClosure,
+    /// A state holds a closure, or a value that holds one.
+    StateHoldsClosure,
     /// An entrypoint takes a closure, or a value that holds one.
     EntrypointTakesClosure,
 }
@@ -277,7 +277,7 @@ impl<'a> Checker<'a> {
         modifier: IrModifier,
     ) -> Result<(), FlatTypeError> {
         let allowed = match binding.op {
-            FlatOp::Cell(_) | FlatOp::Interval(..) => modifier == IrModifier::State,
+            FlatOp::State(_) | FlatOp::Interval(..) => modifier == IrModifier::State,
             FlatOp::AssertEq(..) => modifier == IrModifier::Test,
             _ => true,
         };
@@ -327,18 +327,16 @@ impl<'a> Checker<'a> {
                 self.arms(match_, subject)?;
                 true
             }
-            FlatOp::Cell(initial) => match declared {
-                BoundType::Data(cell @ FlatDataType::Tuple(elements))
-                    if elements.len() == 2 && *cell == FlatDataType::cell(elements[0].clone()) =>
+            FlatOp::State(initial) => match declared {
+                BoundType::Data(state @ FlatDataType::Tuple(elements))
+                    if elements.len() == 2
+                        && *state == FlatDataType::state(elements[0].clone()) =>
                 {
                     let value = &elements[0];
                     if self.declarations.holds_closure(value) {
-                        return Err(FlatTypeError::CellHoldsClosure);
+                        return Err(FlatTypeError::StateHoldsClosure);
                     }
-                    self.scoped(|checker| {
-                        checker.block(initial, BoundType::Data(value), IrModifier::Pure)
-                    })?;
-                    true
+                    self.read(*initial)? == BoundType::Data(value)
                 }
                 _ => false,
             },
@@ -1143,22 +1141,20 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_cell_of_a_tuple_that_holds_a_closure() {
+    fn rejects_a_state_of_a_tuple_that_holds_a_closure() {
         let error = FlatProgramBuilder::new()
             .state_entrypoint("Test", [], |t| {
-                t.cell(|t| {
-                    let closure = t.lambda([], |t, _| t.int(0));
-                    t.tuple([closure])
-                });
+                let closure = t.lambda([], |t, _| t.int(0));
+                t.state(t.tuple([closure]));
                 t.text("x")
             })
             .build()
             .unwrap_err();
-        assert_eq!(error, FlatTypeError::CellHoldsClosure);
+        assert_eq!(error, FlatTypeError::StateHoldsClosure);
     }
 
     #[test]
-    fn rejects_a_cell_of_a_recursive_enum_that_holds_a_closure() {
+    fn rejects_a_state_of_a_recursive_enum_that_holds_a_closure() {
         let types = FlatTypeDeclarationsBuilder::new()
             .enum_(
                 "Tree",
@@ -1177,12 +1173,12 @@ mod tests {
         let tree = types.ty(Ty::named("Tree"));
         let error = FlatProgramBuilder::with_types(types)
             .state_entrypoint("Test", [], |t| {
-                t.cell(|t| t.enum_variant_with_fields(tree, "Leaf", []));
+                t.state(t.enum_variant_with_fields(tree, "Leaf", []));
                 t.text("x")
             })
             .build()
             .unwrap_err();
-        assert_eq!(error, FlatTypeError::CellHoldsClosure);
+        assert_eq!(error, FlatTypeError::StateHoldsClosure);
     }
 
     #[test]
@@ -1360,14 +1356,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_the_setter_of_a_cell_of_an_arm_after_the_match() {
+    fn rejects_the_setter_of_a_state_of_an_arm_after_the_match() {
         let inner = Cell::new(None);
         let error = FlatProgramBuilder::new()
             .state_entrypoint("Test", [("on", Ty::Bool)], |t| {
                 let picked = t.match_(t.param("on"), |m| {
                     m.arm(Pat::True, |t, _| {
-                        let cell = t.cell(|t| t.int(1));
-                        inner.set(Some(cell));
+                        let state = t.state(t.int(1));
+                        inner.set(Some(state));
                         t.text("on")
                     });
                     m.arm(Pat::False, |t, _| t.text("off"));
@@ -1387,7 +1383,7 @@ mod tests {
     fn rejects_an_application_of_a_setter_to_a_closure_of_another_type() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.int(0));
+                let count = t.state(t.int(0));
                 let not = t.lambda([FlatType::BOOL], |t, params| t.not(params[0]));
                 let flip = t.event_handler(|t| t.apply(t.tuple_index(count, 1), [not]));
                 t.element_on_click("button", vec![], flip, Some(t.text("x")))
@@ -1401,7 +1397,7 @@ mod tests {
     fn rejects_an_application_of_a_setter_to_a_closure_that_mutates() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.int(0));
+                let count = t.state(t.int(0));
                 let same = t.mut_lambda([FlatType::INT], |_, params| params[0]);
                 let keep = t.event_handler(|t| t.apply(t.tuple_index(count, 1), [same]));
                 t.element_on_click("button", vec![], keep, Some(t.text("x")))
@@ -1409,18 +1405,6 @@ mod tests {
             .build()
             .unwrap_err();
         assert_eq!(error, FlatTypeError::IllTypedBinding);
-    }
-
-    #[test]
-    fn rejects_a_cell_in_a_pure_block() {
-        let error = FlatProgramBuilder::new()
-            .entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.tuple_index(t.cell(|t| t.int(0)), 0));
-                t.escape(t.int_to_string(t.tuple_index(count, 0)))
-            })
-            .build()
-            .unwrap_err();
-        assert_eq!(error, FlatTypeError::EffectNotAllowed);
     }
 
     #[test]
@@ -1520,7 +1504,7 @@ mod tests {
     fn rejects_a_click_whose_handler_takes_a_parameter() {
         let error = FlatProgramBuilder::new()
             .state_entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.int(0));
+                let count = t.state(t.int(0));
                 let set = t.mut_lambda([FlatType::INT], |t, params| {
                     let value = params[0];
                     let to_value = t.lambda([FlatType::INT], |_, _| value);
@@ -1537,7 +1521,7 @@ mod tests {
     fn rejects_a_click_whose_handler_gives_a_value() {
         let error = FlatProgramBuilder::new()
             .state_entrypoint("Test", [], |t| {
-                let count = t.tuple_index(t.cell(|t| t.int(0)), 0);
+                let count = t.tuple_index(t.state(t.int(0)), 0);
                 let next = t.lambda([], |t, _| t.add(NumericType::Int, count, t.int(1)));
                 t.element_on_click("button", vec![], next, Some(t.text("x")))
             })
@@ -1547,7 +1531,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_function_that_takes_a_cell() {
+    fn accepts_a_function_that_takes_a_state() {
         let setter = Ty::mut_function([Ty::function([Ty::Int], Ty::Int)], Ty::tuple([]));
         FlatProgramBuilder::new()
             .function(
@@ -1557,7 +1541,7 @@ mod tests {
                 |t| t.escape(t.int_to_string(t.tuple_index(t.param("count"), 0))),
             )
             .state_entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.int(0));
+                let count = t.state(t.int(0));
                 t.call("Show", [count])
             })
             .build()
@@ -1583,10 +1567,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_function_with_state_that_gives_a_value_from_a_cell() {
+    fn accepts_a_function_with_state_that_gives_a_value_from_a_state() {
         FlatProgramBuilder::new()
             .state_function("counter", [("start", Ty::Int)], Ty::Int, |t| {
-                let count = t.cell(|t| t.param("start"));
+                let count = t.state(t.param("start"));
                 t.tuple_index(count, 0)
             })
             .state_entrypoint("Test", [], |t| {
@@ -1598,11 +1582,11 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_cell_in_an_arm_of_a_match_of_a_value_in_a_block_with_state() {
+    fn accepts_a_state_in_an_arm_of_a_match_of_a_value_in_a_block_with_state() {
         FlatProgramBuilder::new()
             .state_entrypoint("Test", [("on", Ty::Bool)], |t| {
                 let count = t.match_(t.param("on"), |m| {
-                    m.arm(Pat::True, |t, _| t.tuple_index(t.cell(|t| t.int(1)), 0));
+                    m.arm(Pat::True, |t, _| t.tuple_index(t.state(t.int(1)), 0));
                     m.arm(Pat::False, |t, _| t.int(0));
                 });
                 t.escape(t.int_to_string(count))
@@ -1615,7 +1599,7 @@ mod tests {
     fn rejects_a_call_of_a_function_with_state_in_a_pure_block() {
         let error = FlatProgramBuilder::new()
             .state_function("counter", [], Ty::Int, |t| {
-                t.tuple_index(t.cell(|t| t.int(0)), 0)
+                t.tuple_index(t.state(t.int(0)), 0)
             })
             .function("twice", [], Ty::Int, |t| {
                 let count = t.call("counter", []);
@@ -1630,25 +1614,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_call_of_a_function_with_state_in_a_cell_initializer() {
-        let error = FlatProgramBuilder::new()
-            .state_function("counter", [], Ty::Int, |t| {
-                t.tuple_index(t.cell(|t| t.int(0)), 0)
-            })
-            .state_entrypoint("Test", [], |t| {
-                let count = t.tuple_index(t.cell(|t| t.call("counter", [])), 0);
-                t.escape(t.int_to_string(count))
-            })
-            .build()
-            .unwrap_err();
-        assert_eq!(error, FlatTypeError::EffectNotAllowed);
-    }
-
-    #[test]
     fn rejects_a_call_of_a_function_with_state_in_the_key_of_a_loop() {
         let error = FlatProgramBuilder::new()
             .state_function("counter", [], Ty::Int, |t| {
-                t.tuple_index(t.cell(|t| t.int(0)), 0)
+                t.tuple_index(t.state(t.int(0)), 0)
             })
             .state_entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
                 t.html_for_keyed(t.param("items"), |t, _| t.call("counter", []))
@@ -1663,7 +1632,7 @@ mod tests {
     fn rejects_a_call_of_a_function_with_state_in_a_handler() {
         let error = FlatProgramBuilder::new()
             .state_function("counter", [], Ty::Int, |t| {
-                t.tuple_index(t.cell(|t| t.int(0)), 0)
+                t.tuple_index(t.state(t.int(0)), 0)
             })
             .state_entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| {
@@ -1702,10 +1671,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_cell_in_a_block_that_renders_without_state() {
+    fn rejects_a_state_in_a_block_that_renders_without_state() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.int(0));
+                let count = t.state(t.int(0));
                 t.escape(t.int_to_string(t.tuple_index(count, 0)))
             })
             .build()
@@ -1717,7 +1686,7 @@ mod tests {
     fn rejects_a_call_of_a_function_with_state_that_gives_a_value_in_a_block_that_renders() {
         let error = FlatProgramBuilder::new()
             .state_function("counter", [], Ty::Int, |t| {
-                t.tuple_index(t.cell(|t| t.int(0)), 0)
+                t.tuple_index(t.state(t.int(0)), 0)
             })
             .entrypoint("Test", [], |t| {
                 t.escape(t.int_to_string(t.call("counter", [])))
@@ -1731,7 +1700,7 @@ mod tests {
     fn accepts_a_call_of_a_function_that_renders_with_state_in_a_block_that_renders() {
         FlatProgramBuilder::new()
             .state_function("Counter", [], Ty::Html, |t| {
-                t.escape(t.int_to_string(t.tuple_index(t.cell(|t| t.int(0)), 0)))
+                t.escape(t.int_to_string(t.tuple_index(t.state(t.int(0)), 0)))
             })
             .entrypoint("Test", [], |t| t.call("Counter", []))
             .build()
@@ -1922,7 +1891,7 @@ mod tests {
     fn accepts_an_application_of_a_closure_with_state_that_gives_a_value() {
         FlatProgramBuilder::new()
             .state_entrypoint("Test", [], |t| {
-                let counter = t.state_lambda([], |t, _| t.tuple_index(t.cell(|t| t.int(0)), 0));
+                let counter = t.state_lambda([], |t, _| t.tuple_index(t.state(t.int(0)), 0));
                 let count = t.apply(counter, []);
                 t.escape(t.int_to_string(count))
             })
@@ -1934,7 +1903,7 @@ mod tests {
     fn rejects_an_application_of_a_closure_with_state_in_a_handler() {
         let error = FlatProgramBuilder::new()
             .state_entrypoint("Test", [], |t| {
-                let counter = t.state_lambda([], |t, _| t.tuple_index(t.cell(|t| t.int(0)), 0));
+                let counter = t.state_lambda([], |t, _| t.tuple_index(t.state(t.int(0)), 0));
                 let handler = t.event_handler(|t| {
                     t.apply(counter, []);
                     t.tuple([])
@@ -2000,7 +1969,7 @@ mod tests {
     fn rejects_an_application_of_a_setter_outside_of_a_body_that_mutates() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.int(0));
+                let count = t.state(t.int(0));
                 let one = t.lambda([FlatType::INT], |t, _| t.int(1));
                 t.lambda([], |t, _| t.apply(t.tuple_index(count, 1), [one]));
                 t.text("x")
@@ -2014,7 +1983,7 @@ mod tests {
     fn rejects_an_application_of_a_closure_that_mutates_in_a_block_that_renders() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.int(0));
+                let count = t.state(t.int(0));
                 let one = t.lambda([FlatType::INT], |t, _| t.int(1));
                 let bump = t.mut_lambda([], |t, _| t.apply(t.tuple_index(count, 1), [one]));
                 t.apply(bump, []);
@@ -2089,11 +2058,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_cell_in_a_body_that_mutates() {
+    fn rejects_a_state_in_a_body_that_mutates() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| {
-                    t.cell(|t| t.int(0));
+                    t.state(t.int(0));
                     t.tuple([])
                 });
                 t.element_on_click("button", vec![], handler, Some(t.text("x")))
@@ -2104,11 +2073,11 @@ mod tests {
     }
 
     #[test]
-    fn accepts_the_value_of_a_cell_in_a_cell_initializer() {
+    fn accepts_the_value_of_a_state_as_the_initial_value_of_a_state() {
         FlatProgramBuilder::new()
             .state_entrypoint("Test", [], |t| {
-                let count = t.cell(|t| t.int(0));
-                let step = t.cell(|t| t.tuple_index(count, 0));
+                let count = t.state(t.int(0));
+                let step = t.state(t.tuple_index(count, 0));
                 t.escape(t.int_to_string(t.tuple_index(step, 0)))
             })
             .build()
@@ -2116,10 +2085,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_the_value_of_a_cell_in_the_key_of_a_loop() {
+    fn accepts_the_value_of_a_state_in_the_key_of_a_loop() {
         FlatProgramBuilder::new()
             .state_entrypoint("Test", [("items", Ty::array(Ty::Int))], |t| {
-                let count = t.cell(|t| t.int(0));
+                let count = t.state(t.int(0));
                 t.html_for_keyed(t.param("items"), |t, _| t.tuple_index(count, 0))
                     .body(|t, _| t.text("item"))
             })

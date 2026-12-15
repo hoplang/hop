@@ -16,7 +16,7 @@ use crate::ir::value_id::ValueId;
 /// Every op outside of a body that mutates is pure, so a binding there
 /// whose name no later binding, nested block or result reads computes
 /// nothing anyone sees, and goes away with the blocks nested in it. A body
-/// that mutates keeps every binding. A cell whose value and setter nothing
+/// that mutates keeps every binding. A state whose value and setter nothing
 /// reads has a value nobody sees, and an element whose Html nothing reads is
 /// never shown, so the state of its node is never seen. A click reads its
 /// handler, and a handler nothing applies goes away. A loop variable or binding of a
@@ -159,7 +159,7 @@ impl Effects {
             FlatOp::ArrayLoop(loop_) => block(&loop_.body),
             FlatOp::OptionMap(map) => block(&map.body),
             FlatOp::Data(_)
-            | FlatOp::Cell(_)
+            | FlatOp::State(_)
             | FlatOp::AssertEq(..)
             | FlatOp::HtmlText(_)
             | FlatOp::HtmlEscape(_)
@@ -244,7 +244,6 @@ fn eliminate_binding(
                 body,
             })
         }
-        FlatOp::Cell(initial) => FlatOp::Cell(eliminate_block(initial, live, keep, effects)),
         op => op,
     };
     op.for_each_operand(&mut |operand| {
@@ -430,11 +429,11 @@ mod tests {
     }
 
     #[test]
-    fn should_keep_a_cell_that_a_click_updates_and_the_closure_it_updates_it_with() {
+    fn should_keep_a_state_that_a_click_updates_and_the_closure_it_updates_it_with() {
         check(
             FlatProgramBuilder::new()
                 .state_entrypoint("Test", [], |t| {
-                    let n = t.cell(|t| t.int(0));
+                    let n = t.state(t.int(0));
                     let one = t.lambda([FlatType::INT], |t, _| t.int(1));
                     let set = t.event_handler(|t| t.apply(t.tuple_index(n, 1), [one]));
                     t.element_on_click("button", [], set, Some(t.text("x")))
@@ -460,10 +459,8 @@ mod tests {
                   v7
                 }
                 state entrypoint Test@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v4: Fn[Int, Int] = l0[]
                   let v10: MutFn[ClickEvent, Tuple[]] = l1[v1, v4]
                   let v11: Html = text("x")
@@ -489,10 +486,8 @@ mod tests {
                   v7
                 }
                 state entrypoint Test@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v4: Fn[Int, Int] = l0[]
                   let v10: MutFn[ClickEvent, Tuple[]] = l1[v1, v4]
                   let v11: Html = text("x")
@@ -504,12 +499,12 @@ mod tests {
     }
 
     #[test]
-    fn should_drop_a_closure_that_mutates_and_nothing_applies_and_keep_the_cell_a_click_updates() {
+    fn should_drop_a_closure_that_mutates_and_nothing_applies_and_keep_the_state_a_click_updates() {
         check(
             FlatProgramBuilder::new()
                 .state_entrypoint("Test", [], |t| {
-                    let n = t.cell(|t| t.int(0));
-                    let unseen = t.cell(|t| t.int(0));
+                    let n = t.state(t.int(0));
+                    let unseen = t.state(t.int(0));
                     let _idle = t.mut_lambda([], |t, _| {
                         let one = t.lambda([FlatType::INT], |t, _| t.int(1));
                         t.apply(t.tuple_index(unseen, 1), [one])
@@ -558,14 +553,10 @@ mod tests {
                   v17
                 }
                 state entrypoint Test@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
-                  let v3: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v2: Int = 0
-                    v2
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
+                  let v2: Int = 0
+                  let v3: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v2)
                   let v10: MutFn[Tuple[]] = l1[v3]
                   let v19: MutFn[ClickEvent, Tuple[]] = l3[v1]
                   let v20: Html = text("x")
@@ -606,10 +597,8 @@ mod tests {
                   v17
                 }
                 state entrypoint Test@e0() -> Html {
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v0: Int = 0
-                    v0
-                  }
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v19: MutFn[ClickEvent, Tuple[]] = l3[v1]
                   let v20: Html = text("x")
                   let v21: Html = element("button", {}, v20) on_click v19

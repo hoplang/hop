@@ -432,7 +432,7 @@ impl<'a> Lowerer<'a> {
                     self.read(*arg, Reader::Value);
                 }
             }
-            FlatOp::Cell(initial) => self.analyze_block(initial),
+            FlatOp::State(initial) => self.read(*initial, Reader::Value),
             FlatOp::ArrayLoop(FlatArrayLoop {
                 var, array, body, ..
             }) => {
@@ -515,7 +515,7 @@ impl<'a> Lowerer<'a> {
                 }
                 FlatOp::Lambda(..) => unreachable!("a closure is bound, not written"),
                 FlatOp::Data(_)
-                | FlatOp::Cell(_)
+                | FlatOp::State(_)
                 | FlatOp::Interval(..)
                 | FlatOp::AssertEq(..)
                 | FlatOp::ArrayLoop(_)
@@ -705,8 +705,7 @@ impl<'a> Lowerer<'a> {
         }
         let binder_type = &binding.binder.typ;
         let op = match &binding.op {
-            FlatOp::Cell(initial) => {
-                self.lower_value_bindings(&initial.bindings, out);
+            FlatOp::State(initial) => {
                 let setter = self.value_ids.next();
                 out.push(IrBinding {
                     binder: IrBinder {
@@ -715,7 +714,7 @@ impl<'a> Lowerer<'a> {
                     },
                     op: WriterOp::Data(IrDataOp::Tuple(Vec::new())),
                 });
-                WriterOp::Data(IrDataOp::Tuple(vec![self.name(initial.result), setter]))
+                WriterOp::Data(IrDataOp::Tuple(vec![self.name(*initial), setter]))
             }
             FlatOp::Match(match_) => {
                 let typ = value_type(binder_type);
@@ -1323,7 +1322,7 @@ impl<'a> Lowerer<'a> {
 
             FlatOp::Lambda(..) => unreachable!("a closure is bound, not written"),
             FlatOp::Data(_)
-            | FlatOp::Cell(_)
+            | FlatOp::State(_)
             | FlatOp::Interval(..)
             | FlatOp::AssertEq(..)
             | FlatOp::ArrayLoop(_)
@@ -1554,7 +1553,7 @@ mod tests {
     }
 
     #[test]
-    fn leaves_out_the_clicks_and_renders_each_cell_as_its_initial_value() {
+    fn leaves_out_the_clicks_and_renders_each_state_as_its_initial_value() {
         check_program(
             FlatProgramBuilder::new()
                 .function(
@@ -1586,7 +1585,7 @@ mod tests {
                     },
                 )
                 .state_entrypoint("Test", [], |t| {
-                    let count = t.cell(|t| t.int(0));
+                    let count = t.state(t.int(0));
                     let n = t.tuple_index(count, 0);
                     let bump = t.event_handler(|t| {
                         let incr = t.lambda([FlatType::INT], |t, params| {
@@ -1644,10 +1643,8 @@ mod tests {
                   v22
                 }
                 state entrypoint Test@e0() -> Html {
-                  let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    let v13: Int = 0
-                    v13
-                  }
+                  let v13: Int = 0
+                  let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v13)
                   let v15: Int = tuple_index(v14, 0)
                   let v24: MutFn[ClickEvent, Tuple[]] = l1[v14]
                   let v25: Int = 2

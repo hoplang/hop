@@ -35,7 +35,6 @@ pub enum Position {
     PureFn,
     MutFn,
     TestFn,
-    InitialValue,
     Key,
 }
 

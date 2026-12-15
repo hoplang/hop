@@ -372,9 +372,9 @@ pub enum TypedExpr {
         path: RootRelativeFilePath,
     },
 
-    /// A state, e.g. state!(0): a cell that holds the value of `initial`
-    /// until it is updated. Its value is a tuple of the value the cell
-    /// holds and a mut fn that updates the cell with the function it takes.
+    /// A state, e.g. state!(0), which holds the value of `initial` until it
+    /// is updated. Its value is a tuple of the value the state holds and a
+    /// mut fn that updates the state with the function it takes.
     State {
         initial: Box<Self>,
         typ: Type,
