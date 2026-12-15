@@ -20708,7 +20708,7 @@ mod tests {
 
                 fn extend[T](x: Option[Array[T]], y: T) -> Array[T] {
                   match x {
-                    Some(items) => items.append(y),
+                    Some(items) => items.concat([y]),
                     None => [y],
                   }
                 }
@@ -20744,7 +20744,7 @@ mod tests {
 
                 fn extend(x: Option[Array[T]], y: T) -> Array[T] {
                   match x {
-                    Some(items) => Array::append[T](self: items, element: y),
+                    Some(items) => items.concat([y]),
                     None => [y],
                   }
                 }
