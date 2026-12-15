@@ -106,6 +106,7 @@ const SCALARS: &[Ty] = &[Ty::Int, Ty::String, Ty::Bool, Ty::Float];
 enum Content {
     Void,
     Empty,
+    Text,
     Html,
 }
 
@@ -121,6 +122,7 @@ const ELEMENTS: &[(&str, Content)] = &[
     ("input", Content::Void),
     ("circle", Content::Empty),
     ("iframe", Content::Empty),
+    ("title", Content::Text),
 ];
 
 const TEXTS: &[&str] = &[
@@ -1215,6 +1217,7 @@ impl FlatGenerator<'_, '_> {
                         let (tag, content) = *self.u.choose(ELEMENTS).unwrap();
                         let children = match content {
                             Content::Void => None,
+                            Content::Text => Some(b.escape(b.str(self.u.choose(TEXTS).unwrap()))),
                             Content::Html if depth > 0 => Some(self.html_leaf(b, scope, depth - 1)),
                             Content::Empty | Content::Html => Some(b.html_concat(Vec::new())),
                         };
@@ -1646,6 +1649,11 @@ impl FlatGenerator<'_, '_> {
                 let children = match content {
                     Content::Void => None,
                     Content::Empty => Some(b.html_concat(Vec::new())),
+                    Content::Text => {
+                        let text =
+                            self.data_op(b, scope, &FlatDataType::String, depth, nesting - 1);
+                        Some(b.escape(text))
+                    }
                     Content::Html => {
                         let mut children: Vec<_> = (0..self.count(0..=4))
                             .map(|_| self.html_op(b, scope, depth, nesting - 1))
@@ -2838,94 +2846,94 @@ mod tests {
         }
         expect![[r#"
             -- generation --
-            21053 of 65536 input bytes consumed per program on average, at most 65536
-            3 of 32 programs exhaust the input
+            20225 of 65536 input bytes consumed per program on average, at most 65536
+            2 of 32 programs exhaust the input
 
             -- sizes --
             under 256     0
-            under 1K      0
-            under 4K      4  ############
-            under 16K    13  ########################################
-            under 64K    12  ####################################
-            at 64K        3  #########
+            under 1K      1  ##
+            under 4K      6  #################
+            under 16K     9  #########################
+            under 64K    14  ########################################
+            at 64K        2  #####
 
             -- programs --
-            138 of 19166 Html bindings have more than one reference
+            165 of 15044 Html bindings have more than one reference
             2.7 arms per match on average, at least 2 and at most 18
-            7098 of 17688 match arms bind names
-            1691 of 6601 matches produce a closure
-            9485 values are constructed of a type that holds a closure
-            9368 closures are taken out of a value that holds them
-            4149 cells
-            282 of 478 loops have a key
-            1924 of 2440 elements have a click
-            327 handlers have more than one click
-            386 clicks apply a handler bound outside their block, 7 of them a parameter
-            241 of 288 inputs have a handler
-            135 of 288 inputs are checkboxes
-            209 of 258 textareas have a handler, 107 a value
+            7054 of 16978 match arms bind names
+            1773 of 6377 matches produce a closure
+            7765 values are constructed of a type that holds a closure
+            7557 closures are taken out of a value that holds them
+            4485 cells
+            231 of 421 loops have a key
+            1595 of 2021 elements have a click
+            264 handlers have more than one click
+            397 clicks apply a handler bound outside their block, 17 of them a parameter
+            220 of 245 inputs have a handler
+            111 of 245 inputs are checkboxes
+            148 of 182 textareas have a handler, 62 a value
 
             -- ops --
             op                       ops/program % progs  % live   % dyn
-            Apply                          349.1   100.0    99.2    91.6
-            Array                          169.9   100.0    96.4    35.7
-            ArrayAll                         1.3    68.8    97.6    83.3
-            ArrayAny                         1.5    65.6    93.9    83.7
-            ArrayConcat                      4.1    62.5    97.7    88.5
-            ArrayEnumerate                   1.8    71.9    98.2    75.0
-            ArrayFilter                     11.6    93.8    96.8    61.2
-            ArrayFind                        3.4    81.2    95.4    58.3
-            ArrayFromRange                   5.4    87.5    94.8     0.0
-            ArrayFromRangeInclusive          5.3    93.8    96.5     0.0
-            ArrayGet                        18.3    93.8    91.6    63.5
-            ArrayIsEmpty                     4.9    84.4    97.5    78.5
-            ArrayLength                     97.6   100.0    97.4    78.3
-            ArrayMap                        11.8    93.8    95.5    66.7
-            ArraySlice                       4.1    71.9    96.9    92.3
-            BoolLiteral                     60.8    96.9    97.4     0.0
-            BoolNegation                     6.8    87.5    98.2    74.4
-            Call                            18.6    62.5    93.4    80.6
-            Cell                           129.7    93.8    95.6    46.6
-            Enum                           134.7    87.5    97.4    35.8
-            Equals                           5.0    84.4    95.0    76.7
-            FieldAccess                    126.4   100.0    99.9    99.7
-            FloatLiteral                   113.1   100.0    97.0     0.0
-            FloatToInt                      95.9   100.0    97.0    61.5
-            HtmlApply                       10.4   100.0    96.1    73.0
-            HtmlFor                         14.9   100.0    97.7    72.0
-            HtmlHtmlConcat                 217.8   100.0    95.5    37.3
-            HtmlHtmlElement                 76.2   100.0    97.3    64.8
-            HtmlHtmlEscape                 126.5   100.0    95.2    50.2
-            HtmlHtmlText                    45.2   100.0    96.5     0.0
-            HtmlLambda                      59.7   100.0    97.4    40.9
-            HtmlTupleIndex                   0.0     3.1   100.0   100.0
-            IntLiteral                     233.7   100.0    97.1     0.0
-            IntRemainder                    97.4   100.0    97.6    77.2
-            IntToFloat                     119.8    96.9    97.1    69.2
-            IntToString                     84.2    96.9    96.5    69.2
-            Interval                         8.6    87.5    96.7    67.3
-            Lambda                         334.9   100.0    98.1    59.3
-            LessThan                         5.8    84.4    97.3    74.1
-            LessThanOrEqual                  5.6    90.6    95.5    75.3
-            Match                          206.3   100.0    97.9    92.5
-            MutLambda                      137.3   100.0    97.1    40.3
-            NumericAdd                     222.5   100.0    97.3    82.2
-            NumericDivide                  221.8   100.0    97.4    78.7
-            NumericMultiply                216.8   100.0    97.1    81.3
-            NumericNegation                226.6   100.0    97.2    70.6
-            NumericSubtract                218.2   100.0    97.1    81.3
-            OptionAndThen                    2.9    87.5    95.7    66.0
-            OptionMap                        4.0    87.5    93.8    71.9
-            OptionNone                      65.1   100.0    98.4     0.0
-            OptionSome                      50.2   100.0    97.4    43.2
-            Record                         105.4    81.2    96.6    48.4
-            StringConcat                    87.5   100.0    96.3    48.9
-            StringContains                   5.3    87.5    96.5    69.4
-            StringEncodeUriComponent        86.8   100.0    96.3    50.6
-            StringLiteral                  109.8   100.0    96.8     0.0
-            Tuple                          273.3   100.0    98.3    29.5
-            TupleIndex                     408.0   100.0    97.7    79.6
-            UrlFilter                       86.1   100.0    96.4    25.3
+            Apply                          313.8   100.0    98.0    88.5
+            Array                          158.2    96.9    96.3    33.6
+            ArrayAll                         1.4    62.5   100.0    76.1
+            ArrayAny                         1.8    62.5    98.2    71.4
+            ArrayConcat                      4.0    71.9    91.4    75.0
+            ArrayEnumerate                   1.8    68.8    96.6    65.5
+            ArrayFilter                     15.1    90.6    94.2    59.5
+            ArrayFind                        3.6    71.9    94.7    57.9
+            ArrayFromRange                   5.2    87.5    92.8     0.0
+            ArrayFromRangeInclusive          5.7    90.6    95.6     0.0
+            ArrayGet                        18.0    90.6    92.2    66.3
+            ArrayIsEmpty                     6.6    84.4    97.6    75.9
+            ArrayLength                     98.9   100.0    95.7    74.8
+            ArrayMap                        13.4    96.9    94.4    68.1
+            ArraySlice                       4.8    68.8    96.7    90.8
+            BoolLiteral                     51.1    96.9    96.9     0.0
+            BoolNegation                     7.7    81.2    98.4    74.8
+            Call                            26.1    65.6    96.3    85.6
+            Cell                           140.2   100.0    94.7    48.8
+            Enum                           120.6    84.4    96.9    34.7
+            Equals                           6.7    68.8    96.2    70.0
+            FieldAccess                    109.5   100.0   100.0    99.9
+            FloatLiteral                   117.9    96.9    96.8     0.0
+            FloatToInt                     100.6    96.9    95.9    61.3
+            HtmlApply                        9.4    96.9    97.7    76.2
+            HtmlFor                         13.2    96.9    94.5    65.6
+            HtmlHtmlConcat                 154.4   100.0    96.6    35.5
+            HtmlHtmlElement                 63.2   100.0    97.7    63.2
+            HtmlHtmlEscape                  94.2    96.9    95.9    49.4
+            HtmlHtmlText                    33.3   100.0    96.5     0.0
+            HtmlLambda                      54.5   100.0    95.2    39.7
+            HtmlTupleIndex                   0.0     3.1     0.0     0.0
+            IntLiteral                     214.2   100.0    95.9     0.0
+            IntRemainder                    95.8    96.9    95.9    76.3
+            IntToFloat                     149.0    93.8    95.4    66.0
+            IntToString                     67.9    96.9    97.4    69.4
+            Interval                         9.8    90.6    93.6    68.8
+            Lambda                         334.6   100.0    96.8    60.0
+            LessThan                         6.4    90.6    99.5    81.1
+            LessThanOrEqual                  5.9    78.1    97.9    76.6
+            Match                          199.3    96.9    96.0    88.3
+            MutLambda                      118.5   100.0    96.5    38.4
+            NumericAdd                     253.8   100.0    95.9    79.8
+            NumericDivide                  250.9   100.0    95.5    76.9
+            NumericMultiply                246.8   100.0    95.4    79.2
+            NumericNegation                250.1   100.0    95.3    67.6
+            NumericSubtract                253.8   100.0    95.3    79.0
+            OptionAndThen                    4.1    81.2    93.1    67.2
+            OptionMap                        4.3    84.4    96.4    69.3
+            OptionNone                      61.1    96.9    96.2     0.0
+            OptionSome                      51.4    96.9    96.9    44.0
+            Record                          94.9    81.2    96.5    49.4
+            StringConcat                    69.8   100.0    97.4    49.9
+            StringContains                   6.6    81.2    96.2    71.2
+            StringEncodeUriComponent        67.3    96.9    97.3    51.3
+            StringLiteral                   94.7    96.9    96.8     0.0
+            Tuple                          232.0   100.0    98.0    28.3
+            TupleIndex                     377.7   100.0    97.0    76.8
+            UrlFilter                       69.8    96.9    96.9    26.0
         "#]]
         .assert_eq(&report);
     }
@@ -3011,107 +3019,113 @@ mod tests {
                     v0
                   }
                   let v8: String = tuple_index(v7, 0)
-                  let v9: Html = concat()
-                  let v10: Html = element("iframe", {class: v8, data-clickable: ""}, v9) on_click v2
-                  let v11: E1 = W0
-                  let v12: Tuple[E1, MutFn[Fn[E1, E1], Tuple[]]] = cell {
-                    v11
+                  let v11: MutFn[InputEvent, Tuple[]] = l0[]
+                  let v12: Html = element("input", {class: v8, data-clickable: ""}) on_click v2 on_input v11
+                  let v13: E1 = W0
+                  let v14: Tuple[E1, MutFn[Fn[E1, E1], Tuple[]]] = cell {
+                    v13
                   }
-                  let v13: E1 = tuple_index(v12, 0)
-                  let v14: Html = f1(v10, v13, v2)
-                  v14
+                  let v15: E1 = tuple_index(v14, 0)
+                  let v16: Html = f1(v12, v15, v2)
+                  v16
                 }
                 state fn C1@f1(
                   p0@v4: Html,
                   p1@v5: E1,
                   p2@v6: MutFn[ClickEvent, Tuple[]],
                 ) -> Html {
-                  let v15: Int = -2147483648
-                  let v16: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v15
-                  }
-                  let v17: Int = tuple_index(v16, 0)
+                  let v17: Int = -2147483648
                   let v18: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v15
+                    v17
                   }
                   let v19: Int = tuple_index(v18, 0)
-                  let v21: MutFn[Tuple[]] = l0[]
-                  let v22: Tuple[] = interval(v19, v21)
+                  let v20: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    v17
+                  }
+                  let v21: Int = tuple_index(v20, 0)
+                  let v23: MutFn[Tuple[]] = l1[]
+                  let v24: Tuple[] = interval(v21, v23)
                   v4
                 }
-                mut lambda l0[]() -> Tuple[] {
-                  let v20: Tuple[] = ()
-                  v20
+                mut lambda l0[](
+                  v9: InputEvent,
+                ) -> Tuple[] {
+                  let v10: Tuple[] = ()
+                  v10
                 }
                 mut lambda l1[]() -> Tuple[] {
-                  let v32: Tuple[] = ()
-                  v32
+                  let v22: Tuple[] = ()
+                  v22
                 }
                 mut lambda l2[]() -> Tuple[] {
-                  let v46: Tuple[] = ()
-                  v46
+                  let v34: Tuple[] = ()
+                  v34
                 }
                 mut lambda l3[]() -> Tuple[] {
-                  let v56: Tuple[] = ()
-                  v56
+                  let v48: Tuple[] = ()
+                  v48
+                }
+                mut lambda l4[]() -> Tuple[] {
+                  let v58: Tuple[] = ()
+                  v58
                 }
                 state entrypoint V0@e0(
-                  p0@v23: E1,
-                  p1@v24: Option[Array[Bool]],
-                  p2@v25: String,
-                  p3@v26: E1,
+                  p0@v25: E1,
+                  p1@v26: Option[Array[Bool]],
+                  p2@v27: String,
+                  p3@v28: E1,
                 ) -> Html {
-                  let v27: Int = -2147483648
-                  let v28: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v27
-                  }
-                  let v29: Int = tuple_index(v28, 0)
+                  let v29: Int = -2147483648
                   let v30: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v27
+                    v29
                   }
                   let v31: Int = tuple_index(v30, 0)
-                  let v33: MutFn[Tuple[]] = l1[]
-                  let v34: Tuple[] = interval(v31, v33)
-                  let v35: Html = concat()
-                  v35
+                  let v32: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    v29
+                  }
+                  let v33: Int = tuple_index(v32, 0)
+                  let v35: MutFn[Tuple[]] = l2[]
+                  let v36: Tuple[] = interval(v33, v35)
+                  let v37: Html = concat()
+                  v37
                 }
                 state entrypoint V1@e1(
-                  p0@v36: E1,
-                  p1@v37: String,
-                  p2@v38: Option[Array[E1]],
-                  p3@v39: Tuple[Array[Bool], Option[E1]],
-                  p4@v40: E1,
+                  p0@v38: E1,
+                  p1@v39: String,
+                  p2@v40: Option[Array[E1]],
+                  p3@v41: Tuple[Array[Bool], Option[E1]],
+                  p4@v42: E1,
                 ) -> Html {
-                  let v41: Int = -2147483648
-                  let v42: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v41
-                  }
-                  let v43: Int = tuple_index(v42, 0)
+                  let v43: Int = -2147483648
                   let v44: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v41
+                    v43
                   }
                   let v45: Int = tuple_index(v44, 0)
-                  let v47: MutFn[Tuple[]] = l2[]
-                  let v48: Tuple[] = interval(v45, v47)
-                  let v49: Html = concat()
-                  v49
+                  let v46: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    v43
+                  }
+                  let v47: Int = tuple_index(v46, 0)
+                  let v49: MutFn[Tuple[]] = l3[]
+                  let v50: Tuple[] = interval(v47, v49)
+                  let v51: Html = concat()
+                  v51
                 }
                 state entrypoint V2@e2(
-                  p0@v50: String,
+                  p0@v52: String,
                 ) -> Html {
-                  let v51: Int = -2147483648
-                  let v52: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v51
-                  }
-                  let v53: Int = tuple_index(v52, 0)
+                  let v53: Int = -2147483648
                   let v54: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
-                    v51
+                    v53
                   }
                   let v55: Int = tuple_index(v54, 0)
-                  let v57: MutFn[Tuple[]] = l3[]
-                  let v58: Tuple[] = interval(v55, v57)
-                  let v59: Html = concat()
-                  v59
+                  let v56: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = cell {
+                    v53
+                  }
+                  let v57: Int = tuple_index(v56, 0)
+                  let v59: MutFn[Tuple[]] = l4[]
+                  let v60: Tuple[] = interval(v57, v59)
+                  let v61: Html = concat()
+                  v61
                 }
             "#]],
         );
@@ -3147,24 +3161,21 @@ mod tests {
                 }
 
                 mut lambda l0[](
-                  v2: ClickEvent,
+                  v1: InputEvent,
                 ) -> Tuple[] {
-                  let v3: Bool = v2.shift
-                  let v4: Bool = v2.ctrl
-                  let v5: MutFn[Tuple[]] = v2.prevent_default
-                  let v6: Tuple[] = v5()
-                  let v7: Tuple[] = ()
-                  v7
+                  let v2: String = v1.value
+                  let v3: Bool = v1.checked
+                  let v4: Tuple[] = ()
+                  v4
                 }
                 entrypoint V0@e0() -> Html {
                   let v0: Html = text("")
                   v0
                 }
                 entrypoint V1@e1() -> Html {
-                  let v1: Html = concat()
-                  let v8: MutFn[ClickEvent, Tuple[]] = l0[]
-                  let v9: Html = element("section", {data-clickable: ""}, v1) on_click v8
-                  v9
+                  let v5: MutFn[InputEvent, Tuple[]] = l0[]
+                  let v6: Html = element("input", {}) on_input v5
+                  v6
                 }
             "#]],
         );

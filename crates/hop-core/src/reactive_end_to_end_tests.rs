@@ -4652,6 +4652,37 @@ fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
 
 #[test]
 #[ignore = "needs chromium"]
+fn a_title_shows_the_text_of_its_state() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (count, set_count) = state!(0);
+                <div>
+                  <title text={format!("A {} & <b>", count.to_string())}/>
+                  <button on:click={mut |_| set_count(|c| c + 1)}>add</button>
+                </div>
+              }
+            }
+        "#},
+        &[Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <title@e2>A 0 &amp; &lt;b&gt;</title>
+              <button@e3>add</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <title@e2>A 1 &amp; &lt;b&gt;</title>
+              <button@e3>add</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
 fn a_textarea_handler_that_takes_the_text_into_state_lets_the_text_stay() {
     check(
         indoc! {r#"

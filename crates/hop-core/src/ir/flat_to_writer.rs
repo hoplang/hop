@@ -2265,7 +2265,7 @@ mod tests {
             indoc! {r#"
                 page Test(title: String) {
                   fn head() -> Html {
-                    <title>{title}</title>
+                    <title text={title}/>
                   }
                   fn body() -> Html {
                     <h1>{title}</h1>
@@ -2279,25 +2279,25 @@ mod tests {
                   title@v0: String,
                 ) -> Html {
                   let v1: Html = escape(v0)
-                  let v3: Html = element("title", {}, v1)
-                  v3
+                  let v2: Html = element("title", {}, v1)
+                  v2
                 }
                 entrypoint body@e1(
-                  title@v4: String,
+                  title@v3: String,
                 ) -> Html {
-                  let v5: Html = escape(v4)
-                  let v7: Html = element("h1", {}, v5)
-                  v7
+                  let v4: Html = escape(v3)
+                  let v6: Html = element("h1", {}, v4)
+                  v6
                 }
 
                 -- writer --
-                page Test(title@v4: String) {
+                page Test(title@v3: String) {
                   write("<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n")
                   write("<title>")
-                  write_string(v4)
+                  write_string(v3)
                   write("</title>")
                   write("</head>\n<body><h1>")
-                  write_string(v4)
+                  write_string(v3)
                   write("</h1>")
                   write("</body></html>")
                 }

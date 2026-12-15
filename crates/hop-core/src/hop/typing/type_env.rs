@@ -40,8 +40,10 @@ impl Row {
         };
         Row {
             fields: match element.is_void()
-                || matches!(element, HtmlElementKind::Iframe | HtmlElementKind::Textarea)
-            {
+                || matches!(
+                    element,
+                    HtmlElementKind::Iframe | HtmlElementKind::Textarea | HtmlElementKind::Title
+                ) {
                 true => Vec::new(),
                 false => vec![children],
             },

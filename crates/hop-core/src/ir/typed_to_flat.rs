@@ -891,6 +891,8 @@ impl<'a> Compiler<'a> {
                 let mut on_input = None;
                 let mut shown = None;
                 let mut checked = None;
+                let mut text = None;
+                let title = matches!(element, HtmlElementKind::Title);
                 let input = matches!(element, HtmlElementKind::Input);
                 let has_value =
                     matches!(element, HtmlElementKind::Input | HtmlElementKind::Textarea);
@@ -909,6 +911,12 @@ impl<'a> Compiler<'a> {
                                 "on:input" => on_input = handler,
                                 other => unreachable!("{other} is not an event"),
                             }
+                            continue;
+                        }
+                        TypedAttribute::Value(value)
+                            if title && name.as_str().eq_ignore_ascii_case("text") =>
+                        {
+                            text = Some(self.compile_expr(value));
                             continue;
                         }
                         TypedAttribute::Value(value) => {
@@ -962,6 +970,11 @@ impl<'a> Compiler<'a> {
                                 shown = Some(value);
                                 continue;
                             }
+                            _ if title && name.as_str().eq_ignore_ascii_case("text") => {
+                                assert!(text.is_none(), "a text is set twice");
+                                text = Some(value);
+                                continue;
+                            }
                             _ => FlatAttribute::Value(
                                 match element.is_url_attribute(name.as_str()) {
                                     true => self.push(
@@ -979,10 +992,10 @@ impl<'a> Compiler<'a> {
                         attributes.push((name, attribute));
                     }
                 }
-                let children = if element.is_void() {
-                    None
-                } else {
-                    Some(self.compile_expr(children))
+                let children = match (element.is_void(), text) {
+                    (true, _) => None,
+                    (false, Some(text)) => Some(self.push_html(FlatOp::HtmlEscape(text))),
+                    (false, None) => Some(self.compile_expr(children)),
                 };
                 return self.push_html(FlatOp::HtmlElement(FlatHtmlElement {
                     element: element.clone(),
@@ -1533,7 +1546,7 @@ mod tests {
             indoc! {r#"
                 page Test() {
                   fn head() -> Html {
-                    <title>Hi</title>
+                    <title text="Hi"/>
                   }
                   fn body() -> Html {
                     <>Hello World</>
@@ -1542,8 +1555,8 @@ mod tests {
             "#},
             expect![[r#"
                 entrypoint head@e0() -> Html {
-                  let v0: Html = text("Hi")
-                  let v1: Html = concat(v0)
+                  let v0: String = "Hi"
+                  let v1: Html = escape(v0)
                   let v2: Html = element("title", {}, v1)
                   v2
                 }

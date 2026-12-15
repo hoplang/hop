@@ -10906,6 +10906,53 @@ mod tests {
     }
 
     #[test]
+    fn rejects_title_with_end_tag() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Main(name: String) -> Html {
+                  <p>
+                    <title></title>
+                    <title>{name}</title>
+                    <title text={name}/>
+                  </p>
+                }
+            "#},
+            expect![[r#"
+                error: <title> does not accept attribute 'children'
+                  --> main.hop (line 3, col 14)
+                2 |   <p>
+                3 |     <title></title>
+                  |              ^^^^^
+
+                error: <title> does not accept attribute 'children'
+                  --> main.hop (line 4, col 12)
+                3 |     <title></title>
+                4 |     <title>{name}</title>
+                  |            ^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_children_in_the_row_of_a_title() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                fn Title(...rest: Omit[HtmlTitleParams, "children"]) -> Html {
+                  <title ...rest/>
+                }
+            "#},
+            expect![[r#"
+                error: HtmlTitleParams has no parameter 'children'
+                  --> main.hop (line 1, col 41)
+                1 | fn Title(...rest: Omit[HtmlTitleParams, "children"]) -> Html {
+                  |                                         ^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_textarea_with_end_tag() {
         reject(
             indoc! {r#"
@@ -18359,7 +18406,7 @@ mod tests {
                 -- main.hop --
                 page Home() {
                   fn head() -> Html {
-                    <title>A</title>
+                    <title text="A"/>
                   }
                   state fn body() -> Html {
                     let (count, set_count) = state!(0);
@@ -18373,10 +18420,10 @@ mod tests {
                   fn head() -> Html {
                     element(
                       tag: "title",
-                      attrs: [],
-                      children: concat(
-                        text("A"),
-                      ),
+                      attrs: [
+                        text: escape("A"),
+                      ],
+                      children: concat(),
                     )
                   }
                   state fn body() -> Html {

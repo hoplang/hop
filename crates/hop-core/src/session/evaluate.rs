@@ -187,7 +187,7 @@ mod tests {
             -- main.hop --
             page Main() {
               fn head() -> Html {
-                <title>Hi</title>
+                <title text="Hi"/>
               }
               fn body() -> Html {
                 <p>Hello</p>

@@ -1085,7 +1085,9 @@ content as text that is never shown, so it is written as a self-closing tag
 and keeps its end tag in the HTML. A `<textarea>` is written as a
 self-closing tag too: a parser reads its content as text, so its text is the
 `String` attribute `value`, written escaped as its content, after a newline
-that the parser drops. Any other element can be written either way.
+that the parser drops. A `<title>` is written as a self-closing tag for the
+same reason: its text is the `String` attribute `text`, written escaped as its
+content. Any other element can be written either way.
 
 ```hop
 <p class="note">Hello</p>    // <p class="note">Hello</p>
@@ -1094,9 +1096,11 @@ that the parser drops. Any other element can be written either way.
 <br/>                        // <br>
 <path d="M0 0"/>             // <path d="M0 0"></path>
 <iframe src="/a"/>           // <iframe src="/a"></iframe>
+<title text="a<b"/>          // <title>a&lt;b</title>
 <br></br>                    // error: <br> is a void element and cannot have an end tag
 <iframe src="/a"></iframe>   // error: <iframe> does not accept attribute 'children'
 <textarea>a</textarea>       // error: <textarea> does not accept attribute 'children'
+<title>a</title>             // error: <title> does not accept attribute 'children'
 ```
 
 <a id="fragment-expressions"></a>
@@ -1357,12 +1361,12 @@ Every row is a base minus a set of names:
   parameter with a fallback value is optional in the row. Its base is `F`.
 - The row of an element has an optional parameter for each
   [attribute](#attributes) the element accepts, with the type of the
-  attribute, and, unless the element is void, `iframe` or `textarea`, the
-  optional parameter `children: Html`. Its base is the element. The row of
-  each element that markup can use is built in and needs no import. Its name
-  is `Html`, followed by the name of the element with its first letter in
-  upper case, followed by `Params`: `HtmlDivParams`, `HtmlInputParams`,
-  `HtmlH1Params`.
+  attribute, and, unless the element is void, `iframe`, `textarea` or
+  `title`, the optional parameter `children: Html`. Its base is the element.
+  The row of each element that markup can use is built in and needs no
+  import. Its name is `Html`, followed by the name of the element with its
+  first letter in upper case, followed by `Params`: `HtmlDivParams`,
+  `HtmlInputParams`, `HtmlH1Params`.
 - `Omit[R, "a", "b"]` is `R` without the parameters `a` and `b`, and its base
   is the base of `R`. The names are written as strings and compared ignoring
   case. A name that `R` does not have is a compile error.

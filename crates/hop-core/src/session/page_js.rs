@@ -119,7 +119,7 @@ mod tests {
 
             page Main(item: Item, items: Array[Item], kind: Kind, maybe: Option[String], flag: Bool, ratio: Float) {
               fn head() -> Html {
-                <title>{item.label}</title>
+                <title text={item.label}/>
               }
               fn body() -> Html {
                 <>

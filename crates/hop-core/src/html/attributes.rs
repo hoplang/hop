@@ -247,9 +247,10 @@ fn element_specific_attribute(element: &HtmlElementKind, name: &str) -> bool {
                 | "width"
         ),
 
+        HtmlElementKind::Title => name == "text",
+
         HtmlElementKind::Html
         | HtmlElementKind::Head
-        | HtmlElementKind::Title
         | HtmlElementKind::Body
         | HtmlElementKind::Address
         | HtmlElementKind::Article

@@ -1002,6 +1002,29 @@ fn rest_named_after_the_only_parameter_it_forwards() {
 }
 
 #[test]
+fn title_writes_its_text_as_its_content() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn Heading(...rest: HtmlTitleParams) -> Html {
+              <title ...rest/>
+            }
+
+            page Test() {
+              fn body() -> Html {
+                <>
+                  <title text="A & <b>"/>
+                  <Heading text="B"/>
+                  <title/>
+                </>
+              }
+            }
+        "#},
+        "<title>A &amp; &lt;b&gt;</title><title>B</title><title></title>",
+    );
+}
+
+#[test]
 fn textarea_writes_its_value_as_its_content() {
     check(
         indoc! {r#"
