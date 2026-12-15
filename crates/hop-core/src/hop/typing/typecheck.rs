@@ -17015,7 +17015,7 @@ mod tests {
                  2 |   interval!(1000, mut || ());
                    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 2, col 19)
                  1 | fn pure() -> Int {
                  2 |   interval!(1000, mut || ());
@@ -17033,7 +17033,7 @@ mod tests {
                  9 |   interval!(1000, mut || ())
                    |   ^^^^^^^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 9, col 19)
                  8 | test fn ticks() -> Tuple[] {
                  9 |   interval!(1000, mut || ())
@@ -17766,35 +17766,86 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 2, col 21)
                  1 | fn Main() -> Html {
                  2 |   <button on:click={mut |event| event.prevent_default()}>A</button>
                    |                     ^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 5, col 3)
                  4 | fn handler() -> MutFn[ClickEvent, Tuple[]] {
                  5 |   mut |_| ()
                    |   ^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 8, col 47)
                  7 | fn Row(label: String) -> Html {
                  8 |   let show = |text: String| <button on:click={mut |_| ()}>{text}</button>;
                    |                                               ^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 12, col 21)
                 11 | fn Wrap(on_press: MutFn[Tuple[]]) -> Html {
                 12 |   <button on:click={mut |_| on_press()}>A</button>
                    |                     ^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 16, col 23)
                 15 |   fn body() -> Html {
                 16 |     <button on:click={mut |_| ()}>B</button>
                    |                       ^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_state_lambda_outside_a_state_fn() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                  show: StateFn[Html],
+                }
+                fn item(label: String) -> Item {
+                  Item {
+                    label: label,
+                    show: state || <b>{label}</b>,
+                  }
+                }
+                fn Row(label: String) -> Html {
+                  let show = || {
+                    let inner = state || <b>{label}</b>;
+                    inner()
+                  };
+                  show()
+                }
+                page Test {
+                  fn body() -> Html {
+                    let show = state || <b>A</b>;
+                    show()
+                  }
+                }
+            "#},
+            expect![[r#"
+                error: A state lambda can only be constructed inside a state fn
+                  --> main.hop (line 8, col 11)
+                 7 |     label: label,
+                 8 |     show: state || <b>{label}</b>,
+                   |           ^^^^^
+
+                error: A state lambda can only be constructed inside a state fn
+                  --> main.hop (line 13, col 17)
+                12 |   let show = || {
+                13 |     let inner = state || <b>{label}</b>;
+                   |                 ^^^^^
+
+                error: A state lambda can only be constructed inside a state fn
+                  --> main.hop (line 20, col 16)
+                19 |   fn body() -> Html {
+                20 |     let show = state || <b>A</b>;
+                   |                ^^^^^
             "#]],
         );
     }
@@ -17808,7 +17859,7 @@ mod tests {
                   let show = |text: String| <button on:click={mut |_| ()}>{text}</button>;
                   show(label)
                 }
-                fn make() -> StateFn[Html] {
+                state fn make() -> StateFn[Html] {
                   state || -> Html { <button on:click={mut |_| ()}>A</button> }
                 }
                 mut fn run(next: MutFn[Tuple[]]) -> Tuple[] {
@@ -17855,7 +17906,7 @@ mod tests {
                   } in show(label)
                 }
 
-                fn make() -> StateFn[Html] {
+                state fn make() -> StateFn[Html] {
                   state || -> Html {
                     element(
                       tag: "button",
@@ -18048,10 +18099,10 @@ mod tests {
                   weigh(badge, 1)
                 }
                 fn weigh(icon: Html, n: Int) -> Int {
-                  let again = state || <i>{n.to_string()}</i>;
+                  let again = || <i>{n.to_string()}</i>;
                   count(icon, again, n)
                 }
-                fn count(icon: Html, mark: StateFn[Html], n: Int) -> Int {
+                fn count(icon: Html, mark: Fn[Html], n: Int) -> Int {
                   match n <= 0 {
                     true => 0,
                     false => count(icon, mark, n - 1) + 1,
@@ -18060,7 +18111,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                fn count(icon: Html, mark: StateFn[Html], n: Int) -> Int {
+                fn count(icon: Html, mark: Fn[Html], n: Int) -> Int {
                   match lt_eq(n, 0) {
                     true => 0,
                     false => add(count(icon: icon, mark: mark, n: sub(n, 1)), 1),
@@ -18068,7 +18119,7 @@ mod tests {
                 }
 
                 fn weigh(icon: Html, n: Int) -> Int {
-                  let again = state || -> Html {
+                  let again = || -> Html {
                     element(
                       tag: "i",
                       attrs: [],
@@ -18224,7 +18275,7 @@ mod tests {
                  3 |   interval!(1000, mut || set_count(|n| n + 1));
                    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 3, col 19)
                  2 |   let (count, set_count) = state!(0);
                  3 |   interval!(1000, mut || set_count(|n| n + 1));
@@ -18236,7 +18287,7 @@ mod tests {
                  8 |     let (n, set_n) = state!(0);
                    |                      ^^^^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 9, col 18)
                  8 |     let (n, set_n) = state!(0);
                  9 |     <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
@@ -18248,7 +18299,7 @@ mod tests {
                 12 |     let (n, set_n) = state!(0);
                    |                      ^^^^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 13, col 18)
                 12 |     let (n, set_n) = state!(0);
                 13 |     <i on:click={mut |_| set_n(|_| 1)}>{n.to_string()}</i>
@@ -18465,7 +18516,7 @@ mod tests {
                 3 |     let (count, set_count) = state!(0);
                   |                              ^^^^^^
 
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 4, col 23)
                 3 |     let (count, set_count) = state!(0);
                 4 |     <button on:click={mut |_| set_count(|n| n + 1)}>{count.to_string()}</button>

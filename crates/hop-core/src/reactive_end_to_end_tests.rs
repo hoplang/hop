@@ -2613,7 +2613,7 @@ fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_a
               show: StateFn[Html],
             }
 
-            fn counter(label: String) -> Counter {
+            state fn counter(label: String) -> Counter {
               Counter {
                 label: label,
                 show: state || {
@@ -4191,30 +4191,6 @@ fn a_match_that_changes_as_the_arm_around_it_moves_it_shows_its_new_arm_where_it
             <input@e5/>
             <input@e6/>
             <b@e7>b</b>
-        "#]],
-    );
-}
-
-#[test]
-#[ignore = "needs chromium"]
-fn a_pure_function_that_makes_a_state_closure_of_data() {
-    check(
-        indoc! {r#"
-            fn make() -> StateFn[Int] {
-              state || -> Int { 1 }
-            }
-
-            page Test {
-              state fn body() -> Html {
-                let count = make();
-                <b>{count().to_string()}</b>
-              }
-            }
-        "#},
-        &[],
-        expect![[r#"
-            -- render --
-            <b@e1>1</b>
         "#]],
     );
 }

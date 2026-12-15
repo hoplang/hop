@@ -4454,7 +4454,7 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.filter(mut |n: Int| -> Bool { true })",
             expect![[r#"
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                 items.filter(mut |n: Int| -> Bool { true })
                              ^^^
 
@@ -4527,6 +4527,10 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.map(state |n| <b>{n.to_string()}</b>)",
             expect![[r#"
+                error: A state lambda can only be constructed inside a state fn
+                items.map(state |n| <b>{n.to_string()}</b>)
+                          ^^^^^
+
                 error: Expected Fn[T, U] got StateFn[Int, Html]
                 items.map(state |n| <b>{n.to_string()}</b>)
                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -4555,7 +4559,7 @@ mod tests {
             &[("items", Ty::array(Ty::Int))],
             "items.map(mut |n: Int| -> Int { n })",
             expect![[r#"
-                error: A mut lambda needs a state fn
+                error: A mut lambda can only be constructed inside a state fn
                 items.map(mut |n: Int| -> Int { n })
                           ^^^
 
@@ -4651,6 +4655,10 @@ mod tests {
             &[("found", Ty::option(Ty::Int))],
             "found.map(state |n| <b>{n.to_string()}</b>)",
             expect![[r#"
+                error: A state lambda can only be constructed inside a state fn
+                found.map(state |n| <b>{n.to_string()}</b>)
+                          ^^^^^
+
                 error: Expected Fn[T, U] got StateFn[Int, Html]
                 found.map(state |n| <b>{n.to_string()}</b>)
                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

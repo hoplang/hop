@@ -28,13 +28,17 @@ pub fn typecheck_lambda(
     expected_result: Option<&Type>,
     cx: &mut Context<'_>,
 ) -> Option<TypedExpr> {
-    if let Some((ParsedModifier::Mut, modifier_range)) = declared
+    if let Some((modifier, modifier_range)) = declared
         && !cx.surroundings.interacts()
     {
-        cx.errors.push(TypeError::new(
-            TypeErrorKind::MutLambdaOutsideState,
-            modifier_range.clone(),
-        ));
+        let kind = match modifier {
+            ParsedModifier::Mut => Some(TypeErrorKind::MutLambdaOutsideStateFn),
+            ParsedModifier::State => Some(TypeErrorKind::StateLambdaOutsideStateFn),
+            ParsedModifier::Test => None,
+        };
+        if let Some(kind) = kind {
+            cx.errors.push(TypeError::new(kind, modifier_range.clone()));
+        }
     }
     let declared = declared.map(|(modifier, _)| *modifier);
     // A parameter without a type has no position to take it from when the

@@ -2214,7 +2214,7 @@ mod tests {
                 }
 
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <Count count={Some(state || 1)}/>
                   }
                 }
@@ -2243,7 +2243,7 @@ mod tests {
                   let v0: Int = 1
                   v0
                 }
-                entrypoint body@e0() -> Html {
+                state entrypoint body@e0() -> Html {
                   let v1: StateFn[Int] = l0[]
                   let v2: Option[StateFn[Int]] = Some(v1)
                   let v3: Html = f0(v2)
