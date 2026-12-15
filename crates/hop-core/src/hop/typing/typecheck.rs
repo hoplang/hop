@@ -17801,6 +17801,100 @@ mod tests {
     }
 
     #[test]
+    fn accepts_a_state_fn_called_outside_a_state_fn_with_data() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                  sizes: Array[Int],
+                }
+                state fn Panel(label: String, children: Html) -> Html {
+                  <div>{label}{children}</div>
+                }
+                state fn Pick(item: Item, open?: Bool = false) -> Html {
+                  let (shown, set_shown) = state!(open);
+                  let toggle = mut |_: ClickEvent| set_shown(|curr| !curr);
+                  <button on:click={toggle}>{item.label}{match shown { true => "A", false => "B" }}</button>
+                }
+                state fn Outer(item: Item) -> Html {
+                  let wrap = |label: String| <Panel label={label}><b>{label}</b></Panel>;
+                  <Panel label="A"><Pick item={item}/>{wrap(item.label)}</Panel>
+                }
+                fn Row(item: Item) -> Html {
+                  <>
+                    <Pick item={item}/>
+                    <Outer item={item}/>
+                  </>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                state fn Outer(item: Item) -> Html {
+                  let wrap = |label: String| -> Html {
+                    Panel(label: label, children: concat(
+                      element(
+                        tag: "b",
+                        attrs: [],
+                        children: concat(
+                          escape(label),
+                        ),
+                      ),
+                    ))
+                  } in Panel(label: "A", children: concat(
+                    Pick(item: item, open: false),
+                    wrap(item.label),
+                  ))
+                }
+
+                state fn Panel(label: String, children: Html) -> Html {
+                  element(
+                    tag: "div",
+                    attrs: [],
+                    children: concat(
+                      escape(label),
+                      children,
+                    ),
+                  )
+                }
+
+                state fn Pick(item: Item, open: Bool) -> Html {
+                  let (shown, set_shown) = state!(open) in let toggle = mut |_: ClickEvent| -> Tuple[] {
+                    set_shown(|curr: Bool| -> Bool {
+                      not(curr)
+                    })
+                  } in element(
+                    tag: "button",
+                    attrs: [
+                      on:click: toggle,
+                    ],
+                    children: concat(
+                      escape(item.label),
+                      escape(match shown {
+                        true => "A",
+                        false => "B",
+                      }),
+                    ),
+                  )
+                }
+
+                fn Row(item: Item) -> Html {
+                  concat(
+                    Pick(item: item, open: false),
+                    Outer(item: item),
+                  )
+                }
+
+                -- type registry --
+                record Item {
+                  label: String,
+                  sizes: Array[Int],
+                }
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_a_state_lambda_outside_a_state_fn() {
         reject(
             indoc! {r#"
