@@ -422,6 +422,17 @@ export function program/*:: <A> */(args /*: A */, entry /*: (scope: Scope, args:
   return (scope) => entry(scope, args);
 }
 
+export function parsePageArgs/*:: <A> */(text /*: string */) /*: A */ {
+  const view = new DataView(new ArrayBuffer(8));
+  return JSON.parse(text, (key /*: string */, value /*: unknown */) /*: unknown */ => {
+    if (typeof value !== "object" || value === null || typeof value.$f !== "string") return value;
+    const bits = value.$f;
+    view.setUint32(0, parseInt(bits.slice(0, 8), 16));
+    view.setUint32(4, parseInt(bits.slice(8), 16));
+    return view.getFloat64(0);
+  });
+}
+
 export function createRoot(container /*: DomElement */) /*: Root */ {
   const start = document.createComment("");
   const end = document.createComment("");

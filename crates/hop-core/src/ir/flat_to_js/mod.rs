@@ -4,9 +4,10 @@ pub(crate) mod printer;
 mod template;
 mod types;
 
-pub use emit::{args_json, emit};
 #[cfg(test)]
-pub(crate) use emit::{data_op, js_string};
+pub(crate) use emit::data_op;
+pub use emit::emit;
+pub(crate) use emit::js_string;
 
 use crate::ir::InlineCandidate;
 use crate::ir::flat_type::{FlatType, IrModifier};

@@ -2,8 +2,9 @@ use super::Session;
 use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::CheapString;
-use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, args_json, emit, should_inline};
+use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, emit, js_string, should_inline};
 use crate::ir::inline_function_calls;
+use crate::ir::wire_format::encode_page_args;
 use crate::symbols::type_name::TypeName;
 use std::sync::Arc;
 
@@ -54,10 +55,11 @@ impl Session {
         } else {
             "() => []"
         };
-        let args = args_json(&self.random_page_args(&page_name, &program, &pages, seed));
+        let args = encode_page_args(&self.random_page_args(&page_name, &program, &pages, seed));
         Ok(format!(
-            "{}const args = {args};\nexport const page = {{ head: $.program(args, {head}), body: $.program(args, body) }};\n",
-            emit(&program, &entrypoints)
+            "{}const args = $.parsePageArgs({});\nexport const page = {{ head: $.program(args, {head}), body: $.program(args, body) }};\n",
+            emit(&program, &entrypoints),
+            js_string(&args)
         ))
     }
 
@@ -65,7 +67,7 @@ impl Session {
         let page_name = self.page_to_compile(page)?;
         let (program, pages) = self.compile_flat(Some(&page_name), None);
         let args = self.random_page_args(&page_name, &program, &pages, seed);
-        Ok(args_json(&args))
+        Ok(encode_page_args(&args))
     }
 
     fn page_to_compile(&self, page: &str) -> Result<TypeName, PageJsError> {
@@ -152,7 +154,7 @@ mod tests {
     #[test]
     fn the_args_of_a_page_are_a_json_object_of_its_parameters() {
         let args = session().random_page_args_json("Main", 0).unwrap();
-        expect![[r#"{"item":{"label":"foo","count":38},"items":[{"label":"foo","count":50},{"label":"foo","count":86}],"kind":{"_tag":"B","count":29},"maybe":{"_tag":"Some","value":"foo"},"flag":true,"ratio":10.422261135280309}"#]].assert_eq(&args);
+        expect![[r#"{"item":{"label":"foo","count":38},"items":[{"label":"foo","count":50},{"label":"foo","count":86}],"kind":{"_tag":"B","count":29},"maybe":{"_tag":"Some","value":"foo"},"flag":true,"ratio":{"$f":"4024d8329c8ccd30"}}"#]].assert_eq(&args);
     }
 
     #[test]

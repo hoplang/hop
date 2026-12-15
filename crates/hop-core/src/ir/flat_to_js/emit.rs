@@ -10,9 +10,7 @@ use crate::ir::flat_program::{
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_data_op::IrDataOp;
-use crate::ir::runtime::value::Value;
 use crate::ir::value_id::ValueId;
-use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
 
 use super::analysis::{Analysis, Computation, LoopKind, MatchKind, analyze};
@@ -120,72 +118,6 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
         out.line("}");
     }
     out.finish()
-}
-
-pub fn args_json(args: &[(AttributeName, Value<'_>)]) -> String {
-    let mut out = String::from("{");
-    for (index, (name, value)) in args.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push_str(&js_string(name.as_str()));
-        out.push(':');
-        value_json(value, &mut out);
-    }
-    out.push('}');
-    out
-}
-
-fn value_json(value: &Value<'_>, out: &mut String) {
-    let fields = |out: &mut String, fields: &[(FieldName, Value<'_>)]| {
-        for (index, (name, value)) in fields.iter().enumerate() {
-            if index > 0 {
-                out.push(',');
-            }
-            out.push_str(&js_string(name.as_str()));
-            out.push(':');
-            value_json(value, out);
-        }
-    };
-    let elements = |out: &mut String, elements: &mut dyn Iterator<Item = &Value<'_>>| {
-        out.push('[');
-        for (index, element) in elements.enumerate() {
-            if index > 0 {
-                out.push(',');
-            }
-            value_json(element, out);
-        }
-        out.push(']');
-    };
-    match value {
-        Value::String(string) => out.push_str(&js_string(string)),
-        Value::Bool(bool) => out.push_str(&bool.to_string()),
-        Value::Int(int) => out.push_str(&int.to_string()),
-        Value::Float(float) if float.is_finite() => out.push_str(&format!("{float:?}")),
-        Value::Float(_) => panic!("JSON has no non-finite numbers"),
-        Value::Array(array) => elements(out, &mut array.iter()),
-        Value::Tuple(tuple) => elements(out, &mut tuple.iter()),
-        Value::Record(record) => {
-            out.push('{');
-            fields(out, record);
-            out.push('}');
-        }
-        Value::Enum(variant, variant_fields) => {
-            out.push_str(&format!("{{\"_tag\":{}", js_string(variant.as_str())));
-            if !variant_fields.is_empty() {
-                out.push(',');
-            }
-            fields(out, variant_fields);
-            out.push('}');
-        }
-        Value::Option(None) => out.push_str("{\"_tag\":\"None\"}"),
-        Value::Option(Some(inner)) => {
-            out.push_str("{\"_tag\":\"Some\",\"value\":");
-            value_json(inner, out);
-            out.push('}');
-        }
-        Value::Html(_) | Value::Closure(_) => panic!("a page argument is data"),
-    }
 }
 
 pub(super) fn read(analysis: &Analysis, var: ValueId) -> String {
@@ -4460,7 +4392,7 @@ mod tests {
             ],
             expect![[r#"
                 step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12355      747232     3196       +8005    +524640     +2793      +722
+                mount        12355      747232     3197       +8005    +528904     +2793      +722
                 forward 1      771       44333      153         +17      +1000        +8        +0
                 forward 10    1249       75093      411          +0         +0        +0        +0
                 forward 100   6175      390101     2969          +0      +1024        +0        +0

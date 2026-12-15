@@ -21,6 +21,7 @@ pub mod ir_test;
 mod lambda_id;
 mod typed_to_flat;
 mod value_id;
+pub mod wire_format;
 pub mod writer_program;
 mod writer_switch;
 pub mod writer_type;
