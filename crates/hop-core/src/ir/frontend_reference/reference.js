@@ -36,7 +36,13 @@ declare var document: {
   ...
 };
 
-type Scope = { readonly path: string, readonly page: Page, readonly next: Render | null };
+type Key = string | number;
+type Step =
+  | { readonly kind: "call", readonly site: number }
+  | { readonly kind: "arm", readonly site: number, readonly arm: number }
+  | { readonly kind: "iteration", readonly site: number, readonly key: Key, readonly occurrence: number }
+  | { readonly kind: "apply", readonly site: number, readonly lambda: number };
+type Scope = { readonly path: ReadonlyArray<Step>, readonly page: Page, readonly next: Render | null };
 type Element = {
   readonly node: DomElement,
   readonly attributes: ReadonlyArray<Attribute>,
@@ -64,14 +70,26 @@ type Page = {
 
 const SVG = "http://www.w3.org/2000/svg";
 
-export function step(scope /*: Scope */, site /*: number | string */) /*: Scope */ {
-  return { ...scope, path: `${scope.path}/${site}` };
+const lambdas /*: WeakMap<Closure, number> */ = new WeakMap();
+
+export function step(scope /*: Scope */, taken /*: Step */) /*: Scope */ {
+  return { ...scope, path: [...scope.path, taken] };
+}
+
+export function lambda(id /*: number */, closure /*: Closure */) /*: Closure */ {
+  lambdas.set(closure, id);
+  return closure;
+}
+
+export function apply(scope /*: Scope */, site /*: number */, closure /*: Closure */, ...args /*: ReadonlyArray<unknown> */) /*: unknown */ {
+  const id = lambdas.get(closure);
+  return closure(id === undefined ? scope : step(scope, { kind: "apply", site, lambda: id }), ...args);
 }
 
 function bind(scope /*: Scope */, site /*: number | string */) /*: { readonly id: string, readonly kept: Binding | void, readonly next: Render } */ {
   const { next } = scope;
   ASSERT(next !== null, "only a render binds states, elements and intervals");
-  const id = step(scope, site).path;
+  const id = JSON.stringify({ path: scope.path, site });
   ASSERT(!next.has(id), "a render binds each identity once");
   return { id, kept: scope.page.latest.get(id), next };
 }
@@ -83,13 +101,13 @@ export function each(
   key /*: Closure | null */,
   body /*: (scope: Scope, item: unknown) => Html */,
 ) /*: Array<Html> */ {
-  const occurrences /*: Map<string | number, number> */ = new Map();
+  const occurrences /*: Map<Key, number> */ = new Map();
   return array.map((item, index) => {
     const id = key === null ? index : key(scope, item);
     ASSERT(typeof id === "string" || typeof id === "number", "a key is an Int or a String");
     const occurrence = occurrences.get(id) ?? 0;
     occurrences.set(id, occurrence + 1);
-    return body({ ...scope, path: `${scope.path}/${site}${JSON.stringify([id, occurrence])}` }, item);
+    return body(step(scope, { kind: "iteration", site, key: id, occurrence }), item);
   });
 }
 
@@ -101,7 +119,7 @@ export function state(scope /*: Scope */, site /*: number */, initial /*: unknow
   const setter = (_ /*: Scope */, update /*: Closure */) => {
     const latest = page.latest.get(id);
     ASSERT(latest?.kind === "state", "a setter updates a state the latest render binds");
-    latest.value = update({ path: "", page, next: null }, latest.value);
+    latest.value = update({ path: [], page, next: null }, latest.value);
     return [];
   };
   return [value, setter];
@@ -114,7 +132,7 @@ export function interval(scope /*: Scope */, site /*: number */, period /*: numb
   const fire = () => {
     const interval = page.latest.get(id);
     ASSERT(interval?.kind === "interval", "a timer fires for an interval the latest render declares");
-    interval.handler({ path: "", page, next: null });
+    interval.handler({ path: [], page, next: null });
     render(page);
   };
   const timer = kept?.kind === "interval" ? kept.timer : setInterval(fire, ms);
@@ -162,7 +180,7 @@ export function mount(container /*: DomElement */, entry /*: (scope: Scope, args
 
 function render(page /*: Page */) /*: void */ {
   const next /*: Render */ = new Map();
-  const tree = page.entry({ path: "", page, next }, page.args);
+  const tree = page.entry({ path: [], page, next }, page.args);
   show(page, next, tree);
   stopTimersNotKept(page.latest, next);
   page.latest = next;
@@ -246,7 +264,7 @@ function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
     },
   };
   for (const handler of handlers) {
-    handler({ path: "", page, next: null }, click);
+    handler({ path: [], page, next: null }, click);
     if (stopped) break;
   }
   render(page);
@@ -255,7 +273,7 @@ function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
 function onInput(page /*: Page */, event /*: DomEvent */) /*: void */ {
   const target = event.target;
   ASSERT(target instanceof Element, "an input targets an element");
-  latestElementOf(page, target)?.onInput?.({ path: "", page, next: null }, { value: target.value, checked: target.checked === true });
+  latestElementOf(page, target)?.onInput?.({ path: [], page, next: null }, { value: target.value, checked: target.checked === true });
   render(page);
 }
 
@@ -264,6 +282,13 @@ export function reload(page /*: Page */) /*: void */ {
   page.latest = new Map([...previous].filter(([, binding]) => binding.kind === "state"));
   stopTimersNotKept(previous, page.latest);
   render(page);
+}
+
+export function statePaths(page /*: Page */) /*: Array<string> */ {
+  return [...page.latest]
+    .filter(([, binding]) => binding.kind === "state")
+    .map(([id]) => id)
+    .sort();
 }
 
 export function unmount(page /*: Page */) /*: void */ {

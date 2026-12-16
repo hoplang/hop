@@ -33,9 +33,9 @@ export type ScopeInfo = {
 };
 */
 
-const CALL = 0;
+export const CALL = 0;
 export const ARM = 1;
-const ITERATION = 2;
+export const ITERATION = 2;
 export const APPLY = 3;
 
 function createScope(parentScope /*: Scope | null */, step /*: Step | null */) /*: Scope */ {

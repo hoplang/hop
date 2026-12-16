@@ -43,11 +43,12 @@ pub fn emit_reference(program: &FlatProgram, entrypoint: EntrypointId) -> String
             .map(|parameter| format!(", {}", parameter.var))
             .collect();
         out.line(format!(
-            "const {} = ({captures}) => (s{parameters}) => {{",
-            lambda.id
+            "const {} = ({captures}) => reference.lambda({}, (s{parameters}) => {{",
+            lambda.id,
+            lambda.id.index()
         ));
         out.nest(|out| block(out, &lambda.body, "return"));
-        out.line("};");
+        out.line("});");
     }
     let entry = &program.entrypoints[entrypoint.index()];
     out.line("export function entry(s, args) {");
@@ -82,7 +83,7 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
         FlatOp::Call(id, args) => {
             let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
             out.line(format!(
-                "const {var} = f{id}(reference.step(s, {site}){args});"
+                "const {var} = f{id}(reference.step(s, {{ kind: \"call\", site: {site} }}){args});"
             ));
         }
         FlatOp::Match(match_) => {
@@ -106,7 +107,11 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
                 }
                 out.nest(|out| {
                     binds.iter().for_each(|bind| out.line(bind));
-                    block(out, &arm.body, &format!("{var} ="));
+                    out.line(format!("{var} = ((s) => {{"));
+                    out.nest(|out| block(out, &arm.body, "return"));
+                    out.line(format!(
+                        "}})(reference.step(s, {{ kind: \"arm\", site: {site}, arm: {index} }}));"
+                    ));
                 });
             }
             out.line("}");
@@ -171,7 +176,7 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
         FlatOp::Apply(closure, args) => {
             let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
             out.line(format!(
-                "const {var} = {closure}(reference.step(s, {site}){args});"
+                "const {var} = reference.apply(s, {site}, {closure}{args});"
             ));
         }
     }

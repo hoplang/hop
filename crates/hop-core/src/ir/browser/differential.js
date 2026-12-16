@@ -20,19 +20,45 @@ type Runtime = {
   program(args: {...}, body: unknown): unknown,
   installHotReload(hooks: unknown): void,
 };
+type ScopeInfo = {
+  readonly step: { readonly kind: number, readonly site: number, readonly id: string | number, readonly occurrence: number } | null,
+  readonly subScopes: ReadonlyArray<unknown>,
+  readonly states: ReadonlyArray<{ readonly site: number, ... }>,
+  ...
+};
+type Scopes = {
+  readonly CALL: number,
+  readonly ARM: number,
+  readonly ITERATION: number,
+  inspectScope(scope: unknown): ScopeInfo,
+  ...
+};
+type Probes = { latestRoot(): unknown, ... };
 declare opaque type ReferencePage;
 type Reference = {
   mount(container: Container, entry: unknown, args: {...}): ReferencePage,
   reload(page: ReferencePage): void,
   unmount(page: ReferencePage): void,
+  statePaths(page: ReferencePage): ReadonlyArray<string>,
   ...
 };
 type Loaded = {
-  readonly incremental: { readonly page: Page, readonly runtime: Runtime, readonly body: unknown, readonly HotReload: Class<{}> },
+  readonly incremental: {
+    readonly page: Page,
+    readonly runtime: Runtime,
+    readonly scopes: Scopes,
+    readonly probes: Probes,
+    readonly body: unknown,
+    readonly HotReload: Class<{}>,
+  },
   readonly reference: { readonly page: Page, readonly reference: Reference, readonly entry: unknown },
 };
 type Mounted = { readonly args: {...}, readonly root: Root, readonly page: ReferencePage };
-type Observed = { readonly incremental: Observation, readonly reference: Observation };
+type Pair = { readonly incremental: Observation, readonly reference: Observation };
+type Observed = {
+  ...Pair,
+  readonly states: { readonly incremental: ReadonlyArray<string>, readonly reference: ReadonlyArray<string> },
+};
 */
 
 let frames /*: { readonly incremental: Frame, readonly reference: Frame } | null */ = null;
@@ -49,9 +75,43 @@ function current() /*: Mounted */ {
   return mounted;
 }
 
+function withStates(pair /*: Pair */) /*: Observed */ {
+  const { incremental, reference } = ready();
+  const paths /*: Array<string> */ = [];
+  const root = incremental.probes.latestRoot();
+  const { scopes } = incremental;
+  const pending /*: Array<Readonly<[unknown, ReadonlyArray<{...}>]>> */ = root === null ? [] : [[root, []]];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [scope, path] = next;
+    const { step, subScopes, states } = scopes.inspectScope(scope);
+    const here =
+      step === null
+        ? path
+        : [
+            ...path,
+            step.kind === scopes.CALL
+              ? { kind: "call", site: step.site }
+              : step.kind === scopes.ARM
+                ? { kind: "arm", site: step.site, arm: step.id }
+                : step.kind === scopes.ITERATION
+                  ? { kind: "iteration", site: step.site, key: step.id, occurrence: step.occurrence }
+                  : { kind: "apply", site: step.site, lambda: step.id },
+          ];
+    for (const state of states) paths.push(JSON.stringify({ path: here, site: state.site }));
+    for (const sub of subScopes) pending.push([sub, here]);
+  }
+  return {
+    ...pair,
+    states: {
+      incremental: paths.sort(),
+      reference: mounted === null ? [] : reference.reference.statePaths(mounted.page),
+    },
+  };
+}
+
 function both(act /*: (page: Page) => Observation */) /*: Observed */ {
   const { incremental, reference } = ready();
-  return { incremental: act(incremental.page), reference: act(reference.page) };
+  return withStates({ incremental: act(incremental.page), reference: act(reference.page) });
 }
 
 const differential = {
@@ -73,16 +133,16 @@ const differential = {
     if (made === null) throw new Error("no frames are made");
     const imports = (paths /*: ReadonlyArray<string> */) =>
       `Promise.all([${paths.map((path) => `import(${JSON.stringify(`${origin}/${path}`)})`).join(", ")}])`;
-    const [[incrementalPage, runtime, program, hotReload], [referencePage, reference, referenceProgram]] = await Promise.all([
-      made.incremental.contentWindow.eval/*:: <Promise<[Page, Runtime, { readonly body: unknown, ... }, { readonly HotReload: Class<{}>, ... }]>> */(
-        imports(["page.js", "runtime.js", `program.js?${version}`, "hot_reload.js"]),
+    const [[incrementalPage, runtime, scopes, probes, program, hotReload], [referencePage, reference, referenceProgram]] = await Promise.all([
+      made.incremental.contentWindow.eval/*:: <Promise<[Page, Runtime, Scopes, Probes, { readonly body: unknown, ... }, { readonly HotReload: Class<{}>, ... }]>> */(
+        imports(["page.js", "runtime.js", "scopes.js", "probes.js", `program.js?${version}`, "hot_reload.js"]),
       ),
       made.reference.contentWindow.eval/*:: <Promise<[Page, Reference, { readonly entry: unknown, ... }]>> */(
         imports(["page.js", "reference.js", `reference_program.js?${version}`]),
       ),
     ]);
     loaded = {
-      incremental: { page: incrementalPage, runtime, body: program.body, HotReload: hotReload.HotReload },
+      incremental: { page: incrementalPage, runtime, scopes, probes, body: program.body, HotReload: hotReload.HotReload },
       reference: { page: referencePage, reference, entry: referenceProgram.entry },
     };
   },
@@ -103,7 +163,7 @@ const differential = {
       }),
     };
     mounted = root !== null && page !== null ? { args, root, page } : null;
-    return observed;
+    return withStates(observed);
   },
 
   loadAfresh() /*: Observed */ {
@@ -121,19 +181,19 @@ const differential = {
       }),
     };
     mounted = remounted !== null ? { args, root, page: remounted } : null;
-    return observed;
+    return withStates(observed);
   },
 
   reload() /*: Observed */ {
     const { args, root, page } = current();
     const { incremental, reference } = ready();
-    return {
+    return withStates({
       incremental: incremental.page.load(() => {
         incremental.runtime.installHotReload(new incremental.HotReload());
         root.load(incremental.runtime.program(args, incremental.body));
       }),
       reference: reference.page.load(() => reference.reference.reload(page)),
-    };
+    });
   },
 
   click(label /*: number */) /*: Observed */ {

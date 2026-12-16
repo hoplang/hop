@@ -27,6 +27,13 @@ pub struct Differential {
 struct Observed {
     incremental: Observation,
     reference: Observation,
+    states: States,
+}
+
+#[derive(Deserialize)]
+struct States {
+    incremental: Vec<String>,
+    reference: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -80,10 +87,10 @@ impl Differential {
     pub fn start() -> Differential {
         let mut chromium = Chromium::start(LIMIT);
         let page = ("page.js", include_str!("page.js"));
-        for (name, source) in
-            RUNTIME_MODULES
-                .into_iter()
-                .chain([PROBES_MODULE, REFERENCE_MODULE, page])
+        let probes = ("probes.js", include_str!("probes.js"));
+        for (name, source) in RUNTIME_MODULES
+            .into_iter()
+            .chain([probes, REFERENCE_MODULE, page])
         {
             chromium.serve_module(&format!("/{name}"), source);
         }
@@ -189,6 +196,7 @@ impl Observed {
         let Observed {
             incremental,
             reference,
+            states,
         } = self;
         let failures = [&incremental.failure, &reference.failure];
         if failures
@@ -226,6 +234,21 @@ impl Observed {
         if incremental_timers != reference_timers {
             return Err(format!(
                 "the pages run different timers, each as (period, next due)\n incremental: {incremental_timers:?}\n   reference: {reference_timers:?}"
+            ));
+        }
+        if states.incremental != states.reference {
+            let [incremental_only, reference_only] = [
+                (&states.incremental, &states.reference),
+                (&states.reference, &states.incremental),
+            ]
+            .map(|(ours, theirs)| {
+                ours.iter()
+                    .filter(|path| !theirs.contains(path))
+                    .map(|path| format!("\n    {path}"))
+                    .collect::<String>()
+            });
+            return Err(format!(
+                "the pages keep states at different paths\n incremental only:{incremental_only}\n reference only:{reference_only}"
             ));
         }
         let mut targets = Vec::new();
