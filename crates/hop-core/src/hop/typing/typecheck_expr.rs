@@ -1152,73 +1152,71 @@ pub fn typecheck_expr(
             args,
             range,
             ..
-        } => typecheck_call(
-            Callee::Function {
-                owner: match parsed_expr {
-                    ParsedExpr::AssociatedCall {
-                        type_name,
-                        type_name_range,
-                        ..
-                    } => {
-                        match resolve_data_type(
-                            &ParsedType::Named {
-                                name: type_name.clone(),
-                                range: type_name_range.clone(),
-                            },
-                            &cx.type_env.names,
-                            cx.definition_links,
-                            cx.errors,
-                        )? {
-                            DataType::Named { module, name } => {
-                                Some(TypeHead::Named { module, name })
-                            }
-                            DataType::Param(name, _) => {
-                                cx.errors.push(TypeError::new(
-                                    TypeErrorKind::AssociatedFunctionOfTypeParameter { name },
-                                    type_name_range.clone(),
-                                ));
-                                return None;
-                            }
-                            _ => unreachable!(
-                                "a type name resolves to a named type or a type parameter"
-                            ),
-                        }
+        } => {
+            let owner = match parsed_expr {
+                ParsedExpr::AssociatedCall {
+                    type_name,
+                    type_name_range,
+                    ..
+                } => match resolve_data_type(
+                    &ParsedType::Named {
+                        name: type_name.clone(),
+                        range: type_name_range.clone(),
+                    },
+                    &cx.type_env.names,
+                    cx.definition_links,
+                    cx.errors,
+                )? {
+                    DataType::Named { module, name } => Some(TypeHead::Named { module, name }),
+                    DataType::Param(name, _) => {
+                        cx.errors.push(TypeError::new(
+                            TypeErrorKind::AssociatedFunctionOfTypeParameter { name },
+                            type_name_range.clone(),
+                        ));
+                        return None;
                     }
-                    _ => None,
+                    _ => unreachable!("a type name resolves to a named type or a type parameter"),
                 },
-                name,
-                name_range,
-                report_range: range,
-                self_argument: None,
-            },
-            match args {
+                _ => None,
+            };
+
+            let call_arguments = match args {
                 ParsedArguments::Positional(values) => CallArguments::Positional(values),
-                ParsedArguments::Named(named) => CallArguments::Named {
-                    arguments: named
-                        .iter()
-                        .filter_map(|arg| match arg {
+                ParsedArguments::Named(named) => {
+                    let mut arguments = Vec::with_capacity(named.len());
+                    let mut spread = None;
+                    for arg in named {
+                        match arg {
                             ParsedNamedArgument::Value {
                                 name,
                                 name_range,
                                 value,
-                            } => Some(NamedArgument {
+                            } => arguments.push(NamedArgument {
                                 name: name.clone(),
                                 range: name_range.clone(),
                                 argument: Argument::Expression(value),
                             }),
-                            ParsedNamedArgument::Spread { .. } => None,
-                        })
-                        .collect(),
-                    spread: named.iter().find_map(|arg| match arg {
-                        ParsedNamedArgument::Spread { name, range } => {
-                            Some((name.clone(), range.clone()))
+                            ParsedNamedArgument::Spread { name, range } => {
+                                spread = Some((name.clone(), range.clone()));
+                            }
                         }
-                        ParsedNamedArgument::Value { .. } => None,
-                    }),
+                    }
+                    CallArguments::Named { arguments, spread }
+                }
+            };
+
+            typecheck_call(
+                Callee::Function {
+                    owner,
+                    name,
+                    name_range,
+                    report_range: range,
+                    self_argument: None,
                 },
-            },
-            cx,
-        ),
+                call_arguments,
+                cx,
+            )
+        }
     }
 }
 
