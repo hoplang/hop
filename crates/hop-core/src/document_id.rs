@@ -1,4 +1,4 @@
-use crate::root_contained_file_path::RootContainedFilePath;
+use rooted_paths::RootContainedFilePath;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DocumentId {

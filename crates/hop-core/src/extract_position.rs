@@ -1,8 +1,8 @@
 use crate::{
     document::{Document, DocumentPosition, PositionEncoding},
     document_id::DocumentId,
-    root_contained_file_path::RootContainedFilePath,
 };
+use rooted_paths::RootContainedFilePath;
 
 /// Extracts a single position marked with `^` from the source.
 ///

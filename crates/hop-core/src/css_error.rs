@@ -1,7 +1,7 @@
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::DocumentRange;
-use crate::root_relative_path::RootRelativePathError;
+use rooted_paths::RootRelativePathError;
 use thiserror::Error;
 
 #[derive(Debug, Clone)]

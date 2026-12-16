@@ -1,9 +1,12 @@
-use crate::project::Project;
+use crate::project::{Project, config_path};
+use annotator::{Annotation, Annotator, Severity};
 use anyhow::Result;
+use hop_config::{CompileTarget, Config, ConfigError};
 use hop_core::{
-    AssetPathRewriter, AssetReference, BuildOptions, BuildOutput, Config, Diagnostic,
-    DiagnosticSeverity, DocumentAnnotator, DocumentId, RootRelativeFilePath, Session,
+    AssetPathRewriter, AssetReference, BuildOptions, BuildOutput, DiagnosticSeverity,
+    DocumentAnnotator, DocumentId, Session, TargetLanguage,
 };
+use rooted_paths::RootRelativeFilePath;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,13 +16,19 @@ pub struct CompileResult {
     pub output_path: PathBuf,
 }
 
-fn annotated_config_error(error: Diagnostic) -> anyhow::Error {
-    let mut annotator = DocumentAnnotator::new()
+pub(crate) fn annotate_config_error(text: &str, error: &ConfigError) -> String {
+    Annotator::new()
         .with_severity_label()
         .with_lines_before(1)
-        .with_location();
-    annotator.annotate([error]);
-    anyhow::anyhow!("{}", annotator.render())
+        .with_location()
+        .annotate([Annotation {
+            label: config_path().as_str(),
+            source: text,
+            span: error.span(),
+            message: error.message(),
+            severity: Severity::Error,
+        }])
+        .render()
 }
 
 /// A value `hop build` needs but `hop.toml` leaves out.
@@ -28,16 +37,21 @@ fn missing_config_value(field: &str) -> anyhow::Error {
 }
 
 pub fn execute(project: &Project) -> Result<CompileResult> {
-    let config_document = project.load_config()?;
-    let config = Config::parse(&config_document).map_err(annotated_config_error)?;
+    let config_text = project.load_config()?;
+    let config = Config::parse(&config_text)
+        .map_err(|error| anyhow::anyhow!("{}", annotate_config_error(&config_text, &error)))?;
     let assets_output_dir = project.root().resolve(
         config
             .assets_output_dir()
             .ok_or_else(|| missing_config_value("assets.output_dir"))?,
     );
-    let target_language = config
+    let target_language = match config
         .compile_target()
-        .ok_or_else(|| missing_config_value("compile.target"))?;
+        .ok_or_else(|| missing_config_value("compile.target"))?
+    {
+        CompileTarget::Typescript => TargetLanguage::Typescript,
+        CompileTarget::Rust => TargetLanguage::Rust,
+    };
     let compile_output_path = project.root().resolve(
         config
             .compile_output_path()
@@ -364,9 +378,8 @@ mod tests {
             .unwrap_or_else(|| temp_dir.path().to_path_buf());
         let project = Project::open(&project_root).unwrap();
 
-        let err = match execute(&project) {
-            Ok(_) => panic!("compilation should fail"),
-            Err(e) => e,
+        let Err(err) = execute(&project) else {
+            panic!("compilation should fail")
         };
         expected.assert_eq(&format!("{err}"));
     }
@@ -392,7 +405,7 @@ mod tests {
             expect![[r#"
                 missing field `assets.output_dir` in hop.toml
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -413,7 +426,7 @@ mod tests {
             expect![[r#"
                 missing field `compile.target` in hop.toml
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -441,7 +454,7 @@ mod tests {
                 3 |         <img src={asset!("/../shared/missing.svg")} />
                   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -476,7 +489,7 @@ mod tests {
                 2 |     src: --asset("/fonts/missing.woff2");
                   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -511,7 +524,7 @@ mod tests {
                 2 |     src: --asset(var(--x));
                   |          ^^^^^^^^^^^^^^^^^
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -620,7 +633,7 @@ mod tests {
                     return output;
                 }
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -668,7 +681,7 @@ mod tests {
                 <svg>star</svg>
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -712,7 +725,7 @@ mod tests {
                 <svg>logo</svg>
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -760,7 +773,7 @@ mod tests {
                     return output;
                 }
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -808,7 +821,7 @@ mod tests {
                 <svg>star</svg>
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -855,7 +868,7 @@ mod tests {
                 <svg>same</svg>
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -895,7 +908,7 @@ mod tests {
                 <svg>shared</svg>
                 -- hop/dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -935,7 +948,7 @@ mod tests {
                 }
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -976,7 +989,7 @@ mod tests {
                 <svg>logo</svg>
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -1030,7 +1043,7 @@ mod tests {
                 -- dist/public/styles-79463e4b.css --
                 @font-face{font-family:Inter;src:url(/Inter-Variable-1c757f7b.woff2)format("woff2")}
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -1071,7 +1084,7 @@ mod tests {
                 }
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -1113,7 +1126,7 @@ mod tests {
                 }
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -1180,7 +1193,7 @@ mod tests {
                 var e="red";document.querySelector("body").style.background=e;
                 -- dist/public/styles-00000000.css --
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -1225,7 +1238,7 @@ mod tests {
                     return output;
                 }
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -1275,7 +1288,7 @@ mod tests {
                 -- dist/public/styles-779fe409.css --
                 @font-face{font-family:Inter;src:url(/inter-1c757f7b.woff2)format("woff2")}
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -1326,6 +1339,6 @@ mod tests {
                 -- dist/public/styles-19d4bb7c.css --
                 @font-face{font-family:Inter;src:url(/static/v1/inter-1c757f7b.woff2)format("woff2")}
             "#]],
-        )
+        );
     }
 }

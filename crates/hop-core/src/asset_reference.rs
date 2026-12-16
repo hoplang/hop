@@ -1,9 +1,9 @@
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::DocumentRange;
-use crate::root_relative_file_path::RootRelativeFilePath;
+use rooted_paths::RootRelativeFilePath;
 
-/// The [RootRelativeFilePath](crate::RootRelativeFilePath) of an asset, located at a
+/// The [RootRelativeFilePath] of an asset, located at a
 /// [DocumentRange](crate::DocumentRange) inside a [Document](crate::Document).
 ///
 /// Produced via an `asset!(...)` macro (in hop) or an `--asset(...)` call (in CSS).

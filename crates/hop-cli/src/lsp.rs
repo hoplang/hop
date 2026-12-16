@@ -1,8 +1,8 @@
 use crate::project::Project;
 use hop_core::{
-    DiagnosticSeverity, DocumentId, DocumentPosition, DocumentRange, PositionEncoding,
-    RootContainedFilePath, Session,
+    DiagnosticSeverity, DocumentId, DocumentPosition, DocumentRange, PositionEncoding, Session,
 };
+use rooted_paths::RootContainedFilePath;
 use std::collections::HashMap;
 use tokio::sync::mpsc;
 use tokio::sync::{OnceCell, RwLock};

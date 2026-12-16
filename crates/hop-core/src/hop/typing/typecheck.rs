@@ -1520,12 +1520,12 @@ mod tests {
     use crate::Document;
     use crate::DocumentAnnotator;
     use crate::DocumentId;
-    use crate::RootContainedFilePath;
     use crate::hop::parsing::parse;
     use crate::hop::parsing::random_source;
     use crate::hop::typing::prelude::PRELUDE_SOURCE;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
     use txtar::Archive;
 
     fn run_check(archive_str: &str) -> (String, bool) {

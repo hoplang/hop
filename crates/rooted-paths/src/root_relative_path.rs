@@ -1,8 +1,8 @@
+use crate::root_relative_path_error::RootRelativePathError;
 use std::sync::Arc;
-use thiserror::Error;
 
-/// A path relative to the [ProjectRoot](crate::ProjectRoot), which may point
-/// outside it via leading `..` components (e.g. `../shared/assets`).
+/// A path relative to a root directory, which may point outside it via
+/// leading `..` components (e.g. `../shared/images`).
 ///
 /// The path is always normalized: `..` components only appear at the start,
 /// and the only `.` component is the path `.` itself, which denotes the root.
@@ -10,11 +10,11 @@ use thiserror::Error;
 pub struct RootRelativePath(Arc<str>);
 
 impl RootRelativePath {
-    /// Parse a plain relative path, as written in `hop.toml`.
+    /// Parse a plain relative path.
     ///
-    /// The path must not start with `/`, so `dist/public` and `../assets`
+    /// The path must not start with `/`, so `dist/public` and `../images`
     /// are accepted while `/var/www` is rejected.
-    pub(crate) fn new(path: &str) -> Result<Self, RootRelativePathError> {
+    pub fn new(path: &str) -> Result<Self, RootRelativePathError> {
         if path.is_empty() {
             return Err(RootRelativePathError::Empty);
         }
@@ -24,12 +24,12 @@ impl RootRelativePath {
         Self::normalize(path)
     }
 
-    /// Parse a root-anchored path, as written in `asset!("/logo.svg")`.
+    /// Parse a root-anchored path such as `/logo.svg`.
     ///
-    /// The path must start with `/`, which denotes the project root and is
-    /// stripped, so `/icons/star.svg` resolves to `icons/star.svg` and
+    /// The path must start with `/`, which denotes the root and is stripped,
+    /// so `/icons/star.svg` resolves to `icons/star.svg` and
     /// `/../shared/logo.svg` to `../shared/logo.svg`.
-    pub(crate) fn from_root_anchored(reference: &str) -> Result<Self, RootRelativePathError> {
+    pub fn from_root_anchored(reference: &str) -> Result<Self, RootRelativePathError> {
         if reference.is_empty() {
             return Err(RootRelativePathError::Empty);
         }
@@ -65,8 +65,8 @@ impl RootRelativePath {
                     // separator on Windows, and `:` starts a drive prefix
                     // (`C:/secrets.css`) or names an alternate data stream
                     // (`logo.svg:x`) there. Anything else (spaces, `#`,
-                    // non-ASCII, ...) is allowed here and sanitized when the
-                    // output filename is derived.
+                    // non-ASCII, ...) is allowed, and callers that turn a
+                    // path into a URL or another file name must escape it.
                     if let Some(c) = component
                         .chars()
                         .find(|c| *c == '\\' || *c == ':' || c.is_control())
@@ -86,7 +86,7 @@ impl RootRelativePath {
         Ok(RootRelativePath(Arc::from(components.join("/"))))
     }
 
-    pub(crate) fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         &self.0
     }
 
@@ -107,34 +107,6 @@ impl AsRef<RootRelativePath> for RootRelativePath {
     fn as_ref(&self) -> &RootRelativePath {
         self
     }
-}
-
-/// Error type for invalid [RootRelativePaths](crate::RootRelativePath).
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum RootRelativePathError {
-    #[error("path cannot be empty")]
-    Empty,
-
-    #[error("path must not start with '/'")]
-    MustBeRelative,
-
-    #[error("path must start with '/'")]
-    MustBeRootAnchored,
-
-    #[error("path cannot end with '/'")]
-    EndsWithSeparator,
-
-    #[error("path contains an empty component")]
-    EmptyComponent,
-
-    #[error("path contains invalid character: '{0}'")]
-    InvalidCharacter(char),
-
-    #[error("path does not name a file")]
-    NoFileName,
-
-    #[error("path must not point outside the project root")]
-    EscapesRoot,
 }
 
 #[cfg(test)]
@@ -182,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn paths_may_escape_the_project_root() {
+    fn paths_may_escape_the_root() {
         accept_anchored("/../logo.svg", "../logo.svg");
         accept_anchored("/../shared/logo.svg", "../shared/logo.svg");
         accept_anchored("/../../logo.svg", "../../logo.svg");

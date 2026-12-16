@@ -1,4 +1,4 @@
-use crate::build::{HashedFilename, compute_hashed_filenames};
+use crate::build::{HashedFilename, annotate_config_error, compute_hashed_filenames};
 use crate::project::{Project, should_skip_directory};
 use anyhow::Result;
 use axum::Router;
@@ -7,12 +7,13 @@ use axum::http::{StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
+use hop_config::Config;
 use hop_core::{
-    AssetReference, Config, Diagnostic, DiagnosticSeverity, DocumentAnnotator, DocumentId,
-    RootContainedFilePath, RootRelativeFilePath, Session,
+    AssetReference, Diagnostic, DiagnosticSeverity, DocumentAnnotator, DocumentId, Session,
 };
 use notify_debouncer_full::notify::RecursiveMode;
 use notify_debouncer_full::{DebounceEventResult, new_debouncer};
+use rooted_paths::{RootContainedFilePath, RootRelativeFilePath};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
@@ -154,8 +155,13 @@ impl Builder {
             }
         }
 
-        let config = Config::parse(&self.project.load_config()?)
-            .map_err(|error| anyhow::anyhow!("Configuration failed:\n{}", annotate([error])))?;
+        let config_text = self.project.load_config()?;
+        let config = Config::parse(&config_text).map_err(|error| {
+            anyhow::anyhow!(
+                "Configuration failed:\n{}",
+                annotate_config_error(&config_text, &error)
+            )
+        })?;
 
         let mut diagnostics = session.diagnostics();
         for refs in session.asset_references().values() {

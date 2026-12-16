@@ -5,12 +5,12 @@ use crate::document::{CheapString, DocumentRange};
 use crate::document_id::DocumentId;
 use crate::hop::typing::typed_pattern::TypedPattern;
 use crate::html::HtmlElementKind;
-use crate::root_relative_file_path::RootRelativeFilePath;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
+use rooted_paths::RootRelativeFilePath;
 
 use super::r#type::{ComparableType, DataType, NumericType, Type, TypeHead};
 

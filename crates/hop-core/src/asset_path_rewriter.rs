@@ -1,4 +1,4 @@
-use crate::root_relative_file_path::RootRelativeFilePath;
+use rooted_paths::RootRelativeFilePath;
 
 /// Maps the [RootRelativeFilePath] of an asset to the URL emitted for it in compiled output.
 pub trait AssetPathRewriter: Send + Sync {

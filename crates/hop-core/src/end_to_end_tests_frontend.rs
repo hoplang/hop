@@ -6,11 +6,11 @@ use crate::ir::ir_page::IrPage;
 use crate::ir::optimize_flat;
 use crate::ir::runtime::value::Value;
 use crate::ir::runtime::value_builder::ValueBuilder;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::session::Session;
 use crate::symbols::attribute_name::AttributeName;
 use expect_test::{Expect, expect};
 use indoc::indoc;
+use rooted_paths::RootContainedFilePath;
 use std::sync::Mutex;
 
 enum Event {

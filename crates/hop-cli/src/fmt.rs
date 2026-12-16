@@ -107,9 +107,8 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         let project = Project::open(temp_dir.path()).unwrap();
-        let err = match execute(&project, None) {
-            Ok(_) => panic!("formatting should fail"),
-            Err(e) => e,
+        let Err(err) = execute(&project, None) else {
+            panic!("formatting should fail")
         };
         expected_error.assert_eq(&format!("{err}"));
         let output_archive = read_archive_from_dir(temp_dir.path()).unwrap();
@@ -142,7 +141,7 @@ mod tests {
                   </div>
                 }
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -176,7 +175,7 @@ mod tests {
                   </span>
                 }
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -207,7 +206,7 @@ mod tests {
                 -- other.hop --
                 fn Other() -> Html {<span>world</span>}
             "#]],
-        )
+        );
     }
 
     #[test]
@@ -247,6 +246,6 @@ mod tests {
                 -- main.hop --
                 fn Main() -> Html {<div>hello</div>}
             "#]],
-        )
+        );
     }
 }

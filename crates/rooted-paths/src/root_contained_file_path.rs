@@ -1,19 +1,17 @@
 use crate::root_relative_file_path::RootRelativeFilePath;
-use crate::root_relative_path::{RootRelativePath, RootRelativePathError};
+use crate::root_relative_path::RootRelativePath;
+use crate::root_relative_path_error::RootRelativePathError;
 
-/// A [RootRelativeFilePath] that stays inside the
-/// [ProjectRoot](crate::ProjectRoot).
-///
-/// Identifies a [Document](crate::Document).
+/// A [RootRelativeFilePath] that stays inside the root.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RootContainedFilePath(RootRelativeFilePath);
 
 impl RootContainedFilePath {
-    /// Parse a relative path that names a file inside the project root.
+    /// Parse a relative path that names a file inside the root.
     ///
-    /// `.` and `..` components are folded, so `src/../main.hop` becomes
-    /// `main.hop`, while `../secrets.css` is rejected.
-    pub(crate) fn new(path: &str) -> Result<Self, RootRelativePathError> {
+    /// `.` and `..` components are folded, so `src/../main.css` becomes
+    /// `main.css`, while `../secrets.css` is rejected.
+    pub fn new(path: &str) -> Result<Self, RootRelativePathError> {
         let path = RootRelativeFilePath::new(path)?;
         // Normalization leaves `..` components only at the start.
         if path.as_str().starts_with("../") {
@@ -32,7 +30,7 @@ impl RootContainedFilePath {
         self.0.extension()
     }
 
-    pub(crate) fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
 }
@@ -63,87 +61,87 @@ mod tests {
     }
 
     #[test]
-    fn accepts_simple_document_id() {
-        accept("utils.hop");
+    fn accepts_simple_path() {
+        accept("utils.txt");
     }
 
     #[test]
-    fn accepts_document_id_with_path() {
-        accept("components/button.hop");
-        accept("hop/ui.hop");
+    fn accepts_nested_path() {
+        accept("components/button.txt");
+        accept("docs/ui.txt");
     }
 
     #[test]
-    fn accepts_document_id_with_hyphen() {
-        accept("my-component.hop");
+    fn accepts_path_with_hyphen() {
+        accept("my-component.txt");
     }
 
     #[test]
-    fn accepts_document_id_with_underscore() {
-        accept("my_component.hop");
+    fn accepts_path_with_underscore() {
+        accept("my_component.txt");
     }
 
     #[test]
-    fn accepts_deeply_nested_document_id() {
-        accept("a/b/c/d.hop");
+    fn accepts_deeply_nested_path() {
+        accept("a/b/c/d.txt");
     }
 
     #[test]
-    fn rejects_empty_document_id() {
+    fn rejects_empty_path() {
         reject("", RootRelativePathError::Empty);
     }
 
     #[test]
-    fn rejects_document_id_starting_with_separator() {
-        reject("/utils.hop", RootRelativePathError::MustBeRelative);
+    fn rejects_path_starting_with_separator() {
+        reject("/utils.txt", RootRelativePathError::MustBeRelative);
     }
 
     #[test]
-    fn rejects_document_id_with_empty_component() {
+    fn rejects_path_with_empty_component() {
         reject(
-            "utils//components.hop",
+            "utils//components.txt",
             RootRelativePathError::EmptyComponent,
         );
     }
 
     #[test]
-    fn accepts_document_id_with_space() {
-        accept("my component.hop");
+    fn accepts_path_with_space() {
+        accept("my component.txt");
     }
 
     #[test]
-    fn rejects_document_id_with_colon() {
+    fn rejects_path_with_colon() {
         reject(
-            "my::component.hop",
+            "my::component.txt",
             RootRelativePathError::InvalidCharacter(':'),
         );
     }
 
     #[test]
     fn folds_parent_component() {
-        accept_as("src/../main.hop", "main.hop");
+        accept_as("src/../main.txt", "main.txt");
     }
 
     #[test]
     fn folds_current_component() {
-        accept_as("./main.hop", "main.hop");
-        accept_as("src/./main.hop", "src/main.hop");
+        accept_as("./main.txt", "main.txt");
+        accept_as("src/./main.txt", "src/main.txt");
     }
 
     #[test]
-    fn rejects_document_id_outside_the_root() {
+    fn rejects_path_outside_the_root() {
         reject("../secrets.css", RootRelativePathError::EscapesRoot);
     }
 
     #[test]
-    fn rejects_document_id_that_names_no_file() {
+    fn rejects_path_that_names_no_file() {
         reject("src/..", RootRelativePathError::NoFileName);
     }
 
     #[test]
     fn accepts_dotfiles_and_multiple_dots() {
-        accept(".hidden.hop");
-        accept("...hop");
-        accept("a.b.c.hop");
+        accept(".hidden.txt");
+        accept("...txt");
+        accept("a.b.c.txt");
     }
 }

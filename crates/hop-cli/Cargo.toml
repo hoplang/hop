@@ -10,6 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 hop-core = { path = "../hop-core" }
+hop-config = { path = "../hop-config" }
+rooted-paths = { path = "../rooted-paths" }
+annotator = { path = "../annotator" }
 clap = { version = "4.0", features = ["derive"] }
 tokio = { version = "1.0", features = ["full"] }
 anyhow = "1.0"
@@ -30,7 +33,5 @@ txtar = { path = "../txtar" }
 indoc = "2.0"
 expect-test = "1.5"
 
-[lints.clippy]
-too_many_arguments = "allow"
-collapsible_if = "allow"
-ignore_without_reason = "warn"
+[lints]
+workspace = true

@@ -1519,10 +1519,10 @@ fn lower_data_type(
 #[cfg(test)]
 mod tests {
 
-    use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
 
     /// Compile a program written in source, without optimization.
     fn check(source: &str, expected: Expect) {

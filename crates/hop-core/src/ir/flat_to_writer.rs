@@ -1522,10 +1522,10 @@ mod tests {
     use crate::ir::flat_type::FlatType;
     use crate::ir::ir_parameter::IrParameter;
     use crate::ir::optimize_flat;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
 
     /// Prints the optimized program as Flat and as the Writer IR that Flat
     /// lowers to.

@@ -2070,10 +2070,10 @@ mod tests {
     use crate::ir::flat_type::FlatType;
     use crate::ir::ir_page::IrPage;
     use crate::ir::optimize_flat;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
 
     fn check_flat(program: FlatProgram, expected: Expect) {
         let pages = IrPage::for_entrypoints(&program);

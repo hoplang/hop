@@ -822,10 +822,10 @@ mod tests {
     use crate::ir::flat_typecheck;
     use crate::ir::runtime::EvalError;
     use crate::ir::runtime::flat_evaluator::evaluate_entrypoint;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
 
     #[test]
     fn fuzz_random_programs_evaluate_identically_after_partial_evaluation() {

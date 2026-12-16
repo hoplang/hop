@@ -1,7 +1,7 @@
 use super::Session;
 use crate::asset_path_rewriter::AssetPathRewriter;
-use crate::config::TargetLanguage;
 use crate::ir::{DocumentShell, flat_to_writer, optimize_flat, transpile};
+use crate::target_language::TargetLanguage;
 use std::collections::HashMap;
 use std::sync::Arc;
 

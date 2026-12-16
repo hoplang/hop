@@ -103,9 +103,9 @@ mod tests {
     use super::super::test_support::session_from_archive;
     use super::*;
     use crate::document_annotator::DocumentAnnotator;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
     use txtar::Archive;
 
     fn check(input: &str, module: Option<&str>, name: Option<&str>, expected: Expect) {

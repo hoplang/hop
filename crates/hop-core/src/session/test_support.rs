@@ -2,7 +2,7 @@ use super::Session;
 use crate::document::DocumentPosition;
 use crate::document_id::DocumentId;
 use crate::extract_position::extract_position;
-use crate::root_contained_file_path::RootContainedFilePath;
+use rooted_paths::RootContainedFilePath;
 use txtar::{Archive, Builder, File};
 
 /// Extracts all position markers from an archive and returns the cleaned

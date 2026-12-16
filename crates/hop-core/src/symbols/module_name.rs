@@ -4,8 +4,8 @@ use thiserror::Error;
 
 use crate::document::CheapString;
 use crate::document_id::DocumentId;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::reserved::is_reserved_name;
+use rooted_paths::RootContainedFilePath;
 
 /// Error type for invalid module IDs
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

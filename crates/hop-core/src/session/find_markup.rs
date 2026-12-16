@@ -91,9 +91,9 @@ mod tests {
     use crate::document_id::DocumentId;
     use crate::extract_position::extract_position;
     use crate::hop::parsing::parse;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
 
     fn check_find_markup_at_position(input: &str, expected: Expect) {
         let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());

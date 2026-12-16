@@ -258,11 +258,9 @@ mod tests {
     use super::*;
     use crate::diagnostic::Diagnostic;
     use crate::diagnostic_severity::DiagnosticSeverity;
-    use crate::{
-        document_annotator::DocumentAnnotator, document_id::DocumentId,
-        root_contained_file_path::RootContainedFilePath,
-    };
+    use crate::{document_annotator::DocumentAnnotator, document_id::DocumentId};
     use expect_test::{Expect, expect};
+    use rooted_paths::RootContainedFilePath;
 
     fn run_tokenizer(input: &str) -> (String, bool) {
         let mut cursor = DocumentCursor::new(

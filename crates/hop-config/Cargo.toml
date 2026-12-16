@@ -1,0 +1,21 @@
+[package]
+name = "hop-config"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rooted-paths = { path = "../rooted-paths" }
+serde = { version = "1.0", features = ["derive"] }
+toml = "1"
+
+[dev-dependencies]
+annotator = { path = "../annotator" }
+expect-test = "1.5"
+indoc = "2.0"
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true

@@ -1,8 +1,8 @@
 use super::rust::RustTranspiler;
 use super::transpiler::Transpiler;
 use super::ts::TsTranspiler;
-use crate::config::TargetLanguage;
 use crate::ir::writer_program::WriterProgram;
+use crate::target_language::TargetLanguage;
 
 pub fn transpile(target: TargetLanguage, program: &WriterProgram) -> String {
     match target {

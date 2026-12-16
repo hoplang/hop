@@ -4,13 +4,13 @@ use crate::document::{CheapString, DocumentRange};
 use crate::hop::typing::surroundings::{Position, RepeatedBody};
 use crate::hop::typing::{DataType, Type, TypeHead, TypedPattern};
 use crate::html::HtmlElementKind;
-use crate::root_relative_path::RootRelativePathError;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::module_name::ModuleName;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
+use rooted_paths::RootRelativePathError;
 use std::fmt::{self, Display};
 use thiserror::Error;
 

@@ -4,7 +4,7 @@ use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::asset_reference::AssetReference;
 use crate::css_error::{CssError, CssErrorKind};
 use crate::document::{Document, DocumentCursor, DocumentRange};
-use crate::root_relative_file_path::RootRelativeFilePath;
+use rooted_paths::RootRelativeFilePath;
 
 /// Lex `--asset(...)` calls out of a `Document`.
 pub fn scan_for_asset_references(
@@ -371,9 +371,9 @@ mod tests {
     use crate::diagnostic_severity::DiagnosticSeverity;
     use crate::document_annotator::DocumentAnnotator;
     use crate::document_id::DocumentId;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
 
     fn check(input: &str, expected: Expect) {
         let doc = Document::new(

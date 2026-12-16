@@ -1,10 +1,8 @@
-use crate::diagnostic::Diagnostic;
-use crate::diagnostic_severity::DiagnosticSeverity;
-use crate::document::Document;
-use crate::root_contained_file_path::RootContainedFilePath;
-use crate::root_relative_file_path::RootRelativeFilePath;
-use crate::root_relative_path::RootRelativePath;
+use rooted_paths::RootContainedFilePath;
+use rooted_paths::RootRelativeFilePath;
+use rooted_paths::RootRelativePath;
 use serde::Deserialize;
+use std::ops::Range;
 
 /// The parsed contents of a `hop.toml` file.
 #[derive(Debug, Clone, Deserialize)]
@@ -18,14 +16,13 @@ pub struct Config {
 
 impl Config {
     /// Parse the contents of a `hop.toml` file.
-    pub fn parse(document: &Document) -> Result<Config, Diagnostic> {
-        toml::from_str(document.as_str()).map_err(|err| {
-            Diagnostic {
+    pub fn parse(text: &str) -> Result<Config, ConfigError> {
+        toml::from_str(text).map_err(|err| {
+            ConfigError {
                 message: err.message().to_string(),
                 // A zero-width span is kept as a position marker, toml reports
                 // one for "expected X here" and for a missing top-level section.
-                range: document.range(err.span().unwrap_or(0..0)),
-                severity: DiagnosticSeverity::Error,
+                span: err.span().unwrap_or(0..0),
             }
         })
     }
@@ -46,7 +43,7 @@ impl Config {
     }
 
     /// A production prefix that should be prepended to all asset URLs via the
-    /// [AssetPathRewriter](crate::AssetPathRewriter) during compilation.
+    /// `AssetPathRewriter` during compilation.
     ///
     /// Leading and trailing slashes are trimmed.
     pub fn assets_production_prefix(&self) -> Option<&str> {
@@ -54,7 +51,7 @@ impl Config {
     }
 
     /// The language to compile to.
-    pub fn compile_target(&self) -> Option<TargetLanguage> {
+    pub fn compile_target(&self) -> Option<CompileTarget> {
         self.compile.as_ref()?.target
     }
 
@@ -64,17 +61,33 @@ impl Config {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError {
+    message: String,
+    span: Range<usize>,
+}
+
+impl ConfigError {
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    pub fn span(&self) -> Range<usize> {
+        self.span.clone()
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CompileSection {
-    target: Option<TargetLanguage>,
+    target: Option<CompileTarget>,
     #[serde(default, deserialize_with = "deserialize_compile_output_path")]
     output_path: Option<RootRelativeFilePath>,
 }
 
 /// The target language for compilation
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub enum TargetLanguage {
+pub enum CompileTarget {
     #[serde(rename = "ts")]
     Typescript,
     #[serde(rename = "rust")]
@@ -170,28 +183,27 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document_annotator::DocumentAnnotator;
-    use crate::document_id::DocumentId;
+    use annotator::{Annotation, Annotator, Severity};
     use expect_test::expect;
     use indoc::indoc;
 
-    fn parse(toml_str: &str) -> Result<Config, Diagnostic> {
-        Config::parse(&Document::new(
-            DocumentId::Project(RootContainedFilePath::new("hop.toml").unwrap()),
-            toml_str.to_string(),
-        ))
-    }
-
     fn config(toml_str: &str) -> Config {
-        parse(toml_str).expect("config should parse")
+        Config::parse(toml_str).expect("config should parse")
     }
 
     fn error(toml_str: &str) -> String {
-        DocumentAnnotator::new()
+        let error = Config::parse(toml_str).expect_err("config should not parse");
+        Annotator::new()
             .with_severity_label()
             .with_lines_before(1)
             .with_location()
-            .annotate([parse(toml_str).expect_err("config should not parse")])
+            .annotate([Annotation {
+                label: "hop.toml",
+                source: toml_str,
+                span: error.span(),
+                message: error.message(),
+                severity: Severity::Error,
+            }])
             .render()
     }
 
@@ -203,7 +215,7 @@ mod tests {
             output_path = "app.ts"
         "#};
         let config = config(toml_str);
-        assert_eq!(config.compile_target(), Some(TargetLanguage::Typescript));
+        assert_eq!(config.compile_target(), Some(CompileTarget::Typescript));
         assert_eq!(
             config
                 .compile_output_path()
@@ -252,7 +264,7 @@ mod tests {
             input_path = "../styles/input.css"
         "#};
         expect![[r#"
-            error: css.input_path: path must not point outside the project root
+            error: css.input_path: path must not point outside the root
               --> hop.toml (line 2, col 14)
             1 | [css]
             2 | input_path = "../styles/input.css"
@@ -415,7 +427,7 @@ mod tests {
         "#};
         assert_eq!(
             config(toml_str).compile_target(),
-            Some(TargetLanguage::Typescript)
+            Some(CompileTarget::Typescript)
         );
 
         let toml_str = indoc! {r#"
@@ -423,10 +435,7 @@ mod tests {
             target = "rust"
             output_path = "main.rs"
         "#};
-        assert_eq!(
-            config(toml_str).compile_target(),
-            Some(TargetLanguage::Rust)
-        );
+        assert_eq!(config(toml_str).compile_target(), Some(CompileTarget::Rust));
     }
 
     #[test]
@@ -569,7 +578,7 @@ mod tests {
             target = "ts"
         "#};
         let config = config(toml_str);
-        assert_eq!(config.compile_target(), Some(TargetLanguage::Typescript));
+        assert_eq!(config.compile_target(), Some(CompileTarget::Typescript));
         assert_eq!(config.compile_output_path(), None);
     }
 

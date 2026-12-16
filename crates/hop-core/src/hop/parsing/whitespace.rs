@@ -102,10 +102,10 @@ mod tests {
     use crate::hop::format;
     use crate::hop::parsing::parse;
     use crate::ir::runtime::flat_evaluator;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use crate::symbols::type_name::TypeName;
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
     use std::collections::HashMap;
 
     fn check(source: &str, expected: &str) {

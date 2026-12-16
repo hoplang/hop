@@ -3,6 +3,8 @@ members = [
     "crates/txtar",
     "crates/annotator",
     "crates/dependency-graph",
+    "crates/rooted-paths",
+    "crates/hop-config",
     "crates/hop-core",
     "crates/hop-cli",
     "crates/chromium-runner",
@@ -14,3 +16,20 @@ inherits = "dev"
 opt-level = 3
 debug-assertions = true
 overflow-checks = true
+
+[workspace.lints.rust]
+unnameable_types = "warn"
+rust_2018_idioms = "warn"
+
+[workspace.lints.clippy]
+too_many_arguments = "allow"
+collapsible_if = "allow"
+type_complexity = "allow"
+let_and_return = "allow"
+semicolon_if_nothing_returned = "warn"
+redundant_clone = "warn"
+explicit_iter_loop = "warn"
+manual_let_else = "warn"
+implicit_clone = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+ignore_without_reason = "warn"

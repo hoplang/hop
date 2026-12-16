@@ -6,9 +6,9 @@ use crate::hop::typing::resolve_type::check_function_type;
 use crate::hop::typing::r#type::{DataType, FunctionType, Modifier, Type};
 use crate::hop::typing::type_registry::{EnumVariant, RecordField, TypeDef, TypeRegistry};
 use crate::hop::typing::typecheck;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
+use rooted_paths::RootContainedFilePath;
 use std::collections::HashMap;
 
 /// The module all test-declared types live in.

@@ -168,28 +168,6 @@ impl Document {
         }
     }
 
-    pub(crate) fn range(&self, span: std::ops::Range<usize>) -> DocumentRange {
-        let text = &self.source.text;
-        assert!(
-            span.start <= span.end,
-            "range {}..{} starts after it ends",
-            span.start,
-            span.end
-        );
-        assert!(
-            text.is_char_boundary(span.start) && text.is_char_boundary(span.end),
-            "range {}..{} is not on char boundaries of a {} byte document",
-            span.start,
-            span.end,
-            text.len()
-        );
-        DocumentRange {
-            source: self.source.clone(),
-            start: span.start,
-            end: span.end,
-        }
-    }
-
     pub(crate) fn cursor(&self) -> DocumentCursor {
         let end = self.source.text.len();
         DocumentCursor {
@@ -575,7 +553,7 @@ impl Borrow<str> for CheapString {
 mod tests {
     use super::*;
     use crate::document_id::DocumentId;
-    use crate::root_contained_file_path::RootContainedFilePath;
+    use rooted_paths::RootContainedFilePath;
 
     fn utf16(position: &DocumentPosition) -> (usize, usize) {
         (position.line(), position.utf16_column())

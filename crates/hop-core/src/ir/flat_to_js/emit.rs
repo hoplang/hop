@@ -1043,11 +1043,11 @@ mod tests {
     use crate::ir::inline_function_calls;
     use crate::ir::optimize_flat;
     use crate::ir::quick_browser::{QuickBrowser, Usage};
-    use crate::root_contained_file_path::RootContainedFilePath;
     use crate::session::Session;
     use crate::symbols::type_name::TypeName;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
     use std::collections::{BTreeMap, BTreeSet};
     use tabular::{Row, Table};
 

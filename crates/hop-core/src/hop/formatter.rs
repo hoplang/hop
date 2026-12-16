@@ -1715,7 +1715,7 @@ mod tests {
     use crate::document::Document;
     use crate::document_id::DocumentId;
     use crate::hop::parsing::{parse, random_source};
-    use crate::root_contained_file_path::RootContainedFilePath;
+    use rooted_paths::RootContainedFilePath;
 
     fn check(source: &str, expected: Expect) {
         let mut errors = Vec::new();

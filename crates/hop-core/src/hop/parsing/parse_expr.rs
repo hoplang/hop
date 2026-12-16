@@ -1051,9 +1051,9 @@ mod tests {
     use super::*;
     use crate::document_annotator::DocumentAnnotator;
     use crate::document_id::DocumentId;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
 
     fn accept(input: &str, expected: Expect) {
         let document_id = DocumentId::Project(RootContainedFilePath::new("test.hop").unwrap());

@@ -122,9 +122,9 @@ mod tests {
     use super::*;
     use crate::document::DocumentCursor;
     use crate::document_id::DocumentId;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use html5ever::tendril::TendrilSink;
+    use rooted_paths::RootContainedFilePath;
 
     fn decode(text: &str) -> (String, Vec<String>) {
         let cursor = DocumentCursor::new(

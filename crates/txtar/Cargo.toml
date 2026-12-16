@@ -9,3 +9,6 @@ simple_txtar = "1.1.0"
 
 [lib]
 doctest = false
+
+[lints]
+workspace = true

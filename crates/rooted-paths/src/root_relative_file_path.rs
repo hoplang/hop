@@ -1,4 +1,5 @@
-use crate::root_relative_path::{RootRelativePath, RootRelativePathError};
+use crate::root_relative_path::RootRelativePath;
+use crate::root_relative_path_error::RootRelativePathError;
 
 /// A [RootRelativePath] that is guaranteed to name a file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -8,17 +9,17 @@ impl RootRelativeFilePath {
     /// Parse a plain relative path.
     ///
     /// The path must not start with `/`, so `app.ts` and `../generated/app.ts`
-    /// are accepted while `/etc/hop/app.ts` is rejected.
-    pub(crate) fn new(path: &str) -> Result<Self, RootRelativePathError> {
+    /// are accepted while `/etc/app.ts` is rejected.
+    pub fn new(path: &str) -> Result<Self, RootRelativePathError> {
         Self::from_root_relative(RootRelativePath::new(path)?)
     }
 
-    /// Parse a root-anchored path, as written in `asset!("/logo.svg")`.
+    /// Parse a root-anchored path such as `/logo.svg`.
     ///
-    /// The path must start with `/`, which denotes the project root and is
-    /// stripped, so `/icons/star.svg` resolves to `icons/star.svg` and
+    /// The path must start with `/`, which denotes the root and is stripped,
+    /// so `/icons/star.svg` resolves to `icons/star.svg` and
     /// `/../shared/logo.svg` to `../shared/logo.svg`.
-    pub(crate) fn from_root_anchored(reference: &str) -> Result<Self, RootRelativePathError> {
+    pub fn from_root_anchored(reference: &str) -> Result<Self, RootRelativePathError> {
         Self::from_root_relative(RootRelativePath::from_root_anchored(reference)?)
     }
 
@@ -36,14 +37,14 @@ impl RootRelativeFilePath {
             .expect("checked by from_root_relative at construction")
     }
 
-    /// The part of the file name after its last `.`, e.g. `hop` for
-    /// `components/button.hop`.
+    /// The part of the file name after its last `.`, e.g. `css` for
+    /// `styles/button.css`.
     pub fn extension(&self) -> Option<&str> {
         let (stem, extension) = self.file_name().rsplit_once('.')?;
         (!stem.is_empty()).then_some(extension)
     }
 
-    pub(crate) fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
 }
@@ -100,7 +101,7 @@ mod tests {
             );
         }
         assert_eq!(
-            RootRelativeFilePath::new("/etc/hop/app.ts"),
+            RootRelativeFilePath::new("/etc/app.ts"),
             Err(RootRelativePathError::MustBeRelative)
         );
     }

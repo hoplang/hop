@@ -7,12 +7,12 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use hop_core::{Document, DocumentId, ProjectRoot, ProjectRootError, RootContainedFilePath};
+use rooted_paths::{Root, RootContainedFilePath, RootError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
     #[error(transparent)]
-    Root(#[from] ProjectRootError),
+    Root(#[from] RootError),
 
     #[error("{path:?} is not a directory")]
     NotADirectory { path: PathBuf },
@@ -31,7 +31,7 @@ pub enum ProjectError {
 /// A hop project on disk.
 #[derive(Debug, Clone)]
 pub struct Project {
-    root: ProjectRoot,
+    root: Root,
 }
 
 impl Project {
@@ -44,8 +44,8 @@ impl Project {
                 path: path.to_path_buf(),
             });
         }
-        let root = ProjectRoot::new(&absolute(path)?);
-        if !root.resolve(root.config()).exists() {
+        let root = Root::new(&absolute(path)?);
+        if !root.resolve(config_path()).exists() {
             return Err(ProjectError::ConfigNotFound {
                 path: path.to_path_buf(),
             });
@@ -64,16 +64,19 @@ impl Project {
             &start
         };
 
-        let mut root = ProjectRoot::new(start_dir);
+        let mut root = Root::new(start_dir);
         loop {
-            if root.resolve(root.config()).exists() {
+            if root.resolve(config_path()).exists() {
                 return Ok(Project { root });
             }
-            root = ProjectRoot::new(root.as_path().parent().ok_or_else(|| {
-                ProjectError::ConfigNotFound {
-                    path: start_path.to_path_buf(),
-                }
-            })?);
+            root =
+                Root::new(
+                    root.as_path()
+                        .parent()
+                        .ok_or_else(|| ProjectError::ConfigNotFound {
+                            path: start_path.to_path_buf(),
+                        })?,
+                );
         }
     }
 
@@ -89,8 +92,8 @@ impl Project {
                     }
                 }
 
-                let root = ProjectRoot::new(&path);
-                if root.resolve(root.config()).exists() {
+                let root = Root::new(&path);
+                if root.resolve(config_path()).exists() {
                     return Ok(Project { root });
                 }
 
@@ -110,7 +113,7 @@ impl Project {
         })
     }
 
-    pub fn root(&self) -> &ProjectRoot {
+    pub fn root(&self) -> &Root {
         &self.root
     }
 
@@ -162,11 +165,14 @@ impl Project {
     }
 
     /// Read the hop.toml configuration file of this project root.
-    pub fn load_config(&self) -> Result<Document, ProjectError> {
-        let config = self.root.config();
-        let text = self.load_document(&config)?;
-        Ok(Document::new(DocumentId::Project(config), text))
+    pub fn load_config(&self) -> Result<String, ProjectError> {
+        self.load_document(&config_path())
     }
+}
+
+/// The [`RootContainedFilePath`] of the project's `hop.toml` file.
+pub(crate) fn config_path() -> RootContainedFilePath {
+    RootContainedFilePath::new("hop.toml").expect("hop.toml is a valid project file path")
 }
 
 /// Make `path` absolute by prepending the current directory. Purely lexical:
@@ -206,7 +212,7 @@ pub(crate) fn should_skip_directory(dir_name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hop_core::Config;
+    use hop_config::Config;
     use indoc::indoc;
     use tempfile::TempDir;
     use txtar::{Archive, write_archive_to_dir};
@@ -405,7 +411,7 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(ProjectError::Root(ProjectRootError::NotUtf8 { path: ref p }))
+                Err(ProjectError::Root(RootError::NotUtf8 { path: ref p }))
                     if *p == path
             ),
             "Expected NotUtf8 error, got: {:?}",
@@ -472,9 +478,8 @@ mod tests {
             output_path = "app.ts"
         "#});
 
-        let document = project.load_config().unwrap();
         assert_eq!(
-            document.as_str(),
+            project.load_config().unwrap(),
             indoc! {r#"
                 [compile]
                 target = "ts"
@@ -491,8 +496,7 @@ mod tests {
         "#});
 
         // Empty config should parse successfully (every section is optional)
-        let document = project.load_config().unwrap();
-        let result = Config::parse(&document);
+        let result = Config::parse(&project.load_config().unwrap());
         assert!(
             result.is_ok(),
             "Empty config should parse: {:?}",

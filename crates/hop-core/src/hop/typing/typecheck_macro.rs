@@ -6,7 +6,7 @@ use crate::document::{CheapString, DocumentRange};
 use crate::hop::parsing::ParsedExpr;
 use crate::hop::typing::TypedExpr;
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchContext};
-use crate::root_relative_file_path::RootRelativeFilePath;
+use rooted_paths::RootRelativeFilePath;
 
 pub fn typecheck_join_macro(args: &[ParsedExpr], cx: &mut Context<'_>) -> Option<TypedExpr> {
     let string_type = Type::STRING;

@@ -524,15 +524,18 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 name = "hop-cli"
 version = "0.2.0"
 dependencies = [
+ "annotator",
  "anyhow",
  "axum",
  "clap",
  "crc32fast",
  "expect-test",
+ "hop-config",
  "hop-core",
  "indoc",
  "mime_guess",
  "notify-debouncer-full",
+ "rooted-paths",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -542,6 +545,18 @@ dependencies = [
  "tokio-stream",
  "tower-lsp-server",
  "txtar",
+]
+
+[[package]]
+name = "hop-config"
+version = "0.1.0"
+dependencies = [
+ "annotator",
+ "expect-test",
+ "indoc",
+ "rooted-paths",
+ "serde",
+ "toml",
 ]
 
 [[package]]
@@ -558,13 +573,13 @@ dependencies = [
  "indoc",
  "markup5ever_rcdom",
  "pretty",
+ "rooted-paths",
  "rquickjs",
  "serde",
  "serde_json",
  "tabular",
  "tempfile",
  "thiserror",
- "toml",
  "txtar",
  "web_atoms",
 ]
@@ -1119,6 +1134,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "860463dbb4c1d8d2df5b9938771d671ec6f30a8acea945add969ad74987b2ff0"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "rooted-paths"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]

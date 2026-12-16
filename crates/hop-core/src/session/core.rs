@@ -16,9 +16,9 @@ use crate::ir::flat_program::FlatProgram;
 use crate::ir::ir_page::IrPage;
 use crate::ir::ir_test::IrTests;
 use crate::ir::typed_to_flat;
-use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::type_name::TypeName;
 use dependency_graph::DependencyGraph;
+use rooted_paths::RootContainedFilePath;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -349,9 +349,9 @@ mod tests {
     use super::super::test_support::session_from_archive;
     use super::*;
     use crate::document_annotator::DocumentAnnotator;
-    use crate::root_contained_file_path::RootContainedFilePath;
     use expect_test::{Expect, expect};
     use indoc::indoc;
+    use rooted_paths::RootContainedFilePath;
     use txtar::Archive;
 
     fn check_diagnostics(session: &Session, expected: Expect) {
