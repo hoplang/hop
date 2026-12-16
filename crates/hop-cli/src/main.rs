@@ -1,6 +1,7 @@
 mod build;
 mod bundlers;
 mod dev;
+mod docs;
 mod fmt;
 mod lsp;
 mod project;
@@ -63,6 +64,8 @@ enum Commands {
         #[arg(long, default_value_t = 4000)]
         port: u16,
     },
+    /// Print the language reference
+    Docs,
     /// Run the LSP server
     #[command(hide = true)]
     Lsp,
@@ -81,6 +84,7 @@ impl Commands {
             Commands::Fmt { .. } => "fmt",
             Commands::Test { .. } => "test",
             Commands::Dev { .. } => "dev",
+            Commands::Docs => "docs",
             Commands::Lsp => "lsp",
         }
     }
@@ -106,6 +110,9 @@ fn main() -> ExitCode {
 
 fn run(command: &Commands) -> anyhow::Result<()> {
     match command {
+        Commands::Docs => {
+            docs::execute();
+        }
         Commands::Lsp => {
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
