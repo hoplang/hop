@@ -4,8 +4,11 @@ use crate::ir::flat_to_js::emit;
 use crate::ir::frontend_reference::emit_reference;
 use crate::ir::ir_page::IrPage;
 use crate::ir::optimize_flat;
+use crate::ir::runtime::value::Value;
+use crate::ir::runtime::value_builder::ValueBuilder;
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::session::Session;
+use crate::symbols::attribute_name::AttributeName;
 use expect_test::{Expect, expect};
 use indoc::indoc;
 use std::sync::Mutex;
@@ -17,21 +20,30 @@ enum Event {
     Reload,
 }
 
-fn check(source: &str, events: &[Event], expected: Expect) {
+fn check(
+    source: &str,
+    args: impl FnOnce(&ValueBuilder<'_>) -> Vec<(&'static str, Value<'static>)>,
+    events: &[Event],
+    expected: Expect,
+) {
     let path = RootContainedFilePath::new("main.hop").unwrap();
     let mut session = Session::new();
     session.update_hop_document(&path, source.to_string());
     let diagnostics = session.diagnostics();
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     let (program, pages) = session.compile_flat(None, None);
+    let args: Vec<(AttributeName, Value<'static>)> = args(&ValueBuilder::new(&program.types))
+        .into_iter()
+        .map(|(name, value)| (AttributeName::parse(name).unwrap(), value))
+        .collect();
     let page = pages
         .iter()
         .find(|page| page.name.as_str() == "Test")
         .expect("the source declares a page Test");
-    let out = run(&program, page, events, false);
+    let out = run(&program, page, &args, events, false);
     let optimized = optimize_flat(program);
     assert_eq!(
-        run(&optimized, page, events, true),
+        run(&optimized, page, &args, events, true),
         out,
         "the optimized program renders differently"
     );
@@ -40,7 +52,13 @@ fn check(source: &str, events: &[Event], expected: Expect) {
 
 static DIFFERENTIAL: Mutex<Option<Differential>> = Mutex::new(None);
 
-fn run(program: &FlatProgram, page: &IrPage, events: &[Event], optimized: bool) -> String {
+fn run(
+    program: &FlatProgram,
+    page: &IrPage,
+    args: &[(AttributeName, Value<'static>)],
+    events: &[Event],
+    optimized: bool,
+) -> String {
     let context = || {
         format!(
             "optimized: {optimized}\n\nFlat:\n{program}\nJS:\n{}\nReference JS:\n{}",
@@ -63,8 +81,10 @@ fn run(program: &FlatProgram, page: &IrPage, events: &[Event], optimized: bool) 
         differential
     });
     let differential = differential.get_or_insert_with(Differential::start);
+    let args: Vec<(&AttributeName, &Value<'_>)> =
+        args.iter().map(|(name, value)| (name, value)).collect();
     let mut steps = Vec::new();
-    let mut snapshot: Snapshot = agreed(differential.mount(program, page.body, &[]), &steps);
+    let mut snapshot: Snapshot = agreed(differential.mount(program, page.body, &args), &steps);
     let mut out = format!("-- render --\n{}", snapshot.description);
     for event in events {
         let tag = |label: usize| {
@@ -122,6 +142,7 @@ fn a_handler_that_stops_propagation_keeps_the_handlers_around_it_from_running() 
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(2), Event::Click(3)],
         expect![[r#"
             -- render --
@@ -172,6 +193,7 @@ fn a_click_handler_forwarded_through_rests_runs_on_click() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -223,6 +245,7 @@ fn a_state_function_with_a_type_parameter_keeps_a_state_for_each_call() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(3), Event::Click(8), Event::Click(8)],
         expect![[r#"
             -- render --
@@ -373,6 +396,7 @@ fn the_state_of_a_loop_without_a_key_follows_the_index() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -420,6 +444,7 @@ fn state_and_an_element_of_a_call_in_an_arm_start_over_when_the_match_takes_the_
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(2),
@@ -467,6 +492,7 @@ fn an_element_bound_outside_a_match_keeps_its_identity_in_each_arm() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -511,6 +537,7 @@ fn a_click_runs_the_handlers_of_the_elements_around_it_innermost_first() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -550,6 +577,7 @@ fn an_element_a_match_hides_keeps_its_identity_while_it_is_evaluated() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -591,6 +619,7 @@ fn state_a_match_hides_keeps_its_value_while_it_is_evaluated() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -628,6 +657,7 @@ fn a_handler_that_writes_in_one_arm_of_a_match_writes_nothing_in_the_other() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -661,6 +691,7 @@ fn a_click_on_an_element_without_a_handler_runs_the_handlers_around_it() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(3)],
         expect![[r#"
             -- render --
@@ -705,6 +736,7 @@ fn state_takes_its_initial_value_only_when_it_is_first_bound() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -748,6 +780,7 @@ fn state_keeps_its_value_when_the_argument_its_initial_value_reads_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -793,6 +826,7 @@ fn each_application_of_a_lambda_has_states_of_its_own_and_shares_the_states_it_c
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -845,6 +879,7 @@ fn state_bound_in_an_arm_starts_over_when_the_match_takes_the_arm_again() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(2),
@@ -909,6 +944,7 @@ fn state_bound_in_a_loop_follows_its_key_and_starts_over_when_the_key_comes_back
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(3),
             Event::Click(1),
@@ -964,6 +1000,7 @@ fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1004,6 +1041,7 @@ fn a_slice_that_reads_a_state_shows_the_items_in_its_clamped_window_after_each_c
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1050,6 +1088,7 @@ fn a_filter_that_reads_a_state_keeps_what_passes_after_each_click() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1094,6 +1133,7 @@ fn a_negative_zero_reaches_what_divides_by_it_after_a_click() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1129,6 +1169,7 @@ fn float_to_int_gives_no_negative_zero_after_a_click() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1170,6 +1211,7 @@ fn a_record_state_compared_to_a_saved_record_follows_clicks() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -1210,6 +1252,7 @@ fn an_any_that_reads_a_state_flips_after_a_click() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1244,6 +1287,7 @@ fn a_find_that_reads_a_state_finds_another_element_after_each_click() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1278,6 +1322,7 @@ fn an_option_map_that_reads_a_state_maps_another_value_after_each_click() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1322,6 +1367,7 @@ fn an_option_and_then_that_reads_a_state_gives_another_option_after_each_click()
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1362,6 +1408,7 @@ fn a_setter_that_filters_a_keyed_loop_removes_the_item_it_drops() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(3)],
         expect![[r#"
             -- render --
@@ -1411,6 +1458,7 @@ fn a_setter_that_maps_a_keyed_loop_updates_only_the_items_it_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1463,6 +1511,7 @@ fn a_loop_that_moves_from_all_an_element_holds_to_among_siblings_updates_where_i
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -1512,6 +1561,7 @@ fn the_iterations_of_a_repeated_key_follow_the_order_they_take_it_in() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(3), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1557,6 +1607,7 @@ fn the_states_of_nested_loops_follow_the_keys_of_both_loops() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(4), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1603,6 +1654,7 @@ fn an_element_keeps_its_identity_when_the_value_of_an_attribute_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1647,6 +1699,7 @@ fn each_level_of_a_recursive_call_has_states_of_its_own() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(5), Event::Click(3), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1715,6 +1768,7 @@ fn a_handler_calls_a_mut_fn_that_applies_the_mut_fns_it_takes() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1755,6 +1809,7 @@ fn a_handler_passed_as_a_parameter_is_the_click_of_the_element_that_takes_it() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -1799,6 +1854,7 @@ fn a_handler_updates_a_field_of_a_record_in_state_and_keeps_the_others() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -1840,6 +1896,7 @@ fn each_call_has_state_of_its_own() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1876,6 +1933,7 @@ fn an_update_of_state_takes_the_value_an_earlier_update_of_the_click_gave() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1906,6 +1964,7 @@ fn a_handler_reads_state_as_the_value_the_render_gave() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1939,6 +1998,7 @@ fn a_handler_that_updates_a_record_state_twice_applies_both_updates() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -1981,6 +2041,7 @@ fn the_states_of_a_keyed_loop_follow_the_keys() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -2031,6 +2092,7 @@ fn a_component_reads_and_writes_a_state_its_caller_passes() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -2066,6 +2128,7 @@ fn a_let_pattern_takes_apart_state_that_holds_a_tuple() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -2106,6 +2169,7 @@ fn each_closure_a_state_fn_returns_reads_and_writes_the_state_of_its_own_call() 
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -2151,6 +2215,7 @@ fn a_handler_a_state_fn_returns_writes_the_state_of_its_own_call() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -2189,6 +2254,7 @@ fn a_handler_that_a_match_produces_runs_the_arm_of_the_latest_render() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -2223,6 +2289,7 @@ fn a_handler_that_a_state_fn_returns_from_a_match_runs_the_arm_of_the_latest_ren
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -2265,6 +2332,7 @@ fn state_of_a_closure_starts_over_when_a_match_produces_another_lambda() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(2),
@@ -2320,6 +2388,7 @@ fn state_of_a_closure_stays_when_every_arm_of_a_match_produces_the_same_closure(
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(1),
@@ -2378,6 +2447,7 @@ fn state_of_a_closure_stays_when_a_match_produces_the_same_lambda_with_other_cap
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(1),
@@ -2432,6 +2502,7 @@ fn state_of_a_closure_applied_in_each_arm_starts_over_when_the_match_takes_anoth
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(1),
@@ -2487,6 +2558,7 @@ fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(5),
             Event::Click(2),
@@ -2585,6 +2657,7 @@ fn handlers_in_an_array_of_tuples_update_the_state_they_capture() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(2), Event::Click(3)],
         expect![[r#"
             -- render --
@@ -2646,6 +2719,7 @@ fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_a
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(2),
@@ -2713,6 +2787,7 @@ fn a_keyed_for_pattern_reads_the_parts_of_a_row_that_changes_in_place() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(3), Event::Click(1), Event::Click(3)],
         expect![[r#"
             -- render --
@@ -2770,6 +2845,7 @@ fn lambda_parameter_patterns_read_the_parts_of_values_that_change() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -2828,6 +2904,7 @@ fn state_of_a_closure_in_an_option_starts_over_when_the_option_holds_another_lam
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(1),
@@ -2881,6 +2958,7 @@ fn a_match_that_gives_data_applies_a_state_closure_it_binds() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -2918,6 +2996,7 @@ fn closures_that_two_calls_of_a_function_make_capture_values_of_their_own() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -2950,6 +3029,7 @@ fn each_call_of_a_state_fn_that_returns_a_state_has_a_state_of_its_own() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -3029,6 +3109,7 @@ fn an_updater_chooses_the_next_record_state_from_the_current_one() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(3),
             Event::Click(2),
@@ -3102,6 +3183,7 @@ fn the_text_an_arm_binds_stays_when_the_subject_is_set_to_an_equal_value() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3138,6 +3220,7 @@ fn a_text_stays_when_a_state_the_match_no_longer_chooses_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -3184,6 +3267,7 @@ fn an_arm_a_match_leaves_does_not_take_the_element_the_new_arm_shows() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3215,6 +3299,7 @@ fn a_presence_attribute_follows_its_state_on_and_off() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3271,6 +3356,7 @@ fn each_lambda_in_an_array_has_state_of_its_own() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(1),
             Event::Click(2),
@@ -3344,6 +3430,7 @@ fn state_of_lambdas_in_an_array_starts_over_when_a_loop_without_a_key_applies_an
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(3),
@@ -3448,6 +3535,7 @@ fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() 
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(3),
@@ -3521,6 +3609,7 @@ fn an_arm_stays_when_the_updates_of_a_click_leave_its_subject_the_same() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3552,6 +3641,7 @@ fn the_rows_a_loop_keeps_show_state_bound_outside_the_loop() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3589,6 +3679,7 @@ fn an_arm_stays_when_the_value_its_pattern_binds_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3637,6 +3728,7 @@ fn state_closures_in_an_array_applied_outside_a_match_keep_their_state_and_eleme
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(1),
@@ -3705,6 +3797,7 @@ fn a_match_keeps_its_arm_when_a_nested_match_changes_arm_and_gives_the_same_valu
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -3744,6 +3837,7 @@ fn a_text_stays_when_the_match_takes_an_arm_that_gives_the_same_value() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3787,6 +3881,7 @@ fn text_reading_a_nested_match_in_an_arm() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -3838,6 +3933,7 @@ fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -3877,6 +3973,7 @@ fn nested_loops_over_the_same_keys_both_follow_a_reorder() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3932,6 +4029,7 @@ fn state_bound_in_an_arm_takes_the_latest_value_that_an_arm_two_matches_out_bind
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -3979,6 +4077,7 @@ fn state_bound_in_an_arm_starts_when_the_match_takes_the_arm_before_anything_rea
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(1),
@@ -4051,6 +4150,7 @@ fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match_that_binds_sta
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -4100,6 +4200,7 @@ fn text_reading_a_value_that_a_nested_match_in_an_arm_binds() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -4142,6 +4243,7 @@ fn a_match_that_changes_as_the_arm_around_it_drops_it_leaves_the_page() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -4179,6 +4281,7 @@ fn a_match_that_changes_as_the_arm_around_it_moves_it_shows_its_new_arm_where_it
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1)],
         expect![[r#"
             -- render --
@@ -4220,6 +4323,7 @@ fn state_that_an_arm_of_a_match_returns_updates_while_the_match_keeps_the_arm() 
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(2),
@@ -4276,6 +4380,7 @@ fn a_value_that_an_arm_binding_state_gives_follows_a_state_bound_outside_the_mat
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(1),
@@ -4335,6 +4440,7 @@ fn state_a_match_gives_starts_over_when_the_match_takes_the_arm_again() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(1),
@@ -4398,6 +4504,7 @@ fn a_reload_keeps_the_state_of_a_keyed_loop_by_its_keys() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(3),
             Event::Reload,
@@ -4452,6 +4559,7 @@ fn state_a_reload_kept_starts_over_when_the_match_takes_the_arm_again() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Reload,
@@ -4503,6 +4611,7 @@ fn a_reload_keeps_the_states_of_a_repeated_key_by_the_order_they_take_it_in() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Reload, Event::Click(1)],
         expect![[r#"
             -- render --
@@ -4537,6 +4646,7 @@ fn a_text_input_keeps_what_is_typed_until_its_value_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "AB"),
             Event::Click(3),
@@ -4600,6 +4710,7 @@ fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "AB"),
             Event::Input(2, ""),
@@ -4645,6 +4756,7 @@ fn a_title_shows_the_text_of_its_state() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(3)],
         expect![[r#"
             -- render --
@@ -4677,6 +4789,7 @@ fn a_textarea_handler_that_takes_the_text_into_state_lets_the_text_stay() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "AB"),
             Event::Input(2, "A\nB\r"),
@@ -4731,6 +4844,7 @@ fn an_input_handler_that_does_not_store_the_text_leaves_it_in_the_field() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Input(2, "AC"), Event::Input(2, "AB")],
         expect![[r#"
             -- render --
@@ -4770,6 +4884,7 @@ fn an_input_handler_that_stores_the_value_it_had_leaves_the_typed_text_in_the_fi
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "AB"),
             Event::Input(2, "C"),
@@ -4812,6 +4927,7 @@ fn an_input_handler_that_changes_the_text_shows_the_changed_text() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Input(1, "AB"), Event::Input(1, "AB!C")],
         expect![[r#"
             -- render --
@@ -4850,6 +4966,7 @@ fn a_contains_on_the_text_of_an_input_follows_what_is_typed() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "A😀B"),
             Event::Input(2, "😀BA"),
@@ -4906,6 +5023,7 @@ fn an_encode_uri_component_on_the_text_of_an_input_follows_what_is_typed() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "A&B=😀"),
             Event::Input(2, "!'()*~"),
@@ -4959,6 +5077,7 @@ fn a_text_input_takes_its_value_and_its_handlers_from_a_rest() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Input(2, "AB"), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -4995,6 +5114,7 @@ fn two_text_inputs_with_the_value_of_one_state_show_what_is_typed_into_either() 
               }
             }
         "#},
+        |_| vec![],
         &[Event::Input(2, "AB"), Event::Input(3, "B")],
         expect![[r#"
             -- render --
@@ -5037,6 +5157,7 @@ fn a_text_input_a_match_hides_shows_the_value_its_state_has_when_it_comes_back()
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -5075,6 +5196,7 @@ fn a_reload_keeps_the_value_a_text_input_takes_from_state() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Input(1, "AB"), Event::Reload],
         expect![[r#"
             -- render --
@@ -5104,6 +5226,7 @@ fn a_text_input_without_a_value_keeps_what_is_typed() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Input(2, "AB"), Event::Input(3, "B"), Event::Click(4)],
         expect![[r#"
             -- render --
@@ -5154,6 +5277,7 @@ fn a_reload_shows_the_value_of_a_text_input_in_place_of_text_that_is_not_in_stat
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "AB"),
             Event::Input(3, "B"),
@@ -5219,6 +5343,7 @@ fn a_text_input_a_match_hides_keeps_what_is_typed_unless_its_value_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(4, "AB"),
             Event::Click(1),
@@ -5298,6 +5423,7 @@ fn an_input_that_is_not_a_text_field_takes_its_value_as_its_type_does() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(6)],
         expect![[r#"
             -- render --
@@ -5339,6 +5465,7 @@ fn a_text_input_keeps_what_is_typed_when_a_handler_sets_its_value_and_sets_it_ba
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "AB"),
             Event::Click(3),
@@ -5418,6 +5545,7 @@ fn a_text_input_keeps_what_is_typed_when_a_parameter_beside_its_rest_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(5, "AB"),
             Event::Click(1),
@@ -5490,6 +5618,7 @@ fn a_text_input_keeps_what_is_typed_when_another_field_of_its_record_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Input(2, "AB"), Event::Click(3), Event::Click(4)],
         expect![[r#"
             -- render --
@@ -5542,6 +5671,7 @@ fn a_text_input_in_a_keyed_loop_keeps_what_is_typed_when_its_item_moves() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(4, "AB"),
             Event::Click(2),
@@ -5617,6 +5747,7 @@ fn a_text_input_in_an_arm_keeps_what_is_typed_when_the_arm_is_selected_again() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(6, "AB"),
             Event::Input(7, "CD"),
@@ -5717,6 +5848,7 @@ fn a_text_input_keeps_what_is_typed_when_another_arm_gives_an_equal_value() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Input(2, "AB"),
             Event::Click(3),
@@ -5803,6 +5935,7 @@ fn a_checkbox_keeps_what_is_clicked_until_its_checked_changes() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(3),
@@ -5876,6 +6009,7 @@ fn a_click_on_a_radio_leaves_the_other_radio_of_its_group_unchecked() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(3),
             Event::Click(5),
@@ -5958,6 +6092,7 @@ fn an_input_handler_that_takes_the_checked_into_state_lets_the_checkbox_stay() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -6010,6 +6145,7 @@ fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_and_gives_no_in
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -6054,6 +6190,7 @@ fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_though_its_chec
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(2),
@@ -6119,6 +6256,7 @@ fn a_checked_that_changes_in_a_click_on_its_checkbox_takes_the_place_of_the_clic
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(2), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -6170,6 +6308,7 @@ fn a_checkbox_that_its_click_hides_stays_clicked_and_gives_no_input() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(4), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -6208,6 +6347,7 @@ fn a_reload_shows_the_checked_of_a_checkbox_in_place_of_a_click_that_is_not_in_s
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(4),
@@ -6290,6 +6430,7 @@ fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(3)],
         expect![[r#"
             -- render --
@@ -6327,6 +6468,7 @@ fn a_tick_runs_the_handler_of_an_interval() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Advance(1000), Event::Advance(1000)],
         expect![[r#"
             -- render --
@@ -6361,6 +6503,7 @@ fn an_interval_in_an_arm_is_declared_only_while_the_match_takes_the_arm() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(1),
             Event::Advance(100),
@@ -6406,6 +6549,7 @@ fn a_state_fn_that_returns_data_keeps_its_interval() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Advance(1000), Event::Advance(1000)],
         expect![[r#"
             -- render --
@@ -6452,6 +6596,7 @@ fn a_state_fn_keeps_its_interval_whether_or_not_its_result_is_shown() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Advance(500), Event::Advance(500), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -6493,6 +6638,7 @@ fn the_handler_of_an_interval_sees_the_latest_render() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(1), Event::Click(1), Event::Advance(1000)],
         expect![[r#"
             -- render --
@@ -6537,6 +6683,7 @@ fn the_intervals_of_a_keyed_loop_follow_their_keys() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Advance(1000), Event::Click(2), Event::Advance(1000)],
         expect![[r#"
             -- render --
@@ -6588,6 +6735,7 @@ fn an_interval_takes_the_period_of_the_latest_render() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Advance(100), Event::Advance(200)],
         expect![[r#"
             -- render --
@@ -6616,6 +6764,7 @@ fn an_interval_keeps_ticking_after_a_reload() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Advance(1000), Event::Reload, Event::Advance(1000)],
         expect![[r#"
             -- render --
@@ -6668,6 +6817,7 @@ fn counters_that_a_function_without_state_places_in_a_keyed_loop_follow_the_keys
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(2),
             Event::Click(2),
@@ -6724,6 +6874,7 @@ fn each_application_of_a_lambda_without_state_places_a_counter_of_its_own() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(2), Event::Click(2), Event::Click(1)],
         expect![[r#"
             -- render --
@@ -6770,6 +6921,7 @@ fn state_in_an_arm_starts_over_when_a_checkbox_click_leaves_the_arm_and_takes_it
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(3), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -6818,6 +6970,7 @@ fn state_in_an_arm_stays_when_one_click_leaves_the_arm_and_takes_it_again() {
               }
             }
         "#},
+        |_| vec![],
         &[Event::Click(3), Event::Click(2)],
         expect![[r#"
             -- render --
@@ -6863,6 +7016,7 @@ fn a_state_keeps_the_initial_value_that_states_and_intervals_in_it_gave() {
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Advance(1000),
             Event::Click(1),
@@ -6932,6 +7086,7 @@ fn a_state_function_keeps_a_value_of_a_type_parameter_bound_to_storable_in_a_sta
               }
             }
         "#},
+        |_| vec![],
         &[
             Event::Click(1),
             Event::Click(3),
@@ -6974,6 +7129,39 @@ fn a_state_function_keeps_a_value_of_a_type_parameter_bound_to_storable_in_a_sta
             <button@e3>
               <b@e4>2</b>
             </button>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn the_page_args_reach_the_state_of_the_body() {
+    check(
+        indoc! {r#"
+            page Test(start: Int, ratio: Float, label: String) {
+              state fn body() -> Html {
+                let (count, set_count) = create_state(start);
+                <button on:click={mut |_| set_count(|curr| curr + 1)}>
+                  {label}{count.to_string()}:{ratio.to_int().to_string()}
+                </button>
+              }
+            }
+        "#},
+        |b| {
+            vec![
+                ("start", b.int(41)),
+                ("ratio", b.float(-0.0)),
+                ("label", b.str("\"A\"\n\\B")),
+            ]
+        },
+        &[Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>&quot;A&quot;
+            \B41:0</button>
+            -- click button@e1 --
+            <button@e1>&quot;A&quot;
+            \B42:0</button>
         "#]],
     );
 }
