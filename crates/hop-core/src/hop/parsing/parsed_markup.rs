@@ -167,52 +167,6 @@ impl ParsedMarkup {
             | ParsedMarkup::Fragment { .. } => Vec::new(),
         }
     }
-
-    /// Get the range for the opening tag of this markup.
-    ///
-    /// ```text
-    /// <div>hello world</div>
-    ///  ^^^
-    /// ```
-    pub fn tag_name(&self) -> Option<&DocumentRange> {
-        match self {
-            ParsedMarkup::Call {
-                function_name_opening_range: tag_name,
-                ..
-            } => Some(tag_name),
-            ParsedMarkup::Element { tag_name, .. } => Some(tag_name),
-            _ => None,
-        }
-    }
-
-    /// Get the range for the closing tag of this markup.
-    ///
-    /// ```text
-    /// <div>hello world</div>
-    ///                   ^^^
-    /// ```
-    pub fn closing_tag_name(&self) -> Option<&DocumentRange> {
-        match self {
-            ParsedMarkup::Call {
-                function_name_closing_range: closing_tag_name,
-                ..
-            } => closing_tag_name.as_ref(),
-            ParsedMarkup::Element {
-                closing_tag_name, ..
-            } => closing_tag_name.as_ref(),
-            _ => None,
-        }
-    }
-
-    /// Get the name ranges for the tags of this markup.
-    ///
-    /// ```text
-    /// <div>hello world</div>
-    ///  ^^^              ^^^
-    /// ```
-    pub fn tag_names(&self) -> impl Iterator<Item = &DocumentRange> {
-        self.tag_name().into_iter().chain(self.closing_tag_name())
-    }
 }
 
 impl Display for ParsedAttribute {

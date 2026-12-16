@@ -1,8 +1,6 @@
 use super::Session;
-use super::find_markup::find_markup_at_position;
 use crate::document::{DocumentPosition, DocumentRange};
 use crate::document_id::DocumentId;
-use crate::hop::parsing::ParsedMarkup;
 use crate::symbols::type_name::TypeName;
 
 impl Session {
@@ -45,22 +43,7 @@ impl Session {
                         })
             })
         });
-        if let Some(link) = function_use {
-            return Some(self.collect_function_rename_locations(&link.definition_range));
-        }
-
-        let markup = find_markup_at_position(module, position)?;
-
-        let is_on_tag_name = markup.tag_names().any(|r| r.contains_position(position));
-
-        if !is_on_tag_name {
-            return None;
-        }
-
-        match markup {
-            n @ ParsedMarkup::Element { .. } => Some(n.tag_names().cloned().collect()),
-            _ => None,
-        }
+        function_use.map(|link| self.collect_function_rename_locations(&link.definition_range))
     }
 
     /// Returns the range and current name of the renameable symbol at the
@@ -97,15 +80,9 @@ impl Session {
                 })
             });
 
-        let range = match (
-            declaration_names.find(|r| r.contains_position(position)),
-            function_use,
-        ) {
-            (Some(range), _) => range,
-            (None, Some(link)) => &link.use_range,
-            (None, None) => find_markup_at_position(module, position)?
-                .tag_names()
-                .find(|r| r.contains_position(position))?,
+        let range = match declaration_names.find(|r| r.contains_position(position)) {
+            Some(range) => range,
+            None => &function_use?.use_range,
         };
 
         Some((range.clone(), range.as_str().to_string()))
@@ -527,105 +504,6 @@ mod tests {
     }
 
     #[test]
-    fn should_find_rename_locations_from_html_opening_tag() {
-        check_rename_locations(
-            indoc! {r#"
-                -- main.hop --
-                fn Main() -> Html {
-                    <div>
-                     ^
-                        <span>Content</span>
-                    </div>
-                }
-            "#},
-            expect![[r#"
-                Rename
-                  --> main.hop (line 2, col 6)
-                2 |     <div>
-                  |      ^^^
-
-                Rename
-                  --> main.hop (line 4, col 7)
-                4 |     </div>
-                  |       ^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn should_find_rename_locations_from_nested_html_element() {
-        check_rename_locations(
-            indoc! {r#"
-                -- main.hop --
-                fn Main() -> Html {
-                  <div>
-                    <div>
-                     ^
-                        <div>Content</div>
-                    </div>
-                  </div>
-                }
-            "#},
-            expect![[r#"
-                Rename
-                  --> main.hop (line 3, col 6)
-                3 |     <div>
-                  |      ^^^
-
-                Rename
-                  --> main.hop (line 5, col 7)
-                5 |     </div>
-                  |       ^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn should_find_rename_locations_from_html_closing_tag() {
-        check_rename_locations(
-            indoc! {r#"
-                -- main.hop --
-                fn Main() -> Html {
-                    <div>
-                        <span>Content</span>
-                    </div>
-                       ^
-                }
-            "#},
-            expect![[r#"
-                Rename
-                  --> main.hop (line 2, col 6)
-                2 |     <div>
-                  |      ^^^
-
-                Rename
-                  --> main.hop (line 4, col 7)
-                4 |     </div>
-                  |       ^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn should_find_rename_locations_from_self_closing_html_tag() {
-        check_rename_locations(
-            indoc! {r#"
-                -- main.hop --
-                fn Main() -> Html {
-                    <br />
-                     ^
-                }
-            "#},
-            expect![[r#"
-                Rename
-                  --> main.hop (line 2, col 6)
-                2 |     <br />
-                  |      ^^
-            "#]],
-        );
-    }
-
-    #[test]
     fn should_find_rename_locations_for_record_type() {
         check_rename_locations(
             indoc! {r#"
@@ -976,25 +854,6 @@ mod tests {
                   --> main.hop (line 1, col 6)
                 1 | enum Status { Active, Inactive }
                   |      ^^^^^^
-            "#]],
-        );
-    }
-
-    #[test]
-    fn should_find_renameable_symbol_from_html_element() {
-        check_renameable_symbol(
-            indoc! {r#"
-                -- main.hop --
-                fn Main() -> Html {
-                    <div>Content</div>
-                     ^
-                }
-            "#},
-            expect![[r#"
-                div
-                  --> main.hop (line 2, col 6)
-                2 |     <div>Content</div>
-                  |      ^^^
             "#]],
         );
     }

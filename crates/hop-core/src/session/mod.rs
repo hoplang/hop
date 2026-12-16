@@ -4,7 +4,6 @@ mod definition;
 mod diagnostics;
 mod evaluate;
 mod evaluate_page_error;
-mod find_markup;
 mod format_error;
 mod hover;
 pub(crate) mod page_js;

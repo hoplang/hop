@@ -610,20 +610,6 @@ impl ParsedExpr {
         }
     }
 
-    /// The markup written in this expression, in source order.
-    pub fn markup(&self) -> Vec<&ParsedMarkup> {
-        let mut out = Vec::new();
-        self.collect_markup(&mut out);
-        out
-    }
-
-    fn collect_markup<'a>(&'a self, out: &mut Vec<&'a ParsedMarkup>) {
-        if let ParsedExpr::Markup { markup } = self {
-            out.push(markup);
-        }
-        self.for_each_child(&mut |child| child.collect_markup(out));
-    }
-
     /// Whether this expression is a constant, i.e. a value written out in full
     /// with nothing left to evaluate.
     pub fn is_constant(&self) -> bool {
