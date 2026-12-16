@@ -304,6 +304,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dependency-graph"
+version = "0.1.0"
+
+[[package]]
 name = "dissimilar"
 version = "1.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -548,6 +552,7 @@ dependencies = [
  "arbitrary",
  "arbtest",
  "chromium-runner",
+ "dependency-graph",
  "expect-test",
  "html5ever",
  "indoc",

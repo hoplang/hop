@@ -2,6 +2,7 @@
 members = [
     "crates/txtar",
     "crates/annotator",
+    "crates/dependency-graph",
     "crates/hop-core",
     "crates/hop-cli",
     "crates/chromium-runner",

@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::dependency_graph::DependencyGraph;
+use dependency_graph::DependencyGraph;
+
 use crate::ir::flat_program::{
     FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
     FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatProgram,

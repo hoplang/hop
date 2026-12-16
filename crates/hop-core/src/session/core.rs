@@ -4,7 +4,6 @@ use crate::asset_reference::AssetReference;
 use crate::css;
 use crate::css_error::CssError;
 use crate::definition_link::DefinitionLink;
-use crate::dependency_graph::DependencyGraph;
 use crate::document::{CheapString, Document, DocumentPosition, PositionEncoding};
 use crate::document_id::DocumentId;
 use crate::hop::format;
@@ -19,6 +18,7 @@ use crate::ir::ir_test::IrTests;
 use crate::ir::typed_to_flat;
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::type_name::TypeName;
+use dependency_graph::DependencyGraph;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 

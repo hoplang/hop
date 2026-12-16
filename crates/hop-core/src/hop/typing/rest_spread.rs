@@ -7,10 +7,11 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use dependency_graph::DependencyGraph;
+
 use super::r#type::Type;
 use super::type_env::{FunctionSignature, Name, NameKind, Row, Tail};
 use crate::definition_link::DefinitionLink;
-use crate::dependency_graph::DependencyGraph;
 use crate::document::{CheapString, DocumentRange};
 use crate::hop::parsing::{
     ParsedArguments, ParsedAttribute, ParsedExpr, ParsedFunctionDeclaration, ParsedMarkup,

@@ -1,11 +1,11 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use dependency_graph::DependencyGraph;
 use indoc::indoc;
 use pretty::{Arena, DocAllocator};
 
 use super::Doc;
 use super::transpiler::Transpiler;
-use crate::dependency_graph::DependencyGraph;
 use crate::ir::flat_program::ArrayLoopKind;
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;

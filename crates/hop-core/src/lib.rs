@@ -6,7 +6,6 @@ mod counting_allocator;
 mod css;
 mod css_error;
 mod definition_link;
-mod dependency_graph;
 mod diagnostic;
 mod diagnostic_severity;
 mod display;
