@@ -5,6 +5,11 @@ impl Int {
   /// Returns the decimal representation of the integer.
   pub fn to_string(self) -> String
 
+  /// Returns the absolute value of the integer.
+  pub fn abs(self) -> Int {
+    match self < 0 {true => -self, false => self}
+  }
+
   /// Returns the larger of the integer and `other`.
   pub fn max(self, other: Int) -> Int {
     match self > other {true => self, false => other}

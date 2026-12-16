@@ -2275,6 +2275,25 @@ fn int_arithmetic_wraps_at_bounds() {
 }
 
 #[test]
+fn int_abs() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                <>
+                  {for value in [-2147483648, -7, -1, 0, 1, 7, 2147483647] {
+                    <>{format!("{} ", value.abs())}</>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "-2147483648 7 1 0 1 7 2147483647 ",
+    );
+}
+
+#[test]
 fn int_divide() {
     check(
         indoc! {r#"
