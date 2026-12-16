@@ -1,3 +1,4 @@
+mod build;
 mod core;
 mod definition;
 mod diagnostics;
@@ -13,6 +14,7 @@ mod run_tests;
 #[cfg(test)]
 mod test_support;
 
+pub use build::{BuildOptions, BuildOutput};
 pub use core::Session;
 pub use evaluate_page_error::EvaluatePageError;
 pub use format_error::FormatError;

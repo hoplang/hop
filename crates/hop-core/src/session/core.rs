@@ -1,7 +1,6 @@
 use super::format_error::FormatError;
 use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::asset_reference::AssetReference;
-use crate::config::TargetLanguage;
 use crate::css;
 use crate::css_error::CssError;
 use crate::definition_link::DefinitionLink;
@@ -17,7 +16,7 @@ use crate::hover_annotation::HoverAnnotation;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::ir_page::IrPage;
 use crate::ir::ir_test::IrTests;
-use crate::ir::{DocumentShell, flat_to_writer, optimize_flat, transpile, typed_to_flat};
+use crate::ir::typed_to_flat;
 use crate::root_contained_file_path::RootContainedFilePath;
 use crate::symbols::type_name::TypeName;
 use std::collections::{BTreeSet, HashMap};
@@ -258,27 +257,6 @@ impl Session {
         self.documents
             .get(document_id)?
             .position(encoding, line, column)
-    }
-
-    /// Compile all typed modules to source code for the given target language.
-    pub fn transpile(
-        &self,
-        target: TargetLanguage,
-        css_link_href: &str,
-        js_script_src: Option<&str>,
-        skip_optimization: bool,
-        asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
-    ) -> String {
-        let shell = DocumentShell::new(Some(css_link_href), js_script_src);
-        let (flat, pages) = self.compile_flat(None, asset_path_rewriter);
-        let flat = if skip_optimization {
-            flat
-        } else {
-            optimize_flat(flat)
-        };
-        let writer = flat_to_writer(flat, &pages, Some(&shell));
-
-        transpile(target, &writer)
     }
 
     pub(crate) fn compile_flat(

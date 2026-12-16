@@ -210,8 +210,8 @@ fn check_with_asset_path_rewriter(
     let unoptimized_eval = execute_evaluator(&unoptimized_flat, &pages);
     let optimized_eval = execute_evaluator(&optimized_flat, &pages);
 
-    let unoptimized_program = flat_to_writer(unoptimized_flat, &pages, None);
-    let optimized_program = flat_to_writer(optimized_flat, &pages, None);
+    let unoptimized_program = flat_to_writer(unoptimized_flat, &pages, &HashMap::new());
+    let optimized_program = flat_to_writer(optimized_flat, &pages, &HashMap::new());
 
     let unoptimized_ir = unoptimized_program.to_string();
     let optimized_ir = optimized_program.to_string();
@@ -360,7 +360,7 @@ fn fuzz_transpile_ts_renders_identically() {
                 ) => return Ok(()),
                 Err(e) => panic!("Evaluator failed:\n{e}\n\nFlat:\n{flat}"),
             };
-        let program = flat_to_writer(optimize_flat(program), &pages, None);
+        let program = flat_to_writer(optimize_flat(program), &pages, &HashMap::new());
         let ir = program.to_string();
         let ts_code = transpile(TargetLanguage::Typescript, &program);
         let page = TsTranspiler::page_literal(&program, &program.pages[0], &args);
@@ -401,7 +401,7 @@ fn fuzz_transpile_rust_renders_identically() {
                 ) => return Ok(()),
                 Err(e) => panic!("Evaluator failed:\n{e}\n\nFlat:\n{flat}"),
             };
-        let program = flat_to_writer(optimize_flat(program), &pages, None);
+        let program = flat_to_writer(optimize_flat(program), &pages, &HashMap::new());
         let ir = program.to_string();
         let rust_code = transpile(TargetLanguage::Rust, &program);
         let page = RustTranspiler::page_literal(&program, &program.pages[0], &args);

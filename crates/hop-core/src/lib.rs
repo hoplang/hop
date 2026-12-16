@@ -44,5 +44,6 @@ pub use root_contained_file_path::RootContainedFilePath;
 pub use root_relative_file_path::RootRelativeFilePath;
 pub use root_relative_path::{RootRelativePath, RootRelativePathError};
 pub use session::{
-    EvaluatePageError, FormatError, PageJsError, RunTestsError, Session, TestResult,
+    BuildOptions, BuildOutput, EvaluatePageError, FormatError, PageJsError, RunTestsError, Session,
+    TestResult,
 };

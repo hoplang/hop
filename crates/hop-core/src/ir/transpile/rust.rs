@@ -2077,7 +2077,7 @@ mod tests {
 
     fn check_flat(program: FlatProgram, expected: Expect) {
         let pages = IrPage::for_entrypoints(&program);
-        let writer = flat_to_writer(optimize_flat(program), &pages, None);
+        let writer = flat_to_writer(optimize_flat(program), &pages, &HashMap::new());
         let output = RustTranspiler::new().transpile_program(&writer);
         expected.assert_eq(&output);
     }
@@ -2509,7 +2509,7 @@ mod tests {
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let (flat, pages) = session.compile_flat(None, None);
-        let writer = flat_to_writer(flat, &pages, None);
+        let writer = flat_to_writer(flat, &pages, &HashMap::new());
         let output = RustTranspiler::new().transpile_program(&writer);
         expected.assert_eq(&output);
     }

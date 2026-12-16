@@ -1,8 +1,8 @@
 use crate::project::Project;
 use anyhow::Result;
 use hop_core::{
-    AssetPathRewriter, AssetReference, Config, Diagnostic, DiagnosticSeverity, DocumentAnnotator,
-    DocumentId, RootRelativeFilePath, Session,
+    AssetPathRewriter, AssetReference, BuildOptions, BuildOutput, Config, Diagnostic,
+    DiagnosticSeverity, DocumentAnnotator, DocumentId, RootRelativeFilePath, Session,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -27,7 +27,7 @@ fn missing_config_value(field: &str) -> anyhow::Error {
     anyhow::anyhow!("missing field `{field}` in hop.toml\n")
 }
 
-pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResult> {
+pub fn execute(project: &Project) -> Result<CompileResult> {
     let config_document = project.load_config()?;
     let config = Config::parse(&config_document).map_err(annotated_config_error)?;
     let assets_output_dir = project.root().resolve(
@@ -35,7 +35,7 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
             .assets_output_dir()
             .ok_or_else(|| missing_config_value("assets.output_dir"))?,
     );
-    let target = config
+    let target_language = config
         .compile_target()
         .ok_or_else(|| missing_config_value("compile.target"))?;
     let compile_output_path = project.root().resolve(
@@ -153,23 +153,22 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
     };
 
     // Compile to IR and inject link to the final CSS file (and script to the JS bundle).
-    let generated_code = session.transpile(
-        target,
-        &css_link_href,
-        js_bundle.as_ref().map(|(_, _, src)| src.as_str()),
-        skip_optimization,
-        Some(asset_path_rewriter.clone()),
-    );
+    let BuildOutput { server_code } = session.build(BuildOptions {
+        target_language,
+        css_link_href: &css_link_href,
+        js_script_src: js_bundle.as_ref().map(|(_, _, src)| src.as_str()),
+        asset_path_rewriter: Some(asset_path_rewriter.clone()),
+    });
 
     // Preserve the file's mtime if the content is unchanged, so downstream
     // build tools (e.g. cargo) don't trigger unnecessary recompiles.
     let compiled_output_is_unchanged =
-        fs::read(&compile_output_path).is_ok_and(|existing| existing == generated_code.as_bytes());
+        fs::read(&compile_output_path).is_ok_and(|existing| existing == server_code.as_bytes());
     if !compiled_output_is_unchanged {
         if let Some(parent) = compile_output_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(&compile_output_path, &generated_code)?;
+        fs::write(&compile_output_path, &server_code)?;
     }
 
     // Copy assets with hashed filenames
@@ -333,7 +332,7 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         let project = Project::find_traversing_subdirectories(temp_dir.path()).unwrap();
-        execute(&project, false).expect("compilation should succeed");
+        execute(&project).expect("compilation should succeed");
         let output_archive = read_archive_from_dir(temp_dir.path()).unwrap();
         for input in archive.iter() {
             assert_eq!(
@@ -365,7 +364,7 @@ mod tests {
             .unwrap_or_else(|| temp_dir.path().to_path_buf());
         let project = Project::open(&project_root).unwrap();
 
-        let err = match execute(&project, false) {
+        let err = match execute(&project) {
             Ok(_) => panic!("compilation should fail"),
             Err(e) => e,
         };

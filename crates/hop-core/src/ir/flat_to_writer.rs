@@ -82,7 +82,7 @@ use crate::symbols::type_name::TypeName;
 pub fn flat_to_writer(
     program: FlatProgram,
     pages: &[IrPage],
-    shell: Option<&DocumentShell>,
+    shells: &HashMap<TypeName, DocumentShell>,
 ) -> WriterProgram {
     let FlatProgram {
         types,
@@ -153,7 +153,7 @@ pub fn flat_to_writer(
             };
             let head = page.head.as_ref().map(&mut take);
             let body = take(&page.body);
-            lowerer.lower_page(page.name.clone(), head, body, shell)
+            lowerer.lower_page(page.name.clone(), head, body, shells.get(&page.name))
         })
         .collect();
     let functions = functions
@@ -1538,7 +1538,14 @@ mod tests {
         let (flat, pages) = session.compile_flat(None, None);
         let flat = optimize_flat(flat);
         let before = flat.to_string();
-        let writer = flat_to_writer(flat, &pages, shell).to_string();
+        let shells = match shell {
+            Some(shell) => pages
+                .iter()
+                .map(|page| (page.name.clone(), shell.clone()))
+                .collect(),
+            None => HashMap::new(),
+        };
+        let writer = flat_to_writer(flat, &pages, &shells).to_string();
         expected.assert_eq(&format!("-- flat --\n{before}\n-- writer --\n{writer}"));
     }
 
@@ -1548,7 +1555,7 @@ mod tests {
         let pages = IrPage::for_entrypoints(&program);
         let flat = optimize_flat(program);
         let before = flat.to_string();
-        let writer = flat_to_writer(flat, &pages, None).to_string();
+        let writer = flat_to_writer(flat, &pages, &HashMap::new()).to_string();
         expected.assert_eq(&format!("-- flat --\n{before}\n-- writer --\n{writer}"));
     }
 
@@ -2568,7 +2575,7 @@ mod tests {
             let program = random_program(u);
             let pages = IrPage::for_entrypoints(&program);
             for flat in [program.clone(), optimize_flat(program)] {
-                let writer = flat_to_writer(flat, &pages, None);
+                let writer = flat_to_writer(flat, &pages, &HashMap::new());
                 assert_eq!(name_bound_twice(&writer), None, "bound twice in\n{writer}");
             }
             Ok(())

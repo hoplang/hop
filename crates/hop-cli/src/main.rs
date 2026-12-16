@@ -28,9 +28,6 @@ enum Commands {
         /// Path to project root
         #[arg(long)]
         project: Option<String>,
-        /// Skip optimization passes
-        #[arg(long, hide = true)]
-        no_optimize: bool,
         /// Suppress output (errors are still shown)
         #[arg(long)]
         silent: bool,
@@ -191,11 +188,7 @@ fn run(command: &Commands) -> anyhow::Result<()> {
                 std::process::exit(1);
             }
         }
-        Commands::Build {
-            project,
-            no_optimize,
-            silent,
-        } => {
+        Commands::Build { project, silent } => {
             use std::time::Instant;
             let start_time = Instant::now();
 
@@ -204,7 +197,7 @@ fn run(command: &Commands) -> anyhow::Result<()> {
                 None => Project::find_traversing_superdirectories(Path::new("."))?,
             };
 
-            let result = build::execute(&proj, *no_optimize)?;
+            let result = build::execute(&proj)?;
             let elapsed = start_time.elapsed();
 
             if !silent {
