@@ -802,7 +802,7 @@ mod tests {
         }
         expect![[r#"
             program generation: 2081770 allocations
-            program evaluation: 19977 allocations
+            program evaluation: 24411 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

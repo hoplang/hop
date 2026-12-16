@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn the_args_of_a_page_are_a_json_object_of_its_parameters() {
         let args = session().random_page_args_json("Main", 0).unwrap();
-        expect![[r#"{"item":{"label":"foo","count":38},"items":[{"label":"foo","count":50},{"label":"foo","count":86}],"kind":{"_tag":"B","count":29},"maybe":{"_tag":"Some","value":"foo"},"flag":true,"ratio":{"$f":"4024d8329c8ccd30"}}"#]].assert_eq(&args);
+        expect![[r#"{"item":{"label":"bar","count":26},"items":[{"label":"bar","count":14}],"kind":{"_tag":"A"},"maybe":{"_tag":"Some","value":"baz"},"flag":true,"ratio":{"$f":"4057ccff15b153bd"}}"#]].assert_eq(&args);
     }
 
     #[test]

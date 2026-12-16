@@ -12,7 +12,6 @@ dependency-graph = { path = "../dependency-graph" }
 thiserror = "2.0"
 pretty = "0.12"
 indoc = "2.0"
-rand = { version = "0.10", default-features = false, features = ["std"] }
 web_atoms = "0.3.0"
 
 [dev-dependencies]

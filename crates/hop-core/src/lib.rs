@@ -27,6 +27,7 @@ mod root_contained_file_path;
 mod root_relative_file_path;
 mod root_relative_path;
 mod session;
+mod split_mix64;
 mod symbols;
 
 // Public API

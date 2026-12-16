@@ -10,10 +10,9 @@ use crate::ir::runtime::EvalError;
 use crate::ir::runtime::random::{LeafValues, random_value};
 use crate::ir::runtime::value::Value;
 use crate::ir::{DocumentShell, optimize_flat};
+use crate::split_mix64::SplitMix64;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::type_name::TypeName;
-use rand::SeedableRng;
-use rand::rngs::Xoshiro256PlusPlus;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -136,7 +135,7 @@ impl Session {
         pages: &[IrPage],
         seed: u32,
     ) -> Vec<(AttributeName, Value<'static>)> {
-        let mut rng = Xoshiro256PlusPlus::seed_from_u64(u64::from(seed));
+        let mut rng = SplitMix64::new(u64::from(seed));
         let page_decl = self
             .typed_modules
             .values()
