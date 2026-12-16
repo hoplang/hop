@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/txtar",
+    "crates/annotator",
     "crates/hop-core",
     "crates/hop-cli",
     "crates/chromium-runner",

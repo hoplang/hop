@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 toml = "1"
-unicode-width = "0.2"
+annotator = { path = "../annotator" }
 thiserror = "2.0"
 pretty = "0.12"
 indoc = "2.0"

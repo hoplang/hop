@@ -211,6 +211,7 @@ pub(crate) struct DocumentCursor {
 }
 
 impl DocumentCursor {
+    #[cfg(test)]
     pub fn new(document_id: DocumentId, source: String) -> Self {
         let end = source.len();
         Self {
@@ -337,10 +338,6 @@ impl DocumentRange {
             .unwrap()
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.start == self.end
-    }
-
     /// Extend a range to encompass another range that occurs
     /// later in the document.
     pub(crate) fn to(self, other: DocumentRange) -> Self {
@@ -410,28 +407,9 @@ impl DocumentRange {
         }
     }
 
-    pub(crate) fn contains(&self, other: &DocumentRange) -> bool {
-        self.start <= other.start && other.end <= self.end
-    }
-
     pub(crate) fn contains_position(&self, position: &DocumentPosition) -> bool {
         debug_assert_eq!(self.source.document_id, position.source.document_id);
         self.start <= position.offset && position.offset < self.end
-    }
-
-    pub(crate) fn intersection(&self, other: &DocumentRange) -> Option<DocumentRange> {
-        let start = self.start.max(other.start);
-        let end = self.end.min(other.end);
-
-        if start < end {
-            Some(DocumentRange {
-                source: self.source.clone(),
-                start,
-                end,
-            })
-        } else {
-            None
-        }
     }
 
     /// Convert this DocumentRange into a CheapString.

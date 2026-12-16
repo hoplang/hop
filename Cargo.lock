@@ -24,6 +24,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "annotator"
+version = "0.1.0"
+dependencies = [
+ "expect-test",
+ "unicode-width",
+]
+
+[[package]]
 name = "anstream"
 version = "0.6.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -536,6 +544,7 @@ dependencies = [
 name = "hop-core"
 version = "0.2.0"
 dependencies = [
+ "annotator",
  "arbitrary",
  "arbtest",
  "chromium-runner",
@@ -553,7 +562,6 @@ dependencies = [
  "thiserror",
  "toml",
  "txtar",
- "unicode-width",
  "web_atoms",
 ]
 
