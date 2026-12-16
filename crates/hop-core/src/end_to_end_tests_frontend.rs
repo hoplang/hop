@@ -7165,3 +7165,521 @@ fn the_page_args_reach_the_state_of_the_body() {
         "#]],
     );
 }
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_page_without_state_shows_what_its_args_pick() {
+    check(
+        indoc! {r#"
+            enum Kind {
+              A,
+              B {count: Int},
+            }
+
+            page Test(kind: Kind, note: Option[String]) {
+              fn body() -> Html {
+                <div>
+                  {match kind {
+                    Kind::A => <b>A</b>,
+                    Kind::B {count: count} => <i>{count.to_string()}</i>,
+                  }}
+                  {match note {
+                    Some(text) => <p>{text}</p>,
+                    None => <></>,
+                  }}
+                </div>
+              }
+            }
+        "#},
+        |b| {
+            vec![
+                (
+                    "kind",
+                    b.enum_variant_with_fields("Kind", "B", vec![("count", b.int(-3))]),
+                ),
+                ("note", b.some(b.str("<!-- x -->"))),
+            ]
+        },
+        &[],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <i@e2>-3</i>
+              <p@e3>&lt;!-- x --&gt;</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn text_that_starts_empty_next_to_other_text_shows_what_is_typed() {
+    check(
+        indoc! {r#"
+            page Test(prefix: String) {
+              state fn body() -> Html {
+                let (text, set_text) = create_state("");
+                <div>
+                  <input on:input={mut |event| set_text(|_| event.value)}/>
+                  <b>{prefix}{text}</b>
+                </div>
+              }
+            }
+        "#},
+        |b| vec![("prefix", b.str("> "))],
+        &[Event::Input(2, "A")],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2/>
+              <b@e3>&gt; </b>
+            </div>
+            -- type "A" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "A"}/>
+              <b@e3>&gt; A</b>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_checkbox_that_starts_checked_keeps_what_is_clicked() {
+    check(
+        indoc! {r#"
+            page Test(done: Bool) {
+              state fn body() -> Html {
+                let (checked, set_checked) = create_state(done);
+                <div>
+                  <input type="checkbox" checked={checked}/>
+                  <button on:click={mut |_| set_checked(|_| false)}>clear</button>
+                </div>
+              }
+            }
+        "#},
+        |b| vec![("done", b.bool(true))],
+        &[Event::Click(2), Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 type="checkbox" {checked: true}/>
+              <button@e3>clear</button>
+            </div>
+            -- click input@e2 --
+            <div@e1>
+              <input@e2 type="checkbox"/>
+              <button@e3>clear</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <input@e2 type="checkbox"/>
+              <button@e3>clear</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_textarea_keeps_a_leading_newline_and_an_end_tag_in_its_text() {
+    check(
+        indoc! {r#"
+            page Test(start: String) {
+              state fn body() -> Html {
+                let (text, set_text) = create_state(start);
+                <div>
+                  <textarea value={text}/>
+                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
+                </div>
+              }
+            }
+        "#},
+        |b| vec![("start", b.str("\nA</textarea>"))],
+        &[Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <textarea@e2 {value: "\nA</textarea>"}/>
+              <button@e3>set B</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <textarea@e2 {value: "B"}/>
+              <button@e3>set B</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_select_follows_the_selected_of_its_options() {
+    check(
+        indoc! {r#"
+            page Test(first: String) {
+              state fn body() -> Html {
+                let (second, set_second) = create_state(true);
+                <div>
+                  <select>
+                    <option value={first}>A</option>
+                    <option value="b" selected={second}>B</option>
+                  </select>
+                  <button on:click={mut |_| set_second(|curr| !curr)}>toggle</button>
+                </div>
+              }
+            }
+        "#},
+        |b| vec![("first", b.str("a"))],
+        &[Event::Click(5)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <select@e2 {value: "b"}>
+                <option@e3 value="a">A</option>
+                <option@e4 value="b" selected="">B</option>
+              </select>
+              <button@e5>toggle</button>
+            </div>
+            -- click button@e5 --
+            <div@e1>
+              <select@e2 {value: "a"}>
+                <option@e3 value="a">A</option>
+                <option@e4 value="b">B</option>
+              </select>
+              <button@e5>toggle</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn calls_in_a_loop_without_state_keep_states_of_their_own() {
+    check(
+        indoc! {r#"
+            state fn Counter(label: String) -> Html {
+              let (count, set_count) = create_state(0);
+              <button on:click={mut |_| set_count(|curr| curr + 1)}>{label}{count.to_string()}</button>
+            }
+
+            page Test(labels: Array[String]) {
+              fn body() -> Html {
+                <ul>{for label in labels { <li><Counter label={label}/></li> }}</ul>
+              }
+            }
+        "#},
+        |b| vec![("labels", b.array(vec![b.str("A"), b.str("B")]))],
+        &[Event::Click(5)],
+        expect![[r#"
+            -- render --
+            <ul@e1>
+              <li@e2>
+                <button@e3>A0</button>
+              </li>
+              <li@e4>
+                <button@e5>B0</button>
+              </li>
+            </ul>
+            -- click button@e5 --
+            <ul@e1>
+              <li@e2>
+                <button@e3>A0</button>
+              </li>
+              <li@e4>
+                <button@e5>B1</button>
+              </li>
+            </ul>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_call_in_an_arm_of_a_match_without_state_keeps_its_state() {
+    check(
+        indoc! {r#"
+            state fn Counter(label: String) -> Html {
+              let (count, set_count) = create_state(0);
+              <button on:click={mut |_| set_count(|curr| curr + 1)}>{label}{count.to_string()}</button>
+            }
+
+            page Test(first: Option[String], second: Option[String]) {
+              fn body() -> Html {
+                <div>
+                  {match first {
+                    Some(label) => <Counter label={label}/>,
+                    None => <p>none</p>,
+                  }}
+                  {match second {
+                    Some(label) => <Counter label={label}/>,
+                    None => <p>none</p>,
+                  }}
+                </div>
+              }
+            }
+        "#},
+        |b| vec![("first", b.some(b.str("A"))), ("second", b.none())],
+        &[Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <button@e2>A0</button>
+              <p@e3>none</p>
+            </div>
+            -- click button@e2 --
+            <div@e1>
+              <button@e2>A1</button>
+              <p@e3>none</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_call_passed_as_children_to_a_function_without_state_keeps_its_state() {
+    check(
+        indoc! {r#"
+            state fn Counter(label: String) -> Html {
+              let (count, set_count) = create_state(0);
+              <button on:click={mut |_| set_count(|curr| curr + 1)}>{label}{count.to_string()}</button>
+            }
+
+            fn Card(title: String, children: Html) -> Html {
+              <section><h2>{title}</h2>{children}</section>
+            }
+
+            page Test {
+              fn body() -> Html {
+                <Card title="A"><Counter label="B"/></Card>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <section@e1>
+              <h2@e2>A</h2>
+              <button@e3>B0</button>
+            </section>
+            -- click button@e3 --
+            <section@e1>
+              <h2@e2>A</h2>
+              <button@e3>B1</button>
+            </section>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_function_without_state_places_a_counter_both_outside_and_inside_a_call_with_state() {
+    check(
+        indoc! {r#"
+            state fn Counter(label: String) -> Html {
+              let (count, set_count) = create_state(0);
+              <button on:click={mut |_| set_count(|curr| curr + 1)}>{label}{count.to_string()}</button>
+            }
+
+            fn Labeled(label: String) -> Html {
+              <span><Counter label={label}/></span>
+            }
+
+            state fn Outer() -> Html {
+              <div><Labeled label="B"/></div>
+            }
+
+            page Test {
+              fn body() -> Html {
+                <>
+                  <Labeled label="A"/>
+                  <Outer/>
+                </>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Click(2), Event::Click(5)],
+        expect![[r#"
+            -- render --
+            <span@e1>
+              <button@e2>A0</button>
+            </span>
+            <div@e3>
+              <span@e4>
+                <button@e5>B0</button>
+              </span>
+            </div>
+            -- click button@e2 --
+            <span@e1>
+              <button@e2>A1</button>
+            </span>
+            <div@e3>
+              <span@e4>
+                <button@e5>B0</button>
+              </span>
+            </div>
+            -- click button@e5 --
+            <span@e1>
+              <button@e2>A1</button>
+            </span>
+            <div@e3>
+              <span@e4>
+                <button@e5>B1</button>
+              </span>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn calls_that_place_rows_of_a_table_or_options_of_a_select_keep_their_state() {
+    check(
+        indoc! {r#"
+            state fn Row(label: String) -> Html {
+              let (count, set_count) = create_state(0);
+              <tr>
+                <td>{label}</td>
+                <td><button on:click={mut |_| set_count(|curr| curr + 1)}>{count.to_string()}</button></td>
+              </tr>
+            }
+
+            state fn Options(labels: Array[String]) -> Html {
+              let (ticks, set_ticks) = create_state(0);
+              create_interval(1000, mut || set_ticks(|curr| curr + 1));
+              <>
+                {for label in labels {
+                  <option value={label} selected={ticks % 2 == 0}>{label}</option>
+                }}
+              </>
+            }
+
+            page Test(labels: Array[String]) {
+              fn body() -> Html {
+                <>
+                  <table>
+                    <tbody>{for label in labels { <Row label={label}/> }}</tbody>
+                  </table>
+                  <select><Options labels={labels}/></select>
+                </>
+              }
+            }
+        "#},
+        |b| vec![("labels", b.array(vec![b.str("A"), b.str("B")]))],
+        &[Event::Click(6), Event::Advance(1000)],
+        expect![[r#"
+            -- render --
+            <table@e1>
+              <tbody@e2>
+                <tr@e3>
+                  <td@e4>A</td>
+                  <td@e5>
+                    <button@e6>0</button>
+                  </td>
+                </tr>
+                <tr@e7>
+                  <td@e8>B</td>
+                  <td@e9>
+                    <button@e10>0</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <select@e11 {value: "B"}>
+              <option@e12 value="A" selected="">A</option>
+              <option@e13 value="B" selected="">B</option>
+            </select>
+            interval every 1000ms, next at 1000ms
+            -- click button@e6 --
+            <table@e1>
+              <tbody@e2>
+                <tr@e3>
+                  <td@e4>A</td>
+                  <td@e5>
+                    <button@e6>1</button>
+                  </td>
+                </tr>
+                <tr@e7>
+                  <td@e8>B</td>
+                  <td@e9>
+                    <button@e10>0</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <select@e11 {value: "B"}>
+              <option@e12 value="A" selected="">A</option>
+              <option@e13 value="B" selected="">B</option>
+            </select>
+            interval every 1000ms, next at 1000ms
+            -- advance 1000ms --
+            <table@e1>
+              <tbody@e2>
+                <tr@e3>
+                  <td@e4>A</td>
+                  <td@e5>
+                    <button@e6>1</button>
+                  </td>
+                </tr>
+                <tr@e7>
+                  <td@e8>B</td>
+                  <td@e9>
+                    <button@e10>0</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <select@e11 {value: "A"}>
+              <option@e12 value="A">A</option>
+              <option@e13 value="B">B</option>
+            </select>
+            interval every 1000ms, next at 2000ms
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_call_keeps_its_state_when_another_page_calls_another_state_fn() {
+    check(
+        indoc! {r#"
+            state fn Toggle() -> Html {
+              let (on, set_on) = create_state(false);
+              <button on:click={mut |_| set_on(|curr| !curr)}>
+                {match on {
+                  true => "on",
+                  false => "off",
+                }}
+              </button>
+            }
+
+            page Other {
+              fn body() -> Html {
+                <Toggle/>
+              }
+            }
+
+            state fn Counter(label: String) -> Html {
+              let (count, set_count) = create_state(0);
+              <button on:click={mut |_| set_count(|curr| curr + 1)}>{label}{count.to_string()}</button>
+            }
+
+            page Test {
+              fn body() -> Html {
+                <Counter label="A"/>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>A0</button>
+            -- click button@e1 --
+            <button@e1>A1</button>
+        "#]],
+    );
+}
