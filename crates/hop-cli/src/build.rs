@@ -1,4 +1,5 @@
 use crate::project::Project;
+use crate::runners::tailwind::TailwindRunner;
 use anyhow::Result;
 use hop_core::{
     AssetPathRewriter, AssetReference, Config, Diagnostic, DiagnosticSeverity, DocumentAnnotator,
@@ -8,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tailwind_runner::TailwindRunner;
 
 pub struct CompileResult {
     pub output_path: PathBuf,
@@ -144,7 +144,7 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
     let js_bundle = match config.js_input_path() {
         Some(js_input) => {
             let input_path = project.root().resolve(js_input);
-            let bundled = esbuild_runner::bundle_script(&input_path, true)?;
+            let bundled = crate::runners::esbuild::bundle_script(&input_path, true)?;
             let js_filename = format!("scripts-{:08x}.js", crc32fast::hash(bundled.as_bytes()));
             let js_src = match config.assets_production_prefix() {
                 Some(prefix) => format!("/{prefix}/{js_filename}"),

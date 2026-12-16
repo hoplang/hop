@@ -3,9 +3,7 @@ members = [
     "crates/txtar",
     "crates/hop-core",
     "crates/hop-cli",
-    "crates/esbuild-runner",
     "crates/chromium-runner",
-    "crates/tailwind-runner",
 ]
 resolver = "2"
 

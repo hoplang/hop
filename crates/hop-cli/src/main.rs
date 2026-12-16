@@ -3,6 +3,7 @@ mod dev;
 mod fmt;
 mod lsp;
 mod project;
+mod runners;
 mod test;
 
 use clap::{CommandFactory, Parser, Subcommand};

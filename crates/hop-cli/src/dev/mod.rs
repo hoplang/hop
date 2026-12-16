@@ -1,5 +1,6 @@
 use crate::build::{HashedFilename, compute_hashed_filenames};
 use crate::project::{Project, should_skip_directory};
+use crate::runners::tailwind::TailwindRunner;
 use anyhow::Result;
 use axum::Router;
 use axum::extract::{Path, Query, State as AxumState};
@@ -20,7 +21,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Component, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tailwind_runner::TailwindRunner;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 use tokio_stream::wrappers::ReceiverStream;

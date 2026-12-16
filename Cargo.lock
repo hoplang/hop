@@ -318,13 +318,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "esbuild-runner"
-version = "0.1.0"
-dependencies = [
- "anyhow",
-]
-
-[[package]]
 name = "expect-test"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -523,7 +516,6 @@ dependencies = [
  "axum",
  "clap",
  "crc32fast",
- "esbuild-runner",
  "expect-test",
  "hop-core",
  "indoc",
@@ -532,7 +524,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_urlencoded",
- "tailwind-runner",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1396,16 +1387,6 @@ name = "tabular"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9a2882c514780a1973df90de9d68adcd8871bacc9a6331c3f28e6d2ff91a3d1"
-
-[[package]]
-name = "tailwind-runner"
-version = "0.1.0"
-dependencies = [
- "notify",
- "tempfile",
- "thiserror",
- "tokio",
-]
 
 [[package]]
 name = "tempfile"
