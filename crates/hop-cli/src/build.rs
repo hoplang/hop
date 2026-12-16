@@ -110,7 +110,7 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
 
     let mut css_output = String::new();
 
-    // Run Tailwind on the optimized IR (only classes that survived dead code removal)
+    // Run Tailwind on the program
     //
     // TODO: Make compile_css_document bundle CSS
     if let Some(css_input) = config.css_input_path() {
@@ -166,7 +166,9 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
 
     // Preserve the file's mtime if the content is unchanged, so downstream
     // build tools (e.g. cargo) don't trigger unnecessary recompiles.
-    if !fs::read(&compile_output_path).is_ok_and(|existing| existing == generated_code.as_bytes()) {
+    let compiled_output_is_unchanged =
+        fs::read(&compile_output_path).is_ok_and(|existing| existing == generated_code.as_bytes());
+    if !compiled_output_is_unchanged {
         if let Some(parent) = compile_output_path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -174,7 +176,20 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
     }
 
     // Copy assets with hashed filenames
-    copy_assets(project, &assets_output_dir, &hashed_filenames)?;
+    fs::create_dir_all(&assets_output_dir).map_err(|e| {
+        anyhow::anyhow!(
+            "Failed to create assets output directory {:?}: {}",
+            &assets_output_dir,
+            e
+        )
+    })?;
+    for (asset_path, hashed_filename) in hashed_filenames {
+        let src = project.root().resolve(asset_path);
+        let dst = assets_output_dir.join(hashed_filename.as_str());
+
+        fs::copy(&src, &dst)
+            .map_err(|e| anyhow::anyhow!("Failed to copy asset {:?} to {:?}: {}", src, dst, e))?;
+    }
 
     // Write CSS file
     let css_dest = assets_output_dir.join(&css_filename);
@@ -291,30 +306,6 @@ pub(crate) fn compute_hashed_filenames(
     }
 
     Ok(hashed_filenames)
-}
-
-fn copy_assets(
-    project: &Project,
-    dest_root: &Path,
-    hashed_filenames: &BTreeMap<RootRelativeFilePath, HashedFilename>,
-) -> Result<()> {
-    fs::create_dir_all(dest_root).map_err(|e| {
-        anyhow::anyhow!(
-            "Failed to create assets output directory {:?}: {}",
-            dest_root,
-            e
-        )
-    })?;
-
-    for (asset_path, hashed_filename) in hashed_filenames {
-        let src = project.root().resolve(asset_path);
-        let dst = dest_root.join(hashed_filename.as_str());
-
-        fs::copy(&src, &dst)
-            .map_err(|e| anyhow::anyhow!("Failed to copy asset {:?} to {:?}: {}", src, dst, e))?;
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]
