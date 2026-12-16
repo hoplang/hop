@@ -14,7 +14,9 @@ mod document;
 mod document_annotator;
 mod document_id;
 #[cfg(test)]
-mod end_to_end_tests;
+mod end_to_end_tests_backend;
+#[cfg(test)]
+mod end_to_end_tests_frontend;
 #[cfg(test)]
 mod extract_position;
 mod hop;
@@ -22,8 +24,6 @@ mod hover_annotation;
 mod html;
 mod ir;
 mod project_root;
-#[cfg(test)]
-mod reactive_end_to_end_tests;
 mod root_contained_file_path;
 mod root_relative_file_path;
 mod root_relative_path;

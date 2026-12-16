@@ -32,9 +32,9 @@ test-bun:
 test-rustc:
 	HOP_RUSTC=1 cargo test -p hop-core
 
-# run the reactive end-to-end tests that need headless Chromium
+# run the frontend end-to-end tests that need headless Chromium
 test-chromium:
-	cargo test -p hop-core reactive_end_to_end_tests -- --ignored
+	cargo test -p hop-core end_to_end_tests_frontend -- --ignored
 
 # compare the incremental JS with the frontend reference, and random Flat programs before and after optimization, in headless Chromium
 fuzz-reference:
