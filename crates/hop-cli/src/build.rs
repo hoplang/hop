@@ -1,5 +1,4 @@
 use crate::project::Project;
-use crate::runners::tailwind::TailwindRunner;
 use anyhow::Result;
 use hop_core::{
     AssetPathRewriter, AssetReference, Config, Diagnostic, DiagnosticSeverity, DocumentAnnotator,
@@ -125,9 +124,7 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
                     project.root().resolve(css_input)
                 )
             })?;
-        let tailwind_runner = TailwindRunner::new();
-        let sources = session.sources();
-        css_output = tailwind_runner.compile_once(&compiled_css, &sources)?;
+        css_output = crate::bundlers::tailwind::compile_css(&compiled_css, &session.sources())?;
     }
     // Hash the rewritten CSS output and compute a href that mirrors how other
     // assets are rewritten (production_prefix + content-hashed filename).
@@ -144,7 +141,7 @@ pub fn execute(project: &Project, skip_optimization: bool) -> Result<CompileResu
     let js_bundle = match config.js_input_path() {
         Some(js_input) => {
             let input_path = project.root().resolve(js_input);
-            let bundled = crate::runners::esbuild::bundle_script(&input_path, true)?;
+            let bundled = crate::bundlers::esbuild::bundle_script(&input_path, true)?;
             let js_filename = format!("scripts-{:08x}.js", crc32fast::hash(bundled.as_bytes()));
             let js_src = match config.assets_production_prefix() {
                 Some(prefix) => format!("/{prefix}/{js_filename}"),

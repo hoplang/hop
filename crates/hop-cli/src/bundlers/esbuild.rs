@@ -2,11 +2,8 @@ use anyhow::{Context, Result, bail};
 use std::{path::Path, process};
 
 /// Bundle a JS/TS file using esbuild, returning the bundled JS as a string.
-///
-/// - `path`: Path to the entry file (e.g. `src/app.ts`)
-/// - `minify`: If true, pass `--minify` to esbuild (used in production builds)
-pub fn bundle_script(path: &Path, minify: bool) -> Result<String> {
-    let path_str = path.display().to_string();
+pub fn bundle_script(input_path: &Path, minify: bool) -> Result<String> {
+    let path_str = input_path.display().to_string();
     let mut args = vec![path_str.as_str(), "--bundle", "--format=esm"];
 
     if minify {

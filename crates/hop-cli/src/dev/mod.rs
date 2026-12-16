@@ -1,6 +1,5 @@
 use crate::build::{HashedFilename, compute_hashed_filenames};
 use crate::project::{Project, should_skip_directory};
-use crate::runners::tailwind::TailwindRunner;
 use anyhow::Result;
 use axum::Router;
 use axum::extract::{Path, Query, State as AxumState};
@@ -207,7 +206,7 @@ impl Builder {
                     })?;
                 let input = (css, self.session.sources());
                 if self.tailwind_input.as_ref() != Some(&input) {
-                    self.css = TailwindRunner::new().compile_once(&input.0, &input.1)?;
+                    self.css = crate::bundlers::tailwind::compile_css(&input.0, &input.1)?;
                     self.tailwind_input = Some(input);
                 }
             }
