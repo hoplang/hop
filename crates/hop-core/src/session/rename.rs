@@ -520,7 +520,7 @@ mod tests {
                   icon: Icon,
                 ) -> Html {
                   <a class="flex flex-col gap-2" href={
-                    "/icons/" + icon.id,
+                    "/icons/".concat(icon.id),
                   }>
                     <img class="rounded-lg object-cover aspect-3/2" src={
                       icon.img_src,

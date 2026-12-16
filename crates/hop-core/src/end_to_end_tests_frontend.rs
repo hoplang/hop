@@ -1444,7 +1444,7 @@ fn a_setter_that_maps_a_keyed_loop_updates_only_the_items_it_changes() {
                   Item {id: 3, label: "c"},
                 ]);
                 let mark = mut |_: ClickEvent| set_items(|curr| curr.map(|item| match item.id % 2 == 0 {
-                  true => Item {...item, label: item.label + "!"},
+                  true => Item {...item, label: item.label.concat("!")},
                   false => item,
                 }));
                 <>
@@ -2119,7 +2119,7 @@ fn a_let_pattern_takes_apart_state_that_holds_a_tuple() {
                 let (count, label) = pair;
                 let step = mut |_: ClickEvent| set_pair(|curr| {
                   let (n, l) = curr;
-                  (n + 1, l + "b")
+                  (n + 1, l.concat("b"))
                 });
 
                 <button on:click={step}>
@@ -3206,7 +3206,7 @@ fn a_text_stays_when_a_state_the_match_no_longer_chooses_changes() {
                 let (use_x, set_use_x) = create_state(true);
                 let (x, set_x) = create_state("x");
                 let flip = mut |_: ClickEvent| set_use_x(|curr| !curr);
-                let grow = mut |_: ClickEvent| set_x(|curr| curr + "!");
+                let grow = mut |_: ClickEvent| set_x(|curr| curr.concat("!"));
                 let shown = match use_x {
                   true => x,
                   false => "y",
@@ -3876,7 +3876,7 @@ fn text_reading_a_nested_match_in_an_arm() {
                 <>
                   <b on:click={enter}>enter</b>
                   <i on:click={flip}>flip</i>
-                  <p>{inner + mark}</p>
+                  <p>{inner.concat(mark)}</p>
                 </>
               }
             }
@@ -3966,7 +3966,7 @@ fn nested_loops_over_the_same_keys_both_follow_a_reorder() {
                   <b on:click={flip}>flip</b>
                   {for row in keys key row {
                     {for col in keys key col {
-                      <i>{row + col}</i>
+                      <i>{row.concat(col)}</i>
                     }}
                   }}
                 </>
@@ -5018,7 +5018,7 @@ fn an_encode_uri_component_on_the_text_of_an_input_follows_what_is_typed() {
                 let (text, set_text) = create_state("A B");
                 <div>
                   <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
-                  <a href={"/search?q=" + text.encode_uri_component()}>{text}</a>
+                  <a href={"/search?q=".concat(text.encode_uri_component())}>{text}</a>
                 </div>
               }
             }
@@ -6633,7 +6633,7 @@ fn the_handler_of_an_interval_sees_the_latest_render() {
                 let (b, set_b) = create_state(0);
                 create_interval(1000, mut || set_b(|_| a));
                 <button on:click={mut |_| set_a(|curr| curr + 1)}>
-                  {a.to_string() + " " + b.to_string()}
+                  {a.to_string().concat(" ").concat(b.to_string())}
                 </button>
               }
             }
@@ -6665,7 +6665,7 @@ fn the_intervals_of_a_keyed_loop_follow_their_keys() {
             state fn Row(label: String, period: Int) -> Html {
               let (count, set_count) = create_state(0);
               create_interval(period, mut || set_count(|curr| curr + 1));
-              <li>{label + count.to_string()}</li>
+              <li>{label.concat(count.to_string())}</li>
             }
 
             page Test {

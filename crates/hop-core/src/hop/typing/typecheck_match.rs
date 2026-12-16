@@ -417,8 +417,8 @@ mod tests {
             &[("user", Ty::named("User"))],
             indoc! {"
                 match user.status {
-                    Status::Active => user.name + user.name,
-                    Status::Inactive => user.name + user.name,
+                    Status::Active => user.name.concat(user.name),
+                    Status::Inactive => user.name.concat(user.name),
                 }
             "},
             expect!["String"],

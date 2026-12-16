@@ -387,14 +387,6 @@ pub fn typecheck_expr(
                 | ParsedBinaryOp::Divide => {
                     let operand_types =
                         match (left_type.as_numeric_type(), right_type.as_numeric_type()) {
-                            _ if *operator == ParsedBinaryOp::Plus
-                                && left_type == Type::STRING
-                                && right_type == Type::STRING =>
-                            {
-                                return Some(TypedExpr::StringConcat {
-                                    parts: vec![typed_left, typed_right],
-                                });
-                            }
                             (Some(left_numeric), Some(right_numeric))
                                 if left_numeric == right_numeric =>
                             {
@@ -2073,7 +2065,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[],
-            r#""hello" + "world""#,
+            r#""hello".concat("world")"#,
             expect!["String"],
         );
     }
@@ -2083,7 +2075,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[],
-            r#""hello" + " " + "world""#,
+            r#""hello".concat(" ").concat("world")"#,
             expect!["String"],
         );
     }
@@ -2093,7 +2085,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[("greeting", Ty::String), ("name", Ty::String)],
-            r#"greeting + " " + name"#,
+            r#"greeting.concat(" ").concat(name)"#,
             expect!["String"],
         );
     }
@@ -2144,7 +2136,7 @@ mod tests {
                 [("first_name", Ty::String), ("last_name", Ty::String)],
             ),
             &[("user", Ty::named("User"))],
-            r#"user.first_name + " " + user.last_name"#,
+            r#"user.first_name.concat(" ").concat(user.last_name)"#,
             expect!["String"],
         );
     }
@@ -2154,7 +2146,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[],
-            r#""a" + "b" == "ab""#,
+            r#""a".concat("b") == "ab""#,
             expect!["Bool"],
         );
     }
@@ -2391,12 +2383,16 @@ mod tests {
     }
 
     #[test]
-    fn accepts_string_addition_with_variables() {
-        accept(
+    fn rejects_string_addition() {
+        reject(
             TypeRegistryBuilder::new(),
             &[("s1", Ty::String), ("s2", Ty::String)],
             "s1 + s2",
-            expect!["String"],
+            expect![[r#"
+                error: Cannot add values of incompatible types: String + String
+                s1 + s2
+                ^^^^^^^
+            "#]],
         );
     }
 
@@ -2412,16 +2408,6 @@ mod tests {
             &[],
             "3.14 + 2.71",
             expect!["Float"],
-        );
-    }
-
-    #[test]
-    fn accepts_string_literal_concatenation() {
-        accept(
-            TypeRegistryBuilder::new(),
-            &[],
-            r#""hello" + " world""#,
-            expect!["String"],
         );
     }
 
@@ -3967,11 +3953,11 @@ mod tests {
         reject(
             TypeRegistryBuilder::new(),
             &[],
-            r#"asset!("/a" + "/b")"#,
+            r#"asset!("/a".concat("/b"))"#,
             expect![[r#"
                 error: asset! argument must be a string literal
-                asset!("/a" + "/b")
-                       ^^^^^^^^^^^
+                asset!("/a".concat("/b"))
+                       ^^^^^^^^^^^^^^^^^
             "#]],
         );
     }
@@ -4267,15 +4253,15 @@ mod tests {
     }
 
     #[test]
-    fn rejects_concat_on_string() {
+    fn rejects_concat_of_string_and_int() {
         reject(
             TypeRegistryBuilder::new(),
             &[("name", Ty::String)],
-            "name.concat(name)",
+            "name.concat(1)",
             expect![[r#"
-                error: Method 'concat' is not available on type String
-                name.concat(name)
-                     ^^^^^^
+                error: Expected String got Int
+                name.concat(1)
+                            ^
             "#]],
         );
     }
@@ -4891,7 +4877,7 @@ mod tests {
         accept(
             TypeRegistryBuilder::new(),
             &[("n", Ty::Int)],
-            r#""Value: " + n.to_string()"#,
+            r#""Value: ".concat(n.to_string())"#,
             expect!["String"],
         );
     }

@@ -1952,7 +1952,7 @@ mod tests {
         check(
             indoc! {r#"
                 fn label(prefix: String, count: Int) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {
@@ -1966,7 +1966,7 @@ mod tests {
                   prefix: String,
                   count: Int,
                 ) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test {
@@ -2550,7 +2550,7 @@ mod tests {
         check(
             indoc! {r#"
                 fn Greeting(first: String, last: String) -> Html {
-                  let name = first + " " + last; let greeting: String = "Hello " + name;
+                  let name = first.concat(" ").concat(last); let greeting: String = "Hello ".concat(name);
                   <h1>{greeting}</h1>
                 }
             "#},
@@ -2559,8 +2559,8 @@ mod tests {
                   first: String,
                   last: String,
                 ) -> Html {
-                  let name = first + " " + last;
-                  let greeting: String = "Hello " + name;
+                  let name = first.concat(" ").concat(last);
+                  let greeting: String = "Hello ".concat(name);
                   <h1>
                     {greeting}
                   </h1>
@@ -2574,14 +2574,14 @@ mod tests {
         check(
             indoc! {r#"
                 fn Main(title: Option[String]) -> String {
-                  match title { Some(t) => { let s = t + " "; s }, None => { "" } }
+                  match title { Some(t) => { let s = t.concat(" "); s }, None => { "" } }
                 }
             "#},
             expect![[r#"
                 fn Main(title: Option[String]) -> String {
                   match title {
                     Some(t) => {
-                      let s = t + " ";
+                      let s = t.concat(" ");
                       s
                     },
                     None => "",
@@ -2710,7 +2710,7 @@ mod tests {
                       {
                         let label = "Item";
                         let count = 2;
-                        <li class={ let base = "row"; base + "-" + "odd" }>{label}: {count.to_string()}</li>
+                        <li class={ let base = "row"; base.concat("-").concat("odd") }>{label}: {count.to_string()}</li>
                       }
                     </ul>
                   }
@@ -2725,7 +2725,7 @@ mod tests {
                         let count = 2;
                         <li class={
                           let base = "row";
-                          base + "-" + "odd"
+                          base.concat("-").concat("odd")
                         }>
                           {label}
                           :
@@ -3409,7 +3409,7 @@ mod tests {
             indoc! {r#"
                 record Product { id: String }
                 fn IconShowPage(product: Product) -> Html {
-                  <Button href={"/download/" + product.id}>
+                  <Button href={"/download/".concat(product.id)}>
                     hello
                   </Button>
                 }
@@ -3420,7 +3420,7 @@ mod tests {
                 }
 
                 fn IconShowPage(product: Product) -> Html {
-                  <Button href={"/download/" + product.id}>
+                  <Button href={"/download/".concat(product.id)}>
                     hello
                   </Button>
                 }

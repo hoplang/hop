@@ -681,12 +681,12 @@ fn let_statements_in_body_arm_and_interpolation() {
                 let title = Some("bar");
                 let prefix = match title {
                   Some(t) => {
-                    let spaced = t + " ";
+                    let spaced = t.concat(" ");
                     spaced
                   },
                   None => "",
                 };
-                <p>{ let name = prefix + first; name }</p>
+                <p>{ let name = prefix.concat(first); name }</p>
               }
             }
         "#},
@@ -787,7 +787,7 @@ fn let_in_interpolation_with_markup_tail() {
                     let (label, count) = ("Item", 2);
                     <li class={
                       let base = "row";
-                      base + "-" + "odd"
+                      base.concat("-").concat("odd")
                     }>
                       {label}: {count.to_string()}
                     </li>
@@ -2633,7 +2633,7 @@ fn for_expression_with_let_in_body() {
             page Test() {
               fn body() -> Html {
                 for item in ["a", "b", "c"] {
-                  let shout = item + "!";
+                  let shout = item.concat("!");
                   <>{shout}</>
                 }
               }
@@ -2868,7 +2868,7 @@ fn string_concatenation() {
             page Test() {
               fn body() -> Html {
                 let (first, second) = ("Hello", "World");
-                <>{first + " " + second}</>
+                <>{first.concat(" ").concat(second)}</>
               }
             }
         "#},
@@ -2883,7 +2883,7 @@ fn string_concat_equality() {
             -- main.hop --
             page Test() {
               fn body() -> Html {
-                match "foo" + "bar" == "foobar" {
+                match "foo".concat("bar") == "foobar" {
                   true => <>equals</>,
                   false => <></>,
                 }
@@ -4203,7 +4203,7 @@ fn array_map() {
                 let items = [1, 2, 3];
                 let double = |n: Int| n * 2;
                 <>
-                  {for s in items.map(|n| n.to_string() + "!") {
+                  {for s in items.map(|n| n.to_string().concat("!")) {
                     <>{s}</>
                   }}
                   |
@@ -5272,7 +5272,7 @@ fn string_concat_in_let_binding() {
               fn body() -> Html {
                 let a = "hello";
                 let b = "world";
-                let c = a + " " + b;
+                let c = a.concat(" ").concat(b);
                 <>{c}</>
               }
             }
@@ -5292,7 +5292,7 @@ fn string_concat_in_record_field() {
 
             page Test() {
               fn body() -> Html {
-                let g = Greeting {message: "hello" + " " + "world"};
+                let g = Greeting {message: "hello".concat(" ").concat("world")};
                 <>{g.message}</>
               }
             }
@@ -6816,13 +6816,13 @@ fn enum_int_field_compared_in_function() {
                 TimeAgo::MinutesAgo {count: c} => {
                   match c == 1 {
                     true => <>1 minute ago</>,
-                    false => <>{c.to_string() + " minutes ago"}</>,
+                    false => <>{c.to_string().concat(" minutes ago")}</>,
                   }
                 },
                 TimeAgo::HoursAgo {count: c} => {
                   match c == 1 {
                     true => <>1 hour ago</>,
-                    false => <>{c.to_string() + " hours ago"}</>,
+                    false => <>{c.to_string().concat(" hours ago")}</>,
                   }
                 }
               }
@@ -7756,7 +7756,7 @@ fn function_imported_from_another_module() {
             }
             -- other.hop --
             pub fn label(prefix: String, count?: Int = 1) -> String {
-              prefix + count.to_string()
+              prefix.concat(count.to_string())
             }
         "#},
         "<div>a1</div>",
@@ -7769,7 +7769,7 @@ fn function_with_omitted_optional_parameter() {
         indoc! {r#"
             -- main.hop --
             fn label(prefix?: String = "x", count?: Int = 1) -> String {
-              prefix + count.to_string()
+              prefix.concat(count.to_string())
             }
 
             page Test() {
@@ -8086,7 +8086,7 @@ fn named_call_arguments_written_out_of_order() {
         indoc! {r#"
             -- main.hop --
             fn label(prefix: String, count: Int) -> String {
-              prefix + count.to_string()
+              prefix.concat(count.to_string())
             }
 
             page Test() {

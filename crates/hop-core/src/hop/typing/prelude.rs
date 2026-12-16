@@ -7,6 +7,7 @@ pub enum Primitive {
     IntToString,
     IntToFloat,
     FloatToInt,
+    StringConcat,
     StringContains,
     StringEncodeUriComponent,
     ArrayLength,
@@ -32,6 +33,7 @@ impl Primitive {
             (TypeHead::Int, "to_string") => Some(Primitive::IntToString),
             (TypeHead::Int, "to_float") => Some(Primitive::IntToFloat),
             (TypeHead::Float, "to_int") => Some(Primitive::FloatToInt),
+            (TypeHead::String, "concat") => Some(Primitive::StringConcat),
             (TypeHead::String, "contains") => Some(Primitive::StringContains),
             (TypeHead::String, "encode_uri_component") => Some(Primitive::StringEncodeUriComponent),
             (TypeHead::Array, "len") => Some(Primitive::ArrayLength),
@@ -68,6 +70,9 @@ impl Primitive {
             Primitive::IntToString => TypedExpr::IntToString { value: arg() },
             Primitive::IntToFloat => TypedExpr::IntToFloat { value: arg() },
             Primitive::FloatToInt => TypedExpr::FloatToInt { value: arg() },
+            Primitive::StringConcat => TypedExpr::StringConcat {
+                parts: vec![*arg(), *arg()],
+            },
             Primitive::StringContains => TypedExpr::StringContains {
                 string: arg(),
                 other: arg(),

@@ -2085,8 +2085,8 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Greeting(first: String, last: String) -> Html {
-                  let name = first + " " + last;
-                  let greeting: String = "Hello " + name;
+                  let name = first.concat(" ").concat(last);
+                  let greeting: String = "Hello ".concat(name);
                   <h1>{greeting}</h1>
                 }
             "#},
@@ -2114,7 +2114,7 @@ mod tests {
                   let prefix: Option[String] = { let p = "foo"; Some(p) };
                   match title {
                     Some(t) => {
-                      let suffix = t + " ";
+                      let suffix = t.concat(" ");
                       suffix
                     },
                     None => match prefix { Some(p) => p, None => "" },
@@ -2239,7 +2239,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Main(name: String) -> String {
-                  let name = name + "!";
+                  let name = name.concat("!");
                   name
                 }
             "#},
@@ -2247,7 +2247,7 @@ mod tests {
                 error: Variable name is already defined
                   --> main.hop (line 2, col 7)
                 1 | fn Main(name: String) -> String {
-                2 |   let name = name + "!";
+                2 |   let name = name.concat("!");
                   |       ^^^^
             "#]],
         );
@@ -2584,7 +2584,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Label(name: String) -> String {
-                  name + "!"
+                  name.concat("!")
                 }
 
                 fn Main() -> Html {
@@ -2616,7 +2616,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Label(name: String) -> String {
-                  name + "!"
+                  name.concat("!")
                 }
 
                 fn Main() -> Html {
@@ -14069,7 +14069,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn label(prefix: String, count: Int) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {
@@ -14755,7 +14755,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn label(prefix: String, count: Int) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {
@@ -14780,7 +14780,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn label(prefix: String, count?: Int = 1) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {
@@ -14816,7 +14816,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn label(prefix: String, count?: Int = 1) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {
@@ -14852,7 +14852,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn label(prefix?: String = "n", count?: Int = 1) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {
@@ -14888,7 +14888,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn label(prefix: String, count?: Int = 1) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {
@@ -14924,7 +14924,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn label(prefix?: String = "x", count?: Int = 1) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {
@@ -14949,7 +14949,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn label(count?: Int = 1, prefix: String) -> String {
-                  prefix + count.to_string()
+                  prefix.concat(count.to_string())
                 }
 
                 page Test() {

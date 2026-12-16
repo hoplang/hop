@@ -1254,13 +1254,13 @@ mod tests {
         accept(
             indoc! {"
                 fn Greeting(first: String, last: String) -> Html {
-                  let name = first + \" \" + last;
+                  let name = first.concat(\" \").concat(last);
                   <h1>{name}</h1>
                 }
             "},
             expect![[r#"
                 fn Greeting(first: String, last: String) -> Html {
-                  let name = add(add(first, " "), last);
+                  let name = first.concat(" ").concat(last);
                   element(
                     tag: "h1",
                     attrs: [],

@@ -3947,13 +3947,13 @@ mod tests {
                       TimeAgo::MinutesAgo {count: count} => {
                         match count == 1 {
                           true => "1 minute ago",
-                          false => count.to_string() + " minutes ago",
+                          false => count.to_string().concat(" minutes ago"),
                         }
                       },
                       TimeAgo::HoursAgo {count: count} => {
                         match count == 1 {
                           true => "1 hour ago",
-                          false => count.to_string() + " hours ago",
+                          false => count.to_string().concat(" hours ago"),
                         }
                       },
                     }}</>
@@ -4064,7 +4064,7 @@ mod tests {
                 page Test() {
                   fn body() -> Html {
                     <>{match Some("world") {
-                      Some(value) => "hello " + value,
+                      Some(value) => "hello ".concat(value),
                       None => "nobody",
                     }}</>
                   }

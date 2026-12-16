@@ -526,7 +526,7 @@ To write a brace in the template, double it: `{{` stands for `{` and `}}` for
 ```hop
 format!("{} is {} years old", "Alice", 36)  // "Alice is 36 years old"
 format!("{{{}}}", "Alice")                  // "{Alice}"
-format!("{}" + "!", "Alice")                // error: format! requires a string literal as its first argument
+format!("{}".concat("!"), "Alice")          // error: format! requires a string literal as its first argument
 format!("{} and {}", "Alice")               // error: format! expects 2 argument(s) for the format string, got 1
 format!("{}", 1.5)                          // error: format! arguments must be String or Int, got Float
 ```
@@ -542,10 +542,10 @@ that does not start with `/` and a path that does not name a file in the
 project are compile errors.
 
 ```hop
-asset!("/icons/star.svg")       // the URL of icons/star.svg
-asset!("/icons/missing.svg")    // error: asset `icons/missing.svg` was not found
-asset!("icons/star.svg")        // error: invalid asset! path: path must start with '/'
-asset!("/icons/" + "star.svg")  // error: asset! argument must be a string literal
+asset!("/icons/star.svg")             // the URL of icons/star.svg
+asset!("/icons/missing.svg")          // error: asset `icons/missing.svg` was not found
+asset!("icons/star.svg")              // error: invalid asset! path: path must start with '/'
+asset!("/icons/".concat("star.svg"))  // error: asset! argument must be a string literal
 ```
 
 <a id="field-access-expressions"></a>
@@ -601,6 +601,7 @@ Array[T]    all(f)                  Bool                  true if f(x) is true f
 Array[T]    any(f)                  Bool                  true if f(x) is true for some element x
 Array[T]    find(f)                 Option[T]             Some(x) for the first element x for which f(x) is true, None if there is none
 String      is_empty()              Bool                  true if the string is ""
+String      concat(s)               String                the string followed by s
 String      contains(s)             Bool                  true if the substring occur consecutively in the string, true if s is ""
 String      encode_uri_component()  String                each UTF-8 byte other than A-Z, a-z, 0-9, -, ., _ and ~ replaced with % and two uppercase hex digits
 Int         to_string()             String                decimal representation, such as -42
@@ -677,7 +678,6 @@ Operator       Operands   Result       Semantics
                Float      Bool         IEEE 754 ordering
 +              Int        Int          addition, wraps on overflow
                Float      Float        addition
-               String     String       concatenation
 -              Int        Int          subtraction, wraps on overflow
                Float      Float        subtraction
 *              Int        Int          multiplication, wraps on overflow

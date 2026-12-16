@@ -2479,7 +2479,7 @@ mod tests {
             indoc! {r#"
                 page Test(name: String) {
                   fn body() -> Html {
-                    <p title={"a<" + name + ">b"}></p>
+                    <p title={"a<".concat(name).concat(">b")}></p>
                   }
                 }
             "#},

@@ -2437,9 +2437,9 @@ mod tests {
     #[test]
     fn accepts_expr_with_string_concatenation() {
         accept(
-            r#""hello" + "world""#,
+            r#""hello".concat("world")"#,
             expect![[r#"
-                add("hello", "world")
+                "hello".concat("world")
             "#]],
         );
     }
@@ -2447,9 +2447,9 @@ mod tests {
     #[test]
     fn accepts_expr_with_multiple_string_concatenations() {
         accept(
-            r#""hello" + " " + "world""#,
+            r#""hello".concat(" ").concat("world")"#,
             expect![[r#"
-                add(add("hello", " "), "world")
+                "hello".concat(" ").concat("world")
             "#]],
         );
     }
@@ -2457,9 +2457,9 @@ mod tests {
     #[test]
     fn accepts_expr_with_string_concatenation_using_variables() {
         accept(
-            r#"greeting + " " + name"#,
+            r#"greeting.concat(" ").concat(name)"#,
             expect![[r#"
-                add(add(greeting, " "), name)
+                greeting.concat(" ").concat(name)
             "#]],
         );
     }
@@ -2467,9 +2467,9 @@ mod tests {
     #[test]
     fn accepts_expr_with_string_concatenation_using_field_access() {
         accept(
-            r#"user.first_name + " " + user.last_name"#,
+            r#"user.first_name.concat(" ").concat(user.last_name)"#,
             expect![[r#"
-                add(add(user.first_name, " "), user.last_name)
+                user.first_name.concat(" ").concat(user.last_name)
             "#]],
         );
     }
@@ -3408,11 +3408,11 @@ mod tests {
     #[test]
     fn accepts_match_with_binary_expr_subject() {
         accept(
-            r#"match path == "" { true => git_ref, _ => git_ref + " - " + path }"#,
+            r#"match path == "" { true => git_ref, _ => git_ref.concat(" - ").concat(path) }"#,
             expect![[r#"
                 match eq(path, "") {
                   true => git_ref,
-                  _ => add(add(git_ref, " - "), path),
+                  _ => git_ref.concat(" - ").concat(path),
                 }
             "#]],
         );

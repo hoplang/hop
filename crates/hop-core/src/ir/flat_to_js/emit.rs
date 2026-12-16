@@ -1673,7 +1673,7 @@ mod tests {
             indoc! {r#"
                 page Test(name: String) {
                   fn body() -> Html {
-                    <>{"Hello, " + name}</>
+                    <>{"Hello, ".concat(name)}</>
                   }
                 }
             "#},
@@ -1924,7 +1924,7 @@ mod tests {
             indoc! {r#"
                 fn Label(enabled: Bool, name: String) -> Html {
                   let label = match enabled {
-                    true => "on " + name,
+                    true => "on ".concat(name),
                     false => "off",
                   };
                   <>{label}</>
@@ -2010,8 +2010,8 @@ mod tests {
                     false => "",
                   };
                   let disabled = !enabled;
-                  let label = "item " + name;
-                  let title = "about " + name;
+                  let label = "item ".concat(name);
+                  let title = "about ".concat(name);
                   <button class={class} disabled={disabled}><b>{title}</b>{label}</button>
                 }
 
@@ -2214,7 +2214,7 @@ mod tests {
                 page Test(prefix: String, items: Array[String]) {
                   fn body() -> Html {
                     <ul>
-                      {for item in items key prefix + item {
+                      {for item in items key prefix.concat(item) {
                         <li>{item}</li>
                       }}
                     </ul>
@@ -3241,7 +3241,7 @@ mod tests {
                   fn body() -> Html {
                     <>
                       <p>{a.unwrap_or("none")}</p>
-                      <p>{a.unwrap_or("item " + n.to_string())}</p>
+                      <p>{a.unwrap_or("item ".concat(n.to_string()))}</p>
                       <p>{b.unwrap_or(n * 2).to_string()}</p>
                     </>
                   }
@@ -3857,7 +3857,7 @@ mod tests {
                 }
 
                 fn build(next_id: Int, count: Int) -> Array[Row] {
-                  (next_id..next_id + count).map(|id| Row {id: id, label: "item " + id.to_string()})
+                  (next_id..next_id + count).map(|id| Row {id: id, label: "item ".concat(id.to_string())})
                 }
 
                 fn swap(rows: Array[Row], a: Int, b: Int) -> Array[Row] {
@@ -3883,7 +3883,7 @@ mod tests {
                       ...s,
                       rows: s.rows.enumerate().map(|p| match p {
                         (i, row) => match i == 0 {
-                          true => Row {...row, label: row.label + " !!!"},
+                          true => Row {...row, label: row.label.concat(" !!!")},
                           false => row,
                         },
                       }),
@@ -4114,7 +4114,7 @@ mod tests {
                     let (store, set_store) = create_state(Store {items: [], count: 0});
                     let create = mut |_: ClickEvent| set_store(|s| Store {
                       ...s,
-                      items: (1..=1000).map(|id| Item {id: id, label: "item " + id.to_string()}),
+                      items: (1..=1000).map(|id| Item {id: id, label: "item ".concat(id.to_string())}),
                     });
                     let bump = mut |_: ClickEvent| set_store(|s| Store {...s, count: s.count + 1});
                     let copy = mut |_: ClickEvent| set_store(|s| Store {...s, items: s.items.filter(|item| item.id > 0)});
@@ -4204,7 +4204,7 @@ mod tests {
                       <ul>
                         {for i in 1..=100 {
                           <li class="item">
-                            <span>{"item " + i.to_string()}</span>
+                            <span>{"item ".concat(i.to_string())}</span>
                             <span>{count.to_string()}</span>
                           </li>
                         }}
@@ -4316,7 +4316,7 @@ mod tests {
 
                 page Test {
                   state fn body() -> Html {
-                    let rows = (1..=1000).map(|id| Row {id: id, label: "item " + id.to_string()});
+                    let rows = (1..=1000).map(|id| Row {id: id, label: "item ".concat(id.to_string())});
                     let (start, set_start) = create_state(0);
                     let forward_1 = mut |_: ClickEvent| set_start(|s| s + 1);
                     let forward_10 = mut |_: ClickEvent| set_start(|s| s + 10);

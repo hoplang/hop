@@ -107,7 +107,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Greeting(name: String) -> Html {
-                  let greeting = "Hello " + name;
+                  let greeting = "Hello ".concat(name);
                         ^
                   <div>{greeting}</div>
                 }
@@ -117,7 +117,7 @@ mod tests {
                 greeting : String
                 ```
                   --> main.hop (line 2, col 7)
-                2 |   let greeting = "Hello " + name;
+                2 |   let greeting = "Hello ".concat(name);
                   |       ^^^^^^^^
             "#]],
         );
@@ -125,7 +125,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 fn Greeting(name: String) -> Html {
-                  let greeting = "Hello " + name;
+                  let greeting = "Hello ".concat(name);
                   <div>{greeting}</div>
                           ^
                 }

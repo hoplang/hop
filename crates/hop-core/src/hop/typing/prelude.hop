@@ -44,6 +44,9 @@ impl String {
     self == ""
   }
 
+  /// Returns the string followed by `other`.
+  pub fn concat(self, other: String) -> String
+
   /// Returns `true` if `other` occurs in the string. Returns `true` if
   /// `other` is empty.
   pub fn contains(self, other: String) -> Bool
