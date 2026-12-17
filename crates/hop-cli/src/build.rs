@@ -167,10 +167,15 @@ pub fn execute(project: &Project) -> Result<CompileResult> {
     };
 
     // Compile to IR and inject link to the final CSS file (and script to the JS bundle).
-    let BuildOutput { server_code } = session.build(BuildOptions {
+    let BuildOutput {
+        server_code,
+        assets,
+    } = session.build(BuildOptions {
         target_language,
         css_link_href: &css_link_href,
         js_script_src: js_bundle.as_ref().map(|(_, _, src)| src.as_str()),
+        asset_prefix: config.assets_production_prefix(),
+        experimental_islands_feature_enabled: config.compile_experimental_islands(),
         asset_path_rewriter: Some(asset_path_rewriter.clone()),
     });
 
@@ -229,6 +234,15 @@ pub fn execute(project: &Project) -> Result<CompileResult> {
         }
         fs::write(&js_dest, bundled)
             .map_err(|e| anyhow::anyhow!("Failed to write generated JS to {:?}: {}", js_dest, e))?;
+    }
+
+    for (path, contents) in &assets {
+        let dest = assets_output_dir.join(path);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&dest, contents)
+            .map_err(|e| anyhow::anyhow!("Failed to write generated JS to {:?}: {}", dest, e))?;
     }
 
     Ok(CompileResult {

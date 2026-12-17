@@ -17,7 +17,7 @@
             pname = "hop";
             version = "0.2.0";
             src = ./.;
-            cargoHash = "sha256-IuE9lIMywJK0eh668DzWwon6dAaaCYDI2p6UsJw+H1o=";
+            cargoHash = "sha256-RzYthzJAyeV+5zfBkYlYk3/0BT3JkbDJbPmOeDMRts0=";
             buildAndTestSubdir = "crates/hop-cli";
           };
         };

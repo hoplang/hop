@@ -1,36 +1,15 @@
-use std::collections::BTreeSet;
-
 use crate::ir::flat_program::FlatProgram;
-use crate::ir::function_id::FunctionId;
 
-use super::callees::collect_callees;
+use super::callees::reachable_functions_and_lambdas;
 
 pub fn eliminate_unreachable_functions(program: FlatProgram) -> FlatProgram {
-    let mut reached = BTreeSet::new();
-    let mut created = BTreeSet::new();
-    for entrypoint in &program.entrypoints {
-        collect_callees(
-            &entrypoint.body,
-            &program.lambdas,
-            &mut created,
-            &mut reached,
-        );
-    }
-    let mut pending: Vec<FunctionId> = reached.iter().copied().collect();
-    while let Some(id) = pending.pop() {
-        let mut callees = BTreeSet::new();
-        let function = program
-            .functions
+    let (reached, created) = reachable_functions_and_lambdas(
+        &program,
+        program
+            .entrypoints
             .iter()
-            .find(|function| function.function.id == id)
-            .unwrap();
-        collect_callees(&function.body, &program.lambdas, &mut created, &mut callees);
-        for callee in callees {
-            if reached.insert(callee) {
-                pending.push(callee);
-            }
-        }
-    }
+            .map(|entrypoint| &entrypoint.body),
+    );
     FlatProgram {
         functions: program
             .functions

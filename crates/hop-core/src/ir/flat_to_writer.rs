@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::document::CheapString;
 use crate::hop::typing::{
     CaseVar, Decision, FieldBinding, Pattern, Variable, compile_decision_tree,
 };
@@ -14,7 +15,7 @@ use crate::ir::flat_program::{
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
-use crate::ir::function_id::FunctionId;
+use crate::ir::function_id::{FunctionId, FunctionIdCounter};
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_data_op::IrDataOp;
@@ -22,6 +23,7 @@ use crate::ir::ir_function::IrFunction;
 use crate::ir::ir_lambda::IrLambda;
 use crate::ir::ir_page::IrPage;
 use crate::ir::ir_parameter::IrParameter;
+use crate::ir::marker_kind::MarkerKind;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
 use crate::ir::writer_program::{
     WriterArrayFold, WriterArrayLoop, WriterBlock, WriterFor, WriterFunctionBody,
@@ -32,6 +34,8 @@ use crate::ir::writer_type::{
     WriterEnum, WriterField, WriterRecord, WriterResult, WriterSignature, WriterType,
     WriterTypeDeclarations, WriterVariant,
 };
+use crate::symbols::attribute_name::AttributeName;
+use crate::symbols::function_name::FunctionName;
 use crate::symbols::type_name::TypeName;
 
 /// Lower a Flat program to the Writer.
@@ -91,15 +95,33 @@ pub fn flat_to_writer(
         lambdas,
         entrypoints,
         value_ids,
+        function_ids,
     } = program;
     let callees = functions
         .iter()
         .map(|function| (function.function.id, function.function.clone()))
         .collect();
+    let island_parameters = functions
+        .iter()
+        .map(|function| {
+            let parameters = function
+                .parameters
+                .iter()
+                .filter_map(|parameter| match &parameter.binder.typ {
+                    FlatType::Data(typ) => Some(typ.clone()),
+                    FlatType::Html => None,
+                })
+                .collect();
+            (function.function.id, parameters)
+        })
+        .collect();
     let mut lowerer = Lowerer {
         types: &types,
         lambdas: &lambdas,
         callees,
+        island_parameters,
+        function_ids,
+        encoding_functions: Vec::new(),
         value_ids,
         bindings: HashMap::new(),
         html: HashMap::new(),
@@ -157,10 +179,15 @@ pub fn flat_to_writer(
             lowerer.lower_page(page.name.clone(), head, body, shells.get(&page.name))
         })
         .collect();
-    let functions = functions
+    let mut functions: Vec<WriterFunctionDeclaration> = functions
         .iter()
         .map(|decl| lowerer.lower_function(decl))
         .collect();
+    let mut declared = 0;
+    while let Some((name, function)) = lowerer.encoding_functions.get(declared).cloned() {
+        declared += 1;
+        functions.push(lowerer.encoding_function_declaration(&name, function));
+    }
     WriterProgram {
         types: type_declarations(&types),
         pages,
@@ -342,6 +369,9 @@ struct Lowerer<'a> {
     /// The names of the lets and loops lowered so far, so that a copy binds
     /// fresh ones.
     bound: HashSet<ValueId>,
+    island_parameters: HashMap<FunctionId, Vec<FlatDataType>>,
+    function_ids: FunctionIdCounter,
+    encoding_functions: Vec<(TypeName, IrFunction)>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -405,7 +435,7 @@ impl<'a> Lowerer<'a> {
             FlatOp::Data(op) => {
                 op.for_each_operand(&mut |operand| self.read(operand, Reader::Value));
             }
-            FlatOp::Call(_, args) => {
+            FlatOp::Call(_, args) | FlatOp::Island(_, args) => {
                 for arg in args {
                     self.read(*arg, Reader::Value);
                 }
@@ -462,6 +492,8 @@ impl<'a> Lowerer<'a> {
                 self.analyze_block(body);
             }
             FlatOp::HtmlText(_)
+            | FlatOp::HtmlSlot(_)
+            | FlatOp::HtmlSeparator
             | FlatOp::HtmlEscape(_)
             | FlatOp::HtmlConcat(_)
             | FlatOp::HtmlElement(_)
@@ -480,7 +512,10 @@ impl<'a> Lowerer<'a> {
         }
         for binding in html_bindings(block) {
             match &binding.op {
-                FlatOp::HtmlText(_) | FlatOp::HtmlConcat(_) => {}
+                FlatOp::HtmlText(_)
+                | FlatOp::HtmlSlot(_)
+                | FlatOp::HtmlSeparator
+                | FlatOp::HtmlConcat(_) => {}
                 FlatOp::HtmlEscape(string) => self.read(*string, Reader::Escaped),
                 FlatOp::HtmlElement(FlatHtmlElement {
                     attributes,
@@ -522,7 +557,7 @@ impl<'a> Lowerer<'a> {
                     self.read(*array, Reader::Value);
                     self.analyze_block(body);
                 }
-                FlatOp::Call(_, args) => self.read_args(args),
+                FlatOp::Call(_, args) | FlatOp::Island(_, args) => self.read_args(args),
                 FlatOp::Apply(closure, args) => {
                     self.read(*closure, Reader::Value);
                     self.read_args(args);
@@ -616,7 +651,7 @@ impl<'a> Lowerer<'a> {
         let mut statements = Vec::new();
         match shell {
             Some(shell) => {
-                statements.push(WriterStmt::Write(shell.before_head.to_string()));
+                statements.push(WriterStmt::Write(shell.before_head.clone()));
                 if let Some(head) = head {
                     self.write_block(head, &mut statements);
                 }
@@ -645,6 +680,234 @@ impl<'a> Lowerer<'a> {
                 })
                 .collect(),
             body: statements,
+        }
+    }
+
+    fn write_encoded(&mut self, value: ValueId, typ: &FlatDataType, out: &mut Vec<WriterStmt>) {
+        match typ {
+            FlatDataType::String => out.push(WriterStmt::WriteEncodedString(value)),
+            FlatDataType::Float => {
+                write(out, "{\"$f\":");
+                out.push(WriterStmt::WriteEncodedFloat(value));
+                write(out, "}");
+            }
+            FlatDataType::Int => {
+                let text = self.value_ids.next();
+                out.push(WriterStmt::Let(IrBinding {
+                    binder: IrBinder {
+                        var: text,
+                        typ: WriterType::String,
+                    },
+                    op: WriterOp::Data(IrDataOp::IntToString(value)),
+                }));
+                out.push(WriterStmt::WriteString(text));
+            }
+            FlatDataType::Bool => out.push(WriterStmt::Match(WriterSwitch::Bool {
+                subject: value,
+                true_body: vec![WriterStmt::Write("true".to_string())],
+                false_body: vec![WriterStmt::Write("false".to_string())],
+            })),
+            FlatDataType::Array(element) => {
+                let pair = data_type(&FlatDataType::Tuple(vec![
+                    FlatDataType::Int,
+                    (**element).clone(),
+                ]));
+                let pairs = self.value_ids.next();
+                let zero = self.value_ids.next();
+                out.push(WriterStmt::Let(IrBinding {
+                    binder: IrBinder {
+                        var: pairs,
+                        typ: WriterType::Array(Box::new(pair.clone())),
+                    },
+                    op: WriterOp::Data(IrDataOp::ArrayEnumerate(value)),
+                }));
+                out.push(WriterStmt::Let(IrBinding {
+                    binder: IrBinder {
+                        var: zero,
+                        typ: WriterType::Int,
+                    },
+                    op: WriterOp::Data(IrDataOp::IntLiteral(0)),
+                }));
+                write(out, "[");
+                let var = self.value_ids.next();
+                let index = self.value_ids.next();
+                let item = self.value_ids.next();
+                let first = self.value_ids.next();
+                let mut body = vec![
+                    WriterStmt::Let(IrBinding {
+                        binder: IrBinder {
+                            var: index,
+                            typ: WriterType::Int,
+                        },
+                        op: WriterOp::Data(IrDataOp::TupleIndex(var, 0)),
+                    }),
+                    WriterStmt::Let(IrBinding {
+                        binder: IrBinder {
+                            var: item,
+                            typ: data_type(element),
+                        },
+                        op: WriterOp::Data(IrDataOp::TupleIndex(var, 1)),
+                    }),
+                    WriterStmt::Let(IrBinding {
+                        binder: IrBinder {
+                            var: first,
+                            typ: WriterType::Bool,
+                        },
+                        op: WriterOp::Data(IrDataOp::Equals(FlatDataType::Int, index, zero)),
+                    }),
+                    WriterStmt::Match(WriterSwitch::Bool {
+                        subject: first,
+                        true_body: Vec::new(),
+                        false_body: vec![WriterStmt::Write(",".to_string())],
+                    }),
+                ];
+                self.write_encoded(item, element, &mut body);
+                out.push(WriterStmt::HtmlFor(WriterFor {
+                    var: Some(IrBinder { var, typ: pair }),
+                    array: pairs,
+                    body,
+                }));
+                write(out, "]");
+            }
+            FlatDataType::Option(inner) => {
+                let var = self.value_ids.next();
+                let mut some_arm_body = Vec::new();
+                write(&mut some_arm_body, "{\"_tag\":\"Some\",\"value\":");
+                self.write_encoded(var, inner, &mut some_arm_body);
+                write(&mut some_arm_body, "}");
+                out.push(WriterStmt::Match(WriterSwitch::Option {
+                    subject: value,
+                    some_arm_binding: Some(IrBinder {
+                        var,
+                        typ: data_type(inner),
+                    }),
+                    some_arm_body,
+                    none_arm_body: vec![WriterStmt::Write("{\"_tag\":\"None\"}".to_string())],
+                }));
+            }
+            FlatDataType::Tuple(elements) => {
+                write(out, "[");
+                for (index, element) in elements.iter().enumerate() {
+                    if index > 0 {
+                        write(out, ",");
+                    }
+                    let item = self.value_ids.next();
+                    out.push(WriterStmt::Let(IrBinding {
+                        binder: IrBinder {
+                            var: item,
+                            typ: data_type(element),
+                        },
+                        op: WriterOp::Data(IrDataOp::TupleIndex(value, index)),
+                    }));
+                    self.write_encoded(item, element, out);
+                }
+                write(out, "]");
+            }
+            FlatDataType::Record(name) | FlatDataType::Enum(name) => {
+                let function = match self.encoding_functions.iter().find(|(typ, _)| typ == name) {
+                    Some((_, function)) => function.clone(),
+                    None => {
+                        let function = IrFunction::new(
+                            self.function_ids.next(),
+                            FunctionName::new(CheapString::new(format!("Encode{}", name.as_str())))
+                                .expect("a type name prefixed with Encode is a function name"),
+                        );
+                        self.encoding_functions
+                            .push((name.clone(), function.clone()));
+                        function
+                    }
+                };
+                out.push(WriterStmt::WriteFunction(function, vec![value]));
+            }
+            FlatDataType::Function(_) => unreachable!("an island argument is data"),
+        }
+    }
+
+    fn encoding_function_declaration(
+        &mut self,
+        name: &TypeName,
+        function: IrFunction,
+    ) -> WriterFunctionDeclaration {
+        let value = self.value_ids.next();
+        let mut body = Vec::new();
+        let types = self.types;
+        let typ = match types.records.iter().find(|record| record.name == *name) {
+            Some(record) => {
+                write(&mut body, "{");
+                for (index, field) in record.fields.iter().enumerate() {
+                    let separator = if index > 0 { "," } else { "" };
+                    write(
+                        &mut body,
+                        &format!("{separator}\"{}\":", field.name.as_str()),
+                    );
+                    let item = self.value_ids.next();
+                    body.push(WriterStmt::Let(IrBinding {
+                        binder: IrBinder {
+                            var: item,
+                            typ: data_type(&field.typ),
+                        },
+                        op: WriterOp::Data(IrDataOp::FieldAccess(value, field.name.clone())),
+                    }));
+                    self.write_encoded(item, &field.typ, &mut body);
+                }
+                write(&mut body, "}");
+                WriterType::Record(name.clone())
+            }
+            None => {
+                let enumeration = types
+                    .enums
+                    .iter()
+                    .find(|enumeration| enumeration.name == *name)
+                    .expect("an encoded type is declared");
+                let arms = enumeration
+                    .variants
+                    .iter()
+                    .map(|variant| {
+                        let mut arm = Vec::new();
+                        write(
+                            &mut arm,
+                            &format!("{{\"_tag\":\"{}\"", variant.name.as_str()),
+                        );
+                        let mut bindings = Vec::new();
+                        for field in &variant.fields {
+                            let var = self.value_ids.next();
+                            write(&mut arm, &format!(",\"{}\":", field.name.as_str()));
+                            self.write_encoded(var, &field.typ, &mut arm);
+                            bindings.push((
+                                field.name.clone(),
+                                IrBinder {
+                                    var,
+                                    typ: data_type(&field.typ),
+                                },
+                            ));
+                        }
+                        write(&mut arm, "}");
+                        WriterEnumMatchArm {
+                            pattern: WriterEnumPattern::Variant {
+                                type_name: name.clone(),
+                                variant_name: variant.name.clone(),
+                            },
+                            bindings,
+                            body: arm,
+                        }
+                    })
+                    .collect();
+                body.push(WriterStmt::Match(WriterSwitch::Enum {
+                    subject: value,
+                    arms,
+                }));
+                WriterType::Enum(name.clone())
+            }
+        };
+        WriterFunctionDeclaration {
+            function,
+            parameters: vec![IrParameter {
+                name: AttributeName::new(CheapString::new("value".to_string()))
+                    .expect("value is an attribute name"),
+                binder: IrBinder { var: value, typ },
+            }],
+            return_type: WriterResult::Writes,
+            body: WriterFunctionBody::Writes(body),
         }
     }
 
@@ -742,7 +1005,7 @@ impl<'a> Lowerer<'a> {
             }
             FlatOp::Interval(..) => WriterOp::Data(IrDataOp::Tuple(Vec::new())),
             FlatOp::AssertEq(..) => unreachable!("only what tests asserts"),
-            FlatOp::Call(function, args) => WriterOp::Call(
+            FlatOp::Call(function, args) | FlatOp::Island(function, args) => WriterOp::Call(
                 self.callees[function].clone(),
                 args.iter().map(|arg| self.name(*arg)).collect(),
             ),
@@ -887,6 +1150,8 @@ impl<'a> Lowerer<'a> {
                 })
             }
             FlatOp::HtmlText(_)
+            | FlatOp::HtmlSlot(_)
+            | FlatOp::HtmlSeparator
             | FlatOp::HtmlEscape(_)
             | FlatOp::HtmlConcat(_)
             | FlatOp::HtmlElement(_)
@@ -1313,6 +1578,16 @@ impl<'a> Lowerer<'a> {
                 write(out, &escaped);
             }
 
+            FlatOp::HtmlSlot(content) => {
+                write(out, &format!("<!--{}-->", MarkerKind::Open.data()));
+                self.write_html(*content, out);
+                write(out, &format!("<!--{}-->", MarkerKind::Close.data()));
+            }
+
+            FlatOp::HtmlSeparator => {
+                write(out, &format!("<!--{}-->", MarkerKind::Separator.data()));
+            }
+
             FlatOp::HtmlEscape(string) => self.write_escaped(*string, out),
 
             FlatOp::HtmlConcat(parts) => {
@@ -1356,6 +1631,33 @@ impl<'a> Lowerer<'a> {
                     self.callees[function].clone(),
                     args,
                 ));
+            }
+
+            FlatOp::Island(function, args) => {
+                let mut lets = Vec::new();
+                let args = self.lower_args(args, &mut lets);
+                out.extend(lets.into_iter().map(WriterStmt::Let));
+                write(
+                    out,
+                    &format!(
+                        "<!--{}{}[[",
+                        MarkerKind::IslandOpen.data(),
+                        function.index()
+                    ),
+                );
+                let parameters = self.island_parameters[function].clone();
+                for (index, (typ, arg)) in parameters.iter().zip(&args).enumerate() {
+                    if index > 0 {
+                        write(out, ",");
+                    }
+                    self.write_encoded(*arg, typ, out);
+                }
+                write(out, "]]-->");
+                out.push(WriterStmt::WriteFunction(
+                    self.callees[function].clone(),
+                    args,
+                ));
+                write(out, &format!("<!--{}-->", MarkerKind::IslandClose.data()));
             }
 
             FlatOp::Apply(closure, args) => {
@@ -2226,7 +2528,7 @@ mod tests {
                   }
                 }
             "#},
-            Some(&DocumentShell::new(None, None)),
+            Some(&DocumentShell::new(None, None, None)),
             expect![[r#"
                 -- flat --
                 entrypoint head@e0(
@@ -2675,6 +2977,8 @@ mod tests {
                     WriterStmt::Let(let_) => self.let_(let_),
                     WriterStmt::Write(_)
                     | WriterStmt::WriteString(_)
+                    | WriterStmt::WriteEncodedString(_)
+                    | WriterStmt::WriteEncodedFloat(_)
                     | WriterStmt::WriteFunction(..)
                     | WriterStmt::WriteApply(..) => {}
                     WriterStmt::HtmlFor(WriterFor { var, body, .. }) => {

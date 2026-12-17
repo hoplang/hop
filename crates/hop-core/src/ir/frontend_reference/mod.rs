@@ -80,7 +80,7 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
             "const {var} = {};",
             data_op(&|var| var.to_string(), op)
         )),
-        FlatOp::Call(id, args) => {
+        FlatOp::Call(id, args) | FlatOp::Island(id, args) => {
             let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
             out.line(format!(
                 "const {var} = f{id}(reference.step(s, {{ kind: \"call\", site: {site} }}){args});"
@@ -130,6 +130,8 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
         }
         FlatOp::HtmlEscape(string) => out.line(format!("const {var} = {string};")),
         FlatOp::HtmlConcat(parts) => out.line(format!("const {var} = [{}];", join(parts, ", "))),
+        FlatOp::HtmlSlot(content) => out.line(format!("const {var} = [{content}];")),
+        FlatOp::HtmlSeparator => out.line(format!("const {var} = [];")),
         FlatOp::HtmlElement(element) => {
             out.line(format!("const {var} = {};", element_call(site, element)));
         }

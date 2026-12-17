@@ -1,23 +1,27 @@
-use crate::ir::browser::differential::{Differential, Snapshot};
+use crate::ir::browser::island::IslandBrowser;
+use crate::ir::browser::observation::{Snapshot, Target};
 use crate::ir::flat_program::FlatProgram;
-use crate::ir::flat_to_js::emit;
+use crate::ir::flat_program_generator::{random_entrypoint_args, random_program_with_test_page};
+use crate::ir::flat_to_js::{island_module, island_program, release_module, release_runtime};
 use crate::ir::frontend_reference::emit_reference;
 use crate::ir::ir_page::IrPage;
-use crate::ir::optimize_flat;
+use crate::ir::runtime::eval_error::EvalError;
+use crate::ir::runtime::flat_evaluator::{Limits, evaluate_page};
 use crate::ir::runtime::value::Value;
 use crate::ir::runtime::value_builder::ValueBuilder;
+use crate::ir::{DocumentShell, IslandInjection, insert_html_markers, optimize_flat};
 use crate::session::Session;
 use crate::symbols::attribute_name::AttributeName;
 use expect_test::{Expect, expect};
 use indoc::indoc;
 use rooted_paths::RootContainedFilePath;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 enum Event {
     Click(usize),
     Advance(u64),
     Input(usize, &'static str),
-    Reload,
 }
 
 fn check(
@@ -32,6 +36,7 @@ fn check(
     let diagnostics = session.diagnostics();
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     let (program, pages) = session.compile_flat(None, None);
+    let program = insert_html_markers(program);
     let args: Vec<(AttributeName, Value<'static>)> = args(&ValueBuilder::new(&program.types))
         .into_iter()
         .map(|(name, value)| (AttributeName::parse(name).unwrap(), value))
@@ -40,51 +45,106 @@ fn check(
         .iter()
         .find(|page| page.name.as_str() == "Test")
         .expect("the source declares a page Test");
-    let out = run(&program, page, &args, events, false);
+    let out = hydrate(&program, page, &args, events, false);
     let optimized = optimize_flat(program);
     assert_eq!(
-        run(&optimized, page, &args, events, true),
+        hydrate(&optimized, page, &args, events, true),
         out,
-        "the optimized program renders differently"
+        "the optimized page renders differently"
     );
     expected.assert_eq(&out);
 }
 
-static DIFFERENTIAL: Mutex<Option<Differential>> = Mutex::new(None);
+static BROWSER: Mutex<Option<IslandBrowser>> = Mutex::new(None);
 
-fn run(
+static NEXT_MODULE: AtomicUsize = AtomicUsize::new(0);
+
+const RUNTIME_SRC: &str = "/hop/runtime.js";
+
+struct Served {
+    html: String,
+    module: Option<String>,
+    assets: Vec<(String, String)>,
+}
+
+fn serve(
+    server: &FlatProgram,
+    client: &FlatProgram,
+    page: &IrPage,
+    args: &[(AttributeName, Value<'static>)],
+    release: bool,
+) -> Result<Served, EvalError> {
+    let module = island_program(client.clone(), page).map(|(client, islands)| {
+        let source = format!("{}$.start(islands);\n", island_module(client, &islands));
+        match release {
+            true => release_module(&source),
+            false => source,
+        }
+    });
+    let module_path = format!("Test-{}.js", NEXT_MODULE.fetch_add(1, Ordering::Relaxed));
+    let module_src = format!("/{module_path}");
+    let shell = DocumentShell::new(
+        None,
+        None,
+        module.as_ref().map(|_| IslandInjection::Release {
+            runtime_src: RUNTIME_SRC,
+            module_src: &module_src,
+        }),
+    );
+    let html = evaluate_page(
+        server,
+        std::slice::from_ref(page),
+        &page.name,
+        args.iter().cloned().collect(),
+        Some(&shell),
+        Limits::FUZZ,
+    )?;
+    let mut assets = vec![(RUNTIME_SRC[1..].to_string(), release_runtime())];
+    assets.extend(module.clone().map(|module| (module_path, module)));
+    Ok(Served {
+        html,
+        module,
+        assets,
+    })
+}
+
+fn hydrate(
     program: &FlatProgram,
     page: &IrPage,
     args: &[(AttributeName, Value<'static>)],
     events: &[Event],
     optimized: bool,
 ) -> String {
+    let Served {
+        html,
+        module,
+        assets,
+    } = serve(program, program, page, args, false)
+        .unwrap_or_else(|error| panic!("the server failed: {error}\n\nFlat:\n{program}"));
+    let reference = emit_reference(program, page.body);
     let context = || {
         format!(
-            "optimized: {optimized}\n\nFlat:\n{program}\nJS:\n{}\nReference JS:\n{}",
-            emit(program, &[("body", page.body)]),
-            emit_reference(program, page.body)
+            "optimized: {optimized}\n\nFlat:\n{program}\nHTML:\n{html}\n\nModule:\n{}\nReference JS:\n{reference}",
+            module.as_deref().unwrap_or("none")
         )
     };
     let agreed = |outcome: Result<Option<Snapshot>, String>, steps: &[String]| match outcome {
         Ok(Some(snapshot)) => snapshot,
         Ok(None) => panic!(
-            "after {steps:?}: the pages ran out of a budget\n\n{}",
+            "hydrated, after {steps:?}: the pages ran out of a budget\n\n{}",
             context()
         ),
-        Err(error) => panic!("after {steps:?}: {error}\n\n{}", context()),
+        Err(error) => panic!("hydrated, after {steps:?}: {error}\n\n{}", context()),
     };
-    let mut differential = DIFFERENTIAL.lock().unwrap_or_else(|poisoned| {
-        DIFFERENTIAL.clear_poison();
-        let mut differential = poisoned.into_inner();
-        *differential = None;
-        differential
+    let mut browser = BROWSER.lock().unwrap_or_else(|poisoned| {
+        BROWSER.clear_poison();
+        let mut browser = poisoned.into_inner();
+        *browser = None;
+        browser
     });
-    let differential = differential.get_or_insert_with(Differential::start);
-    let args: Vec<(&AttributeName, &Value<'_>)> =
-        args.iter().map(|(name, value)| (name, value)).collect();
+    let browser = browser.get_or_insert_with(IslandBrowser::start);
     let mut steps = Vec::new();
-    let mut snapshot: Snapshot = agreed(differential.mount(program, page.body, &args), &steps);
+    let mut snapshot: Snapshot = agreed(browser.load(&html, &assets, &reference, args), &steps);
     let mut out = format!("-- render --\n{}", snapshot.description);
     for event in events {
         let tag = |label: usize| {
@@ -99,23 +159,112 @@ fn run(
         let (step, outcome) = match *event {
             Event::Click(label) => (
                 format!("-- click {}@e{label} --", tag(label)),
-                differential.click(label),
+                browser.click(label),
             ),
             Event::Input(label, text) => (
                 format!("-- type {text:?} into {}@e{label} --", tag(label)),
-                differential.type_into(label, text),
+                browser.type_into(label, text),
             ),
-            Event::Advance(ms) => (format!("-- advance {ms}ms --"), differential.advance(ms)),
-            Event::Reload => (
-                "-- reload --".to_string(),
-                differential.reload(program, page.body),
-            ),
+            Event::Advance(ms) => (format!("-- advance {ms}ms --"), browser.advance(ms)),
         };
         steps.push(step.clone());
         snapshot = agreed(outcome, &steps);
         out.push_str(&format!("{step}\n{}", snapshot.description));
     }
     out
+}
+
+const TYPED: &[&str] = &["", "A", "AB", "<b>", "a\"b'c", "line\nbreak\r"];
+
+const MAX_SEED_BYTES: u32 = 16_384;
+
+#[test]
+#[ignore = "needs chromium"]
+fn fuzz_server_rendered_islands_follow_the_reference() {
+    let mut browser = IslandBrowser::start();
+    arbtest::arbtest(|u| {
+        let optimize_server: bool = u.arbitrary()?;
+        let optimize_client: bool = u.arbitrary()?;
+        let release: bool = u.arbitrary()?;
+        let choices: [u8; 10] = u.arbitrary()?;
+        let flat = insert_html_markers(random_program_with_test_page(u));
+        let (_, args) = random_entrypoint_args(&flat, u)?.swap_remove(0);
+        let page = &IrPage::for_entrypoints(&flat)[0];
+        let server = match optimize_server {
+            true => optimize_flat(flat.clone()),
+            false => flat.clone(),
+        };
+        let client = match optimize_client {
+            true => optimize_flat(flat.clone()),
+            false => flat.clone(),
+        };
+        let args: Vec<(AttributeName, Value<'static>)> = flat.entrypoints[page.body.index()]
+            .parameters
+            .iter()
+            .map(|param| (param.name().clone(), args[param.name()].clone()))
+            .collect();
+        let Ok(Served {
+            html,
+            module,
+            assets,
+        }) = serve(&server, &client, page, &args, release)
+        else {
+            return Ok(());
+        };
+        let reference = emit_reference(&flat, page.body);
+        let context = || {
+            format!(
+                "optimize server: {optimize_server}, optimize client: {optimize_client}, release: {release}\n\nFlat:\n{flat}\nHTML:\n{html}\n\nModule:\n{}\nReference JS:\n{reference}",
+                module.as_deref().unwrap_or("none")
+            )
+        };
+        let agreed = |outcome: Result<Option<Snapshot>, String>, steps: &[String]| {
+            outcome.unwrap_or_else(|error| panic!("after {steps:?}: {error}\n\n{}", context()))
+        };
+        let mut steps = vec!["render".to_string()];
+        let Some(mut snapshot) = agreed(browser.load(&html, &assets, &reference, &args), &steps)
+        else {
+            return Ok(());
+        };
+        for (position, choice) in choices.into_iter().enumerate() {
+            let typeable: Vec<&Target> = snapshot
+                .targets
+                .iter()
+                .filter(|target| target.typeable)
+                .collect();
+            let clickable: Vec<&Target> = snapshot
+                .targets
+                .iter()
+                .filter(|target| target.clickable)
+                .collect();
+            let outcome = if position == choices.len() / 2 {
+                steps.push("navigate".to_string());
+                browser.load(&html, &assets, &reference, &args)
+            } else if choice % 4 == 0 && !typeable.is_empty() {
+                let label = typeable[usize::from(choice / 4) % typeable.len()].label;
+                let text = TYPED[usize::from(choice / 16) % TYPED.len()];
+                steps.push(format!("type {text:?} into e{label}"));
+                browser.type_into(label, text)
+            } else if choice % 4 == 1
+                && let Some(due) = snapshot.next_due
+            {
+                steps.push(format!("advance {due}ms"));
+                browser.advance(due)
+            } else if !clickable.is_empty() {
+                let label = clickable[usize::from(choice) % clickable.len()].label;
+                steps.push(format!("click e{label}"));
+                browser.click(label)
+            } else {
+                break;
+            };
+            let Some(next) = agreed(outcome, &steps) else {
+                return Ok(());
+            };
+            snapshot = next;
+        }
+        Ok(())
+    })
+    .size_max(MAX_SEED_BYTES);
 }
 
 #[test]
@@ -236,7 +385,7 @@ fn a_state_function_with_a_type_parameter_keeps_a_state_for_each_call() {
             }
 
             page Test {
-              fn body() -> Html {
+              state fn body() -> Html {
                 <>
                   <Rows class="items" items={[Item {label: "A"}]} row={|item| <b>{item.label}</b>}/>
                   <Rows items={[1, 2]} row={|n| <i>{n.to_string()}</i>}/>
@@ -4524,164 +4673,6 @@ fn state_a_match_gives_starts_over_when_the_match_takes_the_arm_again() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn a_reload_keeps_the_state_of_a_keyed_loop_by_its_keys() {
-    check(
-        indoc! {r#"
-            state fn Counter(label: String) -> Html {
-              let (count, set_count) = create_state(0);
-              let raise = mut |_: ClickEvent| set_count(|curr| curr + 1);
-
-              <button on:click={raise}>
-                {label}:{count.to_string()}
-              </button>
-            }
-
-            page Test {
-              state fn body() -> Html {
-                let (reversed, set_reversed) = create_state(false);
-                let flip = mut |_: ClickEvent| set_reversed(|curr| !curr);
-                let names = match reversed {
-                  true => ["b/c", "a"],
-                  false => ["a", "b/c"],
-                };
-
-                <>
-                  <b on:click={flip}>flip</b>
-                  {for name in names key name {
-                    <Counter label={name}/>
-                  }}
-                </>
-              }
-            }
-        "#},
-        |_| vec![],
-        &[
-            Event::Click(3),
-            Event::Reload,
-            Event::Click(1),
-            Event::Click(3),
-        ],
-        expect![[r#"
-            -- render --
-            <b@e1>flip</b>
-            <button@e2>a:0</button>
-            <button@e3>b/c:0</button>
-            -- click button@e3 --
-            <b@e1>flip</b>
-            <button@e2>a:0</button>
-            <button@e3>b/c:1</button>
-            -- reload --
-            <b@e1>flip</b>
-            <button@e2>a:0</button>
-            <button@e3>b/c:1</button>
-            -- click b@e1 --
-            <b@e1>flip</b>
-            <button@e3>b/c:1</button>
-            <button@e2>a:0</button>
-            -- click button@e3 --
-            <b@e1>flip</b>
-            <button@e3>b/c:2</button>
-            <button@e2>a:0</button>
-        "#]],
-    );
-}
-
-#[test]
-#[ignore = "needs chromium"]
-fn state_a_reload_kept_starts_over_when_the_match_takes_the_arm_again() {
-    check(
-        indoc! {r#"
-            page Test {
-              state fn body() -> Html {
-                let (big, set_big) = create_state(false);
-                let flip = mut |_: ClickEvent| set_big(|curr| !curr);
-                let (count, set_count) = match big {
-                  true => create_state(100),
-                  false => create_state(0),
-                };
-                let raise = mut |_: ClickEvent| set_count(|curr| curr + 1);
-
-                <>
-                  <b on:click={flip}>flip</b>
-                  <i on:click={raise}>raise</i>
-                  <p>{count.to_string()}</p>
-                </>
-              }
-            }
-        "#},
-        |_| vec![],
-        &[
-            Event::Click(2),
-            Event::Reload,
-            Event::Click(1),
-            Event::Click(1),
-        ],
-        expect![[r#"
-            -- render --
-            <b@e1>flip</b>
-            <i@e2>raise</i>
-            <p@e3>0</p>
-            -- click i@e2 --
-            <b@e1>flip</b>
-            <i@e2>raise</i>
-            <p@e3>1</p>
-            -- reload --
-            <b@e1>flip</b>
-            <i@e2>raise</i>
-            <p@e3>1</p>
-            -- click b@e1 --
-            <b@e1>flip</b>
-            <i@e2>raise</i>
-            <p@e3>100</p>
-            -- click b@e1 --
-            <b@e1>flip</b>
-            <i@e2>raise</i>
-            <p@e3>0</p>
-        "#]],
-    );
-}
-
-#[test]
-#[ignore = "needs chromium"]
-fn a_reload_keeps_the_states_of_a_repeated_key_by_the_order_they_take_it_in() {
-    check(
-        indoc! {r#"
-            page Test {
-              state fn body() -> Html {
-                <>
-                  {for id in [1, 1] key id {
-                    let (count, set_count) = create_state(0);
-                    let raise = mut |_: ClickEvent| set_count(|curr| curr + 1);
-
-                    <button on:click={raise}>
-                      {id.to_string()}:{count.to_string()}
-                    </button>
-                  }}
-                </>
-              }
-            }
-        "#},
-        |_| vec![],
-        &[Event::Click(2), Event::Reload, Event::Click(1)],
-        expect![[r#"
-            -- render --
-            <button@e1>1:0</button>
-            <button@e2>1:0</button>
-            -- click button@e2 --
-            <button@e1>1:0</button>
-            <button@e2>1:1</button>
-            -- reload --
-            <button@e1>1:0</button>
-            <button@e2>1:1</button>
-            -- click button@e1 --
-            <button@e1>1:1</button>
-            <button@e2>1:1</button>
-        "#]],
-    );
-}
-
-#[test]
-#[ignore = "needs chromium"]
 fn a_text_input_keeps_what_is_typed_until_its_value_changes() {
     check(
         indoc! {r#"
@@ -5236,31 +5227,6 @@ fn a_text_input_a_match_hides_shows_the_value_its_state_has_when_it_comes_back()
 
 #[test]
 #[ignore = "needs chromium"]
-fn a_reload_keeps_the_value_a_text_input_takes_from_state() {
-    check(
-        indoc! {r#"
-            page Test {
-              state fn body() -> Html {
-                let (text, set_text) = create_state("A");
-                <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
-              }
-            }
-        "#},
-        |_| vec![],
-        &[Event::Input(1, "AB"), Event::Reload],
-        expect![[r#"
-            -- render --
-            <input@e1 {value: "A"}/>
-            -- type "AB" into input@e1 --
-            <input@e1 {value: "AB"}/>
-            -- reload --
-            <input@e1 {value: "AB"}/>
-        "#]],
-    );
-}
-
-#[test]
-#[ignore = "needs chromium"]
 fn a_text_input_without_a_value_keeps_what_is_typed() {
     check(
         indoc! {r#"
@@ -5306,64 +5272,6 @@ fn a_text_input_without_a_value_keeps_what_is_typed() {
               <input@e3 {value: "B"}/>
               <button@e4>clear</button>
               <p@e5/>
-            </div>
-        "#]],
-    );
-}
-
-#[test]
-#[ignore = "needs chromium"]
-fn a_reload_shows_the_value_of_a_text_input_in_place_of_text_that_is_not_in_state() {
-    check(
-        indoc! {r#"
-            page Test {
-              state fn body() -> Html {
-                let (text, set_text) = create_state("A");
-                <div>
-                  <input value={text}/>
-                  <input/>
-                  <button on:click={mut |_| set_text(|_| "B")}>set B</button>
-                </div>
-              }
-            }
-        "#},
-        |_| vec![],
-        &[
-            Event::Input(2, "AB"),
-            Event::Input(3, "B"),
-            Event::Reload,
-            Event::Click(4),
-        ],
-        expect![[r#"
-            -- render --
-            <div@e1>
-              <input@e2 {value: "A"}/>
-              <input@e3/>
-              <button@e4>set B</button>
-            </div>
-            -- type "AB" into input@e2 --
-            <div@e1>
-              <input@e2 {value: "AB"}/>
-              <input@e3/>
-              <button@e4>set B</button>
-            </div>
-            -- type "B" into input@e3 --
-            <div@e1>
-              <input@e2 {value: "AB"}/>
-              <input@e3 {value: "B"}/>
-              <button@e4>set B</button>
-            </div>
-            -- reload --
-            <div@e1>
-              <input@e2 {value: "A"}/>
-              <input@e3/>
-              <button@e4>set B</button>
-            </div>
-            -- click button@e4 --
-            <div@e1>
-              <input@e2 {value: "B"}/>
-              <input@e3/>
-              <button@e4>set B</button>
             </div>
         "#]],
     );
@@ -5516,34 +5424,9 @@ fn a_text_input_keeps_what_is_typed_when_a_handler_sets_its_value_and_sets_it_ba
             }
         "#},
         |_| vec![],
-        &[
-            Event::Input(2, "AB"),
-            Event::Click(3),
-            Event::Reload,
-            Event::Input(2, "AB"),
-            Event::Click(3),
-            Event::Click(4),
-        ],
+        &[Event::Input(2, "AB"), Event::Click(3), Event::Click(4)],
         expect![[r#"
             -- render --
-            <div@e1>
-              <input@e2 {value: "A"}/>
-              <button@e3>there and back</button>
-              <button@e4>set B</button>
-            </div>
-            -- type "AB" into input@e2 --
-            <div@e1>
-              <input@e2 {value: "AB"}/>
-              <button@e3>there and back</button>
-              <button@e4>set B</button>
-            </div>
-            -- click button@e3 --
-            <div@e1>
-              <input@e2 {value: "AB"}/>
-              <button@e3>there and back</button>
-              <button@e4>set B</button>
-            </div>
-            -- reload --
             <div@e1>
               <input@e2 {value: "A"}/>
               <button@e3>there and back</button>
@@ -6383,78 +6266,6 @@ fn a_checkbox_that_its_click_hides_stays_clicked_and_gives_no_input() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn a_reload_shows_the_checked_of_a_checkbox_in_place_of_a_click_that_is_not_in_state() {
-    check(
-        indoc! {r#"
-            page Test {
-              state fn body() -> Html {
-                let (done, set_done) = create_state(false);
-                <div>
-                  <input type="checkbox" checked={done}/>
-                  <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.checked)}/>
-                  <input type="checkbox"/>
-                </div>
-              }
-            }
-        "#},
-        |_| vec![],
-        &[
-            Event::Click(2),
-            Event::Click(4),
-            Event::Reload,
-            Event::Click(3),
-            Event::Click(2),
-            Event::Reload,
-        ],
-        expect![[r#"
-            -- render --
-            <div@e1>
-              <input@e2 type="checkbox"/>
-              <input@e3 type="checkbox"/>
-              <input@e4 type="checkbox"/>
-            </div>
-            -- click input@e2 --
-            <div@e1>
-              <input@e2 type="checkbox" {checked: true}/>
-              <input@e3 type="checkbox"/>
-              <input@e4 type="checkbox"/>
-            </div>
-            -- click input@e4 --
-            <div@e1>
-              <input@e2 type="checkbox" {checked: true}/>
-              <input@e3 type="checkbox"/>
-              <input@e4 type="checkbox" {checked: true}/>
-            </div>
-            -- reload --
-            <div@e1>
-              <input@e2 type="checkbox"/>
-              <input@e3 type="checkbox"/>
-              <input@e4 type="checkbox"/>
-            </div>
-            -- click input@e3 --
-            <div@e1>
-              <input@e2 type="checkbox" {checked: true}/>
-              <input@e3 type="checkbox" {checked: true}/>
-              <input@e4 type="checkbox"/>
-            </div>
-            -- click input@e2 --
-            <div@e1>
-              <input@e2 type="checkbox"/>
-              <input@e3 type="checkbox" {checked: true}/>
-              <input@e4 type="checkbox"/>
-            </div>
-            -- reload --
-            <div@e1>
-              <input@e2 type="checkbox" {checked: true}/>
-              <input@e3 type="checkbox" {checked: true}/>
-              <input@e4 type="checkbox"/>
-            </div>
-        "#]],
-    );
-}
-
-#[test]
-#[ignore = "needs chromium"]
 fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
     check(
         indoc! {r#"
@@ -6500,6 +6311,61 @@ fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
               <input@e2 type="checkbox" value="A"/>
               <input@e3 type="checkbox" {checked: true}/>
               <p@e4>on</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_click_that_leaves_an_arm_and_slows_its_interval_stops_the_interval() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (running, set_running) = create_state(true);
+                let (count, set_count) = create_state(0);
+                <div>
+                  {match running {
+                    true => {
+                      let (period, set_period) = create_state(100);
+                      create_interval(period, mut || set_count(|curr| curr + 1));
+                      <button on:click={mut |_| {
+                        set_period(|curr| curr * 2);
+                        set_running(|_| false)
+                      }}>stop</button>
+                    },
+                    false => <i>stopped</i>,
+                  }}
+                  <b>{count.to_string()}</b>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Advance(100), Event::Click(2), Event::Advance(200)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <button@e2>stop</button>
+              <b@e3>0</b>
+            </div>
+            interval every 100ms, next at 100ms
+            -- advance 100ms --
+            <div@e1>
+              <button@e2>stop</button>
+              <b@e3>1</b>
+            </div>
+            interval every 100ms, next at 200ms
+            -- click button@e2 --
+            <div@e1>
+              <i@e4>stopped</i>
+              <b@e3>1</b>
+            </div>
+            -- advance 200ms --
+            <div@e1>
+              <i@e4>stopped</i>
+              <b@e3>1</b>
             </div>
         "#]],
     );
@@ -6803,38 +6669,6 @@ fn an_interval_takes_the_period_of_the_latest_render() {
 
 #[test]
 #[ignore = "needs chromium"]
-fn an_interval_keeps_ticking_after_a_reload() {
-    check(
-        indoc! {r#"
-            page Test {
-              state fn body() -> Html {
-                let (count, set_count) = create_state(0);
-                create_interval(1000, mut || set_count(|curr| curr + 1));
-                <b>{count.to_string()}</b>
-              }
-            }
-        "#},
-        |_| vec![],
-        &[Event::Advance(1000), Event::Reload, Event::Advance(1000)],
-        expect![[r#"
-            -- render --
-            <b@e1>0</b>
-            interval every 1000ms, next at 1000ms
-            -- advance 1000ms --
-            <b@e1>1</b>
-            interval every 1000ms, next at 2000ms
-            -- reload --
-            <b@e1>1</b>
-            interval every 1000ms, next at 2000ms
-            -- advance 1000ms --
-            <b@e1>2</b>
-            interval every 1000ms, next at 3000ms
-        "#]],
-    );
-}
-
-#[test]
-#[ignore = "needs chromium"]
 fn counters_that_a_function_without_state_places_in_a_keyed_loop_follow_the_keys() {
     check(
         indoc! {r#"
@@ -7070,7 +6904,6 @@ fn a_state_keeps_the_initial_value_that_states_and_intervals_in_it_gave() {
         &[
             Event::Advance(1000),
             Event::Click(1),
-            Event::Reload,
             Event::Advance(1000),
             Event::Click(1),
         ],
@@ -7086,11 +6919,6 @@ fn a_state_keeps_the_initial_value_that_states_and_intervals_in_it_gave() {
             interval every 1000ms, next at 2000ms
             interval every 1000ms, next at 2000ms
             -- click button@e1 --
-            <button@e1>11 2</button>
-            interval every 1000ms, next at 2000ms
-            interval every 1000ms, next at 2000ms
-            interval every 1000ms, next at 2000ms
-            -- reload --
             <button@e1>11 2</button>
             interval every 1000ms, next at 2000ms
             interval every 1000ms, next at 2000ms
@@ -7128,7 +6956,7 @@ fn a_state_function_keeps_a_value_of_a_type_parameter_bound_to_storable_in_a_sta
             }
 
             page Test {
-              fn body() -> Html {
+              state fn body() -> Html {
                 <>
                   <Toggle first={1} second={2} show={|n| <i>{n.to_string()}</i>}/>
                   <Toggle first={["a"]} second={["b", "c"]} show={|items| <b>{items.len().to_string()}</b>}/>
@@ -7137,12 +6965,7 @@ fn a_state_function_keeps_a_value_of_a_type_parameter_bound_to_storable_in_a_sta
             }
         "#},
         |_| vec![],
-        &[
-            Event::Click(1),
-            Event::Click(3),
-            Event::Click(1),
-            Event::Reload,
-        ],
+        &[Event::Click(1), Event::Click(3), Event::Click(1)],
         expect![[r#"
             -- render --
             <button@e1>
@@ -7166,13 +6989,6 @@ fn a_state_function_keeps_a_value_of_a_type_parameter_bound_to_storable_in_a_sta
               <b@e4>2</b>
             </button>
             -- click button@e1 --
-            <button@e1>
-              <i@e2>1</i>
-            </button>
-            <button@e3>
-              <b@e4>2</b>
-            </button>
-            -- reload --
             <button@e1>
               <i@e2>1</i>
             </button>
@@ -7289,6 +7105,43 @@ fn text_that_starts_empty_next_to_other_text_shows_what_is_typed() {
               <input@e2 {value: "A"}/>
               <b@e3>&gt; A</b>
             </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn text_the_server_leaves_out_of_an_island_shows_what_it_becomes() {
+    check(
+        indoc! {r#"
+            state fn Echo() -> Html {
+              let (text, set_text) = create_state("");
+              <>
+                <button on:click={mut |_| set_text(|_| "A")}>set</button>
+                {text}
+              </>
+            }
+
+            page Test {
+              fn body() -> Html {
+                <main>
+                  <Echo/>
+                </main>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Click(2)],
+        expect![[r#"
+            -- render --
+            <main@e1>
+              <button@e2>set</button>
+            </main>
+            -- click button@e2 --
+            <main@e1>
+              <button@e2>set</button>
+              A
+            </main>
         "#]],
     );
 }
@@ -7730,6 +7583,300 @@ fn a_call_keeps_its_state_when_another_page_calls_another_state_fn() {
             <button@e1>A0</button>
             -- click button@e1 --
             <button@e1>A1</button>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_server_rendered_pre_and_svg_keep_their_content_as_they_hydrate() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (on, set_on) = create_state(false);
+                let flip = mut |_: ClickEvent| set_on(|curr| !curr);
+                <div>
+                  <pre>{"\nA"}</pre>
+                  <svg><circle class={match on {true => "on", false => "off"}}/></svg>
+                  <button on:click={flip}>flip</button>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Click(5)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <pre@e2>
+            A</pre>
+              <svg@e3>
+                <circle@e4 class="off"/>
+              </svg>
+              <button@e5>flip</button>
+            </div>
+            -- click button@e5 --
+            <div@e1>
+              <pre@e2>
+            A</pre>
+              <svg@e3>
+                <circle@e4 class="on"/>
+              </svg>
+              <button@e5>flip</button>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn adjacent_and_empty_texts_hydrate_and_update() {
+    check(
+        indoc! {r#"
+            page Test(a: String, b: String) {
+              state fn body() -> Html {
+                let (suffix, set_suffix) = create_state("");
+                <p on:click={mut |_| set_suffix(|_| "!")}>{a}{b}{suffix}<b>{suffix}</b></p>
+              }
+            }
+        "#},
+        |b| vec![("a", b.str("A")), ("b", b.str(""))],
+        &[Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <p@e1>
+              A
+              <b@e2/>
+            </p>
+            -- click p@e1 --
+            <p@e1>
+              A!
+              <b@e2>!</b>
+            </p>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn islands_in_a_loop_and_an_arm_of_a_page_without_state_count_on_their_own() {
+    check(
+        indoc! {r#"
+            state fn Counter(label: String) -> Html {
+              let (count, set_count) = create_state(0);
+              <button on:click={mut |_| set_count(|old| old + 1)}>{label}{count.to_string()}</button>
+            }
+
+            page Test(items: Array[String], wide: Bool) {
+              fn body() -> Html {
+                <>
+                  {for item in items {
+                    <Counter label={item}/>
+                  }}
+                  {match wide {
+                    true => <Counter label="W"/>,
+                    false => <i>narrow</i>,
+                  }}
+                </>
+              }
+            }
+        "#},
+        |b| {
+            vec![
+                ("items", b.array(vec![b.str("A"), b.str("B")])),
+                ("wide", b.bool(true)),
+            ]
+        },
+        &[Event::Click(2), Event::Click(3), Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <button@e1>A0</button>
+            <button@e2>B0</button>
+            <button@e3>W0</button>
+            -- click button@e2 --
+            <button@e1>A0</button>
+            <button@e2>B1</button>
+            <button@e3>W0</button>
+            -- click button@e3 --
+            <button@e1>A0</button>
+            <button@e2>B1</button>
+            <button@e3>W1</button>
+            -- click button@e3 --
+            <button@e1>A0</button>
+            <button@e2>B1</button>
+            <button@e3>W2</button>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn an_island_inside_another_island_belongs_to_the_outer_one() {
+    check(
+        indoc! {r#"
+            state fn Counter(label: String) -> Html {
+              let (count, set_count) = create_state(0);
+              <button on:click={mut |_| set_count(|old| old + 1)}>{label}{count.to_string()}</button>
+            }
+
+            fn Labelled(label: String) -> Html {
+              <p>{label}<Counter label={label}/></p>
+            }
+
+            state fn Panel() -> Html {
+              let (open, set_open) = create_state(true);
+              <section>
+                <button on:click={mut |_| set_open(|curr| !curr)}>toggle</button>
+                {match open {
+                  true => <Labelled label="inner"/>,
+                  false => <></>,
+                }}
+              </section>
+            }
+
+            page Test {
+              fn body() -> Html {
+                <>
+                  <Labelled label="outer"/>
+                  <Panel/>
+                </>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::Click(2),
+            Event::Click(6),
+            Event::Click(4),
+            Event::Click(4),
+        ],
+        expect![[r#"
+            -- render --
+            <p@e1>
+              outer
+              <button@e2>outer0</button>
+            </p>
+            <section@e3>
+              <button@e4>toggle</button>
+              <p@e5>
+                inner
+                <button@e6>inner0</button>
+              </p>
+            </section>
+            -- click button@e2 --
+            <p@e1>
+              outer
+              <button@e2>outer1</button>
+            </p>
+            <section@e3>
+              <button@e4>toggle</button>
+              <p@e5>
+                inner
+                <button@e6>inner0</button>
+              </p>
+            </section>
+            -- click button@e6 --
+            <p@e1>
+              outer
+              <button@e2>outer1</button>
+            </p>
+            <section@e3>
+              <button@e4>toggle</button>
+              <p@e5>
+                inner
+                <button@e6>inner1</button>
+              </p>
+            </section>
+            -- click button@e4 --
+            <p@e1>
+              outer
+              <button@e2>outer1</button>
+            </p>
+            <section@e3>
+              <button@e4>toggle</button>
+            </section>
+            -- click button@e4 --
+            <p@e1>
+              outer
+              <button@e2>outer1</button>
+            </p>
+            <section@e3>
+              <button@e4>toggle</button>
+              <p@e7>
+                inner
+                <button@e8>inner0</button>
+              </p>
+            </section>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn the_arguments_of_a_state_page_reach_its_island_as_the_server_had_them() {
+    check(
+        indoc! {r#"
+            record Item {
+              label: String,
+              size: Float,
+            }
+
+            enum Kind {
+              A,
+              B {note: Option[String]},
+            }
+
+            page Test(item: Item, kind: Kind, zero: Float, nan: Float, tags: Array[String]) {
+              state fn body() -> Html {
+                let (shown, set_shown) = create_state(false);
+                <button on:click={mut |_| set_shown(|curr| !curr)}>
+                  {item.label}|{(item.size * 10.0).to_int().to_string()}|
+                  {match 1.0 / zero < 0.0 {true => "negative zero", false => "zero"}}|
+                  {match nan < 0.0 || nan >= 0.0 {true => "number", false => "nan"}}|
+                  {match kind {
+                    Kind::A => "A",
+                    Kind::B {note: Some(note)} => note,
+                    Kind::B {note: None} => "none",
+                  }}|{for tag in tags {<i>{tag}</i>}}|{match shown {true => "shown", false => "hidden"}}
+                </button>
+              }
+            }
+        "#},
+        |b| {
+            vec![
+                (
+                    "item",
+                    b.record(
+                        "Item",
+                        vec![("label", b.str("a-->b<c\"d")), ("size", b.float(0.1))],
+                    ),
+                ),
+                (
+                    "kind",
+                    b.enum_variant_with_fields("Kind", "B", vec![("note", b.some(b.str("-->")))]),
+                ),
+                ("zero", b.float(-0.0)),
+                ("nan", b.float(f64::NAN)),
+                ("tags", b.array(vec![b.str("x"), b.str("y")])),
+            ]
+        },
+        &[Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>
+              a--&gt;b&lt;c&quot;d|1|negative zero|nan|--&gt;|
+              <i@e2>x</i>
+              <i@e3>y</i>
+              |hidden
+            </button>
+            -- click button@e1 --
+            <button@e1>
+              a--&gt;b&lt;c&quot;d|1|negative zero|nan|--&gt;|
+              <i@e2>x</i>
+              <i@e3>y</i>
+              |shown
+            </button>
         "#]],
     );
 }

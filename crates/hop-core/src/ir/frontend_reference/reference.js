@@ -277,24 +277,6 @@ function onInput(page /*: Page */, event /*: DomEvent */) /*: void */ {
   render(page);
 }
 
-export function reload(page /*: Page */) /*: void */ {
-  const previous = page.latest;
-  page.latest = new Map([...previous].filter(([, binding]) => binding.kind === "state"));
-  stopTimersNotKept(previous, page.latest);
-  render(page);
-}
-
-export function statePaths(page /*: Page */) /*: Array<string> */ {
-  return [...page.latest]
-    .filter(([, binding]) => binding.kind === "state")
-    .map(([id]) => id)
-    .sort();
-}
-
-export function unmount(page /*: Page */) /*: void */ {
-  stopTimersNotKept(page.latest, new Map());
-}
-
 function stopTimersNotKept(previous /*: Render */, next /*: Render */) /*: void */ {
   for (const [id, binding] of previous) {
     if (binding.kind === "interval" && !next.has(id)) clearInterval(binding.timer);

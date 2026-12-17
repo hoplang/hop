@@ -16,6 +16,7 @@ mod end_to_end_tests_backend;
 #[cfg(test)]
 mod end_to_end_tests_frontend;
 #[cfg(test)]
+#[cfg(test)]
 mod extract_position;
 mod hop;
 mod hover_annotation;
@@ -34,7 +35,9 @@ pub use diagnostic_severity::DiagnosticSeverity;
 pub use document::{Document, DocumentPosition, DocumentRange, PositionEncoding};
 pub use document_annotator::DocumentAnnotator;
 pub use document_id::DocumentId;
+pub use ir::{DocumentShell, IslandInjection};
 pub use session::{
-    BuildOptions, BuildOutput, FormatError, PageJsError, RunTestsError, Session, TestResult,
+    BuildOptions, BuildOutput, DevPage, DevPageError, FormatError, RunTestsError, Session,
+    TestResult,
 };
 pub use target_language::TargetLanguage;

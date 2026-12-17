@@ -55,6 +55,8 @@ pub enum WriterStmt {
     Let(IrBinding<WriterType, WriterOp>),
     Write(String),
     WriteString(ValueId),
+    WriteEncodedString(ValueId),
+    WriteEncodedFloat(ValueId),
     WriteFunction(IrFunction, Vec<ValueId>),
     WriteApply(ValueId, Vec<ValueId>),
     HtmlFor(WriterFor),
@@ -124,6 +126,12 @@ mod test_support {
                 WriterStmt::Let(let_) => write!(f, "{let_}"),
                 WriterStmt::Write(content) => write!(f, "write({content:?})"),
                 WriterStmt::WriteString(name) => write!(f, "write_string({name})"),
+                WriterStmt::WriteEncodedString(name) => {
+                    write!(f, "write_encoded_string({name})")
+                }
+                WriterStmt::WriteEncodedFloat(name) => {
+                    write!(f, "write_encoded_float({name})")
+                }
                 WriterStmt::WriteFunction(function, args) => {
                     write!(f, "write_function f{}({})", function.id, join(args, ", "))
                 }

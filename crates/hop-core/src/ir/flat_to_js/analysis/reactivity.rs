@@ -249,7 +249,11 @@ impl Pass<'_> {
                     }
                     continue;
                 }
-                FlatOp::Data(_) | FlatOp::Call(..) | FlatOp::Lambda(..) | FlatOp::Apply(..)
+                FlatOp::Data(_)
+                | FlatOp::Call(..)
+                | FlatOp::Island(..)
+                | FlatOp::Lambda(..)
+                | FlatOp::Apply(..)
                     if reactive && self.computes_constant(binding) =>
                 {
                     self.reactivity.statics.insert(binding.binder.var);
@@ -257,10 +261,13 @@ impl Pass<'_> {
                 }
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
+                | FlatOp::Island(..)
                 | FlatOp::Lambda(..)
                 | FlatOp::Apply(..)
                 | FlatOp::AssertEq(..)
                 | FlatOp::HtmlText(_)
+                | FlatOp::HtmlSlot(_)
+                | FlatOp::HtmlSeparator
                 | FlatOp::HtmlEscape(_)
                 | FlatOp::HtmlConcat(_)
                 | FlatOp::HtmlElement(_) => {}
@@ -268,7 +275,7 @@ impl Pass<'_> {
             self.bind(binding.binder.var, &binding.binder.typ, reactive);
             let lifted = match &binding.op {
                 FlatOp::Data(_) | FlatOp::Lambda(..) => true,
-                FlatOp::Call(id, _) => !self.types.is_render_function(*id),
+                FlatOp::Call(id, _) | FlatOp::Island(id, _) => !self.types.is_render_function(*id),
                 FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
                 _ => false,
             };
@@ -311,13 +318,17 @@ impl Pass<'_> {
                         | FlatOp::ArrayLoop(_)
                         | FlatOp::ArrayFold(_)
                         | FlatOp::OptionMap(_) => true,
-                        FlatOp::Call(id, _) => !self.types.is_render_function(*id),
+                        FlatOp::Call(id, _) | FlatOp::Island(id, _) => {
+                            !self.types.is_render_function(*id)
+                        }
                         FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
                         FlatOp::Match(match_) => match_.arms.iter().all(|arm| self.only_data(arm)),
                         FlatOp::State(_)
                         | FlatOp::Interval(..)
                         | FlatOp::AssertEq(..)
                         | FlatOp::HtmlText(_)
+                        | FlatOp::HtmlSlot(_)
+                        | FlatOp::HtmlSeparator
                         | FlatOp::HtmlEscape(_)
                         | FlatOp::HtmlConcat(_)
                         | FlatOp::HtmlElement(_)
@@ -332,7 +343,7 @@ impl Pass<'_> {
         }
         let pure = match &binding.op {
             FlatOp::Data(_) | FlatOp::Lambda(..) => true,
-            FlatOp::Call(id, _) => !self.types.is_render_function(*id),
+            FlatOp::Call(id, _) | FlatOp::Island(id, _) => !self.types.is_render_function(*id),
             FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),
             _ => false,
         };

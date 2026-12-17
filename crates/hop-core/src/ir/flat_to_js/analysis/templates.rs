@@ -69,6 +69,9 @@ pub fn analyze(program: &FlatProgram) -> Templates {
         }
         for binding in &block.bindings {
             if let FlatOp::HtmlText(_)
+            | FlatOp::HtmlSlot(_)
+            | FlatOp::HtmlSeparator
+            | FlatOp::Island(..)
             | FlatOp::HtmlEscape(_)
             | FlatOp::HtmlConcat(_)
             | FlatOp::HtmlElement(_) = &binding.op

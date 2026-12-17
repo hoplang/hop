@@ -1,7 +1,6 @@
 // @flow strict
 
 import { read, write, signal, lazyComputation, eagerComputation, joinComputation, disposeComputation } from "./signals.js";
-import { COUNT, ROOT } from "./probes.js";
 
 /*::
 import type { Computed, Tracked, Writable } from "./signals.js";
@@ -20,22 +19,11 @@ export opaque type Scope = {
   readonly states: Array<{ readonly site: number, readonly signal: Tracked<unknown> }>,
   readonly onDispose: Array<() => void>,
 };
-export type ScopeInfo = {
-  readonly parent: Scope | null,
-  readonly step: {
-    readonly kind: number,
-    readonly site: number,
-    readonly id: Key,
-    readonly occurrence: number,
-  } | null,
-  readonly subScopes: ReadonlyArray<Scope>,
-  readonly states: ReadonlyArray<{ readonly site: number, readonly value: unknown }>,
-};
 */
 
-export const CALL = 0;
+const CALL = 0;
 export const ARM = 1;
-export const ITERATION = 2;
+const ITERATION = 2;
 export const APPLY = 3;
 
 function createScope(parentScope /*: Scope | null */, step /*: Step | null */) /*: Scope */ {
@@ -48,26 +36,7 @@ export function createRootScope/*:: <T> */(
   fn /*: (scope: Scope) => T */,
 ) /*: { readonly scope: Scope, readonly value: T, dispose(): void } */ {
   const scope = createScope(null, null);
-  ROOT(scope);
   return { scope, value: fn(scope), dispose: () => disposeScope(scope) };
-}
-
-export function inspectScope(scope /*: Scope */) /*: ScopeInfo */ {
-  const step = scope.step;
-  return {
-    parent: scope.parentScope,
-    step:
-      step === null
-        ? null
-        : {
-            kind: step.kind,
-            site: step.site,
-            id: step.kind === ARM ? step.arm : step.kind === APPLY ? step.lambda : step.kind === ITERATION ? step.key : 0,
-            occurrence: step.kind === ITERATION ? step.occurrence : 0,
-          },
-    subScopes: [...scope.subScopes],
-    states: scope.states.map((state) => ({ site: state.site, value: read(state.signal) })),
-  };
 }
 
 export function createCallScope(parent /*: Scope */, site /*: number */) /*: Scope */ {
@@ -185,10 +154,8 @@ export function loop/*:: <T, R> */(
       const same = next.get(id);
       let item = items.get(id)?.shift();
       if (item) {
-        COUNT("loop item_reused");
         write(item.value, value);
       } else {
-        COUNT("loop item_created");
         const tracked = signal(value);
         const iteration = createScope(scope, {
           kind: ITERATION,
@@ -204,7 +171,6 @@ export function loop/*:: <T, R> */(
     }
     for (const rest of items.values()) {
       for (let i = 0; i < rest.length; i++) {
-        COUNT("loop item_disposed");
         disposeScope(rest[i].scope);
       }
     }

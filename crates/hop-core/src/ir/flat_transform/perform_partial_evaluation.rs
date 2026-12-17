@@ -66,6 +66,7 @@ pub fn perform_partial_evaluation(program: FlatProgram) -> FlatProgram {
         lambdas,
         entrypoints,
         mut value_ids,
+        function_ids,
     } = program;
     let declared = lambdas.clone();
     let functions = functions
@@ -104,6 +105,7 @@ pub fn perform_partial_evaluation(program: FlatProgram) -> FlatProgram {
         lambdas,
         entrypoints,
         value_ids,
+        function_ids,
     }
 }
 
@@ -517,9 +519,12 @@ impl<'a> Evaluator<'a> {
             // A state is never constant, as a click may have set it.
             op @ (FlatOp::State(_)
             | FlatOp::Call(..)
+            | FlatOp::Island(..)
             | FlatOp::AssertEq(..)
             | FlatOp::Interval(..)
-            | FlatOp::HtmlText(_)) => op,
+            | FlatOp::HtmlText(_)
+            | FlatOp::HtmlSlot(_)
+            | FlatOp::HtmlSeparator) => op,
         };
         // Only Html reads a concat, so this binds none for a value.
         op.for_each_operand_mut(&mut |operand| *operand = self.bind_concat(*operand, out));

@@ -184,11 +184,6 @@ impl Chromium {
         })))
     }
 
-    pub fn collect_garbage(&mut self) {
-        self.call("HeapProfiler.collectGarbage", json!({}), REPLY_TIMEOUT)
-            .unwrap();
-    }
-
     fn call(&mut self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
         if self.crashed {
             return Err("the page has crashed".to_string());
@@ -404,21 +399,6 @@ mod tests {
         let error = chromium.evaluate::<()>("null.a").unwrap_err();
         assert!(error.starts_with("TypeError"), "{error}");
         assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
-    }
-
-    #[test]
-    #[ignore = "needs chromium"]
-    fn should_collect_the_garbage_of_the_page() {
-        let mut chromium = Chromium::start(LIMIT);
-        assert_eq!(
-            chromium.evaluate("globalThis.a = new WeakRef({}); typeof a.deref()"),
-            Ok("object".to_string())
-        );
-        chromium.collect_garbage();
-        assert_eq!(
-            chromium.evaluate("typeof a.deref()"),
-            Ok("undefined".to_string())
-        );
     }
 
     #[test]

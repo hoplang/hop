@@ -64,6 +64,7 @@ pub fn eliminate_dead_bindings(program: FlatProgram) -> FlatProgram {
         types: program.types,
         functions,
         value_ids: program.value_ids,
+        function_ids: program.function_ids,
     }
 }
 
@@ -159,7 +160,9 @@ impl Effects {
         let block = |block: &FlatBlock| block.bindings.iter().any(|b| self.has_effect(&b.op));
         match op {
             FlatOp::Interval(..) => true,
-            FlatOp::Call(function, _) => self.render_functions.contains(function),
+            FlatOp::Call(function, _) | FlatOp::Island(function, _) => {
+                self.render_functions.contains(function)
+            }
             FlatOp::Apply(closure, _) => self.render_closures.contains(closure),
             FlatOp::Match(match_) => match_.arms.iter().any(|arm| block(&arm.body)),
             FlatOp::HtmlFor(for_) => block(&for_.body),
@@ -170,6 +173,8 @@ impl Effects {
             | FlatOp::State(_)
             | FlatOp::AssertEq(..)
             | FlatOp::HtmlText(_)
+            | FlatOp::HtmlSlot(_)
+            | FlatOp::HtmlSeparator
             | FlatOp::HtmlEscape(_)
             | FlatOp::HtmlConcat(_)
             | FlatOp::HtmlElement(_)

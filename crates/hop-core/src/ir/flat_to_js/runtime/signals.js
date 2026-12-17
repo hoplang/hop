@@ -1,6 +1,6 @@
 // @flow strict
 
-import { ASSERT, COUNT } from "./probes.js";
+import { ASSERT } from "./probes.js";
 
 /*::
 interface Settled<out T> {
@@ -74,9 +74,7 @@ class Computation/*:: <T> */ {
     this.fixed = sources.length;
     this.fn = fn;
     this.eager = eager;
-    COUNT("computation created");
     for (let i = 0; i < sources.length; i++) {
-      COUNT("observers added");
       sources[i].observers.push(this);
     }
   }
@@ -105,8 +103,6 @@ class Join/*:: <T> */ {
   constructor(outer /*: Observable<Observable<T>> */) {
     this.sources = [outer];
     this.outer = outer;
-    COUNT("computation created");
-    COUNT("observers added");
     outer.observers.push(this);
   }
 
@@ -122,7 +118,6 @@ class Join/*:: <T> */ {
         observers[index] = observers[observers.length - 1];
         observers.pop();
       }
-      COUNT("observers added");
       sources[1] = inner;
       inner.observers.push(this);
     }
@@ -148,7 +143,6 @@ function update(node /*: Observer<unknown> */) /*: void */ {
       const source = sources[i];
       if (source.state !== STATE_CLEAN) update(source);
     }
-    COUNT("computation run");
     if (node.run()) {
       const observers = node.observers;
       for (let i = 0; i < observers.length; i++) {
@@ -164,9 +158,7 @@ function update(node /*: Observer<unknown> */) /*: void */ {
 
 function mark(node /*: Observer<unknown> */, state /*: typeof STATE_CHECK | typeof STATE_DIRTY */) /*: void */ {
   if (node.state >= state) return;
-  COUNT("computation marked");
   if (node.eager && node.state === STATE_CLEAN) {
-    COUNT("computation queued");
     queue.push(node);
     sorted = false;
   }
@@ -201,7 +193,6 @@ export function transaction(mutate /*: () => void */) /*: void */ {
     const node = queue.pop();
     if (!node) break;
     if (node.state === STATE_DEAD) {
-      COUNT("computation skipped_dead");
       continue;
     }
     update(node);
@@ -210,7 +201,6 @@ export function transaction(mutate /*: () => void */) /*: void */ {
 }
 
 export function disposeComputation(node /*: Computed<unknown> */) /*: void */ {
-  COUNT("computation disposed");
   node.state = STATE_DEAD;
   const sources = node.sources;
   for (let i = 0; i < sources.length; i++) {
@@ -218,7 +208,6 @@ export function disposeComputation(node /*: Computed<unknown> */) /*: void */ {
     source.deadObserverCount++;
     const observers = source.observers;
     if (2 * source.deadObserverCount > observers.length) {
-      COUNT("observers compacted");
       let live = 0;
       for (let j = 0; j < observers.length; j++) {
         if (observers[j].state !== STATE_DEAD) observers[live++] = observers[j];

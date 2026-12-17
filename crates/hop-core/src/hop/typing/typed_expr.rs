@@ -434,6 +434,7 @@ pub enum TypedExpr {
         args: Vec<(VarName, Self)>,
         /// The callee's rest parameter and the attributes it receives.
         rest: Option<(VarName, Box<TypedAttrs>)>,
+        island: bool,
         typ: Type,
     },
 }
@@ -802,8 +803,12 @@ impl Display for TypedExpr {
                 type_args,
                 args,
                 rest,
+                island,
                 ..
             } => {
+                if *island {
+                    f.write_str("island ")?;
+                }
                 if let Some(owner) = owner {
                     write!(f, "{owner}::")?;
                 }

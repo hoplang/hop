@@ -2,7 +2,7 @@
 
 import { read, write, transaction } from "./signals.js";
 import { createRootScope, storeState, memo, effect, onDispose, join, branch, loop, ARM, APPLY } from "./scopes.js";
-import { ASSERT, REGISTER_INTERVAL } from "./probes.js";
+import { ASSERT } from "./probes.js";
 export { read, constant } from "./signals.js";
 export { memo, effect, createCallScope, createArmScope, each } from "./scopes.js";
 export { arrayFromRange, arrayGet, arrayFind, optionMap, optionAndThen, equals, floatToInt, urlFilter, encodeUriComponent, intDivide, intRemainder } from "./stdlib.js";
@@ -10,7 +10,6 @@ export { arrayFromRange, arrayGet, arrayFind, optionMap, optionAndThen, equals, 
 /*::
 import type { Tracked, Writable } from "./signals.js";
 import type { Key, Scope } from "./scopes.js";
-import type { HotReload } from "./hot_reload.js";
 import type { Option, StorableValue } from "./stdlib.js";
 export type { Option } from "./stdlib.js";
 export type { Tracked } from "./signals.js";
@@ -40,7 +39,9 @@ declare class DomNode extends DomEventTarget {
 declare class DomText extends DomNode {
   data: string;
 }
-declare class DomComment extends DomNode {}
+declare class DomComment extends DomNode {
+  readonly data: string;
+}
 declare class DomElement extends DomNode {
   readonly localName: string;
   textContent: string;
@@ -48,6 +49,7 @@ declare class DomElement extends DomNode {
   checked: boolean;
   appendChild(node: DomNode): DomNode;
   setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
 }
@@ -61,6 +63,7 @@ declare function clearInterval(id: IntervalId): void;
 
 declare var document: {
   readonly head: DomElement,
+  readonly body: DomElement,
   createTextNode(data: string): DomText,
   createComment(data: string): DomComment,
   createElement(tag: string): DomElement,
@@ -89,9 +92,8 @@ type Value =
   | { readonly [key: string]: Value }
   | Fn<empty, PureValue>
   | RenderFn<empty, ReactiveValue>;
-type Markers = { readonly kind: 0, readonly start: DomComment, readonly end: DomComment };
-type Owner = { readonly kind: 1, readonly element: DomElement };
-type Anchor = Markers | Owner;
+type Anchor = { readonly start: DomComment, readonly end: DomComment };
+type Slot = { readonly start: DomComment, readonly end: DomComment, readonly html: Html };
 type PureValue = Value | Html;
 type ReactiveValue = Tracked<Value> | Html;
 type Inputs<D extends ReadonlyArray<Value>> = { readonly [K in keyof D]: Tracked<D[K]> };
@@ -100,29 +102,27 @@ export type Fn<in P extends ReadonlyArray<PureValue>, out R extends PureValue> =
 export opaque type RenderFn<in P extends ReadonlyArray<ReactiveValue>, out R extends ReactiveValue> = Readonly<
   [number, (scope: Scope, captures: any, ...args: P) => R, ReadonlyArray<Value>], // flowlint-line unclear-type:off
 >;
-export type Html = DomNode | Region | ReadonlyArray<Html>;
-export opaque type Program = (scope: Scope) => Html;
-export type Root = { load(program: Program): void };
+export type Html = DomNode | Region | Slot | (() => DomNode | Slot) | ReadonlyArray<Html>;
+export type Island = (scope: Scope, args: empty) => Html;
 export type { DomComment, DomElement, DomText };
+type Shape = ElementShape | string | Readonly<[string]>;
 type ElementShape =
   | Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>]>
   | Readonly<[string, ReadonlyArray<string>, ReadonlyArray<Shape>, true]>;
-type Shape = ElementShape | string | null;
 */
 
-const MARKERS = 0;
-const OWNER = 1;
+const MARKER_OPEN = "[";
+const MARKER_CLOSE = "]";
+const MARKER_ISLAND_OPEN = "(";
+const MARKER_ISLAND_CLOSE = ")";
+
+let hydrating = false;
+let cursor /*: DomNode | null */ = null;
 
 const clickHandler /*: symbol */ = Symbol();
 
 const inputHandlers /*: WeakMap<DomElement, Tracked<Fn<[InputEvent], Unit>> | Fn<[InputEvent], Unit>> */ =
   new WeakMap();
-
-let hotReload /*: HotReload | null */ = null;
-
-export function installHotReload(hooks /*: HotReload | null */) /*: void */ {
-  hotReload = hooks;
-}
 
 class Region {
   anchor /*: Anchor | null */ = null;
@@ -212,8 +212,7 @@ export function state/*:: <T extends StorableValue> */(
   site /*: number */,
   initial /*: T */,
 ) /*: Tracked<Readonly<[T, Fn<[Fn<[T], T>], Unit>]>> */ {
-  const loadedValue /*: T | void */ = hotReload?.state(scope, site);
-  const value /*: Writable<T> */ = storeState(scope, site, loadedValue ?? initial);
+  const value /*: Writable<T> */ = storeState(scope, site, initial);
   const setter /*: Fn<[Fn<[T], T>], Unit> */ = (update) => {
     write(value, update(read(value)));
     return [];
@@ -224,6 +223,12 @@ export function state/*:: <T extends StorableValue> */(
 export function template(shape /*: ElementShape */) /*: () => DomElement */ {
   let made /*: DomElement | null */ = null;
   return () => {
+    if (hydrating) {
+      const node = cursor;
+      ASSERT(node instanceof Element && node.localName === shape[0], "the server wrote the element the client claims");
+      cursor = node.nextSibling;
+      return node;
+    }
     if (made === null) made = buildElement(shape);
     const clone = made.cloneNode(true);
     ASSERT(clone instanceof Element, "a template clones to an element");
@@ -241,15 +246,72 @@ function buildElement(shape /*: ElementShape */) /*: DomElement */ {
   const children = shape[2];
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
-    if (child === null) node.appendChild(document.createComment(""));
-    else if (typeof child === "string") node.appendChild(document.createTextNode(child));
+    if (typeof child === "string") node.appendChild(document.createTextNode(child));
+    else if (child.length === 1) node.appendChild(document.createComment(child[0]));
     else node.appendChild(buildElement(child));
   }
   return node;
 }
 
 export function text(data /*: string */) /*: DomText */ {
+  const node = cursor;
+  if (hydrating && node instanceof Text) {
+    ASSERT(node.data === data, "the server wrote the text the client claims");
+    cursor = node.nextSibling;
+    return node;
+  }
   return document.createTextNode(data);
+}
+
+export function textAt(parent /*: DomNode */, node /*: DomNode | null */) /*: DomText */ {
+  if (node instanceof Text) return node;
+  const empty = document.createTextNode("");
+  parent.insertBefore(empty, node);
+  return empty;
+}
+
+export function comment(data /*: string */) /*: DomComment */ {
+  if (!hydrating) return document.createComment(data);
+  const node = cursor;
+  ASSERT(node instanceof Comment && (node.data === data || (data === MARKER_ISLAND_OPEN && node.data.startsWith(data))), "the server wrote the marker the client claims");
+  cursor = node.nextSibling;
+  return node;
+}
+
+export function closeOf(open /*: DomComment */) /*: DomComment */ {
+  const island = open.data.startsWith(MARKER_ISLAND_OPEN);
+  const close = island ? MARKER_ISLAND_CLOSE : MARKER_CLOSE;
+  let depth = 0;
+  let node = open.nextSibling;
+  while (!(node instanceof Comment && node.data === close && depth === 0)) {
+    ASSERT(node !== null, "a slot closes");
+    if (node instanceof Comment && (island ? node.data.startsWith(MARKER_ISLAND_OPEN) : node.data === MARKER_OPEN)) depth++;
+    else if (node instanceof Comment && node.data === close) depth--;
+    node = node.nextSibling;
+  }
+  return node;
+}
+
+export function lazy/*:: <N extends DomNode | Slot> */(make /*: () => N */) /*: () => N */ {
+  let made /*: N | null */ = null;
+  return () => {
+    if (made === null) made = make();
+    return made;
+  };
+}
+
+function markedSlot(open /*: string */, close /*: string */, html /*: Html */) /*: Slot */ {
+  const start = comment(open);
+  const end = hydrating ? closeOf(start) : document.createComment(close);
+  return { start, end, html };
+}
+
+export function slot(html /*: Html */) /*: () => Slot */ {
+  return lazy(() => markedSlot(MARKER_OPEN, MARKER_CLOSE, html));
+}
+
+export function island(html /*: Html */) /*: () => Slot */ {
+  return lazy(() => markedSlot(MARKER_ISLAND_OPEN, MARKER_ISLAND_CLOSE, html));
 }
 
 export function setText(node /*: DomElement */, data /*: string */) /*: void */ {
@@ -259,7 +321,13 @@ export function setText(node /*: DomElement */, data /*: string */) /*: void */ 
 }
 
 export function setValue(node /*: DomElement */, value /*: string */) /*: void */ {
+  if (hydrating) node.removeAttribute("value");
   if (node.value !== value) node.value = value;
+}
+
+export function setChecked(node /*: DomElement */, checked /*: boolean */) /*: void */ {
+  if (hydrating) node.removeAttribute("checked");
+  node.checked = checked;
 }
 
 export function onInput(
@@ -296,7 +364,6 @@ export function interval(
     if (timer !== null) clearInterval(timer);
     running = next;
     timer = setInterval(fire, next);
-    REGISTER_INTERVAL(scope, site, timer);
   };
   if (typeof period === "number") start(period);
   else effect(scope, [period], () => start(read(period)));
@@ -315,29 +382,18 @@ function setRegion(region /*: Region */, html /*: Html */) /*: void */ {
   region.html = html;
   const anchor = region.anchor;
   if (anchor === null) return;
-  const owner = anchor.kind === OWNER ? anchor.element : null;
-  const start = anchor.kind === MARKERS ? anchor.start : null;
-  const end = anchor.kind === MARKERS ? anchor.end : null;
-  const parent = owner ?? end?.parentNode ?? null;
+  const { start, end } = anchor;
+  const parent = end.parentNode;
   if (parent === null) return;
   const nodes = flatten(html);
-  let first = start !== null ? start.nextSibling : parent.firstChild;
   const wanted = new Set(nodes);
-  let keeps = owner === null;
-  if (owner !== null && nodes.length > 0) {
-    for (let node = first; node !== null && !keeps; node = node.nextSibling) keeps = wanted.has(node);
-  }
-  if (!keeps) {
-    if (owner !== null && first !== null) owner.textContent = "";
-    first = null;
-  }
-  for (let node = first; node !== end; ) {
+  for (let node = start.nextSibling; node !== end; ) {
     ASSERT(node !== null, "a region's start comes after its end");
     const next = node.nextSibling;
     if (!wanted.has(node)) parent.removeChild(node);
     node = next;
   }
-  first = start !== null ? start.nextSibling : parent.firstChild;
+  const first = start.nextSibling;
   if (first === end) {
     for (let i = 0; i < nodes.length; i++) parent.insertBefore(nodes[i], end);
     return;
@@ -374,55 +430,51 @@ function setRegion(region /*: Region */, html /*: Html */) /*: void */ {
 }
 
 function flatten(html /*: Html */, out /*: Array<DomNode> */ = []) /*: Array<DomNode> */ {
-  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) flatten(html[i], out);
-  else if (html instanceof Region) {
-    const { start, end } = markersOf(html);
-    out.push(start);
-    flatten(html.html, out);
-    out.push(end);
-  } else out.push(html);
+  ASSERT(!(html instanceof Region), "a region sits in a slot");
+  if (typeof html === "function") flatten(html(), out);
+  else if (Array.isArray(html)) for (let i = 0; i < html.length; i++) flatten(html[i], out);
+  else if (html instanceof Node) out.push(html);
+  else {
+    out.push(html.start);
+    const content = html.html;
+    if (content instanceof Region) {
+      content.anchor = { start: html.start, end: html.end };
+      flatten(content.html, out);
+    } else flatten(content, out);
+    out.push(html.end);
+  }
   return out;
 }
 
-function markersOf(region /*: Region */) /*: Markers */ {
-  const anchor = region.anchor;
-  if (anchor !== null && anchor.kind === MARKERS) return anchor;
-  const markers /*: Markers */ = { kind: MARKERS, start: document.createComment(""), end: document.createComment("") };
-  region.anchor = markers;
-  return markers;
-}
-
 function put(parent /*: DomNode */, html /*: Html */, before /*: DomNode | null */) /*: void */ {
-  if (Array.isArray(html)) for (let i = 0; i < html.length; i++) put(parent, html[i], before);
-  else if (html instanceof Region) {
-    const { start, end } = markersOf(html);
-    parent.insertBefore(start, before);
-    put(parent, html.html, before);
-    parent.insertBefore(end, before);
-  } else parent.insertBefore(html, before);
+  ASSERT(!(html instanceof Region), "a region sits in a slot");
+  if (typeof html === "function") put(parent, html(), before);
+  else if (Array.isArray(html)) for (let i = 0; i < html.length; i++) put(parent, html[i], before);
+  else if (html instanceof Node) {
+    if (!hydrating) parent.insertBefore(html, before);
+    else if (html.parentNode === null) parent.insertBefore(html, cursor);
+  } else if (!hydrating) {
+    parent.insertBefore(html.start, before);
+    parent.insertBefore(html.end, before);
+    insert(parent, html.start, html.end, html.html);
+  } else {
+    insert(parent, html.start, html.end, html.html);
+    cursor = html.end.nextSibling;
+  }
 }
 
-export function fill(parent /*: DomElement */, html /*: Html */) /*: void */ {
+export function insert(parent /*: DomNode */, start /*: DomComment */, end /*: DomComment */, html /*: Html */) /*: void */ {
+  const outer = cursor;
+  if (hydrating) cursor = start.nextSibling;
   if (html instanceof Region) {
-    ASSERT(html.anchor === null, "a region is attached twice");
-    html.anchor = { kind: OWNER, element: parent };
-    put(parent, html.html, null);
-  } else put(parent, html, null);
-}
-
-export function insert(parent /*: DomElement */, start /*: DomComment */, end /*: DomComment */, html /*: Html */) /*: void */ {
-  if (html instanceof Region) {
-    ASSERT(html.anchor === null, "a region is attached twice");
-    html.anchor = { kind: MARKERS, start, end };
+    html.anchor = { start, end };
     put(parent, html.html, end);
   } else put(parent, html, end);
+  ASSERT(!hydrating || cursor === end, "the client claims everything the server wrote in a slot");
+  cursor = outer;
 }
 
-export function program/*:: <A> */(args /*: A */, entry /*: (scope: Scope, args: A) => Html */) /*: Program */ {
-  return (scope) => entry(scope, args);
-}
-
-export function parsePageArgs/*:: <A> */(text /*: string */) /*: A */ {
+function parseIslandArgs/*:: <A> */(text /*: string */) /*: A */ {
   const view = new DataView(new ArrayBuffer(8));
   return JSON.parse(text, (key /*: string */, value /*: unknown */) /*: unknown */ => {
     if (typeof value !== "object" || value === null || typeof value.$f !== "string") return value;
@@ -433,29 +485,36 @@ export function parsePageArgs/*:: <A> */(text /*: string */) /*: A */ {
   });
 }
 
-export function createRoot(container /*: DomElement */) /*: Root */ {
-  const start = document.createComment("");
-  const end = document.createComment("");
-  container.appendChild(start);
-  container.appendChild(end);
-  container.addEventListener("click", (event /*: DomEvent */) => dispatchClick(container, event));
-  container.addEventListener("input", (event /*: DomEvent */) => dispatchInput(event));
-  let loaded /*: { readonly scope: Scope, dispose(): void, ... } | null */ = null;
-  return {
-    load(program) {
-      const previous = loaded?.scope ?? null;
-      const next = hotReload?.load(previous, () => createRootScope(program)) ?? createRootScope(program);
-      loaded?.dispose();
-      loaded = next;
-      for (let node = start.nextSibling; node !== end; ) {
-        ASSERT(node !== null, "a root's start comes after its end");
-        const after = node.nextSibling;
-        container.removeChild(node);
-        node = after;
-      }
-      insert(container, start, end, next.value);
-    },
-  };
+export function start(islands /*: { readonly [key: string]: Island } */) /*: { dispose(): void } */ {
+  const body = document.body;
+  body.addEventListener("click", (event /*: DomEvent */) => dispatchClick(body, event));
+  body.addEventListener("input", (event /*: DomEvent */) => dispatchInput(event));
+  const roots /*: Array<{ dispose(): void, ... }> */ = [];
+  mountIslands(body, islands, roots);
+  return { dispose: () => roots.forEach((root) => root.dispose()) };
+}
+
+function mountIslands(
+  parent /*: DomNode */,
+  islands /*: { readonly [key: string]: Island } */,
+  roots /*: Array<{ dispose(): void, ... }> */,
+) /*: void */ {
+  for (let node = parent.firstChild; node !== null; node = node.nextSibling) {
+    if (node instanceof Element) mountIslands(node, islands, roots);
+    else if (node instanceof Comment && node.data.startsWith(MARKER_ISLAND_OPEN)) {
+      const payload = node.data.indexOf("[");
+      const island = islands[node.data.slice(MARKER_ISLAND_OPEN.length, payload)];
+      ASSERT(island !== undefined, "the module has the island the server wrote");
+      const [args] = parseIslandArgs/*:: <[empty]> */(node.data.slice(payload));
+      const close = closeOf(node);
+      const root = createRootScope((scope) => island(scope, args));
+      roots.push(root);
+      hydrating = true;
+      insert(parent, node, close, root.value);
+      hydrating = false;
+      node = close;
+    }
+  }
 }
 
 function dispatchClick(container /*: DomElement */, event /*: DomEvent */) /*: void */ {

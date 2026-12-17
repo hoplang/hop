@@ -3,19 +3,26 @@ use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::CheapString;
 use crate::ir::flat_program::FlatProgram;
-use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, emit, js_string, should_inline};
-use crate::ir::inline_function_calls;
+use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, island_module, island_program};
 use crate::ir::ir_page::IrPage;
+use crate::ir::runtime::flat_evaluator::{Limits, evaluate_page};
 use crate::ir::runtime::random::{LeafValues, random_value};
 use crate::ir::runtime::value::Value;
-use crate::ir::wire_format::encode_page_args;
+use crate::ir::{DocumentShell, IslandInjection, insert_html_markers};
 use crate::split_mix64::SplitMix64;
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::type_name::TypeName;
 use std::sync::Arc;
 
+const DEV_LIMITS: Limits = Limits {
+    call_depth: 256,
+    op_count: 10_000_000,
+};
+
+const DEV_STACK_BYTES: usize = 256 << 20;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum PageJsError {
+pub enum DevPageError {
     #[error("Cannot compile page: program has parse errors")]
     ParseErrors,
 
@@ -30,6 +37,14 @@ pub enum PageJsError {
         page: String,
         available: Vec<String>,
     },
+
+    #[error("Cannot render page: {message}")]
+    Evaluation { message: String },
+}
+
+pub struct DevPage {
+    pub html: String,
+    pub module: Option<(String, String)>,
 }
 
 impl Session {
@@ -41,44 +56,78 @@ impl Session {
             .map(|(_, source)| source)
     }
 
-    pub fn compile_page_module(
+    pub fn render_dev_page(
         &self,
         page: &str,
         seed: u32,
+        css_href: &str,
+        shell_src: &str,
         asset_path_rewriter: Option<Arc<dyn AssetPathRewriter>>,
-    ) -> Result<String, PageJsError> {
+    ) -> Result<DevPage, DevPageError> {
         let page_name = self.page_to_compile(page)?;
         let (program, pages) = self.compile_flat(Some(&page_name), asset_path_rewriter);
-        let program = inline_function_calls(program, should_inline);
+        let program = insert_html_markers(program);
         let ir_page = pages
             .iter()
             .find(|ir_page| ir_page.name == page_name)
             .expect("the program compiles the page");
-        let mut entrypoints = vec![("body", ir_page.body)];
-        entrypoints.extend(ir_page.head.map(|head| ("head", head)));
-        let head = if ir_page.head.is_some() {
-            "head"
-        } else {
-            "() => []"
-        };
-        let args = encode_page_args(&self.random_page_args(&page_name, &program, &pages, seed));
-        Ok(format!(
-            "{}const args = $.parsePageArgs({});\nexport const page = {{ head: $.program(args, {head}), body: $.program(args, body) }};\n",
-            emit(&program, &entrypoints),
-            js_string(&args)
-        ))
+        let module = island_program(program.clone(), ir_page).map(|(client, islands)| {
+            let source = island_module(client, &islands);
+            let path = format!(
+                "hop/{page_name}-{:08x}.js",
+                crc32fast::hash(source.as_bytes())
+            );
+            (path, source)
+        });
+        let module_src = module.as_ref().map(|(path, _)| format!("/{path}"));
+        let shell = DocumentShell::new(
+            Some(css_href),
+            Some(shell_src),
+            module_src
+                .as_deref()
+                .map(|module_src| IslandInjection::Dev { module_src }),
+        );
+        // TODO: Rewrite Flat evaluator so we don't need to grow the stack.
+        let html = std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(DEV_STACK_BYTES)
+                .spawn_scoped(scope, || {
+                    let args = self.random_page_args(&page_name, &program, &pages, seed);
+                    evaluate_page(
+                        &program,
+                        &pages,
+                        &page_name,
+                        args.into_iter().collect(),
+                        Some(&shell),
+                        DEV_LIMITS,
+                    )
+                })
+                .expect("the render thread starts")
+                .join()
+                .expect("a render does not panic")
+        })
+        .map_err(|error| DevPageError::Evaluation {
+            message: error.to_string(),
+        })?;
+        let mut hasher = crc32fast::Hasher::new();
+        hasher.update(html.as_bytes());
+        if let Some((_, source)) = &module {
+            hasher.update(source.as_bytes());
+        }
+        let mut html = html;
+        html.insert_str(
+            shell.before_head.len(),
+            &format!(
+                "<meta name=\"hop-version\" content=\"{:08x}\">\n",
+                hasher.finalize()
+            ),
+        );
+        Ok(DevPage { html, module })
     }
 
-    pub fn random_page_args_json(&self, page: &str, seed: u32) -> Result<String, PageJsError> {
-        let page_name = self.page_to_compile(page)?;
-        let (program, pages) = self.compile_flat(Some(&page_name), None);
-        let args = self.random_page_args(&page_name, &program, &pages, seed);
-        Ok(encode_page_args(&args))
-    }
-
-    fn page_to_compile(&self, page: &str) -> Result<TypeName, PageJsError> {
+    fn page_to_compile(&self, page: &str) -> Result<TypeName, DevPageError> {
         if self.parse_errors.values().any(|errors| !errors.is_empty()) {
-            return Err(PageJsError::ParseErrors);
+            return Err(DevPageError::ParseErrors);
         }
         if self
             .type_errors
@@ -86,10 +135,10 @@ impl Session {
             .flatten()
             .any(|error| error.severity() == DiagnosticSeverity::Error)
         {
-            return Err(PageJsError::TypeErrors);
+            return Err(DevPageError::TypeErrors);
         }
         let page_name = TypeName::new(CheapString::new(page.to_string())).map_err(|error| {
-            PageJsError::InvalidPageName {
+            DevPageError::InvalidPageName {
                 page: page.to_string(),
                 reason: error.to_string(),
             }
@@ -101,7 +150,7 @@ impl Session {
                 .any(|decl| decl.name == page_name)
         });
         if !declared {
-            return Err(PageJsError::PageNotFound {
+            return Err(DevPageError::PageNotFound {
                 page: page.to_string(),
                 available: self.page_names(),
             });
@@ -150,65 +199,5 @@ impl Session {
                 (name, value)
             })
             .collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::test_support::session_from_archive;
-    use super::*;
-    use expect_test::expect;
-    use indoc::indoc;
-    use txtar::Archive;
-
-    fn session() -> Session {
-        let session = session_from_archive(&Archive::from(indoc! {r#"
-            -- main.hop --
-            record Item {label: String, count: Int}
-
-            enum Kind { A, B{count: Int} }
-
-            page Main(item: Item, items: Array[Item], kind: Kind, maybe: Option[String], flag: Bool, ratio: Float) {
-              fn head() -> Html {
-                <title text={item.label}/>
-              }
-              fn body() -> Html {
-                <>
-                  <p>{item.label}:{item.count.to_string()}</p>
-                  {for other in items {
-                    <i>{other.label}</i>
-                  }}
-                  {match kind {
-                    Kind::A => <b>A</b>,
-                    Kind::B{count} => <b>B{count.to_string()}</b>,
-                  }}
-                  {match maybe {
-                    Some(text) => <s>{text}</s>,
-                    None => <s>none</s>,
-                  }}
-                  {match flag {
-                    true => <u>yes</u>,
-                    false => <u>no</u>,
-                  }}
-                  <em>{ratio.to_int().to_string()}</em>
-                </>
-              }
-            }
-        "#}));
-        let diagnostics = session.diagnostics();
-        assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        session
-    }
-
-    #[test]
-    fn the_args_of_a_page_are_a_json_object_of_its_parameters() {
-        let args = session().random_page_args_json("Main", 0).unwrap();
-        expect![[r#"{"item":{"label":"bar","count":26},"items":[{"label":"bar","count":14}],"kind":{"_tag":"A"},"maybe":{"_tag":"Some","value":"baz"},"flag":true,"ratio":{"$f":"4057ccff15b153bd"}}"#]].assert_eq(&args);
-    }
-
-    #[test]
-    fn a_page_the_session_does_not_declare_is_not_found() {
-        let error = session().compile_page_module("Other", 0, None).unwrap_err();
-        expect!["Page 'Other' not found. Available pages: Main"].assert_eq(&error.to_string());
     }
 }

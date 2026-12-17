@@ -2,6 +2,7 @@ use crate::display::join;
 use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::FlatOp;
+use crate::ir::marker_kind::MarkerKind;
 use crate::ir::value_id::ValueId;
 
 use super::analysis::Analysis;
@@ -12,7 +13,7 @@ use super::types;
 enum Shape {
     Element(HtmlElementKind, Vec<(String, String)>),
     Text(String),
-    Comment,
+    Comment(MarkerKind),
 }
 
 struct Node {
@@ -31,7 +32,7 @@ enum Fill {
 
 enum Part {
     Node(ValueId),
-    Hole(ValueId),
+    Slot(ValueId, MarkerKind, MarkerKind),
 }
 
 struct Builder<'a> {
@@ -54,27 +55,34 @@ pub fn write(
 ) {
     let builder = Builder::new(analysis, root, element);
     out.line(format!(
-        "const {root} /*: DomElement */ = t{}();",
-        analysis.templates.index(root)
+        "const {root} /*: () => DomElement */ = $.lazy(() => {{"
     ));
-    let mut walked = vec![false; builder.nodes.len()];
-    walked[0] = true;
-    for index in 0..builder.nodes.len() {
-        if builder.nodes[index].named {
-            builder.walk(out, index, &mut walked);
-        }
-    }
-    for fill in &builder.fills {
-        let fill = match fill {
-            Fill::Line(line) => line.clone(),
-            Fill::Effect { sources, callback } => {
-                format!("$.effect({scope}, [{sources}], {callback});")
+    out.nest(|out| {
+        out.line(format!(
+            "const {root} /*: DomElement */ = t{}();",
+            analysis.templates.index(root)
+        ));
+        let mut walked = vec![false; builder.nodes.len()];
+        walked[0] = true;
+        for index in 0..builder.nodes.len() {
+            if builder.nodes[index].named {
+                builder.walk(out, index, &mut walked);
             }
-        };
-        for line in fill.lines() {
-            out.line(line);
         }
-    }
+        for fill in &builder.fills {
+            let fill = match fill {
+                Fill::Line(line) => line.clone(),
+                Fill::Effect { sources, callback } => {
+                    format!("$.effect({scope}, [{sources}], {callback});")
+                }
+            };
+            for line in fill.lines() {
+                out.line(line);
+            }
+        }
+        out.line(format!("return {root};"));
+    });
+    out.line("});");
 }
 
 impl<'a> Builder<'a> {
@@ -94,7 +102,7 @@ impl<'a> Builder<'a> {
         let kind = match shape {
             Shape::Element(..) => "Element",
             Shape::Text(_) => "Text",
-            Shape::Comment => "Comment",
+            Shape::Comment(_) => "Comment",
         };
         let name = match var {
             Some(var) => var.to_string(),
@@ -208,11 +216,11 @@ impl<'a> Builder<'a> {
         if let Some(checked) = element.checked {
             let node = self.name(index);
             match analysis.reactivity.is_tracked(checked) {
-                true => self.sink(checked, |data| format!("{node}.checked = {data}")),
+                true => self.sink(checked, |data| format!("$.setChecked({node}, {data})")),
                 false => {
                     let data = read(analysis, checked);
                     self.fills
-                        .push(Fill::Line(format!("{node}.checked = {data};")));
+                        .push(Fill::Line(format!("$.setChecked({node}, {data});")));
                 }
             }
         }
@@ -234,8 +242,18 @@ impl<'a> Builder<'a> {
         while let Some(var) = pending.pop() {
             match analysis.templates.part(var) {
                 Some(FlatOp::HtmlConcat(concatenated)) => pending.extend(concatenated.iter().rev()),
+                Some(FlatOp::HtmlSlot(content)) => {
+                    parts.push(Part::Slot(*content, MarkerKind::Open, MarkerKind::Close));
+                }
+                Some(FlatOp::Island(..)) => {
+                    parts.push(Part::Slot(
+                        var,
+                        MarkerKind::IslandOpen,
+                        MarkerKind::IslandClose,
+                    ));
+                }
                 Some(_) => parts.push(Part::Node(var)),
-                None => parts.push(Part::Hole(var)),
+                None => unreachable!("Html {var} that is not part of a template sits in a slot"),
             }
         }
         if let [Part::Node(only)] = parts.as_slice()
@@ -253,18 +271,12 @@ impl<'a> Builder<'a> {
             }
             return;
         }
-        if let [Part::Hole(html)] = parts.as_slice() {
-            let node = self.name(index);
-            self.fills
-                .push(Fill::Line(format!("$.fill({node}, {html});")));
-            return;
-        }
         for part in parts {
             match part {
                 Part::Node(var) => self.html(var, index),
-                Part::Hole(html) => {
-                    let start = self.node(Shape::Comment, Some(index), None);
-                    let end = self.node(Shape::Comment, Some(index), None);
+                Part::Slot(html, open, close) => {
+                    let start = self.node(Shape::Comment(open), Some(index), None);
+                    let end = self.node(Shape::Comment(close), Some(index), None);
                     let node = self.name(index);
                     let (start, end) = (self.name(start), self.name(end));
                     self.fills.push(Fill::Line(format!(
@@ -304,7 +316,14 @@ impl<'a> Builder<'a> {
                 }
             },
             Some(FlatOp::HtmlElement(element)) => self.element(var, element, Some(parent)),
-            _ => unreachable!("a template holds texts and elements"),
+            Some(FlatOp::HtmlSeparator) => {
+                self.node(
+                    Shape::Comment(MarkerKind::Separator),
+                    Some(parent),
+                    Some(var),
+                );
+            }
+            _ => unreachable!("a template holds texts, elements and separators"),
         }
     }
 
@@ -320,18 +339,37 @@ impl<'a> Builder<'a> {
             .iter()
             .position(|sibling| *sibling == index)
             .expect("a node is a child of its parent");
-        let (from, step) = match position {
-            0 => (parent, "firstChild"),
-            _ => (siblings[position - 1], "nextSibling"),
+        let from = match position {
+            0 => parent,
+            _ => siblings[position - 1],
         };
         self.walk(out, from, walked);
         let node = &self.nodes[index];
+        let source = &self.nodes[from];
+        let step = match (position, &source.shape) {
+            (0, _) => format!("{}.firstChild", source.name),
+            (_, Shape::Comment(MarkerKind::Open | MarkerKind::IslandOpen)) => {
+                format!("$.closeOf({})", source.name)
+            }
+            _ => format!("{}.nextSibling", source.name),
+        };
+        let step = match node.shape {
+            Shape::Text(_) => format!("$.textAt({}, {step})", self.nodes[parent].name),
+            _ => step,
+        };
+        out.line(format!("const {} = {step};", node.name));
+        let tag = match &node.shape {
+            Shape::Element(kind, _) => {
+                format!(
+                    " && {}.localName === {}",
+                    node.name,
+                    js_string(kind.as_str())
+                )
+            }
+            Shape::Text(_) | Shape::Comment(_) => String::new(),
+        };
         out.line(format!(
-            "const {} = {}.{step};",
-            node.name, self.nodes[from].name
-        ));
-        out.line(format!(
-            "ASSERT({} instanceof {}, \"a clone has the shape of its template\");",
+            "ASSERT({} instanceof {}{tag}, \"a clone has the shape of its template\");",
             node.name, node.kind
         ));
         walked[index] = true;
@@ -354,7 +392,7 @@ impl<'a> Builder<'a> {
                 )
             }
             Shape::Text(text) => js_string(text),
-            Shape::Comment => "null".to_string(),
+            Shape::Comment(kind) => format!("[{}]", js_string(kind.data())),
         }
     }
 }

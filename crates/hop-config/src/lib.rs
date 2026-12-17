@@ -59,6 +59,12 @@ impl Config {
     pub fn compile_output_path(&self) -> Option<&RootRelativeFilePath> {
         self.compile.as_ref()?.output_path.as_ref()
     }
+
+    pub fn compile_experimental_islands(&self) -> bool {
+        self.compile
+            .as_ref()
+            .is_some_and(|compile| compile.experimental_islands)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +89,8 @@ struct CompileSection {
     target: Option<CompileTarget>,
     #[serde(default, deserialize_with = "deserialize_compile_output_path")]
     output_path: Option<RootRelativeFilePath>,
+    #[serde(default)]
+    experimental_islands: bool,
 }
 
 /// The target language for compilation
@@ -371,7 +379,7 @@ mod tests {
             unknown_field = "should error"
         "#};
         expect![[r#"
-            error: unknown field `unknown_field`, expected `target` or `output_path`
+            error: unknown field `unknown_field`, expected one of `target`, `output_path`, `experimental_islands`
               --> hop.toml (line 4, col 1)
             3 | output_path = "app.ts"
             4 | unknown_field = "should error"
@@ -409,7 +417,7 @@ mod tests {
             unknown_field = "should error"
         "#};
         expect![[r#"
-            error: unknown field `unknown_field`, expected `target` or `output_path`
+            error: unknown field `unknown_field`, expected one of `target`, `output_path`, `experimental_islands`
               --> hop.toml (line 7, col 1)
             6 | output_path = "app.ts"
             7 | unknown_field = "should error"

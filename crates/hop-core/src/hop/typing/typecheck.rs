@@ -17808,6 +17808,107 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_state_fn_called_outside_a_state_fn_with_what_is_not_data() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                  size: Fn[Int, Int],
+                }
+                state fn Panel(label: String, children: Html) -> Html {
+                  <div>{label}{children}</div>
+                }
+                state fn Pick(item: Item) -> Html {
+                  <b>{item.label}</b>
+                }
+                state fn Card(children?: Html = <></>) -> Html {
+                  <section>{children}</section>
+                }
+                state fn Press(...rest: HtmlButtonParams) -> Html {
+                  <button ...rest/>
+                }
+                fn Wrap(...rest: Params[Panel]) -> Html {
+                  <Panel ...rest/>
+                }
+                fn Row(on_select: MutFn[ClickEvent, Tuple[]], item: Item) -> Html {
+                  <>
+                    <Panel label="A"><i>B</i></Panel>
+                    <Pick item={item}/>
+                    <Card/>
+                    <Press on:click={on_select}/>
+                  </>
+                }
+            "#},
+            expect![[r#"
+                error: A state fn called outside a state fn can only take data, but children is Html
+                  --> main.hop (line 18, col 4)
+                17 | fn Wrap(...rest: Params[Panel]) -> Html {
+                18 |   <Panel ...rest/>
+                   |    ^^^^^
+
+                error: A state fn called outside a state fn can only take data, but children is Html
+                  --> main.hop (line 22, col 22)
+                21 |   <>
+                22 |     <Panel label="A"><i>B</i></Panel>
+                   |                      ^^^^^^^^
+
+                error: A state fn called outside a state fn can only take data, but item is Item
+                  --> main.hop (line 23, col 17)
+                22 |     <Panel label="A"><i>B</i></Panel>
+                23 |     <Pick item={item}/>
+                   |                 ^^^^
+
+                error: A state fn called outside a state fn can only take data, but the fallback of children is Html
+                  --> main.hop (line 24, col 6)
+                23 |     <Pick item={item}/>
+                24 |     <Card/>
+                   |      ^^^^
+
+                error: A state fn called outside a state fn can only take data, but the fallback of children is Html
+                  --> main.hop (line 25, col 6)
+                24 |     <Card/>
+                25 |     <Press on:click={on_select}/>
+                   |      ^^^^^
+
+                error: A state fn called outside a state fn can only take data, but on:click is MutFn[ClickEvent, Tuple[]]
+                  --> main.hop (line 25, col 22)
+                24 |     <Card/>
+                25 |     <Press on:click={on_select}/>
+                   |                      ^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_state_fn_method_called_outside_a_state_fn_on_what_is_not_data() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record Item {
+                  label: String,
+                  size: Fn[Int, Int],
+                }
+                impl Item {
+                  state fn card(self) -> Html {
+                    <b>{self.label}</b>
+                  }
+                }
+                fn Row(item: Item) -> Html {
+                  item.card()
+                }
+            "#},
+            expect![[r#"
+                error: A state fn called outside a state fn can only take data, but self is Item
+                  --> main.hop (line 11, col 3)
+                10 | fn Row(item: Item) -> Html {
+                11 |   item.card()
+                   |   ^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn accepts_a_state_fn_called_outside_a_state_fn_with_data() {
         accept(
             indoc! {r#"
@@ -17887,8 +17988,8 @@ mod tests {
 
                 fn Row(item: Item) -> Html {
                   concat(
-                    Pick(item: item, open: false),
-                    Outer(item: item),
+                    island Pick(item: item, open: false),
+                    island Outer(item: item),
                   )
                 }
 

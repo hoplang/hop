@@ -32,13 +32,13 @@ test-bun:
 test-rustc:
 	HOP_RUSTC=1 cargo test -p hop-core
 
-# run the frontend end-to-end tests that need headless Chromium
+# run the frontend tests that need headless Chromium
 test-chromium:
-	cargo test -p hop-core end_to_end_tests_frontend -- --ignored
+	cargo test -p hop-core -- --ignored end_to_end_tests_frontend --skip fuzz_
 
-# compare the incremental JS with the frontend reference, and random Flat programs before and after optimization, in headless Chromium
-fuzz-reference:
-	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core -- --ignored fuzz_incremental_js_follows_the_reference fuzz_random_programs_render_identically_after_optimization
+# render random pages on the server, start their islands and compare them with the frontend reference, in headless Chromium
+fuzz-islands:
+	ARBTEST_BUDGET_MS=20000 cargo test --profile fuzz -p hop-core -- --ignored fuzz_server_rendered_islands_follow_the_reference
 
 # typecheck the JS the JS emitter gives for random Flat programs with Flow
 fuzz-flow:

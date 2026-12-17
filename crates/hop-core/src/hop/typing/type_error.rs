@@ -494,6 +494,14 @@ pub enum TypeErrorKind {
     #[error("A state lambda can only be constructed inside a state fn")]
     StateLambdaOutsideStateFn,
 
+    #[error("A state fn called outside a state fn can only take data, but {name} is {typ}")]
+    StateFnArgumentOutsideStateFn { name: String, typ: Type },
+
+    #[error(
+        "A state fn called outside a state fn can only take data, but the fallback of {name} is {typ}"
+    )]
+    StateFnFallbackOutsideStateFn { name: VarName, typ: Type },
+
     #[error("A mut fn can not return {result}")]
     MutFunctionReturnsNonStorable { result: Type },
 

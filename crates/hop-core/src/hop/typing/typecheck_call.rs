@@ -282,6 +282,22 @@ pub fn typecheck_call(
         }
     };
 
+    let island = function.as_ref().is_some_and(|(signature, _)| {
+        signature.modifier == Modifier::State && signature.return_type == Type::HTML
+    }) && !cx.surroundings.inside_state_fn();
+    if island
+        && let (Some(receiver), Callee::Function { report_range, .. }) = (&self_argument, &callee)
+        && !matches!(receiver.typ(), Type::Data(data) if cx.registry.is_storable(&data))
+    {
+        cx.errors.push(TypeError::new(
+            TypeErrorKind::StateFnArgumentOutsideStateFn {
+                name: VarName::self_value().as_str().to_string(),
+                typ: receiver.typ(),
+            },
+            DocumentRange::clone(report_range),
+        ));
+    }
+
     let mut failed = false;
     let (supplied, rest_spread) = match arguments {
         CallArguments::Positional(values) => {
@@ -437,6 +453,18 @@ pub fn typecheck_call(
                 ));
                 failed = true;
             }
+            if island
+                && !matches!(&param.typ, Type::Data(data) if cx.registry.is_storable(data))
+                && let Callee::Function { report_range, .. } = &callee
+            {
+                cx.errors.push(TypeError::new(
+                    TypeErrorKind::StateFnArgumentOutsideStateFn {
+                        name: param.name.as_str().to_string(),
+                        typ: param.typ.clone(),
+                    },
+                    DocumentRange::clone(report_range),
+                ));
+            }
             typed.push((
                 param.name.clone(),
                 TypedExpr::ForwardedParam {
@@ -588,6 +616,16 @@ pub fn typecheck_call(
             failed = true;
             continue;
         }
+        if island && !matches!(&found, Type::Data(data) if cx.registry.is_storable(data)) {
+            let name = match &receiver {
+                Receiver::Parameter(param) => param.name.as_str().to_string(),
+                Receiver::Attribute { name, .. } => name.as_str().to_string(),
+            };
+            cx.errors.push(TypeError::new(
+                TypeErrorKind::StateFnArgumentOutsideStateFn { name, typ: found },
+                range.clone(),
+            ));
+        }
         match receiver {
             Receiver::Parameter(param) => typed.push((param.name.clone(), value)),
             // The expected type was chosen from what the attribute is, and
@@ -655,7 +693,21 @@ pub fn typecheck_call(
                 .filter_map(|param| {
                     let value = match typed.iter().position(|(name, _)| *name == param.name) {
                         Some(index) => typed.swap_remove(index).1,
-                        None => param.fallback.clone()?,
+                        None => {
+                            let fallback = param.fallback.clone()?;
+                            if island
+                                && !matches!(&param.typ, Type::Data(data) if cx.registry.is_storable(data))
+                            {
+                                cx.errors.push(TypeError::new(
+                                    TypeErrorKind::StateFnFallbackOutsideStateFn {
+                                        name: param.name.clone(),
+                                        typ: param.typ.clone(),
+                                    },
+                                    DocumentRange::clone(report_range),
+                                ));
+                            }
+                            fallback
+                        }
                     };
                     Some((param.name.clone(), value))
                 })
@@ -706,6 +758,7 @@ pub fn typecheck_call(
                 type_args,
                 args,
                 rest,
+                island,
                 typ,
             })
         }

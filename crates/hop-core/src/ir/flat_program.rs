@@ -6,7 +6,7 @@ use crate::ir::assertion_id::AssertionId;
 use crate::ir::flat_html_element::FlatHtmlElement;
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::FlatTypeDeclarations;
-use crate::ir::function_id::FunctionId;
+use crate::ir::function_id::{FunctionId, FunctionIdCounter};
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
@@ -24,6 +24,7 @@ pub struct FlatProgram {
     pub lambdas: Vec<FlatLambda>,
     pub entrypoints: Vec<FlatEntrypoint>,
     pub value_ids: ValueIdCounter,
+    pub function_ids: FunctionIdCounter,
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +63,7 @@ pub enum FlatOp {
     Data(IrDataOp),
     /// Invoke a function.
     Call(FunctionId, Vec<ValueId>),
+    Island(FunctionId, Vec<ValueId>),
     /// Match exhaustively.
     Match(FlatMatch),
     /// `T -> Tuple[T, MutFn[Fn[T, T], Tuple[]]]`.
@@ -72,6 +74,8 @@ pub enum FlatOp {
     AssertEq(AssertionId, ValueId, ValueId),
     /// Render text as written. `Html`.
     HtmlText(CheapString),
+    HtmlSlot(ValueId),
+    HtmlSeparator,
     /// Html-escape a string. `String -> Html`.
     HtmlEscape(ValueId),
     /// Concatenate Html. `(Html, ..., Html) -> Html`.
@@ -286,12 +290,15 @@ impl FlatBlock {
                 FlatOp::OptionMap(map) => map.body.for_each_block(f),
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
+                | FlatOp::Island(..)
                 | FlatOp::Lambda(..)
                 | FlatOp::Apply(..)
                 | FlatOp::State(_)
                 | FlatOp::AssertEq(..)
                 | FlatOp::Interval(..)
                 | FlatOp::HtmlText(_)
+                | FlatOp::HtmlSlot(_)
+                | FlatOp::HtmlSeparator
                 | FlatOp::HtmlEscape(_)
                 | FlatOp::HtmlConcat(_)
                 | FlatOp::HtmlElement(_) => {}
@@ -304,13 +311,16 @@ impl FlatOp {
     pub fn for_each_operand(&self, f: &mut impl FnMut(ValueId)) {
         match self {
             FlatOp::Data(op) => op.for_each_operand(f),
-            FlatOp::HtmlText(_) => {}
-            FlatOp::HtmlEscape(name) | FlatOp::State(name) => f(*name),
+            FlatOp::HtmlText(_) | FlatOp::HtmlSeparator => {}
+            FlatOp::HtmlEscape(name) | FlatOp::HtmlSlot(name) | FlatOp::State(name) => f(*name),
             FlatOp::AssertEq(_, left, right) | FlatOp::Interval(left, right) => {
                 f(*left);
                 f(*right);
             }
-            FlatOp::Call(_, names) | FlatOp::Lambda(_, names) | FlatOp::HtmlConcat(names) => {
+            FlatOp::Call(_, names)
+            | FlatOp::Island(_, names)
+            | FlatOp::Lambda(_, names)
+            | FlatOp::HtmlConcat(names) => {
                 for name in names {
                     f(*name);
                 }
@@ -352,13 +362,16 @@ impl FlatOp {
     pub fn for_each_operand_mut(&mut self, f: &mut impl FnMut(&mut ValueId)) {
         match self {
             FlatOp::Data(op) => op.for_each_operand_mut(f),
-            FlatOp::HtmlText(_) => {}
-            FlatOp::HtmlEscape(name) | FlatOp::State(name) => f(name),
+            FlatOp::HtmlText(_) | FlatOp::HtmlSeparator => {}
+            FlatOp::HtmlEscape(name) | FlatOp::HtmlSlot(name) | FlatOp::State(name) => f(name),
             FlatOp::AssertEq(_, left, right) | FlatOp::Interval(left, right) => {
                 f(left);
                 f(right);
             }
-            FlatOp::Call(_, names) | FlatOp::Lambda(_, names) | FlatOp::HtmlConcat(names) => {
+            FlatOp::Call(_, names)
+            | FlatOp::Island(_, names)
+            | FlatOp::Lambda(_, names)
+            | FlatOp::HtmlConcat(names) => {
                 for name in names {
                     f(name);
                 }
@@ -456,6 +469,9 @@ mod test_support {
             match self {
                 FlatOp::Data(op) => write!(f, "{op}"),
                 FlatOp::Call(function, args) => write!(f, "f{}({})", function, join(args, ", ")),
+                FlatOp::Island(function, args) => {
+                    write!(f, "island f{}({})", function, join(args, ", "))
+                }
                 FlatOp::Match(match_) => {
                     write!(f, "match {} {{", match_.subject)?;
                     {
@@ -474,6 +490,8 @@ mod test_support {
                 }
                 FlatOp::Interval(period, handler) => write!(f, "interval({period}, {handler})"),
                 FlatOp::HtmlText(content) => write!(f, "text({:?})", content.as_str()),
+                FlatOp::HtmlSlot(content) => write!(f, "slot({content})"),
+                FlatOp::HtmlSeparator => write!(f, "separator()"),
                 FlatOp::HtmlConcat(parts) => write!(f, "concat({})", join(parts, ", ")),
                 FlatOp::HtmlEscape(string) => write!(f, "escape({string})"),
                 FlatOp::HtmlElement(element) => {

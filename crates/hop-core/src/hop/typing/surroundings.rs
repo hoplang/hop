@@ -10,6 +10,7 @@ pub struct Surroundings {
     bodies: Vec<Body>,
     mode: Mode,
     interacts: bool,
+    inside_state_fn: bool,
 }
 
 /// A loop or lambda body around the code being checked.
@@ -70,6 +71,7 @@ impl Surroundings {
             bodies: Vec::new(),
             mode,
             interacts: matches!(mode, Mode::State | Mode::Outside(Position::MutFn)),
+            inside_state_fn: matches!(mode, Mode::State),
         }
     }
 
@@ -87,6 +89,10 @@ impl Surroundings {
 
     pub fn interacts(&self) -> bool {
         self.interacts
+    }
+
+    pub fn inside_state_fn(&self) -> bool {
+        self.inside_state_fn
     }
 
     pub fn set_mode(&mut self, mode: Mode) -> Mode {

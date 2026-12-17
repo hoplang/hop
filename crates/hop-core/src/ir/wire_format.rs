@@ -1,20 +1,6 @@
 use crate::ir::runtime::value::Value;
-use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
-
-pub fn encode_page_args(args: &[(AttributeName, Value<'_>)]) -> String {
-    let mut out = String::from("{");
-    for (index, (name, value)) in args.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!("\"{}\":", name.as_str()));
-        write_encoded(value, &mut out);
-    }
-    out.push('}');
-    out
-}
 
 pub fn encoded_string(s: &str) -> String {
     let mut out = String::from("\"");
@@ -46,7 +32,7 @@ fn encoded_float(f: f64) -> String {
     format!("\"{bits:016x}\"")
 }
 
-fn write_encoded(value: &Value<'_>, out: &mut String) {
+pub fn write_encoded(value: &Value<'_>, out: &mut String) {
     let fields = |out: &mut String, tag: Option<&TypeName>, fields: &[(FieldName, Value<'_>)]| {
         out.push('{');
         if let Some(tag) = tag {
@@ -90,7 +76,7 @@ fn write_encoded(value: &Value<'_>, out: &mut String) {
             write_encoded(inner, out);
             out.push('}');
         }
-        Value::Html(_) | Value::Closure(_) => unreachable!("a page argument is data"),
+        Value::Html(_) | Value::Closure(_) => unreachable!("only data has a wire encoding"),
     }
 }
 

@@ -49,6 +49,16 @@ pub trait Transpiler {
         arena: &'a Arena<'a>,
         name: ValueId,
     ) -> Doc<'a>;
+    fn transpile_write_encoded_string_statement<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        name: ValueId,
+    ) -> Doc<'a>;
+    fn transpile_write_encoded_float_statement<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        name: ValueId,
+    ) -> Doc<'a>;
     fn transpile_write_function_statement<'a>(
         &mut self,
         arena: &'a Arena<'a>,
@@ -81,6 +91,12 @@ pub trait Transpiler {
             WriterStmt::Let(let_) => self.transpile_let_statement(arena, let_),
             WriterStmt::Write(content) => self.transpile_write_statement(arena, content),
             WriterStmt::WriteString(name) => self.transpile_write_string_statement(arena, *name),
+            WriterStmt::WriteEncodedString(name) => {
+                self.transpile_write_encoded_string_statement(arena, *name)
+            }
+            WriterStmt::WriteEncodedFloat(name) => {
+                self.transpile_write_encoded_float_statement(arena, *name)
+            }
             WriterStmt::WriteFunction(function, args) => {
                 self.transpile_write_function_statement(arena, function, args)
             }

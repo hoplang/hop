@@ -1,10 +1,9 @@
-#[cfg(test)]
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::hop::typing::{ComparableType, NumericType};
 use crate::html::{BLOCKED_URL, encode_uri_component, url_filter};
-#[cfg(test)]
+use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
@@ -13,17 +12,16 @@ use crate::ir::flat_program::{
 };
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_data_op::IrDataOp;
-#[cfg(test)]
 use crate::ir::ir_page::IrPage;
+use crate::ir::marker_kind::MarkerKind;
 use crate::ir::runtime::bounded_vec::BoundedVec;
 use crate::ir::runtime::eval_error::EvalError;
 use crate::ir::runtime::test_run::{AssertionFailure, TestRun};
 use crate::ir::runtime::value::{
     Closure, Env, Html, HtmlAttribute, HtmlNode, MAX_ARRAY_LENGTH, MAX_STRING_LENGTH, Value,
 };
-#[cfg(test)]
+use crate::ir::wire_format::write_encoded;
 use crate::symbols::attribute_name::AttributeName;
-#[cfg(test)]
 use crate::symbols::type_name::TypeName;
 
 #[derive(Clone, Copy)]
@@ -51,12 +49,12 @@ const STRING_LENGTH_LIMIT_ERROR: EvalError = EvalError::StringLength {
     limit: MAX_STRING_LENGTH,
 };
 
-#[cfg(test)]
 pub fn evaluate_page<'a>(
     program: &'a FlatProgram,
     pages: &[IrPage],
     page_name: &TypeName,
     args: HashMap<AttributeName, Value<'a>>,
+    shell: Option<&DocumentShell>,
     limits: Limits,
 ) -> Result<String, EvalError> {
     let page = pages
@@ -70,10 +68,15 @@ pub fn evaluate_page<'a>(
     };
     let body = evaluate_entrypoint(program, page.body, args, limits)?;
 
-    Ok(head + &body)
+    Ok(match shell {
+        Some(shell) => format!(
+            "{}{head}{}{body}{}",
+            shell.before_head, shell.after_head, shell.after_body
+        ),
+        None => head + &body,
+    })
 }
 
-#[cfg(test)]
 pub fn evaluate_entrypoint<'a>(
     program: &'a FlatProgram,
     entrypoint_id: EntrypointId,
@@ -86,7 +89,6 @@ pub fn evaluate_entrypoint<'a>(
     Ok(markup)
 }
 
-#[cfg(test)]
 fn invoke_entrypoint<'a>(
     program: &'a FlatProgram,
     entrypoint_id: EntrypointId,
@@ -283,6 +285,16 @@ fn evaluate_op<'a>(
 
         FlatOp::HtmlText(content) => Value::Html(Html::new(HtmlNode::Text(content.as_str()))?),
 
+        FlatOp::HtmlSlot(content) => Value::Html(Html::new(HtmlNode::Concat(vec![
+            Html::new(HtmlNode::Comment(Rc::from(MarkerKind::Open.data())))?,
+            env[content].clone().unwrap_html(),
+            Html::new(HtmlNode::Comment(Rc::from(MarkerKind::Close.data())))?,
+        ]))?),
+
+        FlatOp::HtmlSeparator => Value::Html(Html::new(HtmlNode::Comment(Rc::from(
+            MarkerKind::Separator.data(),
+        )))?),
+
         FlatOp::HtmlEscape(string) => Value::Html(Html::new(HtmlNode::Escape(
             env[string].as_string().clone(),
         ))?),
@@ -346,6 +358,30 @@ fn evaluate_op<'a>(
                 .find(|decl| decl.function.id == *function)
                 .unwrap();
             evaluate_function(program, callee, values, run, depth, op_count, limits)?
+        }
+
+        FlatOp::Island(function, args) => {
+            let values: Vec<Value<'a>> = args.iter().map(|arg| env[arg].clone()).collect();
+            let mut open = format!("{}{}[[", MarkerKind::IslandOpen.data(), function.index());
+            for (index, value) in values.iter().enumerate() {
+                if index > 0 {
+                    open.push(',');
+                }
+                write_encoded(value, &mut open);
+            }
+            open.push_str("]]");
+            let callee = program
+                .functions
+                .iter()
+                .find(|decl| decl.function.id == *function)
+                .unwrap();
+            let content = evaluate_function(program, callee, values, run, depth, op_count, limits)?
+                .unwrap_html();
+            Value::Html(Html::new(HtmlNode::Concat(vec![
+                Html::new(HtmlNode::Comment(Rc::from(open)))?,
+                content,
+                Html::new(HtmlNode::Comment(Rc::from(MarkerKind::IslandClose.data())))?,
+            ]))?)
         }
 
         FlatOp::Match(match_) => {
@@ -711,6 +747,10 @@ mod tests {
         fn expected_tree(html: &Html<'_>, text: &mut String, out: &mut String) {
             match html.node() {
                 HtmlNode::Text(content) => text.push_str(content),
+                HtmlNode::Comment(data) => {
+                    flush_text(text, out);
+                    out.push_str(&format!("<!--{data}-->"));
+                }
                 HtmlNode::Escape(content) => text.push_str(content),
                 HtmlNode::Element {
                     element,
@@ -786,6 +826,9 @@ mod tests {
                             out.push_str(&format!("</{tag}>"));
                         }
                     }
+                    markup5ever_rcdom::NodeData::Comment { contents } => {
+                        out.push_str(&format!("<!--{contents}-->"));
+                    }
                     data => panic!("the markup parses to {data:?}"),
                 }
             }
@@ -846,8 +889,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2101459 allocations
-            program evaluation: 17364 allocations
+            program generation: 1291424 allocations
+            program evaluation: 11337 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

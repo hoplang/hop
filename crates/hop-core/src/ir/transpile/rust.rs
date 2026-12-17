@@ -48,6 +48,8 @@ enum NeededHelper {
     EncodeUriComponent,
     UrlFilter,
     EscapeHtml,
+    EncodedFloat,
+    EncodedString,
 }
 
 pub struct RustTranspiler {
@@ -695,6 +697,33 @@ impl Transpiler for RustTranspiler {
                         }
                     }
                 "#},
+                NeededHelper::EncodedFloat => indoc! {r#"
+                    fn write_encoded_float(f: f64, output: &mut String) {
+                        let bits = if f.is_nan() { 0x7ff8000000000000 } else { f.to_bits() };
+                        *output += &format!("\"{bits:016x}\"");
+                    }
+                "#},
+                NeededHelper::EncodedString => indoc! {r#"
+                    fn write_encoded_string(s: &str, output: &mut String) {
+                        output.push('"');
+                        for c in s.chars() {
+                            match c {
+                                '"' => output.push_str("\\\""),
+                                '\\' => output.push_str("\\\\"),
+                                '\u{8}' => output.push_str("\\b"),
+                                '\u{c}' => output.push_str("\\f"),
+                                '\n' => output.push_str("\\n"),
+                                '\r' => output.push_str("\\r"),
+                                '\t' => output.push_str("\\t"),
+                                '<' => output.push_str("\\u003c"),
+                                '>' => output.push_str("\\u003e"),
+                                c if c < ' ' => output.push_str(&format!("\\u{:04x}", c as u32)),
+                                c => output.push(c),
+                            }
+                        }
+                        output.push('"');
+                    }
+                "#},
             });
             output.push('\n');
         }
@@ -880,6 +909,30 @@ impl Transpiler for RustTranspiler {
             .text("write_escaped_html(")
             .append(arena.text(name_ident(name)))
             .append(arena.text(", output);"))
+    }
+
+    fn transpile_write_encoded_string_statement<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        name: ValueId,
+    ) -> Doc<'a> {
+        self.needed_helpers.insert(NeededHelper::EncodedString);
+        arena.text(format!(
+            "write_encoded_string({}, output);",
+            name_ident(name)
+        ))
+    }
+
+    fn transpile_write_encoded_float_statement<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        name: ValueId,
+    ) -> Doc<'a> {
+        self.needed_helpers.insert(NeededHelper::EncodedFloat);
+        arena.text(format!(
+            "write_encoded_float({}, output);",
+            name_ident(name)
+        ))
     }
 
     fn transpile_for_statement<'a>(

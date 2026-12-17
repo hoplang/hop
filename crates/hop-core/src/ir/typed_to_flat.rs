@@ -144,12 +144,15 @@ pub fn typed_to_flat(
         next += 1;
     }
     functions.sort_by_key(|(index, _)| *index);
-    let functions: Vec<FlatFunction> = functions.into_iter().map(|(_, decl)| decl).collect();
+    let mut functions: Vec<FlatFunction> = functions.into_iter().map(|(_, decl)| decl).collect();
 
     let mut entrypoints = Vec::new();
     let pages = pages
         .into_iter()
-        .map(|page| page.declare(&mut entrypoints))
+        .map(|mut page| {
+            functions.extend(page.island.take());
+            page.declare(&mut entrypoints)
+        })
         .collect();
 
     let tests = IrTests {
@@ -162,6 +165,7 @@ pub fn typed_to_flat(
         lambdas: compiler.lambdas,
         entrypoints,
         value_ids,
+        function_ids,
     });
     if let Err(error) = flat_typecheck::typecheck(&program) {
         panic!("typed_to_flat produced an ill-typed program: {error:?}");
@@ -189,6 +193,7 @@ struct CompiledPage {
     name: TypeName,
     head: Option<(IrModifier, Vec<IrParameter<FlatDataType>>, FlatBlock)>,
     body: (IrModifier, Vec<IrParameter<FlatDataType>>, FlatBlock),
+    island: Option<FlatFunction>,
 }
 
 impl CompiledPage {
@@ -328,13 +333,71 @@ impl<'a> Compiler<'a> {
     }
 
     fn compile_page_decl(&mut self, page: TypedPageDeclaration) -> CompiledPage {
+        let head = page
+            .head
+            .as_ref()
+            .map(|head| self.compile_page_member(&page.params, head));
+        let (modifier, parameters, body) = self.compile_page_member(&page.params, &page.body);
+        if modifier != IrModifier::State {
+            return CompiledPage {
+                name: page.name,
+                head,
+                body: (modifier, parameters, body),
+                island: None,
+            };
+        }
+        let function = IrFunction::new(
+            self.function_id_counter.next(),
+            FunctionName::new(CheapString::new("body".to_string()))
+                .expect("body is a function name"),
+        );
+        let entry_parameters: Vec<IrParameter<FlatDataType>> = parameters
+            .iter()
+            .map(|parameter| IrParameter {
+                name: parameter.name.clone(),
+                binder: IrBinder {
+                    var: self.value_id_counter.next(),
+                    typ: parameter.binder.typ.clone(),
+                },
+            })
+            .collect();
+        let island = self.value_id_counter.next();
+        let entry = FlatBlock {
+            bindings: vec![IrBinding {
+                binder: IrBinder {
+                    var: island,
+                    typ: FlatType::HTML,
+                },
+                op: FlatOp::Island(
+                    function.id,
+                    entry_parameters
+                        .iter()
+                        .map(|parameter| parameter.binder.var)
+                        .collect(),
+                ),
+            }],
+            result: island,
+        };
         CompiledPage {
             name: page.name,
-            head: page
-                .head
-                .as_ref()
-                .map(|head| self.compile_page_member(&page.params, head)),
-            body: self.compile_page_member(&page.params, &page.body),
+            head,
+            body: (IrModifier::Pure, entry_parameters, entry),
+            island: Some(FlatFunction {
+                function,
+                modifier: IrModifier::State,
+                parameters: parameters
+                    .into_iter()
+                    .map(|parameter| IrParameter {
+                        name: parameter.name,
+                        binder: IrBinder {
+                            var: parameter.binder.var,
+                            typ: FlatType::Data(parameter.binder.typ),
+                        },
+                    })
+                    .collect(),
+                return_type: FlatType::HTML,
+                body,
+            }),
         }
     }
 
@@ -1013,6 +1076,7 @@ impl<'a> Compiler<'a> {
                 type_args,
                 args,
                 rest,
+                island,
                 ..
             } => {
                 let type_args: Vec<(TypeName, DataType)> = type_args
@@ -1086,6 +1150,9 @@ impl<'a> Compiler<'a> {
                         id
                     }
                 };
+                if *island {
+                    return self.push_html(FlatOp::Island(id, compiled_args));
+                }
                 if typ == Type::HTML {
                     return self.push_html(FlatOp::Call(id, compiled_args));
                 }
@@ -2241,19 +2308,32 @@ mod tests {
             "#},
             expect![[r#"
                 fn Button@f0(
-                  on:click@v17: MutFn[ClickEvent, Tuple[]],
-                  class@v18: String,
+                  on:click@v18: MutFn[ClickEvent, Tuple[]],
+                  class@v19: String,
                 ) -> Html {
-                  let v19: Html = concat()
-                  let v20: Html = element("button", {class: v18}, v19) on_click v17
-                  v20
+                  let v20: Html = concat()
+                  let v21: Html = element("button", {class: v19}, v20) on_click v18
+                  v21
                 }
                 fn Button@f1(
-                  class@v21: String,
+                  class@v22: String,
                 ) -> Html {
-                  let v22: Html = concat()
-                  let v23: Html = element("button", {class: v21}, v22)
-                  v23
+                  let v23: Html = concat()
+                  let v24: Html = element("button", {class: v22}, v23)
+                  v24
+                }
+                state fn body@f2() -> Html {
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
+                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
+                  let v12: String = "a"
+                  let v13: Html = f0(v11, v12)
+                  let v14: String = int_to_string(v2)
+                  let v15: Html = f1(v14)
+                  let v16: Html = concat(v13, v15)
+                  v16
                 }
                 lambda l0[](
                   v5: Int,
@@ -2271,18 +2351,9 @@ mod tests {
                   let v9: Tuple[] = v10(v8)
                   v9
                 }
-                state entrypoint body@e0() -> Html {
-                  let v0: Int = 0
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
-                  let v2: Int = tuple_index(v1, 0)
-                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
-                  let v12: String = "a"
-                  let v13: Html = f0(v11, v12)
-                  let v14: String = int_to_string(v2)
-                  let v15: Html = f1(v14)
-                  let v16: Html = concat(v13, v15)
-                  v16
+                entrypoint body@e0() -> Html {
+                  let v17: Html = island f2()
+                  v17
                 }
                 page Test: e0
             "#]],
@@ -2755,6 +2826,94 @@ mod tests {
     }
 
     #[test]
+    fn should_lower_a_state_body_and_a_state_fn_called_outside_state_to_islands() {
+        check(
+            indoc! {r#"
+                state fn Counter(label: String) -> Html {
+                  let (count, set_count) = create_state(0);
+                  <button on:click={mut |_| set_count(|old| old + 1)}>
+                    {label} {count.to_string()}
+                  </button>
+                }
+                state fn Panel(label: String) -> Html {
+                  <section><Counter label={label}/></section>
+                }
+                page A(label: String) {
+                  state fn body() -> Html {
+                    <Counter label={label}/>
+                  }
+                }
+                page B() {
+                  fn body() -> Html {
+                    <Panel label="B"/>
+                  }
+                }
+            "#},
+            expect![[r#"
+                state fn Counter@f0(
+                  label@v6: String,
+                ) -> Html {
+                  let v7: Int = 0
+                  let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v7)
+                  let v9: Int = tuple_index(v8, 0)
+                  let v10: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v8, 1)
+                  let v18: MutFn[ClickEvent, Tuple[]] = l1[v10]
+                  let v19: Html = escape(v6)
+                  let v20: Html = text(" ")
+                  let v21: String = int_to_string(v9)
+                  let v22: Html = escape(v21)
+                  let v23: Html = concat(v19, v20, v22)
+                  let v24: Html = element("button", {}, v23) on_click v18
+                  v24
+                }
+                state fn Panel@f2(
+                  label@v25: String,
+                ) -> Html {
+                  let v26: Html = f0(v25)
+                  let v27: Html = concat(v26)
+                  let v28: Html = element("section", {}, v27)
+                  v28
+                }
+                state fn body@f1(
+                  label@v0: String,
+                ) -> Html {
+                  let v1: Html = f0(v0)
+                  v1
+                }
+                lambda l0[](
+                  v12: Int,
+                ) -> Int {
+                  let v13: Int = 1
+                  let v14: Int = int_add(v12, v13)
+                  v14
+                }
+                mut lambda l1[
+                  v17: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v11: ClickEvent,
+                ) -> Tuple[] {
+                  let v15: Fn[Int, Int] = l0[]
+                  let v16: Tuple[] = v17(v15)
+                  v16
+                }
+                entrypoint body@e0(
+                  label@v2: String,
+                ) -> Html {
+                  let v3: Html = island f1(v2)
+                  v3
+                }
+                entrypoint body@e1() -> Html {
+                  let v4: String = "B"
+                  let v5: Html = island f2(v4)
+                  v5
+                }
+                page A: e0
+                page B: e1
+            "#]],
+        );
+    }
+
+    #[test]
     fn should_compile_states_clicks_and_keys() {
         check(
             indoc! {r#"
@@ -2829,7 +2988,7 @@ mod tests {
                   let v9: Fn[Item, Int] = l0[]
                   let v15: Html = for v10: Item in v6 key v9 {
                     let v11: String = v10.label
-                    let v12: Html = f0(v11)
+                    let v12: Html = island f0(v11)
                     let v13: Html = concat(v12)
                     let v14: Html = element("li", {}, v13)
                     v14
@@ -2861,29 +3020,14 @@ mod tests {
             "#},
             expect![[r#"
                 fn Button@f0(
-                  on_press@v17: MutFn[ClickEvent, Tuple[]],
-                  children@v18: Html,
+                  on_press@v18: MutFn[ClickEvent, Tuple[]],
+                  children@v19: Html,
                 ) -> Html {
-                  let v19: Html = concat(v18)
-                  let v20: Html = element("button", {}, v19) on_click v17
-                  v20
+                  let v20: Html = concat(v19)
+                  let v21: Html = element("button", {}, v20) on_click v18
+                  v21
                 }
-                lambda l0[](
-                  v5: Bool,
-                ) -> Bool {
-                  let v6: Bool = bool_not(v5)
-                  v6
-                }
-                mut lambda l1[
-                  v9: MutFn[Fn[Bool, Bool], Tuple[]],
-                ](
-                  v4: ClickEvent,
-                ) -> Tuple[] {
-                  let v7: Fn[Bool, Bool] = l0[]
-                  let v8: Tuple[] = v9(v7)
-                  v8
-                }
-                state entrypoint body@e0() -> Html {
+                state fn body@f1() -> Html {
                   let v0: Bool = false
                   let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
                   let v2: Bool = tuple_index(v1, 0)
@@ -2904,6 +3048,25 @@ mod tests {
                   let v16: Html = f0(v10, v15)
                   v16
                 }
+                lambda l0[](
+                  v5: Bool,
+                ) -> Bool {
+                  let v6: Bool = bool_not(v5)
+                  v6
+                }
+                mut lambda l1[
+                  v9: MutFn[Fn[Bool, Bool], Tuple[]],
+                ](
+                  v4: ClickEvent,
+                ) -> Tuple[] {
+                  let v7: Fn[Bool, Bool] = l0[]
+                  let v8: Tuple[] = v9(v7)
+                  v8
+                }
+                entrypoint body@e0() -> Html {
+                  let v17: Html = island f1()
+                  v17
+                }
                 page Test: e0
             "#]],
         );
@@ -2923,7 +3086,7 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                state entrypoint body@e0(
+                state fn body@f0(
                   user@v0: User,
                 ) -> Html {
                   let v1: Int = 0
@@ -2943,6 +3106,12 @@ mod tests {
                   let v15: Html = concat(v12, v14)
                   let v16: Html = element("p", {}, v15)
                   v16
+                }
+                entrypoint body@e0(
+                  user@v17: User,
+                ) -> Html {
+                  let v18: Html = island f0(v17)
+                  v18
                 }
                 page Test: e0
             "#]],
@@ -2964,6 +3133,20 @@ mod tests {
                 }
             "#},
             expect![[r#"
+                state fn body@f0() -> Html {
+                  let v0: Bool = false
+                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
+                  let v2: Bool = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
+                  let v19: Fn[String, Html] = l2[v2, v3]
+                  let v20: String = "a"
+                  let v21: Html = v19(v20)
+                  let v22: String = "b"
+                  let v23: Html = v19(v22)
+                  let v24: Html = concat(v21, v23)
+                  let v25: Html = element("ul", {}, v24)
+                  v25
+                }
                 lambda l0[
                   v8: Bool,
                 ](
@@ -2994,19 +3177,9 @@ mod tests {
                   let v16: Html = element("li", {}, v15) on_click v13
                   v16
                 }
-                state entrypoint body@e0() -> Html {
-                  let v0: Bool = false
-                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
-                  let v2: Bool = tuple_index(v1, 0)
-                  let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
-                  let v19: Fn[String, Html] = l2[v2, v3]
-                  let v20: String = "a"
-                  let v21: Html = v19(v20)
-                  let v22: String = "b"
-                  let v23: Html = v19(v22)
-                  let v24: Html = concat(v21, v23)
-                  let v25: Html = element("ul", {}, v24)
-                  v25
+                entrypoint body@e0() -> Html {
+                  let v26: Html = island f0()
+                  v26
                 }
                 page Test: e0
             "#]],
@@ -3034,11 +3207,23 @@ mod tests {
             "#},
             expect![[r#"
                 mut fn twice@f0(
-                  press@v29: MutFn[Tuple[]],
+                  press@v30: MutFn[Tuple[]],
                 ) -> Tuple[] {
-                  let v30: Tuple[] = v29()
-                  let v31: Tuple[] = v29()
-                  v31
+                  let v31: Tuple[] = v30()
+                  let v32: Tuple[] = v30()
+                  v32
+                }
+                state fn body@f1() -> Html {
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
+                  let v24: MutFn[ClickEvent, Tuple[]] = l3[v2, v3]
+                  let v25: String = int_to_string(v2)
+                  let v26: Html = escape(v25)
+                  let v27: Html = concat(v26)
+                  let v28: Html = element("button", {}, v27) on_click v24
+                  v28
                 }
                 lambda l0[
                   v7: Int,
@@ -3085,17 +3270,9 @@ mod tests {
                   }
                   v21
                 }
-                state entrypoint body@e0() -> Html {
-                  let v0: Int = 0
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
-                  let v2: Int = tuple_index(v1, 0)
-                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v24: MutFn[ClickEvent, Tuple[]] = l3[v2, v3]
-                  let v25: String = int_to_string(v2)
-                  let v26: Html = escape(v25)
-                  let v27: Html = concat(v26)
-                  let v28: Html = element("button", {}, v27) on_click v24
-                  v28
+                entrypoint body@e0() -> Html {
+                  let v29: Html = island f1()
+                  v29
                 }
                 page Test: e0
             "#]],

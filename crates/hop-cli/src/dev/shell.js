@@ -1,10 +1,9 @@
 // @flow strict
 
-import { createRoot, installHotReload } from "/hop/runtime.js";
-import { HotReload } from "/hop/hot_reload.js";
+import { start } from "/hop/runtime.js";
 
 /*::
-import type { DomElement as RuntimeElement, Program, Root } from "/hop/runtime.js";
+import type { DomElement as RuntimeElement, Island } from "/hop/runtime.js";
 
 declare class DomEvent {
   readonly target: unknown;
@@ -16,34 +15,46 @@ declare class DomErrorEvent extends DomEvent {
 declare class DomPromiseRejectionEvent extends DomEvent {
   readonly reason: unknown;
 }
-declare class DomMessageEvent extends DomEvent {
-  readonly data: string;
+declare class DomNode {
+  isEqualNode(other: DomNode | DomElement): boolean;
 }
-declare class DomNode {}
 declare class DomElement extends RuntimeElement {
   id: string;
+  readonly childNodes: Iterable<DomNode>;
   attachShadow(init: { readonly mode: "open" }): DomShadowRoot;
   replaceWith(node: DomElement): void;
+  replaceChildren(...nodes: ReadonlyArray<DomNode>): void;
   append(...nodes: ReadonlyArray<DomElement>): void;
   togglePopover(force: boolean): boolean;
+  getAttribute(name: string): string | null;
 }
 declare class DomShadowRoot extends DomNode {
   innerHTML: string;
   getElementById(id: string): DomElement | null;
 }
+declare class DomDocument {
+  readonly documentElement: DomElement;
+  readonly head: DomElement;
+  readonly body: DomElement;
+  createElement(tag: string): DomElement;
+  querySelector(selector: string): DomElement | null;
+  querySelectorAll(selector: string): Iterable<DomElement>;
+  importNode(node: DomElement, deep: true): DomElement;
+}
+declare class DOMParser {
+  parseFromString(text: string, type: "text/html"): DomDocument;
+}
+declare class Response {
+  text(): Promise<string>;
+}
+declare function fetch(url: string): Promise<Response>;
 declare class EventSource {
   constructor(url: string): void;
-  onmessage: ((event: DomMessageEvent) => void) | null;
+  onmessage: ((event: DomEvent) => void) | null;
   onopen: ((event: DomEvent) => void) | null;
   onerror: ((event: DomEvent) => void) | null;
 }
-declare var document: {
-  readonly documentElement: DomElement,
-  readonly head: DomElement,
-  readonly body: DomElement,
-  createElement(tag: string): DomElement,
-  ...
-};
+declare var document: DomDocument;
 declare class DomWindow {
   readonly scrollX: number;
   readonly scrollY: number;
@@ -52,68 +63,120 @@ declare class DomWindow {
   addEventListener(type: "unhandledrejection", listener: (event: DomPromiseRejectionEvent) => void): void;
 }
 declare var window: DomWindow;
-declare var location: { readonly pathname: string, readonly search: string, reload(): void, ... };
-declare class URLSearchParams {
-  constructor(search: string): void;
-  get(name: string): string | null;
-}
-declare function encodeURIComponent(part: string): string;
+declare var location: { readonly href: string, ... };
 */
 
 /*::
-type PageModule = { readonly page: { readonly head: Program, readonly body: Program } };
-
-type Snapshot = {
-  readonly css: string,
-  readonly page:
-    | { readonly type: "ready", readonly url: string }
-    | { readonly type: "failed", readonly error: string },
-};
+type IslandModule = { readonly islands: { readonly [key: string]: Island } };
 type View = {
-  readonly stylesheet: DomElement,
+  readonly host: DomElement,
   readonly errorOverlay: DomElement,
-  readonly head: Root,
-  readonly body: Root,
-  css: string | null,
-  url: string | null,
-  wanted: string | null,
+  version: string | null,
+  islands: { dispose(): void },
 };
 */
 
 function main() {
-  installHotReload(new HotReload());
   const panicked = registerPanicHandler();
-  const stylesheet = document.createElement("link");
-  stylesheet.setAttribute("rel", "stylesheet");
-  document.head.append(stylesheet);
-  const app = document.createElement("div");
-  document.body.append(app);
-  const { errorOverlay, connectionStatus } = attachDevOverlay();
-
+  const { host, errorOverlay, connectionStatus } = attachDevOverlay();
   const view /*: View */ = {
-    stylesheet,
+    host,
     errorOverlay,
-    head: createRoot(document.head),
-    body: createRoot(app),
-    css: null,
-    url: null,
-    wanted: null,
+    version: versionOf(document),
+    islands: { dispose() {} },
+  };
+  let queue = importIslands(document).then((module) => {
+    const error = errorOf(document);
+    if (error !== null) showError(view, error);
+    if (module !== null) view.islands = start(module.islands);
+  });
+  const update = () => {
+    queue = queue.then(() => (panicked() ? undefined : refresh(view)));
   };
 
-  const source = new EventSource(eventSourceUrl());
+  const source = new EventSource("/events");
   let opened = false;
   source.onopen = () => {
-    if (opened) location.reload();
+    if (opened) update();
     opened = true;
     connectionStatus.togglePopover(false);
   };
   source.onerror = () => connectionStatus.togglePopover(true);
-  source.onmessage = (message) => {
-    if (!panicked()) apply(view, JSON.parse(message.data));
-  };
+  source.onmessage = update;
 }
 
-function attachDevOverlay() /*: { readonly errorOverlay: DomElement, readonly connectionStatus: DomElement } */ {
+async function refresh(view /*: View */) /*: Promise<void> */ {
+  let next;
+  let module;
+  try {
+    const response = await fetch(location.href);
+    next = new DOMParser().parseFromString(await response.text(), "text/html");
+    const error = errorOf(next);
+    if (error !== null) {
+      showError(view, error);
+      return;
+    }
+    if (versionOf(next) === view.version) {
+      view.errorOverlay.togglePopover(false);
+      return;
+    }
+    module = await importIslands(next);
+    await loadStylesheets(next);
+  } catch (error) {
+    showError(view, describe(error));
+    return;
+  }
+  const [x, y] = [window.scrollX, window.scrollY];
+  view.islands.dispose();
+  view.islands = { dispose() {} };
+  const kept = [...document.head.childNodes];
+  document.head.replaceChildren(
+    ...[...next.head.childNodes].map((node) => {
+      const index = kept.findIndex((old) => old.isEqualNode(node));
+      return index === -1 ? node : kept.splice(index, 1)[0];
+    }),
+  );
+  next.body.append(view.host);
+  document.body.replaceWith(next.body);
+  view.version = versionOf(next);
+  view.errorOverlay.togglePopover(false);
+  if (module !== null) view.islands = start(module.islands);
+  window.scrollTo(x, y);
+}
+
+function loadStylesheets(next /*: DomDocument */) /*: Promise<unknown> */ {
+  const current = [...document.head.childNodes];
+  const added = [...next.querySelectorAll("link[rel=stylesheet]")].filter(
+    (link) => !current.some((old) => old.isEqualNode(link)),
+  );
+  return Promise.all(
+    added.map((link) => {
+      const loading = document.importNode(link, true);
+      return new Promise((resolve) => {
+        loading.addEventListener("load", () => resolve());
+        loading.addEventListener("error", () => resolve());
+        document.head.append(loading);
+      });
+    }),
+  );
+}
+
+function importIslands(page /*: DomDocument */) /*: Promise<IslandModule | null> */ {
+  const href = page.querySelector("link[data-hop-islands]")?.getAttribute("href") ?? null;
+  // $FlowFixMe[unsupported-syntax]
+  return href === null ? Promise.resolve(null) : import(href);
+}
+
+function versionOf(page /*: DomDocument */) /*: string | null */ {
+  return page.querySelector("meta[name=hop-version]")?.getAttribute("content") ?? null;
+}
+
+function errorOf(page /*: DomDocument */) /*: string | null */ {
+  const element = page.querySelector("#hop-error");
+  return element === null ? null : JSON.parse(element.textContent);
+}
+
+function attachDevOverlay() /*: { readonly host: DomElement, readonly errorOverlay: DomElement, readonly connectionStatus: DomElement } */ {
   const host = document.createElement("hop-dev");
   host.id = "hop-dev";
   const ui = host.attachShadow({ mode: "open" });
@@ -154,7 +217,7 @@ function attachDevOverlay() /*: { readonly errorOverlay: DomElement, readonly co
   const connectionStatus = ui.getElementById("connection-status");
   if (!errorOverlay || !connectionStatus) throw new Error("the dev overlay is missing an element");
   document.body.append(host);
-  return { errorOverlay, connectionStatus };
+  return { host, errorOverlay, connectionStatus };
 }
 
 function registerPanicHandler() /*: () => boolean */ {
@@ -178,47 +241,6 @@ function registerPanicHandler() /*: () => boolean */ {
   return () => panicked;
 }
 
-function apply(view /*: View */, snapshot /*: Snapshot */) {
-  if (snapshot.css !== view.css) {
-    view.stylesheet.setAttribute("href", snapshot.css);
-    view.css = snapshot.css;
-  }
-  const { page } = snapshot;
-  if (page.type === "failed") {
-    view.wanted = null;
-    showError(view, page.error);
-    return;
-  }
-  const { url } = page;
-  view.wanted = url;
-  if (url === view.url) {
-    view.errorOverlay.togglePopover(false);
-    return;
-  }
-  load(url).then(
-    (module) => {
-      if (view.wanted === url && view.url !== url) replacePage(view, url, module);
-    },
-    (error) => {
-      if (view.wanted === url) showError(view, describe(error));
-    },
-  );
-}
-
-function replacePage(view /*: View */, url /*: string */, module /*: PageModule */) {
-  const [x, y] = [window.scrollX, window.scrollY];
-  view.head.load(module.page.head);
-  view.body.load(module.page.body);
-  view.url = url;
-  window.scrollTo(x, y);
-  view.errorOverlay.togglePopover(false);
-}
-
-function load(url /*: string */) /*: Promise<PageModule> */ {
-  // $FlowFixMe[unsupported-syntax]
-  return import(url);
-}
-
 function showError(view /*: View */, text /*: string */) {
   view.errorOverlay.textContent = text;
   view.errorOverlay.togglePopover(true);
@@ -227,12 +249,6 @@ function showError(view /*: View */, text /*: string */) {
 function describe(error /*: unknown */) /*: string */ {
   if (error instanceof Error) return error.stack ?? error.message;
   return String(error);
-}
-
-function eventSourceUrl() /*: string */ {
-  const seed = new URLSearchParams(location.search).get("seed") ?? "0";
-  const page = location.pathname.slice(1);
-  return `/events?page=${encodeURIComponent(page)}&seed=${seed}`;
 }
 
 main();

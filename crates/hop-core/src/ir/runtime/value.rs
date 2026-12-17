@@ -3,9 +3,7 @@ use std::ops::Index;
 use std::rc::Rc;
 
 use crate::hop::typing::{Constructor, Pattern};
-use crate::html::HtmlElementKind;
-#[cfg(test)]
-use crate::html::write_escaped_html;
+use crate::html::{HtmlElementKind, write_escaped_html};
 use crate::ir::flat_program::{FlatLambda, FlatPattern};
 use crate::ir::runtime::bounded_vec::BoundedVec;
 use crate::ir::runtime::eval_error::EvalError;
@@ -55,7 +53,6 @@ pub enum Closure<'a> {
 
 #[derive(Debug, Clone)]
 pub struct Html<'a> {
-    #[cfg_attr(not(test), expect(dead_code))]
     node: Rc<HtmlNode<'a>>,
     size: usize,
 }
@@ -63,14 +60,13 @@ pub struct Html<'a> {
 #[derive(Debug)]
 pub(crate) enum HtmlNode<'a> {
     Text(&'a str),
+    Comment(Rc<str>),
     Escape(Rc<str>),
     Element {
-        #[cfg_attr(not(test), expect(dead_code))]
         element: HtmlElementKind,
         attributes: Vec<HtmlAttribute>,
         children: Html<'a>,
         value: Option<Rc<str>>,
-        #[cfg_attr(not(test), expect(dead_code))]
         checked: Option<bool>,
     },
     Concat(Vec<Html<'a>>),
@@ -80,7 +76,6 @@ pub(crate) enum HtmlNode<'a> {
 /// written. A boolean attribute has no value.
 #[derive(Debug)]
 pub struct HtmlAttribute {
-    #[cfg_attr(not(test), expect(dead_code))]
     pub name: AttributeName,
     pub value: Option<Rc<str>>,
 }
@@ -330,6 +325,7 @@ impl<'a> Html<'a> {
     pub(super) fn new(node: HtmlNode<'a>) -> Result<Self, EvalError> {
         let size = match &node {
             HtmlNode::Text(text) => text.len().max(1),
+            HtmlNode::Comment(data) => 1 + data.len(),
             HtmlNode::Escape(text) => text.len().max(1),
             HtmlNode::Element {
                 attributes,
@@ -363,10 +359,14 @@ impl<'a> Html<'a> {
         &self.node
     }
 
-    #[cfg(test)]
     pub fn write(&self, out: &mut String) {
         match &*self.node {
             HtmlNode::Text(text) => write_escaped_html(text, out),
+            HtmlNode::Comment(data) => {
+                out.push_str("<!--");
+                out.push_str(data);
+                out.push_str("-->");
+            }
             HtmlNode::Escape(text) => write_escaped_html(text, out),
             HtmlNode::Element {
                 element,

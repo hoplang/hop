@@ -16,13 +16,16 @@ declare class DomEvent {
 }
 declare var Event: typeof DomEvent;
 declare var MouseEvent: typeof DomEvent;
-declare class DomNode extends DomEventTarget {}
+declare class DomNode extends DomEventTarget {
+  readonly isConnected: boolean;
+}
 declare class DomText extends DomNode {
   readonly nodeType: 3;
   data: string;
 }
 declare class DomComment extends DomNode {
   readonly nodeType: 8;
+  readonly data: string;
 }
 declare class DomElement extends DomNode {
   readonly nodeType: 1;
@@ -32,6 +35,8 @@ declare class DomElement extends DomNode {
   readonly childNodes: DomNodeList<DomChild>;
   matches(selectors: string): boolean;
   querySelectorAll(selectors: string): DomNodeList<DomElement>;
+  hasAttribute(name: string): boolean;
+  removeAttribute(name: string): void;
   replaceChildren(...nodes: Array<DomNode>): void;
   value: string;
   checked: boolean;
@@ -40,21 +45,35 @@ declare class DomElement extends DomNode {
 }
 type DomChild = DomElement | DomText | DomComment;
 declare class DomErrorEvent {
-  readonly message: string;
+  readonly message: string | void;
   readonly error: unknown;
+  readonly target: { readonly src?: string, readonly href?: string, ... };
 }
+declare class DomDocument {
+  readonly body: DomElement;
+}
+declare class DomParser {
+  parseFromString(html: string, type: "text/html"): DomDocument;
+}
+declare var DOMParser: typeof DomParser;
 declare var document: {
   readonly body: DomElement,
+  readonly readyState: string,
   createElement(tag: string): DomElement,
+  open(): void,
+  write(html: string): void,
+  close(): void,
+  addEventListener(type: "readystatechange", listener: () => void): void,
   ...
 };
-declare var window: {
-  addEventListener(type: "error", listener: (event: DomErrorEvent) => void): void,
-  removeEventListener(type: "error", listener: (event: DomErrorEvent) => void): void,
-  setInterval: (callback: () => void, ms: number) => Timer,
-  clearInterval: (timer: Timer) => void,
-  ...
-};
+declare class DomWindow {
+  addEventListener(type: "error", listener: (event: DomErrorEvent) => void, capture?: boolean): void;
+  addEventListener(type: "load", listener: () => void): void;
+  removeEventListener(type: "error", listener: (event: DomErrorEvent) => void, capture?: boolean): void;
+  setInterval: (callback: () => void, ms: number) => Timer;
+  clearInterval: (timer: Timer) => void;
+}
+declare var window: DomWindow;
 
 export type Container = DomElement;
 export type Node =
@@ -123,6 +142,10 @@ function failure(run /*: () => void */) /*: Failure | null */ {
     errors.push(error);
   }
   window.removeEventListener("error", listener);
+  return failureOf(errors);
+}
+
+function failureOf(errors /*: ReadonlyArray<unknown> */) /*: Failure | null */ {
   if (errors.length === 0) return null;
   return {
     message: errors.map((error) => (error instanceof Error ? error.stack : null) ?? String(error)).join("\n"),
@@ -150,7 +173,7 @@ function tree(parent /*: DomElement */) /*: Array<Node> */ {
         checked: input ? node.checked : null,
         clickable: node.matches(CLICKABLE),
         typeable: textarea || (input && !node.matches(TOGGLES)),
-        children: tree(node),
+        children: textarea ? [] : tree(node),
       });
     }
   }
@@ -169,33 +192,85 @@ function observe(failure /*: Failure | null */) /*: Observation */ {
   };
 }
 
-export function mount(run /*: (container: DomElement) => void */) /*: Observation */ {
+function reset() /*: void */ {
   timers.clear();
   now = 0;
   created = 0;
   mounted = null;
   labelled = 0;
-  return replace(run);
 }
 
-export function replace(run /*: (container: DomElement) => void */) /*: Observation */ {
+export function mount(run /*: (container: DomElement) => void */) /*: Observation */ {
+  reset();
   const container = document.createElement("div");
-  return load(() => {
-    document.body.replaceChildren(container);
-    mounted = container;
-    run(container);
-  });
+  document.body.replaceChildren(container);
+  mounted = container;
+  labels = new WeakMap();
+  return observe(failure(() => run(container)));
 }
 
-export function load(run /*: () => void */) /*: Observation */ {
-  const previous = elements().map((element) => labels.get(element));
-  const failed = failure(run);
-  labels = new WeakMap();
-  elements().forEach((element, index) => {
-    const label = previous[index];
-    if (label !== undefined) labels.set(element, label);
+function removeInputDefaults(container /*: DomElement */) /*: void */ {
+  for (const input of container.querySelectorAll("input")) {
+    if (input.hasAttribute("value")) {
+      const value = input.value;
+      input.removeAttribute("value");
+      input.value = value;
+    }
+    if (input.hasAttribute("checked")) {
+      const checked = input.checked;
+      input.removeAttribute("checked");
+      input.checked = checked;
+    }
+  }
+}
+
+export function show(html /*: string */) /*: Observation */ {
+  reset();
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  removeInputDefaults(body);
+  mounted = body;
+  return observe(null);
+}
+
+function descendants(parent /*: DomElement */, out /*: Array<DomChild> */ = []) /*: Array<DomChild> */ {
+  for (const node of parent.childNodes) {
+    out.push(node);
+    if (node.nodeType === 1) descendants(node, out);
+  }
+  return out;
+}
+
+function describeNode(node /*: DomChild */) /*: string */ {
+  if (node.nodeType === 1) return `<${node.localName}>`;
+  if (node.nodeType === 3) return JSON.stringify(node.data);
+  return `<!--${node.data}-->`;
+}
+
+export async function open(html /*: string */) /*: Promise<{ readonly observation: Observation, readonly replaced: string | null }> */ {
+  reset();
+  const errors /*: Array<unknown> */ = [];
+  const listener = (event /*: DomErrorEvent */) => {
+    const { src, href } = event.target;
+    errors.push(event.error ?? event.message ?? `the document failed to load ${src ?? href ?? "a resource"}`);
+  };
+  document.open();
+  window.addEventListener("error", listener, true);
+  let served /*: Array<DomChild> */ = [];
+  document.addEventListener("readystatechange", () => {
+    if (document.readyState === "interactive") served = descendants(document.body);
   });
-  return observe(failed);
+  const loaded = new Promise/*:: <void> */((resolve) => window.addEventListener("load", () => resolve()));
+  document.write(html);
+  document.close();
+  await loaded;
+  window.removeEventListener("error", listener, true);
+  mounted = document.body;
+  removeInputDefaults(document.body);
+  const gone = served.filter((node) => !node.isConnected);
+  return {
+    observation: observe(failureOf(errors)),
+    replaced: gone.length === 0 ? null : `${gone.length} nodes, the first ${describeNode(gone[0])}`,
+  };
 }
 
 export function click(label /*: number */) /*: Observation */ {

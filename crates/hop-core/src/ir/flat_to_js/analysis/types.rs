@@ -87,12 +87,15 @@ pub fn analyze(program: &FlatProgram) -> Types {
                 FlatOp::OptionMap(map) => note(&mut types, map.var.var, &map.var.typ),
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
+                | FlatOp::Island(..)
                 | FlatOp::Lambda(..)
                 | FlatOp::Apply(..)
                 | FlatOp::State(_)
                 | FlatOp::Interval(..)
                 | FlatOp::AssertEq(..)
                 | FlatOp::HtmlText(_)
+                | FlatOp::HtmlSlot(_)
+                | FlatOp::HtmlSeparator
                 | FlatOp::HtmlEscape(_)
                 | FlatOp::HtmlConcat(_)
                 | FlatOp::HtmlElement(_) => {}

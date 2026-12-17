@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use crate::display::join;
 use crate::hop::typing::{CaseVar, Decision, NumericType, compile_decision_tree};
-use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatOptionMap,
     FlatProgram, OptionMapKind,
@@ -10,6 +9,7 @@ use crate::ir::flat_program::{
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_data_op::IrDataOp;
+use crate::ir::marker_kind::MarkerKind;
 use crate::ir::value_id::ValueId;
 use crate::symbols::field_name::FieldName;
 
@@ -18,7 +18,7 @@ use super::printer::Printer;
 use super::template;
 use super::types;
 
-pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> String {
+pub fn emit(program: &FlatProgram) -> String {
     let analysis = analyze(program);
     let mut out = Printer::default();
     out.line("// @flow strict");
@@ -86,34 +86,6 @@ pub fn emit(program: &FlatProgram, entrypoints: &[(&str, EntrypointId)]) -> Stri
         ));
         out.nest(|out| {
             write_block(out, program, &analysis, Some("s"), &lambda.body, "return");
-        });
-        out.line("}");
-    }
-    for (function, entrypoint) in entrypoints {
-        let entry = &program.entrypoints[entrypoint.index()];
-        let args: Vec<String> = entry
-            .parameters
-            .iter()
-            .map(|parameter| {
-                let name = js_string(parameter.name.as_str());
-                format!("{name}: {}", types::data(&parameter.binder.typ))
-            })
-            .collect();
-        let args = match args.is_empty() {
-            true => "{}".to_string(),
-            false => format!("{{ {} }}", args.join(", ")),
-        };
-        out.line(format!(
-            "export function {function}(s /*: Scope */, args /*: {args} */) /*: Html */ {{"
-        ));
-        out.nest(|out| {
-            for parameter in &entry.parameters {
-                let var = parameter.binder.var;
-                let name = js_string(parameter.name.as_str());
-                let typ = types::data(&parameter.binder.typ);
-                out.line(format!("const {var} /*: {typ} */ = args[{name}];"));
-            }
-            write_block(out, program, &analysis, Some("s"), &entry.body, "return");
         });
         out.line("}");
     }
@@ -193,7 +165,7 @@ fn write_binding(
                 lift(data_op(&|var| read(analysis, var), op))
             ));
         }
-        FlatOp::Call(id, args) => {
+        FlatOp::Call(id, args) | FlatOp::Island(id, args) => {
             let code = match analysis.types.is_render_function(*id) {
                 true => {
                     let scope = scope.expect("render code has a scope");
@@ -207,6 +179,10 @@ fn write_binding(
                     let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
                     lift(format!("f{id}({args})"))
                 }
+            };
+            let code = match (&binding.op, analysis.templates.part(var)) {
+                (FlatOp::Island(..), None) => format!("$.island({code})"),
+                _ => code,
             };
             out.line(format!("const {binder} = {code};"));
         }
@@ -420,6 +396,8 @@ fn write_binding(
             out.line(format!("const {binder} = [];"));
         }
         FlatOp::HtmlText(_)
+        | FlatOp::HtmlSlot(_)
+        | FlatOp::HtmlSeparator
         | FlatOp::HtmlEscape(_)
         | FlatOp::HtmlConcat(_)
         | FlatOp::HtmlElement(_)
@@ -429,30 +407,48 @@ fn write_binding(
             unreachable!("only render code binds Html")
         }
         FlatOp::HtmlText(_)
+        | FlatOp::HtmlSlot(_)
+        | FlatOp::HtmlSeparator
         | FlatOp::HtmlEscape(_)
         | FlatOp::HtmlConcat(_)
         | FlatOp::HtmlElement(_)
             if analysis.templates.part(var).is_some() => {}
         FlatOp::HtmlText(text) => {
             out.line(format!(
-                "const {var} /*: DomText */ = $.text({});",
+                "const {var} /*: () => DomText */ = $.lazy(() => $.text({}));",
                 js_string(text.as_str())
             ));
         }
         FlatOp::HtmlEscape(string) if analysis.reactivity.is_tracked(*string) => {
             let scope = scope.expect("render code has a scope");
-            out.line(format!("const {var} /*: DomText */ = $.text(\"\");"));
             out.line(format!(
-                "$.effect({scope}, [{string}], () => {{ {var}.data = $.read({string}); }});"
+                "const {var} /*: () => DomText */ = $.lazy(() => {{"
             ));
+            out.nest(|out| {
+                out.line(format!(
+                    "const {var} /*: DomText */ = $.text($.read({string}));"
+                ));
+                out.line(format!(
+                    "$.effect({scope}, [{string}], () => {{ {var}.data = $.read({string}); }});"
+                ));
+                out.line(format!("return {var};"));
+            });
+            out.line("});");
         }
         FlatOp::HtmlEscape(string) => {
             let string = read(analysis, *string);
-            out.line(format!("const {var} /*: DomText */ = $.text({string});"));
+            out.line(format!(
+                "const {var} /*: () => DomText */ = $.lazy(() => $.text({string}));"
+            ));
         }
         FlatOp::HtmlConcat(parts) => {
             out.line(format!("const {binder} = [{}];", join(parts, ", ")));
         }
+        FlatOp::HtmlSlot(content) => out.line(format!("const {binder} = $.slot({content});")),
+        FlatOp::HtmlSeparator => out.line(format!(
+            "const {var} /*: () => DomComment */ = $.lazy(() => $.comment({}));",
+            js_string(MarkerKind::Separator.data())
+        )),
         FlatOp::HtmlElement(element) => template::write(
             out,
             analysis,
@@ -1071,24 +1067,21 @@ mod tests {
     use super::*;
     use crate::document::CheapString;
 
-    use crate::ir::flat_program_generator::random_program_with_test_view;
-    use crate::ir::flat_to_js::should_inline;
-    use crate::ir::inline_function_calls;
+    use crate::ir::flat_program_generator::random_program_with_test_page;
+    use crate::ir::flat_to_js::{island_module, island_program, should_inline};
     use crate::ir::optimize_flat;
-    use crate::ir::quick_browser::{QuickBrowser, Usage};
+    use crate::ir::{inline_function_calls, insert_html_markers};
     use crate::session::Session;
     use crate::symbols::type_name::TypeName;
     use expect_test::{Expect, expect};
     use indoc::indoc;
     use rooted_paths::RootContainedFilePath;
-    use std::collections::{BTreeMap, BTreeSet};
-    use tabular::{Row, Table};
 
     const MAX_SEED_BYTES: u32 = 16_384;
 
     fn typecheck(program: &FlatProgram) -> Result<(), String> {
         let dir = tempfile::TempDir::new().unwrap();
-        let js = emit(program, &[("entry", EntrypointId::new(0))]);
+        let js = emit(program);
         std::fs::write(
             dir.path().join(".flowconfig"),
             include_str!("../../../../../.flowconfig"),
@@ -1118,10 +1111,10 @@ mod tests {
     fn fuzz_emitted_js_typechecks() {
         arbtest::arbtest(|u| {
             let optimize: bool = u.arbitrary()?;
-            let flat = random_program_with_test_view(u);
+            let flat = insert_html_markers(random_program_with_test_page(u));
             let flat = if optimize { optimize_flat(flat) } else { flat };
             if let Err(errors) = typecheck(&flat) {
-                let js = emit(&flat, &[("entry", EntrypointId::new(0))]);
+                let js = emit(&flat);
                 panic!("{errors}\noptimize: {optimize}\n\nFlat:\n{flat}\nJS:\n{js}");
             }
             Ok(())
@@ -1137,14 +1130,15 @@ mod tests {
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
         let (program, pages) = session.compile_flat(Some(&page), None);
-        let program = inline_function_calls(program, should_inline);
-        let body = pages
+        let ir_page = pages
             .iter()
             .find(|ir_page| ir_page.name == page)
-            .expect("the program compiles the page")
-            .body;
-        let js = emit(&program, &[("body", body)]);
-        expected.assert_eq(&format!("-- flat --\n{program}\n-- js --\n{js}"));
+            .expect("the program compiles the page");
+        let (client, islands) =
+            island_program(insert_html_markers(program), ir_page).expect("the page has islands");
+        let client = inline_function_calls(client, should_inline);
+        let js = island_module(client.clone(), &islands);
+        expected.assert_eq(&format!("-- flat --\n{client}\n-- js --\n{js}"));
     }
 
     #[test]
@@ -1174,16 +1168,44 @@ mod tests {
             expect![[r#"
                 -- flat --
                 state fn counter@f0(
-                  step@v30: Int,
+                  step@v31: Int,
                 ) -> Int {
-                  let v31: Int = 1
-                  let v32: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v31)
-                  let v33: Int = tuple_index(v32, 0)
-                  let v34: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v32, 1)
-                  let v35: Int = 1000
-                  let v43: MutFn[Tuple[]] = l5[v30, v34]
-                  let v44: Tuple[] = interval(v35, v43)
-                  v33
+                  let v32: Int = 1
+                  let v33: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v32)
+                  let v34: Int = tuple_index(v33, 0)
+                  let v35: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v33, 1)
+                  let v36: Int = 1000
+                  let v44: MutFn[Tuple[]] = l5[v31, v35]
+                  let v45: Tuple[] = interval(v36, v44)
+                  v34
+                }
+                state fn body@f1() -> Html {
+                  let v0: Int = 100
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
+                  let v4: Bool = false
+                  let v5: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v4)
+                  let v6: Bool = tuple_index(v5, 0)
+                  let v7: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v5, 1)
+                  let v17: Tuple[] = match v6 {
+                    true => {
+                      let v14: MutFn[Tuple[]] = l1[v3]
+                      let v15: Tuple[] = interval(v2, v14)
+                      v15
+                    }
+                    false => {
+                      let v16: Tuple[] = ()
+                      v16
+                    }
+                  }
+                  let v24: MutFn[ClickEvent, Tuple[]] = l3[v7]
+                  let v25: Int = f0(v2)
+                  let v26: String = int_to_string(v25)
+                  let v27: Html = escape(v26)
+                  let v28: Html = concat(v27)
+                  let v29: Html = element("button", {}, v28) on_click v24
+                  v29
                 }
                 lambda l0[](
                   v8: Int,
@@ -1215,48 +1237,20 @@ mod tests {
                   v22
                 }
                 lambda l4[
-                  v38: Int,
+                  v39: Int,
                 ](
-                  v36: Int,
+                  v37: Int,
                 ) -> Int {
-                  let v37: Int = int_add(v36, v38)
-                  v37
+                  let v38: Int = int_add(v37, v39)
+                  v38
                 }
                 mut lambda l5[
-                  v41: Int,
-                  v42: MutFn[Fn[Int, Int], Tuple[]],
+                  v42: Int,
+                  v43: MutFn[Fn[Int, Int], Tuple[]],
                 ]() -> Tuple[] {
-                  let v39: Fn[Int, Int] = l4[v41]
-                  let v40: Tuple[] = v42(v39)
-                  v40
-                }
-                state entrypoint body@e0() -> Html {
-                  let v0: Int = 100
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
-                  let v2: Int = tuple_index(v1, 0)
-                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v4: Bool = false
-                  let v5: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v4)
-                  let v6: Bool = tuple_index(v5, 0)
-                  let v7: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v5, 1)
-                  let v17: Tuple[] = match v6 {
-                    true => {
-                      let v14: MutFn[Tuple[]] = l1[v3]
-                      let v15: Tuple[] = interval(v2, v14)
-                      v15
-                    }
-                    false => {
-                      let v16: Tuple[] = ()
-                      v16
-                    }
-                  }
-                  let v24: MutFn[ClickEvent, Tuple[]] = l3[v7]
-                  let v25: Int = f0(v2)
-                  let v26: String = int_to_string(v25)
-                  let v27: Html = escape(v26)
-                  let v28: Html = concat(v27)
-                  let v29: Html = element("button", {}, v28) on_click v24
-                  v29
+                  let v40: Fn[Int, Int] = l4[v42]
+                  let v41: Tuple[] = v43(v40)
+                  v41
                 }
 
                 -- js --
@@ -1267,25 +1261,25 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                function f0(s /*: Scope */, v30 /*: Tracked<number> */) /*: Tracked<number> */ {
-                  const v31 /*: number */ = 1;
-                  const v32 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 32, v31);
-                  const v33 /*: Tracked<number> */ = $.memo(s, [v32], () => $.read(v32)[0]);
-                  const v34 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v32)[1];
-                  const v35 /*: number */ = 1000;
-                  const v43 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(s, [v30], () => ((v41 /*: number */, v42 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
-                    const v39 /*: Fn<[number], number> */ = ((v38 /*: number */) => (v36 /*: number */) /*: number */ => {
-                      const v37 /*: number */ = ((v36 + v38) | 0);
-                      return v37;
-                    })(v41);
-                    const v40 /*: Readonly<[]> */ = v42(v39);
-                    return v40;
-                  })($.read(v30), v34));
-                  $.interval(s, 44, v35, v43);
-                  const v44 /*: Readonly<[]> */ = [];
-                  return v33;
+                function f0(s /*: Scope */, v31 /*: Tracked<number> */) /*: Tracked<number> */ {
+                  const v32 /*: number */ = 1;
+                  const v33 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 33, v32);
+                  const v34 /*: Tracked<number> */ = $.memo(s, [v33], () => $.read(v33)[0]);
+                  const v35 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v33)[1];
+                  const v36 /*: number */ = 1000;
+                  const v44 /*: Tracked<Fn<[], Readonly<[]>>> */ = $.memo(s, [v31], () => ((v42 /*: number */, v43 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => () /*: Readonly<[]> */ => {
+                    const v40 /*: Fn<[number], number> */ = ((v39 /*: number */) => (v37 /*: number */) /*: number */ => {
+                      const v38 /*: number */ = ((v37 + v39) | 0);
+                      return v38;
+                    })(v42);
+                    const v41 /*: Readonly<[]> */ = v43(v40);
+                    return v41;
+                  })($.read(v31), v35));
+                  $.interval(s, 45, v36, v44);
+                  const v45 /*: Readonly<[]> */ = [];
+                  return v34;
                 }
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                function f1(s /*: Scope */) /*: Html */ {
                   const v0 /*: number */ = 100;
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
@@ -1329,15 +1323,21 @@ mod tests {
                   })(v7);
                   const v25 /*: Tracked<number> */ = f0($.createCallScope(s, 25), v2);
                   const v26 /*: () => string */ = () => String($.read(v25));
-                  const v29 /*: DomElement */ = t0();
-                  $.onClick(v29, v24);
-                  $.effect(s, [v25], (last /*: string | void */) => {
-                    const next = v26();
-                    if (next !== last) $.setText(v29, next);
-                    return next;
+                  const v29 /*: () => DomElement */ = $.lazy(() => {
+                    const v29 /*: DomElement */ = t0();
+                    $.onClick(v29, v24);
+                    $.effect(s, [v25], (last /*: string | void */) => {
+                      const next = v26();
+                      if (next !== last) $.setText(v29, next);
+                      return next;
+                    });
+                    return v29;
                   });
                   return v29;
                 }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f1(s),
+                };
             "#]],
         );
     }
@@ -1359,6 +1359,23 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
+                state fn body@f0() -> Html {
+                  let v0: Bool = false
+                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
+                  let v2: Bool = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
+                  let v4: String = "checkbox"
+                  let v12: MutFn[InputEvent, Tuple[]] = l1[v3]
+                  let v13: Html = element("input", {type: v4}) checked v2 on_input v12
+                  let v14: String = "checkbox"
+                  let v15: Bool = true
+                  let v16: Html = element("input", {type: v14}) checked v15
+                  let v17: String = "checkbox"
+                  let v18: Html = element("input", {type: v17})
+                  let v19: Html = concat(v13, v16, v18)
+                  let v20: Html = element("div", {}, v19)
+                  v20
+                }
                 lambda l0[
                   v8: InputEvent,
                 ](
@@ -1376,23 +1393,6 @@ mod tests {
                   let v10: Tuple[] = v11(v9)
                   v10
                 }
-                state entrypoint body@e0() -> Html {
-                  let v0: Bool = false
-                  let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
-                  let v2: Bool = tuple_index(v1, 0)
-                  let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
-                  let v4: String = "checkbox"
-                  let v12: MutFn[InputEvent, Tuple[]] = l1[v3]
-                  let v13: Html = element("input", {type: v4}) checked v2 on_input v12
-                  let v14: String = "checkbox"
-                  let v15: Bool = true
-                  let v16: Html = element("input", {type: v14}) checked v15
-                  let v17: String = "checkbox"
-                  let v18: Html = element("input", {type: v17})
-                  let v19: Html = concat(v13, v16, v18)
-                  let v20: Html = element("div", {}, v19)
-                  v20
-                }
 
                 -- js --
                 // @flow strict
@@ -1402,7 +1402,7 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", ["type", "checkbox"], []], ["input", ["type", "checkbox"], []], ["input", ["type", "checkbox"], []]]]);
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: boolean */ = false;
                   const v1 /*: Tracked<Readonly<[boolean, Fn<[Fn<[boolean], boolean>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: () => boolean */ = () => $.read(v1)[0];
@@ -1419,20 +1419,26 @@ mod tests {
                   const v14 /*: string */ = "checkbox";
                   const v15 /*: boolean */ = true;
                   const v17 /*: string */ = "checkbox";
-                  const v20 /*: DomElement */ = t0();
-                  const v13 = v20.firstChild;
-                  ASSERT(v13 instanceof Element, "a clone has the shape of its template");
-                  const v16 = v13.nextSibling;
-                  ASSERT(v16 instanceof Element, "a clone has the shape of its template");
-                  $.effect(s, [v1], (last /*: boolean | void */) => {
-                    const next = v2();
-                    if (next !== last) v13.checked = next;
-                    return next;
+                  const v20 /*: () => DomElement */ = $.lazy(() => {
+                    const v20 /*: DomElement */ = t0();
+                    const v13 = v20.firstChild;
+                    ASSERT(v13 instanceof Element && v13.localName === "input", "a clone has the shape of its template");
+                    const v16 = v13.nextSibling;
+                    ASSERT(v16 instanceof Element && v16.localName === "input", "a clone has the shape of its template");
+                    $.effect(s, [v1], (last /*: boolean | void */) => {
+                      const next = v2();
+                      if (next !== last) $.setChecked(v13, next);
+                      return next;
+                    });
+                    $.onInput(v13, v12);
+                    $.setChecked(v16, v15);
+                    return v20;
                   });
-                  $.onInput(v13, v12);
-                  v16.checked = v15;
                   return v20;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f0(s),
+                };
             "#]],
         );
     }
@@ -1455,6 +1461,24 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
+                state fn body@f0() -> Html {
+                  let v0: String = "A"
+                  let v1: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = state(v0)
+                  let v2: String = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[String, String], Tuple[]] = tuple_index(v1, 1)
+                  let v11: MutFn[InputEvent, Tuple[]] = l1[v3]
+                  let v12: Html = element("input", {}) value v2 on_input v11
+                  let v13: String = "B"
+                  let v14: Html = element("input", {}) value v13
+                  let v15: Html = element("input", {})
+                  let v22: MutFn[ClickEvent, Tuple[]] = l3[v3]
+                  let v23: Html = text("clear")
+                  let v24: Html = concat(v23)
+                  let v25: Html = element("button", {}, v24) on_click v22
+                  let v26: Html = concat(v12, v14, v15, v25)
+                  let v27: Html = element("div", {}, v26)
+                  v27
+                }
                 lambda l0[
                   v7: InputEvent,
                 ](
@@ -1487,24 +1511,6 @@ mod tests {
                   let v20: Tuple[] = v21(v19)
                   v20
                 }
-                state entrypoint body@e0() -> Html {
-                  let v0: String = "A"
-                  let v1: Tuple[String, MutFn[Fn[String, String], Tuple[]]] = state(v0)
-                  let v2: String = tuple_index(v1, 0)
-                  let v3: MutFn[Fn[String, String], Tuple[]] = tuple_index(v1, 1)
-                  let v11: MutFn[InputEvent, Tuple[]] = l1[v3]
-                  let v12: Html = element("input", {}) value v2 on_input v11
-                  let v13: String = "B"
-                  let v14: Html = element("input", {}) value v13
-                  let v15: Html = element("input", {})
-                  let v22: MutFn[ClickEvent, Tuple[]] = l3[v3]
-                  let v23: Html = text("clear")
-                  let v24: Html = concat(v23)
-                  let v25: Html = element("button", {}, v24) on_click v22
-                  let v26: Html = concat(v12, v14, v15, v25)
-                  let v27: Html = element("div", {}, v26)
-                  v27
-                }
 
                 -- js --
                 // @flow strict
@@ -1515,7 +1521,7 @@ mod tests {
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", [], []], ["input", [], []], ["input", [], []], ["button", [], ["clear"]]]]);
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: string */ = "A";
                   const v1 /*: Tracked<Readonly<[string, Fn<[Fn<[string], string>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: () => string */ = () => $.read(v1)[0];
@@ -1537,25 +1543,31 @@ mod tests {
                     const v20 /*: Readonly<[]> */ = v21(v19);
                     return v20;
                   })(v3);
-                  const v27 /*: DomElement */ = t0();
-                  const v12 = v27.firstChild;
-                  ASSERT(v12 instanceof Element, "a clone has the shape of its template");
-                  const v14 = v12.nextSibling;
-                  ASSERT(v14 instanceof Element, "a clone has the shape of its template");
-                  const v15 = v14.nextSibling;
-                  ASSERT(v15 instanceof Element, "a clone has the shape of its template");
-                  const v25 = v15.nextSibling;
-                  ASSERT(v25 instanceof Element, "a clone has the shape of its template");
-                  $.effect(s, [v1], (last /*: string | void */) => {
-                    const next = v2();
-                    if (next !== last) $.setValue(v12, next);
-                    return next;
+                  const v27 /*: () => DomElement */ = $.lazy(() => {
+                    const v27 /*: DomElement */ = t0();
+                    const v12 = v27.firstChild;
+                    ASSERT(v12 instanceof Element && v12.localName === "input", "a clone has the shape of its template");
+                    const v14 = v12.nextSibling;
+                    ASSERT(v14 instanceof Element && v14.localName === "input", "a clone has the shape of its template");
+                    const v15 = v14.nextSibling;
+                    ASSERT(v15 instanceof Element && v15.localName === "input", "a clone has the shape of its template");
+                    const v25 = v15.nextSibling;
+                    ASSERT(v25 instanceof Element && v25.localName === "button", "a clone has the shape of its template");
+                    $.effect(s, [v1], (last /*: string | void */) => {
+                      const next = v2();
+                      if (next !== last) $.setValue(v12, next);
+                      return next;
+                    });
+                    $.onInput(v12, v11);
+                    $.setValue(v14, v13);
+                    $.onClick(v25, v22);
+                    return v27;
                   });
-                  $.onInput(v12, v11);
-                  $.setValue(v14, v13);
-                  $.onClick(v25, v22);
                   return v27;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f0(s),
+                };
             "#]],
         );
     }
@@ -1565,14 +1577,14 @@ mod tests {
         check(
             indoc! {r#"
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <>hello</>
                   }
                 }
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0() -> Html {
+                state fn body@f0() -> Html {
                   let v0: Html = text("hello")
                   let v1: Html = concat(v0)
                   v1
@@ -1584,11 +1596,14 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v0 /*: DomText */ = $.text("hello");
+                function f0(s /*: Scope */) /*: Html */ {
+                  const v0 /*: () => DomText */ = $.lazy(() => $.text("hello"));
                   const v1 /*: Html */ = [v0];
                   return v1;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f0(s),
+                };
             "#]],
         );
     }
@@ -1598,14 +1613,14 @@ mod tests {
         check(
             indoc! {r#"
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <p>hello</p>
                   }
                 }
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0() -> Html {
+                state fn body@f0() -> Html {
                   let v0: Html = text("hello")
                   let v1: Html = concat(v0)
                   let v2: Html = element("p", {}, v1)
@@ -1619,10 +1634,16 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], ["hello"]]);
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
-                  const v2 /*: DomElement */ = t0();
+                function f0(s /*: Scope */) /*: Html */ {
+                  const v2 /*: () => DomElement */ = $.lazy(() => {
+                    const v2 /*: DomElement */ = t0();
+                    return v2;
+                  });
                   return v2;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f0(s),
+                };
             "#]],
         );
     }
@@ -1632,14 +1653,14 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(name: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <>{name}</>
                   }
                 }
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f0(
                   name@v0: String,
                 ) -> Html {
                   let v1: Html = escape(v0)
@@ -1653,12 +1674,18 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function body(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["name"];
-                  const v1 /*: DomText */ = $.text(v0);
+                function f0(s /*: Scope */, v0 /*: Tracked<string> */) /*: Html */ {
+                  const v1 /*: () => DomText */ = $.lazy(() => {
+                    const v1 /*: DomText */ = $.text($.read(v0));
+                    $.effect(s, [v0], () => { v1.data = $.read(v0); });
+                    return v1;
+                  });
                   const v2 /*: Html */ = [v1];
                   return v2;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[string]> */) /*: Html */ => f0(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -1668,14 +1695,14 @@ mod tests {
         check(
             indoc! {r#"
                 page Test() {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <>{1.to_string()}</>
                   }
                 }
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0() -> Html {
+                state fn body@f0() -> Html {
                   let v0: Int = 1
                   let v1: String = int_to_string(v0)
                   let v2: Html = escape(v1)
@@ -1689,13 +1716,16 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: number */ = 1;
                   const v1 /*: string */ = String(v0);
-                  const v2 /*: DomText */ = $.text(v1);
+                  const v2 /*: () => DomText */ = $.lazy(() => $.text(v1));
                   const v3 /*: Html */ = [v2];
                   return v3;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f0(s),
+                };
             "#]],
         );
     }
@@ -1705,14 +1735,14 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(name: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <>{"Hello, ".concat(name)}</>
                   }
                 }
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f0(
                   name@v0: String,
                 ) -> Html {
                   let v1: String = "Hello, "
@@ -1728,14 +1758,20 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function body(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["name"];
+                function f0(s /*: Scope */, v0 /*: Tracked<string> */) /*: Html */ {
                   const v1 /*: string */ = "Hello, ";
-                  const v2 /*: string */ = ("" + v1 + v0);
-                  const v3 /*: DomText */ = $.text(v2);
+                  const v2 /*: Tracked<string> */ = $.memo(s, [v0], () => ("" + v1 + $.read(v0)));
+                  const v3 /*: () => DomText */ = $.lazy(() => {
+                    const v3 /*: DomText */ = $.text($.read(v2));
+                    $.effect(s, [v2], () => { v3.data = $.read(v2); });
+                    return v3;
+                  });
                   const v4 /*: Html */ = [v3];
                   return v4;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[string]> */) /*: Html */ => f0(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -1745,7 +1781,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(d: String, length: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <div CLASS="a">
                       <svg viewbox="0 0 10 10">
                         <path d={d} pathlength={length}/>
@@ -1756,7 +1792,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f0(
                   d@v0: String,
                   length@v1: String,
                 ) -> Html {
@@ -1778,20 +1814,24 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["div", ["class", "a"], [["svg", ["viewBox", "0 0 10 10"], [["path", [], [], true]], true]]]);
-                export function body(s /*: Scope */, args /*: { "d": string, "length": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["d"];
-                  const v1 /*: string */ = args["length"];
+                function f0(s /*: Scope */, v0 /*: Tracked<string> */, v1 /*: Tracked<string> */) /*: Html */ {
                   const v2 /*: string */ = "a";
                   const v3 /*: string */ = "0 0 10 10";
-                  const v9 /*: DomElement */ = t0();
-                  const v7 = v9.firstChild;
-                  ASSERT(v7 instanceof Element, "a clone has the shape of its template");
-                  const v5 = v7.firstChild;
-                  ASSERT(v5 instanceof Element, "a clone has the shape of its template");
-                  v5.setAttribute("d", v0);
-                  v5.setAttribute("pathLength", v1);
+                  const v9 /*: () => DomElement */ = $.lazy(() => {
+                    const v9 /*: DomElement */ = t0();
+                    const v7 = v9.firstChild;
+                    ASSERT(v7 instanceof Element && v7.localName === "svg", "a clone has the shape of its template");
+                    const v5 = v7.firstChild;
+                    ASSERT(v5 instanceof Element && v5.localName === "path", "a clone has the shape of its template");
+                    $.effect(s, [v0], () => { v5.setAttribute("d", $.read(v0)); });
+                    $.effect(s, [v1], () => { v5.setAttribute("pathLength", $.read(v1)); });
+                    return v9;
+                  });
                   return v9;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[string, string]> */) /*: Html */ => f0(s, $.constant(args[0]), $.constant(args[1])),
+                };
             "#]],
         );
     }
@@ -1801,14 +1841,14 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(title: String, disabled: Bool) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <button class="link" title={title} disabled={disabled}>Home</button>
                   }
                 }
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f0(
                   title@v0: String,
                   disabled@v1: Bool,
                 ) -> Html {
@@ -1826,15 +1866,19 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", ["class", "link"], ["Home"]]);
-                export function body(s /*: Scope */, args /*: { "title": string, "disabled": boolean } */) /*: Html */ {
-                  const v0 /*: string */ = args["title"];
-                  const v1 /*: boolean */ = args["disabled"];
+                function f0(s /*: Scope */, v0 /*: Tracked<string> */, v1 /*: Tracked<boolean> */) /*: Html */ {
                   const v2 /*: string */ = "link";
-                  const v5 /*: DomElement */ = t0();
-                  v5.setAttribute("title", v0);
-                  v5.toggleAttribute("disabled", v1);
+                  const v5 /*: () => DomElement */ = $.lazy(() => {
+                    const v5 /*: DomElement */ = t0();
+                    $.effect(s, [v0], () => { v5.setAttribute("title", $.read(v0)); });
+                    $.effect(s, [v1], () => { v5.toggleAttribute("disabled", $.read(v1)); });
+                    return v5;
+                  });
                   return v5;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[string, boolean]> */) /*: Html */ => f0(s, $.constant(args[0]), $.constant(args[1])),
+                };
             "#]],
         );
     }
@@ -1848,7 +1892,7 @@ mod tests {
                 }
 
                 page Test(name: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <Greeting name={name}/>
                   }
                 }
@@ -1856,14 +1900,14 @@ mod tests {
             expect![[r#"
                 -- flat --
                 fn Greeting@f0(
-                  name@v2: String,
+                  name@v4: String,
                 ) -> Html {
-                  let v3: Html = escape(v2)
-                  let v4: Html = concat(v3)
-                  let v5: Html = element("p", {}, v4)
-                  v5
+                  let v5: Html = escape(v4)
+                  let v6: Html = concat(v5)
+                  let v7: Html = element("p", {}, v6)
+                  v7
                 }
-                entrypoint body@e0(
+                state fn body@f1(
                   name@v0: String,
                 ) -> Html {
                   let v1: Html = f0(v0)
@@ -1877,16 +1921,21 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["p", [], []]);
-                function f0(s /*: Scope */, v2 /*: Tracked<string> */) /*: Html */ {
-                  const v5 /*: DomElement */ = t0();
-                  $.effect(s, [v2], () => { $.setText(v5, $.read(v2)); });
-                  return v5;
+                function f0(s /*: Scope */, v4 /*: Tracked<string> */) /*: Html */ {
+                  const v7 /*: () => DomElement */ = $.lazy(() => {
+                    const v7 /*: DomElement */ = t0();
+                    $.effect(s, [v4], () => { $.setText(v7, $.read(v4)); });
+                    return v7;
+                  });
+                  return v7;
                 }
-                export function body(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["name"];
-                  const v1 /*: Html */ = f0($.createCallScope(s, 1), $.constant(v0));
+                function f1(s /*: Scope */, v0 /*: Tracked<string> */) /*: Html */ {
+                  const v1 /*: Html */ = f0($.createCallScope(s, 1), v0);
                   return v1;
                 }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[string]> */) /*: Html */ => f1(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -1896,7 +1945,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(enabled: Bool) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     match enabled {
                       true => <>on</>,
                       false => <>off</>,
@@ -1906,7 +1955,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f0(
                   enabled@v0: Bool,
                 ) -> Html {
                   let v5: Html = match v0 {
@@ -1930,23 +1979,29 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function body(s /*: Scope */, args /*: { "enabled": boolean } */) /*: Html */ {
-                  const v0 /*: boolean */ = args["enabled"];
-                  const v5s /*: boolean */ = v0;
-                  let v5 /*: Html */;
-                  if (v5s) {
-                    const v5scope /*: Scope */ = $.createArmScope(s, 5, 0);
-                    const v1 /*: DomText */ = $.text("on");
+                function f0(s /*: Scope */, v0 /*: Tracked<boolean> */) /*: Html */ {
+                  const v5a0 = (v5scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v1 /*: () => DomText */ = $.lazy(() => $.text("on"));
                     const v2 /*: Html */ = [v1];
-                    v5 = v2;
-                  } else {
-                    const v5scope /*: Scope */ = $.createArmScope(s, 5, 1);
-                    const v3 /*: DomText */ = $.text("off");
+                    return v2;
+                  };
+                  const v5a1 = (v5scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v3 /*: () => DomText */ = $.lazy(() => $.text("off"));
                     const v4 /*: Html */ = [v3];
-                    v5 = v4;
-                  }
+                    return v4;
+                  };
+                  const v5 /*: Html */ = $.matchHtml(s, 5, [v0], () => {
+                    const v5s /*: boolean */ = $.read(v0);
+                    return (
+                      v5s ? $.arm(0, v5a0, []) :
+                      $.arm(1, v5a1, [])
+                    );
+                  });
                   return v5;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[boolean]> */) /*: Html */ => f0(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -1964,7 +2019,7 @@ mod tests {
                 }
 
                 page Test(enabled: Bool, name: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <Label enabled={enabled} name={name}/>
                   }
                 }
@@ -1972,25 +2027,25 @@ mod tests {
             expect![[r#"
                 -- flat --
                 fn Label@f0(
-                  enabled@v3: Bool,
-                  name@v4: String,
+                  enabled@v6: Bool,
+                  name@v7: String,
                 ) -> Html {
-                  let v8: String = match v3 {
+                  let v11: String = match v6 {
                     true => {
-                      let v5: String = "on "
-                      let v6: String = string_concat(v5, v4)
-                      v6
+                      let v8: String = "on "
+                      let v9: String = string_concat(v8, v7)
+                      v9
                     }
                     false => {
-                      let v7: String = "off"
-                      v7
+                      let v10: String = "off"
+                      v10
                     }
                   }
-                  let v9: Html = escape(v8)
-                  let v10: Html = concat(v9)
-                  v10
+                  let v12: Html = escape(v11)
+                  let v13: Html = concat(v12)
+                  v13
                 }
-                entrypoint body@e0(
+                state fn body@f1(
                   enabled@v0: Bool,
                   name@v1: String,
                 ) -> Html {
@@ -2004,31 +2059,35 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(s /*: Scope */, v3 /*: Tracked<boolean> */, v4 /*: Tracked<string> */) /*: Html */ {
-                  const v8 /*: Tracked<string> */ = $.memo(s, [v3, v4], () => {
-                    const v8s /*: boolean */ = $.read(v3);
-                    let v8 /*: string */;
-                    if (v8s) {
-                      const v5 /*: string */ = "on ";
-                      const v6 /*: string */ = ("" + v5 + $.read(v4));
-                      v8 = v6;
+                function f0(s /*: Scope */, v6 /*: Tracked<boolean> */, v7 /*: Tracked<string> */) /*: Html */ {
+                  const v11 /*: Tracked<string> */ = $.memo(s, [v6, v7], () => {
+                    const v11s /*: boolean */ = $.read(v6);
+                    let v11 /*: string */;
+                    if (v11s) {
+                      const v8 /*: string */ = "on ";
+                      const v9 /*: string */ = ("" + v8 + $.read(v7));
+                      v11 = v9;
                     } else {
-                      const v7 /*: string */ = "off";
-                      v8 = v7;
+                      const v10 /*: string */ = "off";
+                      v11 = v10;
                     }
-                    return v8;
+                    return v11;
                   });
-                  const v9 /*: DomText */ = $.text("");
-                  $.effect(s, [v8], () => { v9.data = $.read(v8); });
-                  const v10 /*: Html */ = [v9];
-                  return v10;
+                  const v12 /*: () => DomText */ = $.lazy(() => {
+                    const v12 /*: DomText */ = $.text($.read(v11));
+                    $.effect(s, [v11], () => { v12.data = $.read(v11); });
+                    return v12;
+                  });
+                  const v13 /*: Html */ = [v12];
+                  return v13;
                 }
-                export function body(s /*: Scope */, args /*: { "enabled": boolean, "name": string } */) /*: Html */ {
-                  const v0 /*: boolean */ = args["enabled"];
-                  const v1 /*: string */ = args["name"];
-                  const v2 /*: Html */ = f0($.createCallScope(s, 2), $.constant(v0), $.constant(v1));
+                function f1(s /*: Scope */, v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
+                  const v2 /*: Html */ = f0($.createCallScope(s, 2), v0, v1);
                   return v2;
                 }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[boolean, string]> */) /*: Html */ => f1(s, $.constant(args[0]), $.constant(args[1])),
+                };
             "#]],
         );
     }
@@ -2049,7 +2108,7 @@ mod tests {
                 }
 
                 page Test(enabled: Bool, name: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <Row enabled={enabled} name={name}/>
                   }
                 }
@@ -2057,33 +2116,33 @@ mod tests {
             expect![[r#"
                 -- flat --
                 fn Row@f0(
-                  enabled@v3: Bool,
-                  name@v4: String,
+                  enabled@v6: Bool,
+                  name@v7: String,
                 ) -> Html {
-                  let v7: String = match v3 {
+                  let v10: String = match v6 {
                     true => {
-                      let v5: String = "danger"
-                      v5
+                      let v8: String = "danger"
+                      v8
                     }
                     false => {
-                      let v6: String = ""
-                      v6
+                      let v9: String = ""
+                      v9
                     }
                   }
-                  let v8: Bool = bool_not(v3)
-                  let v9: String = "item "
-                  let v10: String = string_concat(v9, v4)
-                  let v11: String = "about "
-                  let v12: String = string_concat(v11, v4)
-                  let v13: Html = escape(v12)
-                  let v14: Html = concat(v13)
-                  let v15: Html = element("b", {}, v14)
-                  let v16: Html = escape(v10)
-                  let v17: Html = concat(v15, v16)
-                  let v18: Html = element("button", {class: v7, disabled: v8}, v17)
-                  v18
+                  let v11: Bool = bool_not(v6)
+                  let v12: String = "item "
+                  let v13: String = string_concat(v12, v7)
+                  let v14: String = "about "
+                  let v15: String = string_concat(v14, v7)
+                  let v16: Html = escape(v15)
+                  let v17: Html = concat(v16)
+                  let v18: Html = element("b", {}, v17)
+                  let v19: Html = escape(v13)
+                  let v20: Html = concat(v18, v19)
+                  let v21: Html = element("button", {class: v10, disabled: v11}, v20)
+                  v21
                 }
-                entrypoint body@e0(
+                state fn body@f1(
                   enabled@v0: Bool,
                   name@v1: String,
                 ) -> Html {
@@ -2098,53 +2157,57 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], [["b", [], []], ""]]);
-                function f0(s /*: Scope */, v3 /*: Tracked<boolean> */, v4 /*: Tracked<string> */) /*: Html */ {
-                  const v7 /*: () => string */ = () => {
-                    const v7s /*: boolean */ = $.read(v3);
-                    const v7 /*: string */ = (
-                      v7s ? "danger" :
+                function f0(s /*: Scope */, v6 /*: Tracked<boolean> */, v7 /*: Tracked<string> */) /*: Html */ {
+                  const v10 /*: () => string */ = () => {
+                    const v10s /*: boolean */ = $.read(v6);
+                    const v10 /*: string */ = (
+                      v10s ? "danger" :
                       ""
                     );
-                    return v7;
+                    return v10;
                   };
-                  const v8 /*: () => boolean */ = () => (!$.read(v3));
-                  const v9 /*: string */ = "item ";
-                  const v10 /*: () => string */ = () => ("" + v9 + $.read(v4));
-                  const v11 /*: string */ = "about ";
-                  const v12 /*: () => string */ = () => ("" + v11 + $.read(v4));
-                  const v18 /*: DomElement */ = t0();
-                  const v15 = v18.firstChild;
-                  ASSERT(v15 instanceof Element, "a clone has the shape of its template");
-                  const v16 = v15.nextSibling;
-                  ASSERT(v16 instanceof Text, "a clone has the shape of its template");
-                  $.effect(s, [v3], (last /*: string | void */) => {
-                    const next = v7();
-                    if (next !== last) v18.setAttribute("class", next);
-                    return next;
+                  const v11 /*: () => boolean */ = () => (!$.read(v6));
+                  const v12 /*: string */ = "item ";
+                  const v13 /*: () => string */ = () => ("" + v12 + $.read(v7));
+                  const v14 /*: string */ = "about ";
+                  const v15 /*: () => string */ = () => ("" + v14 + $.read(v7));
+                  const v21 /*: () => DomElement */ = $.lazy(() => {
+                    const v21 /*: DomElement */ = t0();
+                    const v18 = v21.firstChild;
+                    ASSERT(v18 instanceof Element && v18.localName === "b", "a clone has the shape of its template");
+                    const v19 = $.textAt(v21, v18.nextSibling);
+                    ASSERT(v19 instanceof Text, "a clone has the shape of its template");
+                    $.effect(s, [v6], (last /*: string | void */) => {
+                      const next = v10();
+                      if (next !== last) v21.setAttribute("class", next);
+                      return next;
+                    });
+                    $.effect(s, [v6], (last /*: boolean | void */) => {
+                      const next = v11();
+                      if (next !== last) v21.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    $.effect(s, [v7], (last /*: string | void */) => {
+                      const next = v15();
+                      if (next !== last) $.setText(v18, next);
+                      return next;
+                    });
+                    $.effect(s, [v7], (last /*: string | void */) => {
+                      const next = v13();
+                      if (next !== last) v19.data = next;
+                      return next;
+                    });
+                    return v21;
                   });
-                  $.effect(s, [v3], (last /*: boolean | void */) => {
-                    const next = v8();
-                    if (next !== last) v18.toggleAttribute("disabled", next);
-                    return next;
-                  });
-                  $.effect(s, [v4], (last /*: string | void */) => {
-                    const next = v12();
-                    if (next !== last) $.setText(v15, next);
-                    return next;
-                  });
-                  $.effect(s, [v4], (last /*: string | void */) => {
-                    const next = v10();
-                    if (next !== last) v16.data = next;
-                    return next;
-                  });
-                  return v18;
+                  return v21;
                 }
-                export function body(s /*: Scope */, args /*: { "enabled": boolean, "name": string } */) /*: Html */ {
-                  const v0 /*: boolean */ = args["enabled"];
-                  const v1 /*: string */ = args["name"];
-                  const v2 /*: Html */ = f0($.createCallScope(s, 2), $.constant(v0), $.constant(v1));
+                function f1(s /*: Scope */, v0 /*: Tracked<boolean> */, v1 /*: Tracked<string> */) /*: Html */ {
+                  const v2 /*: Html */ = f0($.createCallScope(s, 2), v0, v1);
                   return v2;
                 }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[boolean, string]> */) /*: Html */ => f1(s, $.constant(args[0]), $.constant(args[1])),
+                };
             "#]],
         );
     }
@@ -2170,32 +2233,32 @@ mod tests {
             expect![[r#"
                 -- flat --
                 state fn Count@f0(
-                  count@v4: Option[StateFn[Int]],
+                  count@v5: Option[StateFn[Int]],
                 ) -> Html {
-                  let v8: Int = match v4 {
-                    Some(v5: StateFn[Int]) => {
-                      let v6: Int = v5()
-                      v6
-                    }
-                    None => {
-                      let v7: Int = 0
+                  let v9: Int = match v5 {
+                    Some(v6: StateFn[Int]) => {
+                      let v7: Int = v6()
                       v7
                     }
+                    None => {
+                      let v8: Int = 0
+                      v8
+                    }
                   }
-                  let v9: String = int_to_string(v8)
-                  let v10: Html = escape(v9)
-                  let v11: Html = concat(v10)
-                  v11
+                  let v10: String = int_to_string(v9)
+                  let v11: Html = escape(v10)
+                  let v12: Html = concat(v11)
+                  v12
                 }
-                state lambda l0[]() -> Int {
-                  let v0: Int = 1
-                  v0
-                }
-                state entrypoint body@e0() -> Html {
+                state fn body@f1() -> Html {
                   let v1: StateFn[Int] = l0[]
                   let v2: Option[StateFn[Int]] = Some(v1)
                   let v3: Html = f0(v2)
                   v3
+                }
+                state lambda l0[]() -> Int {
+                  let v0: Int = 1
+                  v0
                 }
 
                 -- js --
@@ -2204,38 +2267,44 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(s /*: Scope */, v4 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
-                  const v8a0 = (v8scope /*: Scope */, [v5] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
-                    const v6 /*: Tracked<number> */ = $.apply(v8scope, 6, v5);
-                    return v6;
+                function f0(s /*: Scope */, v5 /*: Tracked<Option<RenderFn<[], Tracked<number>>>> */) /*: Html */ {
+                  const v9a0 = (v9scope /*: Scope */, [v6] /*: Readonly<[Tracked<RenderFn<[], Tracked<number>>>]> */) /*: Tracked<number> */ => {
+                    const v7 /*: Tracked<number> */ = $.apply(v9scope, 7, v6);
+                    return v7;
                   };
-                  const v8a1 = (v8scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ => {
-                    const v7 /*: number */ = 0;
-                    return $.constant(v7);
+                  const v9a1 = (v9scope /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ => {
+                    const v8 /*: number */ = 0;
+                    return $.constant(v8);
                   };
-                  const v8 /*: Tracked<number> */ = $.match(s, 8, [v4], () => {
-                    const v8s /*: Option<RenderFn<[], Tracked<number>>> */ = $.read(v4);
+                  const v9 /*: Tracked<number> */ = $.match(s, 9, [v5], () => {
+                    const v9s /*: Option<RenderFn<[], Tracked<number>>> */ = $.read(v5);
                     return (
-                      v8s._tag === "None" ? $.arm(1, v8a1, []) :
-                      $.arm(0, v8a0, [v8s.value])
+                      v9s._tag === "None" ? $.arm(1, v9a1, []) :
+                      $.arm(0, v9a0, [v9s.value])
                     );
                   });
-                  const v9 /*: Tracked<string> */ = $.memo(s, [v8], () => String($.read(v8)));
-                  const v10 /*: DomText */ = $.text("");
-                  $.effect(s, [v9], () => { v10.data = $.read(v9); });
-                  const v11 /*: Html */ = [v10];
-                  return v11;
+                  const v10 /*: Tracked<string> */ = $.memo(s, [v9], () => String($.read(v9)));
+                  const v11 /*: () => DomText */ = $.lazy(() => {
+                    const v11 /*: DomText */ = $.text($.read(v10));
+                    $.effect(s, [v10], () => { v11.data = $.read(v10); });
+                    return v11;
+                  });
+                  const v12 /*: Html */ = [v11];
+                  return v12;
                 }
-                function l0(s /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ {
-                  const v0 /*: number */ = 1;
-                  return $.constant(v0);
-                }
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                function f1(s /*: Scope */) /*: Html */ {
                   const v1 /*: RenderFn<[], Tracked<number>> */ = $.renderFn(0, l0, []);
                   const v2 /*: Option<RenderFn<[], Tracked<number>>> */ = ({_tag: "Some", value: v1});
                   const v3 /*: Html */ = f0($.createCallScope(s, 3), $.constant(v2));
                   return v3;
                 }
+                function l0(s /*: Scope */, [] /*: Readonly<[]> */) /*: Tracked<number> */ {
+                  const v0 /*: number */ = 1;
+                  return $.constant(v0);
+                }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f1(s),
+                };
             "#]],
         );
     }
@@ -2245,7 +2314,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(prefix: String, items: Array[String]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <ul>
                       {for item in items key prefix.concat(item) {
                         <li>{item}</li>
@@ -2256,15 +2325,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                lambda l0[
-                  v4: String,
-                ](
-                  v2: String,
-                ) -> String {
-                  let v3: String = string_concat(v4, v2)
-                  v3
-                }
-                entrypoint body@e0(
+                state fn body@f0(
                   prefix@v0: String,
                   items@v1: Array[String],
                 ) -> Html {
@@ -2275,9 +2336,18 @@ mod tests {
                     let v9: Html = element("li", {}, v8)
                     v9
                   }
-                  let v11: Html = concat(v10)
+                  let v16: Html = slot(v10)
+                  let v11: Html = concat(v16)
                   let v12: Html = element("ul", {}, v11)
                   v12
+                }
+                lambda l0[
+                  v4: String,
+                ](
+                  v2: String,
+                ) -> String {
+                  let v3: String = string_concat(v4, v2)
+                  v3
                 }
 
                 -- js --
@@ -2286,24 +2356,35 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
+                const t0 /*: () => DomElement */ = $.template(["ul", [], [["["], ["]"]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                export function body(s /*: Scope */, args /*: { "prefix": string, "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v0 /*: string */ = args["prefix"];
-                  const v1 /*: ReadonlyArray<string> */ = args["items"];
-                  const v5 /*: Fn<[string], string> */ = ((v4 /*: string */) => (v2 /*: string */) /*: string */ => {
+                function f0(s /*: Scope */, v0 /*: Tracked<string> */, v1 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
+                  const v5 /*: Tracked<Fn<[string], string>> */ = $.memo(s, [v0], () => ((v4 /*: string */) => (v2 /*: string */) /*: string */ => {
                     const v3 /*: string */ = ("" + v4 + v2);
                     return v3;
-                  })(v0);
-                  const v10 /*: Html */ = $.each(s, 10, v1, v5, (v10scope, v6) => {
-                    const v9 /*: DomElement */ = t1();
-                    v9.textContent = v6;
+                  })($.read(v0)));
+                  const v10 /*: Html */ = $.loopHtml(s, 10, v1, v5, (v10scope, v6) => {
+                    const v9 /*: () => DomElement */ = $.lazy(() => {
+                      const v9 /*: DomElement */ = t1();
+                      $.effect(v10scope, [v6], () => { $.setText(v9, $.read(v6)); });
+                      return v9;
+                    });
                     return v9;
                   });
-                  const v12 /*: DomElement */ = t0();
-                  $.fill(v12, v10);
+                  const v12 /*: () => DomElement */ = $.lazy(() => {
+                    const v12 /*: DomElement */ = t0();
+                    const v12n1 = v12.firstChild;
+                    ASSERT(v12n1 instanceof Comment, "a clone has the shape of its template");
+                    const v12n2 = $.closeOf(v12n1);
+                    ASSERT(v12n2 instanceof Comment, "a clone has the shape of its template");
+                    $.insert(v12, v12n1, v12n2, v10);
+                    return v12;
+                  });
                   return v12;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[string, ReadonlyArray<string>]> */) /*: Html */ => f0(s, $.constant(args[0]), $.constant(args[1])),
+                };
             "#]],
         );
     }
@@ -2321,7 +2402,7 @@ mod tests {
                 }
 
                 page Test(ids: Array[Int]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <Items ids={ids}/>
                   }
                 }
@@ -2329,30 +2410,31 @@ mod tests {
             expect![[r#"
                 -- flat --
                 fn Items@f0(
-                  ids@v2: Array[Int],
+                  ids@v4: Array[Int],
                 ) -> Html {
-                  let v4: Fn[Int, Int] = l0[]
-                  let v10: Html = for v5: Int in v2 key v4 {
-                    let v6: String = int_to_string(v5)
-                    let v7: Html = escape(v6)
-                    let v8: Html = concat(v7)
-                    let v9: Html = element("li", {}, v8)
-                    v9
+                  let v6: Fn[Int, Int] = l0[]
+                  let v12: Html = for v7: Int in v4 key v6 {
+                    let v8: String = int_to_string(v7)
+                    let v9: Html = escape(v8)
+                    let v10: Html = concat(v9)
+                    let v11: Html = element("li", {}, v10)
+                    v11
                   }
-                  let v11: Html = concat(v10)
-                  let v12: Html = element("ul", {}, v11)
-                  v12
+                  let v15: Html = slot(v12)
+                  let v13: Html = concat(v15)
+                  let v14: Html = element("ul", {}, v13)
+                  v14
                 }
-                lambda l0[](
-                  v3: Int,
-                ) -> Int {
-                  v3
-                }
-                entrypoint body@e0(
+                state fn body@f1(
                   ids@v0: Array[Int],
                 ) -> Html {
                   let v1: Html = f0(v0)
                   v1
+                }
+                lambda l0[](
+                  v5: Int,
+                ) -> Int {
+                  v5
                 }
 
                 -- js --
@@ -2361,28 +2443,127 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
+                const t0 /*: () => DomElement */ = $.template(["ul", [], [["["], ["]"]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                function f0(s /*: Scope */, v2 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
-                  const v4 /*: Fn<[number], number> */ = (v3 /*: number */) /*: number */ => {
-                    return v3;
+                function f0(s /*: Scope */, v4 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
+                  const v6 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
+                    return v5;
                   };
-                  const v10 /*: Html */ = $.loopHtml(s, 10, v2, $.constant(v4), (v10scope, v5s) => {
-                    const v5 /*: number */ = $.read(v5s);
-                    const v6 /*: string */ = String(v5);
-                    const v9 /*: DomElement */ = t1();
-                    v9.textContent = v6;
-                    return v9;
+                  const v12 /*: Html */ = $.loopHtml(s, 12, v4, $.constant(v6), (v12scope, v7s) => {
+                    const v7 /*: number */ = $.read(v7s);
+                    const v8 /*: string */ = String(v7);
+                    const v11 /*: () => DomElement */ = $.lazy(() => {
+                      const v11 /*: DomElement */ = t1();
+                      v11.textContent = v8;
+                      return v11;
+                    });
+                    return v11;
                   });
-                  const v12 /*: DomElement */ = t0();
-                  $.fill(v12, v10);
-                  return v12;
+                  const v14 /*: () => DomElement */ = $.lazy(() => {
+                    const v14 /*: DomElement */ = t0();
+                    const v14n1 = v14.firstChild;
+                    ASSERT(v14n1 instanceof Comment, "a clone has the shape of its template");
+                    const v14n2 = $.closeOf(v14n1);
+                    ASSERT(v14n2 instanceof Comment, "a clone has the shape of its template");
+                    $.insert(v14, v14n1, v14n2, v12);
+                    return v14;
+                  });
+                  return v14;
                 }
-                export function body(s /*: Scope */, args /*: { "ids": ReadonlyArray<number> } */) /*: Html */ {
-                  const v0 /*: ReadonlyArray<number> */ = args["ids"];
-                  const v1 /*: Html */ = f0($.createCallScope(s, 1), $.constant(v0));
+                function f1(s /*: Scope */, v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
+                  const v1 /*: Html */ = f0($.createCallScope(s, 1), v0);
                   return v1;
                 }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[ReadonlyArray<number>]> */) /*: Html */ => f1(s, $.constant(args[0])),
+                };
+            "#]],
+        );
+    }
+
+    #[test]
+    fn island_in_a_template_and_a_separator_outside_one() {
+        check(
+            indoc! {r#"
+                state fn Counter(label: String) -> Html {
+                  <b>{label}</b>
+                }
+
+                page Test {
+                  state fn body() -> Html {
+                    let a = "A";
+                    let b = "B";
+                    <>
+                      <div><Counter label="C"/></div>
+                      {a}{b}
+                    </>
+                  }
+                }
+            "#},
+            expect![[r#"
+                -- flat --
+                state fn Counter@f0(
+                  label@v10: String,
+                ) -> Html {
+                  let v11: Html = escape(v10)
+                  let v12: Html = concat(v11)
+                  let v13: Html = element("b", {}, v12)
+                  v13
+                }
+                state fn body@f1() -> Html {
+                  let v0: String = "A"
+                  let v1: String = "B"
+                  let v2: String = "C"
+                  let v3: Html = f0(v2)
+                  let v14: Html = slot(v3)
+                  let v4: Html = concat(v14)
+                  let v5: Html = element("div", {}, v4)
+                  let v6: Html = escape(v0)
+                  let v7: Html = escape(v1)
+                  let v15: Html = separator()
+                  let v8: Html = concat(v5, v6, v15, v7)
+                  v8
+                }
+
+                -- js --
+                // @flow strict
+                import * as $ from "./runtime.js";
+                import { ASSERT } from "./probes.js";
+                /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
+                /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
+                const t0 /*: () => DomElement */ = $.template(["b", [], []]);
+                const t1 /*: () => DomElement */ = $.template(["div", [], [["["], ["]"]]]);
+                function f0(s /*: Scope */, v10 /*: Tracked<string> */) /*: Html */ {
+                  const v13 /*: () => DomElement */ = $.lazy(() => {
+                    const v13 /*: DomElement */ = t0();
+                    $.effect(s, [v10], () => { $.setText(v13, $.read(v10)); });
+                    return v13;
+                  });
+                  return v13;
+                }
+                function f1(s /*: Scope */) /*: Html */ {
+                  const v0 /*: string */ = "A";
+                  const v1 /*: string */ = "B";
+                  const v2 /*: string */ = "C";
+                  const v3 /*: Html */ = f0($.createCallScope(s, 3), $.constant(v2));
+                  const v5 /*: () => DomElement */ = $.lazy(() => {
+                    const v5 /*: DomElement */ = t1();
+                    const v5n1 = v5.firstChild;
+                    ASSERT(v5n1 instanceof Comment, "a clone has the shape of its template");
+                    const v5n2 = $.closeOf(v5n1);
+                    ASSERT(v5n2 instanceof Comment, "a clone has the shape of its template");
+                    $.insert(v5, v5n1, v5n2, v3);
+                    return v5;
+                  });
+                  const v6 /*: () => DomText */ = $.lazy(() => $.text(v0));
+                  const v7 /*: () => DomText */ = $.lazy(() => $.text(v1));
+                  const v15 /*: () => DomComment */ = $.lazy(() => $.comment(""));
+                  const v8 /*: Html */ = [v5, v6, v15, v7];
+                  return v8;
+                }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f1(s),
+                };
             "#]],
         );
     }
@@ -2403,7 +2584,7 @@ mod tests {
                 }
 
                 page Test(title: String, open: Bool, name: String, items: Array[String]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <Panel title={title} open={open} name={name} items={items}/>
                   }
                 }
@@ -2411,42 +2592,39 @@ mod tests {
             expect![[r#"
                 -- flat --
                 state fn Panel@f0(
-                  title@v5: String,
-                  open@v6: Bool,
-                  name@v7: String,
-                  items@v8: Array[String],
+                  title@v10: String,
+                  open@v11: Bool,
+                  name@v12: String,
+                  items@v13: Array[String],
                 ) -> Html {
-                  let v9: Html = text("Items")
-                  let v10: Html = concat(v9)
-                  let v11: Html = element("h1", {}, v10)
-                  let v12: Int = 1
-                  let v13: String = int_to_string(v12)
-                  let v14: Html = escape(v13)
-                  let v15: Html = text(" of ")
-                  let v16: Html = escape(v7)
-                  let v17: Html = concat(v14, v15, v16)
-                  let v18: Html = element("p", {}, v17)
-                  let v23: Html = for v19: String in v8 {
-                    let v20: Html = escape(v19)
-                    let v21: Html = concat(v20)
-                    let v22: Html = element("li", {}, v21)
-                    v22
+                  let v14: Html = text("Items")
+                  let v15: Html = concat(v14)
+                  let v16: Html = element("h1", {}, v15)
+                  let v17: Int = 1
+                  let v18: String = int_to_string(v17)
+                  let v19: Html = escape(v18)
+                  let v20: Html = text(" of ")
+                  let v21: Html = escape(v12)
+                  let v37: Html = separator()
+                  let v38: Html = separator()
+                  let v22: Html = concat(v19, v37, v20, v38, v21)
+                  let v23: Html = element("p", {}, v22)
+                  let v28: Html = for v24: String in v13 {
+                    let v25: Html = escape(v24)
+                    let v26: Html = concat(v25)
+                    let v27: Html = element("li", {}, v26)
+                    v27
                   }
-                  let v26: MutFn[ClickEvent, Tuple[]] = l0[]
-                  let v27: Html = text("go")
-                  let v28: Html = concat(v27)
-                  let v29: Html = element("button", {}, v28) on_click v26
-                  let v30: Html = concat(v11, v18, v23, v29)
-                  let v31: Html = element("details", {title: v5, open: v6}, v30)
-                  v31
+                  let v31: MutFn[ClickEvent, Tuple[]] = l0[]
+                  let v32: Html = text("go")
+                  let v33: Html = concat(v32)
+                  let v34: Html = element("button", {}, v33) on_click v31
+                  let v39: Html = slot(v28)
+                  let v35: Html = concat(v16, v23, v39, v34)
+                  let v36: Html = element("details", {title: v10, open: v11}, v35)
+                  v36
                 }
-                mut lambda l0[](
-                  v24: ClickEvent,
-                ) -> Tuple[] {
-                  let v25: Tuple[] = ()
-                  v25
-                }
-                entrypoint body@e0(
+                state fn body@f1(
                   title@v0: String,
                   open@v1: Bool,
                   name@v2: String,
@@ -2454,6 +2632,12 @@ mod tests {
                 ) -> Html {
                   let v4: Html = f0(v0, v1, v2, v3)
                   v4
+                }
+                mut lambda l0[](
+                  v29: ClickEvent,
+                ) -> Tuple[] {
+                  let v30: Tuple[] = ()
+                  v30
                 }
 
                 -- js --
@@ -2463,53 +2647,62 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
-                const t0 /*: () => DomElement */ = $.template(["details", [], [["h1", [], ["Items"]], ["p", [], ["", " of ", ""]], null, null, ["button", [], ["go"]]]]);
+                const t0 /*: () => DomElement */ = $.template(["details", [], [["h1", [], ["Items"]], ["p", [], ["", [""], " of ", [""], ""]], ["["], ["]"], ["button", [], ["go"]]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                function f0(s /*: Scope */, v5 /*: Tracked<string> */, v6 /*: Tracked<boolean> */, v7 /*: Tracked<string> */, v8 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
-                  const v12 /*: number */ = 1;
-                  const v13 /*: string */ = String(v12);
-                  const v23 /*: Html */ = $.loopHtml(s, 23, v8, null, (v23scope, v19) => {
-                    const v22 /*: DomElement */ = t1();
-                    $.effect(v23scope, [v19], () => { $.setText(v22, $.read(v19)); });
-                    return v22;
+                function f0(s /*: Scope */, v10 /*: Tracked<string> */, v11 /*: Tracked<boolean> */, v12 /*: Tracked<string> */, v13 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
+                  const v17 /*: number */ = 1;
+                  const v18 /*: string */ = String(v17);
+                  const v28 /*: Html */ = $.loopHtml(s, 28, v13, null, (v28scope, v24) => {
+                    const v27 /*: () => DomElement */ = $.lazy(() => {
+                      const v27 /*: DomElement */ = t1();
+                      $.effect(v28scope, [v24], () => { $.setText(v27, $.read(v24)); });
+                      return v27;
+                    });
+                    return v27;
                   });
-                  const v26 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = (v24 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
-                    const v25 /*: Readonly<[]> */ = [];
-                    return v25;
+                  const v31 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = (v29 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                    const v30 /*: Readonly<[]> */ = [];
+                    return v30;
                   };
-                  const v31 /*: DomElement */ = t0();
-                  const v11 = v31.firstChild;
-                  ASSERT(v11 instanceof Element, "a clone has the shape of its template");
-                  const v18 = v11.nextSibling;
-                  ASSERT(v18 instanceof Element, "a clone has the shape of its template");
-                  const v14 = v18.firstChild;
-                  ASSERT(v14 instanceof Text, "a clone has the shape of its template");
-                  const v15 = v14.nextSibling;
-                  ASSERT(v15 instanceof Text, "a clone has the shape of its template");
-                  const v16 = v15.nextSibling;
-                  ASSERT(v16 instanceof Text, "a clone has the shape of its template");
-                  const v31n7 = v18.nextSibling;
-                  ASSERT(v31n7 instanceof Comment, "a clone has the shape of its template");
-                  const v31n8 = v31n7.nextSibling;
-                  ASSERT(v31n8 instanceof Comment, "a clone has the shape of its template");
-                  const v29 = v31n8.nextSibling;
-                  ASSERT(v29 instanceof Element, "a clone has the shape of its template");
-                  $.effect(s, [v5], () => { v31.setAttribute("title", $.read(v5)); });
-                  $.effect(s, [v6], () => { v31.toggleAttribute("open", $.read(v6)); });
-                  v14.data = v13;
-                  $.effect(s, [v7], () => { v16.data = $.read(v7); });
-                  $.insert(v31, v31n7, v31n8, v23);
-                  $.onClick(v29, v26);
-                  return v31;
+                  const v36 /*: () => DomElement */ = $.lazy(() => {
+                    const v36 /*: DomElement */ = t0();
+                    const v16 = v36.firstChild;
+                    ASSERT(v16 instanceof Element && v16.localName === "h1", "a clone has the shape of its template");
+                    const v23 = v16.nextSibling;
+                    ASSERT(v23 instanceof Element && v23.localName === "p", "a clone has the shape of its template");
+                    const v19 = $.textAt(v23, v23.firstChild);
+                    ASSERT(v19 instanceof Text, "a clone has the shape of its template");
+                    const v37 = v19.nextSibling;
+                    ASSERT(v37 instanceof Comment, "a clone has the shape of its template");
+                    const v20 = $.textAt(v23, v37.nextSibling);
+                    ASSERT(v20 instanceof Text, "a clone has the shape of its template");
+                    const v38 = v20.nextSibling;
+                    ASSERT(v38 instanceof Comment, "a clone has the shape of its template");
+                    const v21 = $.textAt(v23, v38.nextSibling);
+                    ASSERT(v21 instanceof Text, "a clone has the shape of its template");
+                    const v36n9 = v23.nextSibling;
+                    ASSERT(v36n9 instanceof Comment, "a clone has the shape of its template");
+                    const v36n10 = $.closeOf(v36n9);
+                    ASSERT(v36n10 instanceof Comment, "a clone has the shape of its template");
+                    const v34 = v36n10.nextSibling;
+                    ASSERT(v34 instanceof Element && v34.localName === "button", "a clone has the shape of its template");
+                    $.effect(s, [v10], () => { v36.setAttribute("title", $.read(v10)); });
+                    $.effect(s, [v11], () => { v36.toggleAttribute("open", $.read(v11)); });
+                    v19.data = v18;
+                    $.effect(s, [v12], () => { v21.data = $.read(v12); });
+                    $.insert(v36, v36n9, v36n10, v28);
+                    $.onClick(v34, v31);
+                    return v36;
+                  });
+                  return v36;
                 }
-                export function body(s /*: Scope */, args /*: { "title": string, "open": boolean, "name": string, "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v0 /*: string */ = args["title"];
-                  const v1 /*: boolean */ = args["open"];
-                  const v2 /*: string */ = args["name"];
-                  const v3 /*: ReadonlyArray<string> */ = args["items"];
-                  const v4 /*: Html */ = f0($.createCallScope(s, 4), $.constant(v0), $.constant(v1), $.constant(v2), $.constant(v3));
+                function f1(s /*: Scope */, v0 /*: Tracked<string> */, v1 /*: Tracked<boolean> */, v2 /*: Tracked<string> */, v3 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
+                  const v4 /*: Html */ = f0($.createCallScope(s, 4), v0, v1, v2, v3);
                   return v4;
                 }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[string, boolean, string, ReadonlyArray<string>]> */) /*: Html */ => f1(s, $.constant(args[0]), $.constant(args[1]), $.constant(args[2]), $.constant(args[3])),
+                };
             "#]],
         );
     }
@@ -2527,7 +2720,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                state entrypoint body@e0(
+                state fn body@f0(
                   items@v0: Array[Int],
                 ) -> Html {
                   let v1: Int = 1
@@ -2550,22 +2743,27 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<number> } */) /*: Html */ {
-                  const v0 /*: ReadonlyArray<number> */ = args["items"];
+                function f0(s /*: Scope */, v0 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
                   const v1 /*: number */ = 1;
                   const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 2, v1);
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
-                  const v6 /*: Tracked<ReadonlyArray<number>> */ = $.memo(s, [v3], () => v0.filter((v4 /*: number */) /*: boolean */ => {
+                  const v6 /*: Tracked<ReadonlyArray<number>> */ = $.memo(s, [v0, v3], () => $.read(v0).filter((v4 /*: number */) /*: boolean */ => {
                     const v5 /*: boolean */ = ($.read(v3) < v4);
                     return v5;
                   }));
                   const v7 /*: Tracked<number> */ = $.memo(s, [v6], () => $.read(v6).length);
                   const v8 /*: Tracked<string> */ = $.memo(s, [v7], () => String($.read(v7)));
-                  const v9 /*: DomText */ = $.text("");
-                  $.effect(s, [v8], () => { v9.data = $.read(v8); });
+                  const v9 /*: () => DomText */ = $.lazy(() => {
+                    const v9 /*: DomText */ = $.text($.read(v8));
+                    $.effect(s, [v8], () => { v9.data = $.read(v8); });
+                    return v9;
+                  });
                   const v10 /*: Html */ = [v9];
                   return v10;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[ReadonlyArray<number>]> */) /*: Html */ => f0(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -2575,7 +2773,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(items: Array[String]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <ul>
                       {for item in items {
                         <li>{item}</li>
@@ -2586,7 +2784,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f0(
                   items@v0: Array[String],
                 ) -> Html {
                   let v5: Html = for v1: String in v0 {
@@ -2595,7 +2793,8 @@ mod tests {
                     let v4: Html = element("li", {}, v3)
                     v4
                   }
-                  let v6: Html = concat(v5)
+                  let v10: Html = slot(v5)
+                  let v6: Html = concat(v10)
                   let v7: Html = element("ul", {}, v6)
                   v7
                 }
@@ -2606,19 +2805,31 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                const t0 /*: () => DomElement */ = $.template(["ul", [], []]);
+                const t0 /*: () => DomElement */ = $.template(["ul", [], [["["], ["]"]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
-                export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v0 /*: ReadonlyArray<string> */ = args["items"];
-                  const v5 /*: Html */ = $.each(s, 5, v0, null, (v5scope, v1) => {
-                    const v4 /*: DomElement */ = t1();
-                    v4.textContent = v1;
+                function f0(s /*: Scope */, v0 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
+                  const v5 /*: Html */ = $.loopHtml(s, 5, v0, null, (v5scope, v1) => {
+                    const v4 /*: () => DomElement */ = $.lazy(() => {
+                      const v4 /*: DomElement */ = t1();
+                      $.effect(v5scope, [v1], () => { $.setText(v4, $.read(v1)); });
+                      return v4;
+                    });
                     return v4;
                   });
-                  const v7 /*: DomElement */ = t0();
-                  $.fill(v7, v5);
+                  const v7 /*: () => DomElement */ = $.lazy(() => {
+                    const v7 /*: DomElement */ = t0();
+                    const v7n1 = v7.firstChild;
+                    ASSERT(v7n1 instanceof Comment, "a clone has the shape of its template");
+                    const v7n2 = $.closeOf(v7n1);
+                    ASSERT(v7n2 instanceof Comment, "a clone has the shape of its template");
+                    $.insert(v7, v7n1, v7n2, v5);
+                    return v7;
+                  });
                   return v7;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[ReadonlyArray<string>]> */) /*: Html */ => f0(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -2642,6 +2853,17 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
+                state fn body@f0() -> Html {
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
+                  let v2: Int = tuple_index(v1, 0)
+                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v1]
+                  let v12: String = int_to_string(v2)
+                  let v13: Html = escape(v12)
+                  let v14: Html = concat(v13)
+                  let v15: Html = element("button", {}, v14) on_click v11
+                  v15
+                }
                 lambda l0[](
                   v5: Int,
                 ) -> Int {
@@ -2659,17 +2881,6 @@ mod tests {
                   let v9: Tuple[] = v4(v8)
                   v9
                 }
-                state entrypoint body@e0() -> Html {
-                  let v0: Int = 0
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
-                  let v2: Int = tuple_index(v1, 0)
-                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v1]
-                  let v12: String = int_to_string(v2)
-                  let v13: Html = escape(v12)
-                  let v14: Html = concat(v13)
-                  let v15: Html = element("button", {}, v14) on_click v11
-                  v15
-                }
 
                 -- js --
                 // @flow strict
@@ -2679,7 +2890,7 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: number */ = 0;
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
@@ -2694,15 +2905,21 @@ mod tests {
                     return v9;
                   })($.read(v1)));
                   const v12 /*: () => string */ = () => String($.read(v2));
-                  const v15 /*: DomElement */ = t0();
-                  $.onClick(v15, v11);
-                  $.effect(s, [v2], (last /*: string | void */) => {
-                    const next = v12();
-                    if (next !== last) $.setText(v15, next);
-                    return next;
+                  const v15 /*: () => DomElement */ = $.lazy(() => {
+                    const v15 /*: DomElement */ = t0();
+                    $.onClick(v15, v11);
+                    $.effect(s, [v2], (last /*: string | void */) => {
+                      const next = v12();
+                      if (next !== last) $.setText(v15, next);
+                      return next;
+                    });
+                    return v15;
                   });
                   return v15;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f0(s),
+                };
             "#]],
         );
     }
@@ -2720,6 +2937,18 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
+                state fn body@f0() -> Html {
+                  let v0: Int = 0
+                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
+                  let v2: Int = tuple_index(v1, 0)
+                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
+                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
+                  let v12: String = int_to_string(v2)
+                  let v13: Html = escape(v12)
+                  let v14: Html = concat(v13)
+                  let v15: Html = element("button", {}, v14) on_click v11
+                  v15
+                }
                 lambda l0[](
                   v5: Int,
                 ) -> Int {
@@ -2736,18 +2965,6 @@ mod tests {
                   let v9: Tuple[] = v10(v8)
                   v9
                 }
-                state entrypoint body@e0() -> Html {
-                  let v0: Int = 0
-                  let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
-                  let v2: Int = tuple_index(v1, 0)
-                  let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
-                  let v12: String = int_to_string(v2)
-                  let v13: Html = escape(v12)
-                  let v14: Html = concat(v13)
-                  let v15: Html = element("button", {}, v14) on_click v11
-                  v15
-                }
 
                 -- js --
                 // @flow strict
@@ -2757,7 +2974,7 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
-                export function body(s /*: Scope */, args /*: {} */) /*: Html */ {
+                function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: number */ = 0;
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
@@ -2772,15 +2989,21 @@ mod tests {
                     return v9;
                   })(v3);
                   const v12 /*: () => string */ = () => String($.read(v2));
-                  const v15 /*: DomElement */ = t0();
-                  $.onClick(v15, v11);
-                  $.effect(s, [v2], (last /*: string | void */) => {
-                    const next = v12();
-                    if (next !== last) $.setText(v15, next);
-                    return next;
+                  const v15 /*: () => DomElement */ = $.lazy(() => {
+                    const v15 /*: DomElement */ = t0();
+                    $.onClick(v15, v11);
+                    $.effect(s, [v2], (last /*: string | void */) => {
+                      const next = v12();
+                      if (next !== last) $.setText(v15, next);
+                      return next;
+                    });
+                    return v15;
                   });
                   return v15;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[]> */) /*: Html */ => f0(s),
+                };
             "#]],
         );
     }
@@ -2790,7 +3013,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(name: String) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     let greet = || <b>{name}</b>;
                     <>{greet()}</>
                   }
@@ -2798,6 +3021,15 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
+                state fn body@f0(
+                  name@v0: String,
+                ) -> Html {
+                  let v5: Fn[Html] = l0[v0]
+                  let v6: Html = v5()
+                  let v10: Html = slot(v6)
+                  let v7: Html = concat(v10)
+                  v7
+                }
                 lambda l0[
                   v4: String,
                 ]() -> Html {
@@ -2805,14 +3037,6 @@ mod tests {
                   let v2: Html = concat(v1)
                   let v3: Html = element("b", {}, v2)
                   v3
-                }
-                entrypoint body@e0(
-                  name@v0: String,
-                ) -> Html {
-                  let v5: Fn[Html] = l0[v0]
-                  let v6: Html = v5()
-                  let v7: Html = concat(v6)
-                  v7
                 }
 
                 -- js --
@@ -2822,18 +3046,24 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["b", [], []]);
-                function l0(s /*: Scope */, [v4] /*: Readonly<[Tracked<string>]> */) /*: Html */ {
-                  const v3 /*: DomElement */ = t0();
-                  $.effect(s, [v4], () => { $.setText(v3, $.read(v4)); });
-                  return v3;
-                }
-                export function body(s /*: Scope */, args /*: { "name": string } */) /*: Html */ {
-                  const v0 /*: string */ = args["name"];
-                  const v5 /*: RenderFn<[], Html> */ = $.renderFn(0, l0, [v0]);
-                  const v6 /*: Html */ = $.applyHtml(s, 6, $.constant(v5));
-                  const v7 /*: Html */ = [v6];
+                function f0(s /*: Scope */, v0 /*: Tracked<string> */) /*: Html */ {
+                  const v5 /*: Tracked<RenderFn<[], Html>> */ = $.memo(s, [v0], () => $.renderFn(0, l0, [$.read(v0)]));
+                  const v6 /*: Html */ = $.applyHtml(s, 6, v5);
+                  const v10 /*: Html */ = $.slot(v6);
+                  const v7 /*: Html */ = [v10];
                   return v7;
                 }
+                function l0(s /*: Scope */, [v4] /*: Readonly<[Tracked<string>]> */) /*: Html */ {
+                  const v3 /*: () => DomElement */ = $.lazy(() => {
+                    const v3 /*: DomElement */ = t0();
+                    $.effect(s, [v4], () => { $.setText(v3, $.read(v4)); });
+                    return v3;
+                  });
+                  return v3;
+                }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[string]> */) /*: Html */ => f0(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -2850,7 +3080,7 @@ mod tests {
                 }
 
                 page Test(enabled: Bool) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <>{choose(enabled, <>yes</>, <>no</>)}</>
                   }
                 }
@@ -2858,21 +3088,23 @@ mod tests {
             expect![[r#"
                 -- flat --
                 fn choose@f0(
-                  enabled@v7: Bool,
-                  yes@v8: Html,
-                  no@v9: Html,
+                  enabled@v9: Bool,
+                  yes@v10: Html,
+                  no@v11: Html,
                 ) -> Html {
-                  let v10: Html = match v7 {
+                  let v12: Html = match v9 {
                     true => {
-                      v8
+                      let v13: Html = slot(v10)
+                      v13
                     }
                     false => {
-                      v9
+                      let v14: Html = slot(v11)
+                      v14
                     }
                   }
-                  v10
+                  v12
                 }
-                entrypoint body@e0(
+                state fn body@f1(
                   enabled@v0: Bool,
                 ) -> Html {
                   let v1: Html = text("yes")
@@ -2880,7 +3112,8 @@ mod tests {
                   let v3: Html = text("no")
                   let v4: Html = concat(v3)
                   let v5: Html = f0(v0, v2, v4)
-                  let v6: Html = concat(v5)
+                  let v15: Html = slot(v5)
+                  let v6: Html = concat(v15)
                   v6
                 }
 
@@ -2890,32 +3123,37 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                function f0(s /*: Scope */, v7 /*: Tracked<boolean> */, v8 /*: Html */, v9 /*: Html */) /*: Html */ {
-                  const v10a0 = (v10scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
-                    return v8;
+                function f0(s /*: Scope */, v9 /*: Tracked<boolean> */, v10 /*: Html */, v11 /*: Html */) /*: Html */ {
+                  const v12a0 = (v12scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v13 /*: Html */ = $.slot(v10);
+                    return v13;
                   };
-                  const v10a1 = (v10scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
-                    return v9;
+                  const v12a1 = (v12scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v14 /*: Html */ = $.slot(v11);
+                    return v14;
                   };
-                  const v10 /*: Html */ = $.matchHtml(s, 10, [v7], () => {
-                    const v10s /*: boolean */ = $.read(v7);
+                  const v12 /*: Html */ = $.matchHtml(s, 12, [v9], () => {
+                    const v12s /*: boolean */ = $.read(v9);
                     return (
-                      v10s ? $.arm(0, v10a0, []) :
-                      $.arm(1, v10a1, [])
+                      v12s ? $.arm(0, v12a0, []) :
+                      $.arm(1, v12a1, [])
                     );
                   });
-                  return v10;
+                  return v12;
                 }
-                export function body(s /*: Scope */, args /*: { "enabled": boolean } */) /*: Html */ {
-                  const v0 /*: boolean */ = args["enabled"];
-                  const v1 /*: DomText */ = $.text("yes");
+                function f1(s /*: Scope */, v0 /*: Tracked<boolean> */) /*: Html */ {
+                  const v1 /*: () => DomText */ = $.lazy(() => $.text("yes"));
                   const v2 /*: Html */ = [v1];
-                  const v3 /*: DomText */ = $.text("no");
+                  const v3 /*: () => DomText */ = $.lazy(() => $.text("no"));
                   const v4 /*: Html */ = [v3];
-                  const v5 /*: Html */ = f0($.createCallScope(s, 5), $.constant(v0), v2, v4);
-                  const v6 /*: Html */ = [v5];
+                  const v5 /*: Html */ = f0($.createCallScope(s, 5), v0, v2, v4);
+                  const v15 /*: Html */ = $.slot(v5);
+                  const v6 /*: Html */ = [v15];
                   return v6;
                 }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[boolean]> */) /*: Html */ => f1(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -2939,7 +3177,7 @@ mod tests {
                 }
 
                 page Test(item: Item) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     match item {
                       Item::A {value: true} => <>A</>,
                       Item::B {value: Some(_)} => <>B</>,
@@ -2950,7 +3188,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f1(
                   item@v0: Item,
                 ) -> Html {
                   let v9: Html = match v0 {
@@ -2965,24 +3203,24 @@ mod tests {
                       v4
                     }
                     _ => {
-                      let v20: Int = match v0 {
+                      let v22: Int = match v0 {
                         Item::A {value: true} => {
-                          let v16: Int = 1
-                          v16
-                        }
-                        Item::A {value: false} => {
-                          let v17: Int = 0
-                          v17
-                        }
-                        Item::B {value: Some(v18: Int)} => {
+                          let v18: Int = 1
                           v18
                         }
-                        Item::B {value: None} => {
+                        Item::A {value: false} => {
                           let v19: Int = 0
                           v19
                         }
+                        Item::B {value: Some(v20: Int)} => {
+                          v20
+                        }
+                        Item::B {value: None} => {
+                          let v21: Int = 0
+                          v21
+                        }
                       }
-                      let v6: String = int_to_string(v20)
+                      let v6: String = int_to_string(v22)
                       let v7: Html = escape(v6)
                       let v8: Html = concat(v7)
                       v8
@@ -2998,45 +3236,55 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
-                export function body(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
-                  const v0 /*: T_Item */ = args["item"];
-                  const v9a0 = () /*: Html */ => {
-                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 0);
-                    const v1 /*: DomText */ = $.text("A");
+                function f1(s /*: Scope */, v0 /*: Tracked<T_Item> */) /*: Html */ {
+                  const v9a0 = (v9scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v1 /*: () => DomText */ = $.lazy(() => $.text("A"));
                     const v2 /*: Html */ = [v1];
                     return v2;
                   };
-                  const v9a1 = () /*: Html */ => {
-                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 1);
-                    const v3 /*: DomText */ = $.text("B");
+                  const v9a1 = (v9scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v3 /*: () => DomText */ = $.lazy(() => $.text("B"));
                     const v4 /*: Html */ = [v3];
                     return v4;
                   };
-                  const v9a2 = () /*: Html */ => {
-                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 2);
-                    const v20 /*: number */ = (
-                      v0._tag === "A" ? (
-                        v0["value"] ? 1 :
-                        0
-                      ) :
-                      v0["value"]._tag === "None" ? 0 :
-                      v0["value"].value
-                    );
-                    const v6 /*: string */ = String(v20);
-                    const v7 /*: DomText */ = $.text(v6);
+                  const v9a2 = (v9scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v22 /*: Tracked<number> */ = $.memo(v9scope, [v0], () => {
+                      const v22s /*: T_Item */ = $.read(v0);
+                      const v22 /*: number */ = (
+                        v22s._tag === "A" ? (
+                          v22s["value"] ? 1 :
+                          0
+                        ) :
+                        v22s["value"]._tag === "None" ? 0 :
+                        v22s["value"].value
+                      );
+                      return v22;
+                    });
+                    const v6 /*: Tracked<string> */ = $.memo(v9scope, [v22], () => String($.read(v22)));
+                    const v7 /*: () => DomText */ = $.lazy(() => {
+                      const v7 /*: DomText */ = $.text($.read(v6));
+                      $.effect(v9scope, [v6], () => { v7.data = $.read(v6); });
+                      return v7;
+                    });
                     const v8 /*: Html */ = [v7];
                     return v8;
                   };
-                  const v9 /*: Html */ = (
-                    v0._tag === "A" ? (
-                      v0["value"] ? v9a0() :
-                      v9a2()
-                    ) :
-                    v0["value"]._tag === "None" ? v9a2() :
-                    v9a1()
-                  );
+                  const v9 /*: Html */ = $.matchHtml(s, 9, [v0], () => {
+                    const v9s /*: T_Item */ = $.read(v0);
+                    return (
+                      v9s._tag === "A" ? (
+                        v9s["value"] ? $.arm(0, v9a0, []) :
+                        $.arm(2, v9a2, [])
+                      ) :
+                      v9s["value"]._tag === "None" ? $.arm(2, v9a2, []) :
+                      $.arm(1, v9a1, [])
+                    );
+                  });
                   return v9;
                 }
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[T_Item]> */) /*: Html */ => f1(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -3051,7 +3299,7 @@ mod tests {
                 }
 
                 page Test(item: Item) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     match item {
                       Item::A {value: true} => <>A</>,
                       Item::B {value: Some(n)} => <>{n.to_string()}</>,
@@ -3062,7 +3310,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f0(
                   item@v0: Item,
                 ) -> Html {
                   let v9: Html = match v0 {
@@ -3093,37 +3341,43 @@ mod tests {
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 /*:: type T_Item = { readonly _tag: "A", readonly "value": boolean } | { readonly _tag: "B", readonly "value": Option<number> }; */
-                export function body(s /*: Scope */, args /*: { "item": T_Item } */) /*: Html */ {
-                  const v0 /*: T_Item */ = args["item"];
-                  const v9a0 = () /*: Html */ => {
-                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 0);
-                    const v1 /*: DomText */ = $.text("A");
+                function f0(s /*: Scope */, v0 /*: Tracked<T_Item> */) /*: Html */ {
+                  const v9a0 = (v9scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v1 /*: () => DomText */ = $.lazy(() => $.text("A"));
                     const v2 /*: Html */ = [v1];
                     return v2;
                   };
-                  const v9a1 = (v3 /*: number */) /*: Html */ => {
-                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 1);
-                    const v4 /*: string */ = String(v3);
-                    const v5 /*: DomText */ = $.text(v4);
+                  const v9a1 = (v9scope /*: Scope */, [v3] /*: Readonly<[Tracked<number>]> */) /*: Html */ => {
+                    const v4 /*: Tracked<string> */ = $.memo(v9scope, [v3], () => String($.read(v3)));
+                    const v5 /*: () => DomText */ = $.lazy(() => {
+                      const v5 /*: DomText */ = $.text($.read(v4));
+                      $.effect(v9scope, [v4], () => { v5.data = $.read(v4); });
+                      return v5;
+                    });
                     const v6 /*: Html */ = [v5];
                     return v6;
                   };
-                  const v9a2 = () /*: Html */ => {
-                    const v9scope /*: Scope */ = $.createArmScope(s, 9, 2);
-                    const v7 /*: DomText */ = $.text("other");
+                  const v9a2 = (v9scope /*: Scope */, [] /*: Readonly<[]> */) /*: Html */ => {
+                    const v7 /*: () => DomText */ = $.lazy(() => $.text("other"));
                     const v8 /*: Html */ = [v7];
                     return v8;
                   };
-                  const v9 /*: Html */ = (
-                    v0._tag === "A" ? (
-                      v0["value"] ? v9a0() :
-                      v9a2()
-                    ) :
-                    v0["value"]._tag === "None" ? v9a2() :
-                    v9a1(v0["value"].value)
-                  );
+                  const v9 /*: Html */ = $.matchHtml(s, 9, [v0], () => {
+                    const v9s /*: T_Item */ = $.read(v0);
+                    return (
+                      v9s._tag === "A" ? (
+                        v9s["value"] ? $.arm(0, v9a0, []) :
+                        $.arm(2, v9a2, [])
+                      ) :
+                      v9s["value"]._tag === "None" ? $.arm(2, v9a2, []) :
+                      $.arm(1, v9a1, [v9s["value"].value])
+                    );
+                  });
                   return v9;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[T_Item]> */) /*: Html */ => f0(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -3133,7 +3387,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(a: Option[Int], b: Option[String], c: Option[Int]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <>
                       <input disabled={a.is_none()}/>
                       <input disabled={b.is_none()}/>
@@ -3144,44 +3398,44 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f3(
                   a@v0: Option[Int],
                   b@v1: Option[String],
                   c@v2: Option[Int],
                 ) -> Html {
-                  let v24: Bool = match v0 {
+                  let v28: Bool = match v0 {
                     Some(_) => {
-                      let v22: Bool = false
-                      v22
-                    }
-                    None => {
-                      let v23: Bool = true
-                      v23
-                    }
-                  }
-                  let v4: Html = element("input", {disabled: v24})
-                  let v27: Bool = match v1 {
-                    Some(_) => {
-                      let v25: Bool = false
-                      v25
-                    }
-                    None => {
-                      let v26: Bool = true
+                      let v26: Bool = false
                       v26
                     }
-                  }
-                  let v6: Html = element("input", {disabled: v27})
-                  let v30: Bool = match v2 {
-                    Some(_) => {
-                      let v28: Bool = true
-                      v28
-                    }
                     None => {
+                      let v27: Bool = true
+                      v27
+                    }
+                  }
+                  let v4: Html = element("input", {disabled: v28})
+                  let v31: Bool = match v1 {
+                    Some(_) => {
                       let v29: Bool = false
                       v29
                     }
+                    None => {
+                      let v30: Bool = true
+                      v30
+                    }
                   }
-                  let v8: Html = element("input", {disabled: v30})
+                  let v6: Html = element("input", {disabled: v31})
+                  let v34: Bool = match v2 {
+                    Some(_) => {
+                      let v32: Bool = true
+                      v32
+                    }
+                    None => {
+                      let v33: Bool = false
+                      v33
+                    }
+                  }
+                  let v8: Html = element("input", {disabled: v34})
                   let v9: Html = concat(v4, v6, v8)
                   v9
                 }
@@ -3195,22 +3449,55 @@ mod tests {
                 const t0 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
-                export function body(s /*: Scope */, args /*: { "a": Option<number>, "b": Option<string>, "c": Option<number> } */) /*: Html */ {
-                  const v0 /*: Option<number> */ = args["a"];
-                  const v1 /*: Option<string> */ = args["b"];
-                  const v2 /*: Option<number> */ = args["c"];
-                  const v24 /*: boolean */ = v0._tag === "None";
-                  const v4 /*: DomElement */ = t0();
-                  v4.toggleAttribute("disabled", v24);
-                  const v27 /*: boolean */ = v1._tag === "None";
-                  const v6 /*: DomElement */ = t1();
-                  v6.toggleAttribute("disabled", v27);
-                  const v30 /*: boolean */ = v2._tag === "Some";
-                  const v8 /*: DomElement */ = t2();
-                  v8.toggleAttribute("disabled", v30);
+                function f3(s /*: Scope */, v0 /*: Tracked<Option<number>> */, v1 /*: Tracked<Option<string>> */, v2 /*: Tracked<Option<number>> */) /*: Html */ {
+                  const v28 /*: () => boolean */ = () => {
+                    const v28s /*: Option<number> */ = $.read(v0);
+                    const v28 /*: boolean */ = v28s._tag === "None";
+                    return v28;
+                  };
+                  const v4 /*: () => DomElement */ = $.lazy(() => {
+                    const v4 /*: DomElement */ = t0();
+                    $.effect(s, [v0], (last /*: boolean | void */) => {
+                      const next = v28();
+                      if (next !== last) v4.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v4;
+                  });
+                  const v31 /*: () => boolean */ = () => {
+                    const v31s /*: Option<string> */ = $.read(v1);
+                    const v31 /*: boolean */ = v31s._tag === "None";
+                    return v31;
+                  };
+                  const v6 /*: () => DomElement */ = $.lazy(() => {
+                    const v6 /*: DomElement */ = t1();
+                    $.effect(s, [v1], (last /*: boolean | void */) => {
+                      const next = v31();
+                      if (next !== last) v6.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v6;
+                  });
+                  const v34 /*: () => boolean */ = () => {
+                    const v34s /*: Option<number> */ = $.read(v2);
+                    const v34 /*: boolean */ = v34s._tag === "Some";
+                    return v34;
+                  };
+                  const v8 /*: () => DomElement */ = $.lazy(() => {
+                    const v8 /*: DomElement */ = t2();
+                    $.effect(s, [v2], (last /*: boolean | void */) => {
+                      const next = v34();
+                      if (next !== last) v8.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v8;
+                  });
                   const v9 /*: Html */ = [v4, v6, v8];
                   return v9;
                 }
+                export const islands = {
+                  "3": (s /*: Scope */, args /*: Readonly<[Option<number>, Option<string>, Option<number>]> */) /*: Html */ => f3(s, $.constant(args[0]), $.constant(args[1]), $.constant(args[2])),
+                };
             "#]],
         );
     }
@@ -3220,7 +3507,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(a: Array[String], b: Array[Int]) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <>
                       <input disabled={a.is_empty()}/>
                       <input disabled={b.is_empty()}/>
@@ -3230,7 +3517,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f0(
                   a@v0: Array[String],
                   b@v1: Array[Int],
                 ) -> Html {
@@ -3250,18 +3537,33 @@ mod tests {
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
                 const t0 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
-                export function body(s /*: Scope */, args /*: { "a": ReadonlyArray<string>, "b": ReadonlyArray<number> } */) /*: Html */ {
-                  const v0 /*: ReadonlyArray<string> */ = args["a"];
-                  const v1 /*: ReadonlyArray<number> */ = args["b"];
-                  const v2 /*: boolean */ = (v0.length === 0);
-                  const v3 /*: DomElement */ = t0();
-                  v3.toggleAttribute("disabled", v2);
-                  const v4 /*: boolean */ = (v1.length === 0);
-                  const v5 /*: DomElement */ = t1();
-                  v5.toggleAttribute("disabled", v4);
+                function f0(s /*: Scope */, v0 /*: Tracked<ReadonlyArray<string>> */, v1 /*: Tracked<ReadonlyArray<number>> */) /*: Html */ {
+                  const v2 /*: () => boolean */ = () => ($.read(v0).length === 0);
+                  const v3 /*: () => DomElement */ = $.lazy(() => {
+                    const v3 /*: DomElement */ = t0();
+                    $.effect(s, [v0], (last /*: boolean | void */) => {
+                      const next = v2();
+                      if (next !== last) v3.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v3;
+                  });
+                  const v4 /*: () => boolean */ = () => ($.read(v1).length === 0);
+                  const v5 /*: () => DomElement */ = $.lazy(() => {
+                    const v5 /*: DomElement */ = t1();
+                    $.effect(s, [v1], (last /*: boolean | void */) => {
+                      const next = v4();
+                      if (next !== last) v5.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v5;
+                  });
                   const v6 /*: Html */ = [v3, v5];
                   return v6;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[ReadonlyArray<string>, ReadonlyArray<number>]> */) /*: Html */ => f0(s, $.constant(args[0]), $.constant(args[1])),
+                };
             "#]],
         );
     }
@@ -3271,7 +3573,7 @@ mod tests {
         check(
             indoc! {r#"
                 page Test(a: Option[String], b: Option[Int], n: Int) {
-                  fn body() -> Html {
+                  state fn body() -> Html {
                     <>
                       <p>{a.unwrap_or("none")}</p>
                       <p>{a.unwrap_or("item ".concat(n.to_string()))}</p>
@@ -3282,48 +3584,48 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                entrypoint body@e0(
+                state fn body@f2(
                   a@v0: Option[String],
                   b@v1: Option[Int],
                   n@v2: Int,
                 ) -> Html {
                   let v3: String = "none"
-                  let v32: String = match v0 {
-                    Some(v31: String) => {
-                      v31
+                  let v36: String = match v0 {
+                    Some(v35: String) => {
+                      v35
                     }
                     None => {
                       v3
                     }
                   }
-                  let v5: Html = escape(v32)
+                  let v5: Html = escape(v36)
                   let v6: Html = concat(v5)
                   let v7: Html = element("p", {}, v6)
                   let v8: String = "item "
                   let v9: String = int_to_string(v2)
                   let v10: String = string_concat(v8, v9)
-                  let v34: String = match v0 {
-                    Some(v33: String) => {
-                      v33
+                  let v38: String = match v0 {
+                    Some(v37: String) => {
+                      v37
                     }
                     None => {
                       v10
                     }
                   }
-                  let v12: Html = escape(v34)
+                  let v12: Html = escape(v38)
                   let v13: Html = concat(v12)
                   let v14: Html = element("p", {}, v13)
                   let v15: Int = 2
                   let v16: Int = int_mul(v2, v15)
-                  let v36: Int = match v1 {
-                    Some(v35: Int) => {
-                      v35
+                  let v40: Int = match v1 {
+                    Some(v39: Int) => {
+                      v39
                     }
                     None => {
                       v16
                     }
                   }
-                  let v18: String = int_to_string(v36)
+                  let v18: String = int_to_string(v40)
                   let v19: Html = escape(v18)
                   let v20: Html = concat(v19)
                   let v21: Html = element("p", {}, v20)
@@ -3340,38 +3642,71 @@ mod tests {
                 const t0 /*: () => DomElement */ = $.template(["p", [], []]);
                 const t1 /*: () => DomElement */ = $.template(["p", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["p", [], []]);
-                export function body(s /*: Scope */, args /*: { "a": Option<string>, "b": Option<number>, "n": number } */) /*: Html */ {
-                  const v0 /*: Option<string> */ = args["a"];
-                  const v1 /*: Option<number> */ = args["b"];
-                  const v2 /*: number */ = args["n"];
+                function f2(s /*: Scope */, v0 /*: Tracked<Option<string>> */, v1 /*: Tracked<Option<number>> */, v2 /*: Tracked<number> */) /*: Html */ {
                   const v3 /*: string */ = "none";
-                  const v32 /*: string */ = (
-                    v0._tag === "None" ? v3 :
-                    v0.value
-                  );
-                  const v7 /*: DomElement */ = t0();
-                  v7.textContent = v32;
+                  const v36 /*: () => string */ = () => {
+                    const v36s /*: Option<string> */ = $.read(v0);
+                    const v36 /*: string */ = (
+                      v36s._tag === "None" ? v3 :
+                      v36s.value
+                    );
+                    return v36;
+                  };
+                  const v7 /*: () => DomElement */ = $.lazy(() => {
+                    const v7 /*: DomElement */ = t0();
+                    $.effect(s, [v0], (last /*: string | void */) => {
+                      const next = v36();
+                      if (next !== last) $.setText(v7, next);
+                      return next;
+                    });
+                    return v7;
+                  });
                   const v8 /*: string */ = "item ";
-                  const v9 /*: string */ = String(v2);
-                  const v10 /*: string */ = ("" + v8 + v9);
-                  const v34 /*: string */ = (
-                    v0._tag === "None" ? v10 :
-                    v0.value
-                  );
-                  const v14 /*: DomElement */ = t1();
-                  v14.textContent = v34;
+                  const v9 /*: Tracked<string> */ = $.memo(s, [v2], () => String($.read(v2)));
+                  const v10 /*: Tracked<string> */ = $.memo(s, [v9], () => ("" + v8 + $.read(v9)));
+                  const v38 /*: () => string */ = () => {
+                    const v38s /*: Option<string> */ = $.read(v0);
+                    const v38 /*: string */ = (
+                      v38s._tag === "None" ? $.read(v10) :
+                      v38s.value
+                    );
+                    return v38;
+                  };
+                  const v14 /*: () => DomElement */ = $.lazy(() => {
+                    const v14 /*: DomElement */ = t1();
+                    $.effect(s, [v0, v10], (last /*: string | void */) => {
+                      const next = v38();
+                      if (next !== last) $.setText(v14, next);
+                      return next;
+                    });
+                    return v14;
+                  });
                   const v15 /*: number */ = 2;
-                  const v16 /*: number */ = Math.imul(v2, v15);
-                  const v36 /*: number */ = (
-                    v1._tag === "None" ? v16 :
-                    v1.value
-                  );
-                  const v18 /*: string */ = String(v36);
-                  const v21 /*: DomElement */ = t2();
-                  v21.textContent = v18;
+                  const v16 /*: Tracked<number> */ = $.memo(s, [v2], () => Math.imul($.read(v2), v15));
+                  const v40 /*: Tracked<number> */ = $.memo(s, [v1, v16], () => {
+                    const v40s /*: Option<number> */ = $.read(v1);
+                    const v40 /*: number */ = (
+                      v40s._tag === "None" ? $.read(v16) :
+                      v40s.value
+                    );
+                    return v40;
+                  });
+                  const v18 /*: () => string */ = () => String($.read(v40));
+                  const v21 /*: () => DomElement */ = $.lazy(() => {
+                    const v21 /*: DomElement */ = t2();
+                    $.effect(s, [v40], (last /*: string | void */) => {
+                      const next = v18();
+                      if (next !== last) $.setText(v21, next);
+                      return next;
+                    });
+                    return v21;
+                  });
                   const v22 /*: Html */ = [v7, v14, v21];
                   return v22;
                 }
+                export const islands = {
+                  "2": (s /*: Scope */, args /*: Readonly<[Option<string>, Option<number>, number]> */) /*: Html */ => f2(s, $.constant(args[0]), $.constant(args[1]), $.constant(args[2])),
+                };
             "#]],
         );
     }
@@ -3396,6 +3731,59 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
+                state fn body@f3(
+                  items@v0: Array[String],
+                ) -> Html {
+                  let v1: Int = 0
+                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v1)
+                  let v3: Int = tuple_index(v2, 0)
+                  let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
+                  let v5: Option[String] = array_get(v0, v3)
+                  let v13: MutFn[ClickEvent, Tuple[]] = l1[v4]
+                  let v14: Html = text("next")
+                  let v15: Html = concat(v14)
+                  let v16: Html = element("button", {}, v15) on_click v13
+                  let v17: Int = 3
+                  let v18: Array[String] = array_slice(v0, v3, v17)
+                  let v19: Bool = array_is_empty(v18)
+                  let v20: Html = element("input", {disabled: v19})
+                  let v47: Bool = match v5 {
+                    Some(_) => {
+                      let v45: Bool = true
+                      v45
+                    }
+                    None => {
+                      let v46: Bool = false
+                      v46
+                    }
+                  }
+                  let v22: Html = element("input", {disabled: v47})
+                  let v50: Bool = match v5 {
+                    Some(_) => {
+                      let v48: Bool = false
+                      v48
+                    }
+                    None => {
+                      let v49: Bool = true
+                      v49
+                    }
+                  }
+                  let v24: Html = element("input", {disabled: v50})
+                  let v25: String = "none"
+                  let v52: String = match v5 {
+                    Some(v51: String) => {
+                      v51
+                    }
+                    None => {
+                      v25
+                    }
+                  }
+                  let v27: Html = escape(v52)
+                  let v28: Html = concat(v27)
+                  let v29: Html = element("p", {}, v28)
+                  let v30: Html = concat(v16, v20, v22, v24, v29)
+                  v30
+                }
                 lambda l0[](
                   v7: Int,
                 ) -> Int {
@@ -3412,59 +3800,6 @@ mod tests {
                   let v11: Tuple[] = v12(v10)
                   v11
                 }
-                state entrypoint body@e0(
-                  items@v0: Array[String],
-                ) -> Html {
-                  let v1: Int = 0
-                  let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v1)
-                  let v3: Int = tuple_index(v2, 0)
-                  let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
-                  let v5: Option[String] = array_get(v0, v3)
-                  let v13: MutFn[ClickEvent, Tuple[]] = l1[v4]
-                  let v14: Html = text("next")
-                  let v15: Html = concat(v14)
-                  let v16: Html = element("button", {}, v15) on_click v13
-                  let v17: Int = 3
-                  let v18: Array[String] = array_slice(v0, v3, v17)
-                  let v19: Bool = array_is_empty(v18)
-                  let v20: Html = element("input", {disabled: v19})
-                  let v45: Bool = match v5 {
-                    Some(_) => {
-                      let v43: Bool = true
-                      v43
-                    }
-                    None => {
-                      let v44: Bool = false
-                      v44
-                    }
-                  }
-                  let v22: Html = element("input", {disabled: v45})
-                  let v48: Bool = match v5 {
-                    Some(_) => {
-                      let v46: Bool = false
-                      v46
-                    }
-                    None => {
-                      let v47: Bool = true
-                      v47
-                    }
-                  }
-                  let v24: Html = element("input", {disabled: v48})
-                  let v25: String = "none"
-                  let v50: String = match v5 {
-                    Some(v49: String) => {
-                      v49
-                    }
-                    None => {
-                      v25
-                    }
-                  }
-                  let v27: Html = escape(v50)
-                  let v28: Html = concat(v27)
-                  let v29: Html = element("p", {}, v28)
-                  let v30: Html = concat(v16, v20, v22, v24, v29)
-                  v30
-                }
 
                 -- js --
                 // @flow strict
@@ -3478,13 +3813,12 @@ mod tests {
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t3 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t4 /*: () => DomElement */ = $.template(["p", [], []]);
-                export function body(s /*: Scope */, args /*: { "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v0 /*: ReadonlyArray<string> */ = args["items"];
+                function f3(s /*: Scope */, v0 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
                   const v1 /*: number */ = 0;
                   const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 2, v1);
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
                   const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
-                  const v5 /*: Tracked<Option<string>> */ = $.memo(s, [v3], () => $.arrayGet(v0, $.read(v3)));
+                  const v5 /*: Tracked<Option<string>> */ = $.memo(s, [v0, v3], () => $.arrayGet($.read(v0), $.read(v3)));
                   const v13 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v12 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v6 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
                     const v10 /*: Fn<[number], number> */ = (v7 /*: number */) /*: number */ => {
                       const v8 /*: number */ = 1;
@@ -3494,57 +3828,75 @@ mod tests {
                     const v11 /*: Readonly<[]> */ = v12(v10);
                     return v11;
                   })(v4);
-                  const v16 /*: DomElement */ = t0();
-                  $.onClick(v16, v13);
+                  const v16 /*: () => DomElement */ = $.lazy(() => {
+                    const v16 /*: DomElement */ = t0();
+                    $.onClick(v16, v13);
+                    return v16;
+                  });
                   const v17 /*: number */ = 3;
-                  const v18 /*: Tracked<ReadonlyArray<string>> */ = $.memo(s, [v3], () => v0.slice(Math.max($.read(v3), 0), Math.max(v17, 0)));
+                  const v18 /*: Tracked<ReadonlyArray<string>> */ = $.memo(s, [v0, v3], () => $.read(v0).slice(Math.max($.read(v3), 0), Math.max(v17, 0)));
                   const v19 /*: () => boolean */ = () => ($.read(v18).length === 0);
-                  const v20 /*: DomElement */ = t1();
-                  $.effect(s, [v18], (last /*: boolean | void */) => {
-                    const next = v19();
-                    if (next !== last) v20.toggleAttribute("disabled", next);
-                    return next;
+                  const v20 /*: () => DomElement */ = $.lazy(() => {
+                    const v20 /*: DomElement */ = t1();
+                    $.effect(s, [v18], (last /*: boolean | void */) => {
+                      const next = v19();
+                      if (next !== last) v20.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v20;
                   });
-                  const v45 /*: () => boolean */ = () => {
-                    const v45s /*: Option<string> */ = $.read(v5);
-                    const v45 /*: boolean */ = v45s._tag === "Some";
-                    return v45;
+                  const v47 /*: () => boolean */ = () => {
+                    const v47s /*: Option<string> */ = $.read(v5);
+                    const v47 /*: boolean */ = v47s._tag === "Some";
+                    return v47;
                   };
-                  const v22 /*: DomElement */ = t2();
-                  $.effect(s, [v5], (last /*: boolean | void */) => {
-                    const next = v45();
-                    if (next !== last) v22.toggleAttribute("disabled", next);
-                    return next;
+                  const v22 /*: () => DomElement */ = $.lazy(() => {
+                    const v22 /*: DomElement */ = t2();
+                    $.effect(s, [v5], (last /*: boolean | void */) => {
+                      const next = v47();
+                      if (next !== last) v22.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v22;
                   });
-                  const v48 /*: () => boolean */ = () => {
-                    const v48s /*: Option<string> */ = $.read(v5);
-                    const v48 /*: boolean */ = v48s._tag === "None";
-                    return v48;
-                  };
-                  const v24 /*: DomElement */ = t3();
-                  $.effect(s, [v5], (last /*: boolean | void */) => {
-                    const next = v48();
-                    if (next !== last) v24.toggleAttribute("disabled", next);
-                    return next;
-                  });
-                  const v25 /*: string */ = "none";
-                  const v50 /*: () => string */ = () => {
+                  const v50 /*: () => boolean */ = () => {
                     const v50s /*: Option<string> */ = $.read(v5);
-                    const v50 /*: string */ = (
-                      v50s._tag === "None" ? v25 :
-                      v50s.value
-                    );
+                    const v50 /*: boolean */ = v50s._tag === "None";
                     return v50;
                   };
-                  const v29 /*: DomElement */ = t4();
-                  $.effect(s, [v5], (last /*: string | void */) => {
-                    const next = v50();
-                    if (next !== last) $.setText(v29, next);
-                    return next;
+                  const v24 /*: () => DomElement */ = $.lazy(() => {
+                    const v24 /*: DomElement */ = t3();
+                    $.effect(s, [v5], (last /*: boolean | void */) => {
+                      const next = v50();
+                      if (next !== last) v24.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v24;
+                  });
+                  const v25 /*: string */ = "none";
+                  const v52 /*: () => string */ = () => {
+                    const v52s /*: Option<string> */ = $.read(v5);
+                    const v52 /*: string */ = (
+                      v52s._tag === "None" ? v25 :
+                      v52s.value
+                    );
+                    return v52;
+                  };
+                  const v29 /*: () => DomElement */ = $.lazy(() => {
+                    const v29 /*: DomElement */ = t4();
+                    $.effect(s, [v5], (last /*: string | void */) => {
+                      const next = v52();
+                      if (next !== last) $.setText(v29, next);
+                      return next;
+                    });
+                    return v29;
                   });
                   const v30 /*: Html */ = [v16, v20, v22, v24, v29];
                   return v30;
                 }
+                export const islands = {
+                  "3": (s /*: Scope */, args /*: Readonly<[ReadonlyArray<string>]> */) /*: Html */ => f3(s, $.constant(args[0])),
+                };
             "#]],
         );
     }
@@ -3567,23 +3919,7 @@ mod tests {
             "#},
             expect![[r#"
                 -- flat --
-                lambda l0[](
-                  v8: Int,
-                ) -> Int {
-                  let v9: Int = 1
-                  let v10: Int = int_add(v8, v9)
-                  v10
-                }
-                mut lambda l1[
-                  v13: MutFn[Fn[Int, Int], Tuple[]],
-                ](
-                  v7: ClickEvent,
-                ) -> Tuple[] {
-                  let v11: Fn[Int, Int] = l0[]
-                  let v12: Tuple[] = v13(v11)
-                  v12
-                }
-                state entrypoint body@e0(
+                state fn body@f0(
                   a@v0: Option[String],
                   items@v1: Array[String],
                 ) -> Html {
@@ -3621,6 +3957,22 @@ mod tests {
                   let v26: Html = concat(v17, v21, v25)
                   v26
                 }
+                lambda l0[](
+                  v8: Int,
+                ) -> Int {
+                  let v9: Int = 1
+                  let v10: Int = int_add(v8, v9)
+                  v10
+                }
+                mut lambda l1[
+                  v13: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v7: ClickEvent,
+                ) -> Tuple[] {
+                  let v11: Fn[Int, Int] = l0[]
+                  let v12: Tuple[] = v13(v11)
+                  v12
+                }
 
                 -- js --
                 // @flow strict
@@ -3632,14 +3984,12 @@ mod tests {
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
-                export function body(s /*: Scope */, args /*: { "a": Option<string>, "items": ReadonlyArray<string> } */) /*: Html */ {
-                  const v0 /*: Option<string> */ = args["a"];
-                  const v1 /*: ReadonlyArray<string> */ = args["items"];
+                function f0(s /*: Scope */, v0 /*: Tracked<Option<string>> */, v1 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
                   const v2 /*: number */ = 0;
                   const v3 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 3, v2);
                   const v4 /*: Tracked<number> */ = $.memo(s, [v3], () => $.read(v3)[0]);
                   const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v3)[1];
-                  const v6 /*: Tracked<Option<string>> */ = $.memo(s, [v4], () => $.arrayGet(v1, $.read(v4)));
+                  const v6 /*: Tracked<Option<string>> */ = $.memo(s, [v1, v4], () => $.arrayGet($.read(v1), $.read(v4)));
                   const v14 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v13 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v7 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
                     const v11 /*: Fn<[number], number> */ = (v8 /*: number */) /*: number */ => {
                       const v9 /*: number */ = 1;
@@ -3649,25 +3999,45 @@ mod tests {
                     const v12 /*: Readonly<[]> */ = v13(v11);
                     return v12;
                   })(v5);
-                  const v17 /*: DomElement */ = t0();
-                  $.onClick(v17, v14);
-                  const v20 /*: boolean */ = v0._tag === "None";
-                  const v21 /*: DomElement */ = t1();
-                  v21.toggleAttribute("disabled", v20);
+                  const v17 /*: () => DomElement */ = $.lazy(() => {
+                    const v17 /*: DomElement */ = t0();
+                    $.onClick(v17, v14);
+                    return v17;
+                  });
+                  const v20 /*: () => boolean */ = () => {
+                    const v20s /*: Option<string> */ = $.read(v0);
+                    const v20 /*: boolean */ = v20s._tag === "None";
+                    return v20;
+                  };
+                  const v21 /*: () => DomElement */ = $.lazy(() => {
+                    const v21 /*: DomElement */ = t1();
+                    $.effect(s, [v0], (last /*: boolean | void */) => {
+                      const next = v20();
+                      if (next !== last) v21.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v21;
+                  });
                   const v24 /*: () => boolean */ = () => {
                     const v24s /*: Option<string> */ = $.read(v6);
                     const v24 /*: boolean */ = v24s._tag === "None";
                     return v24;
                   };
-                  const v25 /*: DomElement */ = t2();
-                  $.effect(s, [v6], (last /*: boolean | void */) => {
-                    const next = v24();
-                    if (next !== last) v25.toggleAttribute("disabled", next);
-                    return next;
+                  const v25 /*: () => DomElement */ = $.lazy(() => {
+                    const v25 /*: DomElement */ = t2();
+                    $.effect(s, [v6], (last /*: boolean | void */) => {
+                      const next = v24();
+                      if (next !== last) v25.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v25;
                   });
                   const v26 /*: Html */ = [v17, v21, v25];
                   return v26;
                 }
+                export const islands = {
+                  "0": (s /*: Scope */, args /*: Readonly<[Option<string>, ReadonlyArray<string>]> */) /*: Html */ => f0(s, $.constant(args[0]), $.constant(args[1])),
+                };
             "#]],
         );
     }
@@ -3694,31 +4064,15 @@ mod tests {
             expect![[r#"
                 -- flat --
                 fn is_even@f0(
-                  n@v21: Int,
+                  n@v23: Int,
                 ) -> Bool {
-                  let v22: Int = 2
-                  let v23: Int = int_rem(v21, v22)
-                  let v24: Int = 0
-                  let v25: Bool = int_eq(v23, v24)
-                  v25
+                  let v24: Int = 2
+                  let v25: Int = int_rem(v23, v24)
+                  let v26: Int = 0
+                  let v27: Bool = int_eq(v25, v26)
+                  v27
                 }
-                lambda l0[](
-                  v6: Int,
-                ) -> Int {
-                  let v7: Int = 1
-                  let v8: Int = int_add(v6, v7)
-                  v8
-                }
-                mut lambda l1[
-                  v11: MutFn[Fn[Int, Int], Tuple[]],
-                ](
-                  v5: ClickEvent,
-                ) -> Tuple[] {
-                  let v9: Fn[Int, Int] = l0[]
-                  let v10: Tuple[] = v11(v9)
-                  v10
-                }
-                state entrypoint body@e0(
+                state fn body@f1(
                   a@v0: Int,
                 ) -> Html {
                   let v1: Int = 0
@@ -3736,6 +4090,22 @@ mod tests {
                   let v20: Html = concat(v15, v17, v19)
                   v20
                 }
+                lambda l0[](
+                  v6: Int,
+                ) -> Int {
+                  let v7: Int = 1
+                  let v8: Int = int_add(v6, v7)
+                  v8
+                }
+                mut lambda l1[
+                  v11: MutFn[Fn[Int, Int], Tuple[]],
+                ](
+                  v5: ClickEvent,
+                ) -> Tuple[] {
+                  let v9: Fn[Int, Int] = l0[]
+                  let v10: Tuple[] = v11(v9)
+                  v10
+                }
 
                 -- js --
                 // @flow strict
@@ -3747,15 +4117,14 @@ mod tests {
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
-                function f0(v21 /*: number */) /*: boolean */ {
-                  const v22 /*: number */ = 2;
-                  const v23 /*: number */ = $.intRemainder(v21, v22);
-                  const v24 /*: number */ = 0;
-                  const v25 /*: boolean */ = (v23 === v24);
-                  return v25;
+                function f0(v23 /*: number */) /*: boolean */ {
+                  const v24 /*: number */ = 2;
+                  const v25 /*: number */ = $.intRemainder(v23, v24);
+                  const v26 /*: number */ = 0;
+                  const v27 /*: boolean */ = (v25 === v26);
+                  return v27;
                 }
-                export function body(s /*: Scope */, args /*: { "a": number } */) /*: Html */ {
-                  const v0 /*: number */ = args["a"];
+                function f1(s /*: Scope */, v0 /*: Tracked<number> */) /*: Html */ {
                   const v1 /*: number */ = 0;
                   const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 2, v1);
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
@@ -3769,777 +4138,37 @@ mod tests {
                     const v10 /*: Readonly<[]> */ = v11(v9);
                     return v10;
                   })(v4);
-                  const v15 /*: DomElement */ = t0();
-                  $.onClick(v15, v12);
-                  const v16 /*: boolean */ = f0(v0);
-                  const v17 /*: DomElement */ = t1();
-                  v17.toggleAttribute("disabled", v16);
+                  const v15 /*: () => DomElement */ = $.lazy(() => {
+                    const v15 /*: DomElement */ = t0();
+                    $.onClick(v15, v12);
+                    return v15;
+                  });
+                  const v16 /*: () => boolean */ = () => f0($.read(v0));
+                  const v17 /*: () => DomElement */ = $.lazy(() => {
+                    const v17 /*: DomElement */ = t1();
+                    $.effect(s, [v0], (last /*: boolean | void */) => {
+                      const next = v16();
+                      if (next !== last) v17.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v17;
+                  });
                   const v18 /*: () => boolean */ = () => f0($.read(v3));
-                  const v19 /*: DomElement */ = t2();
-                  $.effect(s, [v3], (last /*: boolean | void */) => {
-                    const next = v18();
-                    if (next !== last) v19.toggleAttribute("disabled", next);
-                    return next;
+                  const v19 /*: () => DomElement */ = $.lazy(() => {
+                    const v19 /*: DomElement */ = t2();
+                    $.effect(s, [v3], (last /*: boolean | void */) => {
+                      const next = v18();
+                      if (next !== last) v19.toggleAttribute("disabled", next);
+                      return next;
+                    });
+                    return v19;
                   });
                   const v20 /*: Html */ = [v15, v17, v19];
                   return v20;
                 }
-            "#]],
-        );
-    }
-
-    fn check_costs(source: &str, clicks: &[(&str, &str, usize)], expected: Expect) {
-        let path = RootContainedFilePath::new("main.hop").unwrap();
-        let mut session = Session::new();
-        session.update_hop_document(&path, source.to_string());
-        let diagnostics = session.diagnostics();
-        assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        let page = TypeName::new(CheapString::new("Test".to_string())).unwrap();
-        let (program, pages) = session.compile_flat(Some(&page), None);
-        let program = inline_function_calls(program, should_inline);
-        let body = pages
-            .iter()
-            .find(|ir_page| ir_page.name == page)
-            .expect("the program compiles the page")
-            .body;
-        let js = emit(&program, &[("body", body)]);
-        let browser = QuickBrowser::new();
-        let mut table = Table::new("{:<}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}  {:>}");
-        table.add_row(Row::from_cells([
-            "step",
-            "alloc",
-            "alloc_byte",
-            "realloc",
-            "live_alloc",
-            "live_byte",
-            "live_obj",
-            "live_arr",
-        ]));
-        let mut counted: Vec<(String, BTreeMap<String, i64>)> = Vec::new();
-        let mut show = |step: &str, usage: Usage| {
-            counted.push((step.to_string(), browser.take_counts()));
-            let Usage {
-                allocations,
-                allocated_bytes,
-                reallocations,
-                live_allocations,
-                live_bytes,
-                live_objects,
-                live_arrays,
-            } = usage;
-            table.add_row(
-                Row::new()
-                    .with_cell(step)
-                    .with_cell(allocations)
-                    .with_cell(allocated_bytes)
-                    .with_cell(reallocations)
-                    .with_cell(format!("{live_allocations:+}"))
-                    .with_cell(format!("{live_bytes:+}"))
-                    .with_cell(format!("{live_objects:+}"))
-                    .with_cell(format!("{live_arrays:+}")),
-            );
-        };
-        browser.load(&js);
-        browser.take_counts();
-        show("mount", browser.mount());
-        for (name, tag, index) in clicks {
-            browser.eval::<()>(&format!("fakeDom.target({tag:?}, {index})"));
-            show(name, browser.measure("fakeDom.click()"));
-        }
-        let mut groups: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for name in counted.iter().flat_map(|(_, counts)| counts.keys()) {
-            let (prefix, rest) = name.split_once(' ').unwrap_or((name, ""));
-            groups.entry(prefix).or_default().insert(rest);
-        }
-        let mut out = table.to_string();
-        for (prefix, names) in groups {
-            let columns: Vec<&str> = std::iter::once("{:<}")
-                .chain(std::iter::repeat_n("{:>}", names.len()))
-                .collect();
-            let mut counts = Table::new(&columns.join("  "));
-            counts.add_row(
-                names
-                    .iter()
-                    .fold(Row::new().with_cell(prefix), |row, name| {
-                        row.with_cell(name)
-                    }),
-            );
-            for (step, step_counts) in &counted {
-                counts.add_row(names.iter().fold(Row::new().with_cell(step), |row, name| {
-                    let name = format!("{prefix} {name}");
-                    row.with_cell(step_counts.get(name.trim_end()).copied().unwrap_or(0))
-                }));
-            }
-            out.push_str(&format!("\n{counts}"));
-        }
-        expected.assert_eq(&out);
-    }
-
-    #[test]
-    fn costs_of_rows() {
-        check_costs(
-            indoc! {r#"
-                record Row {
-                  id: Int,
-                  label: String,
-                }
-
-                record Store {
-                  rows: Array[Row],
-                  next_id: Int,
-                }
-
-                fn build(next_id: Int, count: Int) -> Array[Row] {
-                  (next_id..next_id + count).map(|id| Row {id: id, label: "item ".concat(id.to_string())})
-                }
-
-                fn swap(rows: Array[Row], a: Int, b: Int) -> Array[Row] {
-                  rows.enumerate().map(|p| match p {
-                    (i, row) => match i == a {
-                      true => rows.get(b).unwrap_or(row),
-                      false => match i == b {
-                        true => rows.get(a).unwrap_or(row),
-                        false => row,
-                      },
-                    },
-                  })
-                }
-
-                page Test {
-                  state fn body() -> Html {
-                    let (store, set_store) = create_state(Store {rows: [], next_id: 1});
-                    let (selected, set_selected) = create_state(0);
-                    let create_10 = mut |_: ClickEvent| set_store(|s| Store {rows: build(s.next_id, 10), next_id: s.next_id + 10});
-                    let create_1000 = mut |_: ClickEvent| set_store(|s| Store {rows: build(s.next_id, 1000), next_id: s.next_id + 1000});
-                    let append_10 = mut |_: ClickEvent| set_store(|s| Store {rows: s.rows.concat(build(s.next_id, 10)), next_id: s.next_id + 10});
-                    let update = mut |_: ClickEvent| set_store(|s| Store {
-                      ...s,
-                      rows: s.rows.enumerate().map(|p| match p {
-                        (i, row) => match i == 0 {
-                          true => Row {...row, label: row.label.concat(" !!!")},
-                          false => row,
-                        },
-                      }),
-                    });
-                    let keep = mut |_: ClickEvent| set_store(|s| s);
-                    let clear = mut |_: ClickEvent| set_store(|s| Store {...s, rows: []});
-                    let swap_rows = mut |_: ClickEvent| set_store(|s| Store {...s, rows: swap(s.rows, 1, s.rows.len() - 2)});
-
-                    <div>
-                      <button on:click={create_10}>create 10</button>
-                      <button on:click={create_1000}>create 1000</button>
-                      <button on:click={append_10}>append 10</button>
-                      <button on:click={update}>update</button>
-                      <button on:click={clear}>clear</button>
-                      <button on:click={swap_rows}>swap</button>
-                      <button on:click={keep}>keep</button>
-                      <table>
-                        <tbody>
-                          {for row in store.rows key row.id {
-                            <tr class={match selected == row.id {true => "danger", false => ""}}>
-                              <td class="col-md-1">{row.id.to_string()}</td>
-                              <td class="col-md-4">
-                                <a on:click={mut |_| set_selected(|_| row.id)}>
-                                  {row.label}
-                                </a>
-                              </td>
-                              <td class="col-md-1">
-                                <a on:click={mut |_| set_store(|s| Store {...s, rows: s.rows.filter(|r| r.id != row.id)})}>
-                                  <span class="glyphicon glyphicon-remove" aria-hidden="true"></span>
-                                </a>
-                              </td>
-                              <td class="col-md-6"></td>
-                            </tr>
-                          }}
-                        </tbody>
-                      </table>
-                    </div>
-                  }
-                }
-            "#},
-            &[
-                ("create 10 rows", "button", 0),
-                ("replace 10 rows", "button", 0),
-                ("select 2nd row", "a", 2),
-                ("update 1st row", "button", 3),
-                ("set same store", "button", 6),
-                ("swap 2nd and 2nd-last", "button", 5),
-                ("remove 4th row", "a", 7),
-                ("append 10 rows", "button", 2),
-                ("clear", "button", 4),
-                ("create 1000 rows", "button", 1),
-                ("replace 1000 rows", "button", 1),
-                ("select 2nd row", "a", 2),
-                ("update 1st row", "button", 3),
-                ("set same store", "button", 6),
-                ("swap 2nd and 2nd-last", "button", 5),
-                ("remove 4th row", "a", 7),
-                ("append 10 rows", "button", 2),
-                ("clear", "button", 4),
-            ],
-            expect![[r#"
-                step                    alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                     473       33432      284        +295     +21184      +106       +25
-                create 10 rows           2988      195955     1379       +1905    +126152      +641      +210
-                replace 10 rows          2910      189749     1323        +326     +20088      +113       +50
-                select 2nd row             60        3765       26          +5       +432        +1        +0
-                update 1st row            210       11857       79          +2       +128        +1        +0
-                set same store             43        2549       21          +0         +0        +0        +0
-                swap 2nd and 2nd-last     211       11421       78          +0         +0        +0        +0
-                remove 4th row            172        9565       65        -502     -31424      -171       -71
-                append 10 rows           2988      193925     1360       +1842    +121128      +621      +210
-                clear                      74        4541       21       -3506    -230528     -1179      -399
-                create 1000 rows       283015    18504491   127122     +184005  +12130632    +62000    +21000
-                replace 1000 rows      283084    18510917   127109      +32000   +1973504    +11000     +5000
-                select 2nd row             60        3765       40          +5     +17104        +1        +0
-                update 1st row           9117      471063      185          +0         +0        +0        +0
-                set same store             43        2549       21          +0         +0        +0        +0
-                swap 2nd and 2nd-last    9121      470781      185          +0         +0        +0        +0
-                remove 4th row           6110      350021      167      -32184   -1955512    -11062     -5021
-                append 10 rows           8936      534921     1450       +1840    +120640      +620      +210
-                clear                      74        4541       21     -185666  -12215472    -62559    -21189
-
-                computation            created  disposed  marked  queued   run
-                mount                        7         0       0       0     6
-                create 10 rows              80         0       5       2    66
-                replace 10 rows             80        80       5       2    65
-                select 2nd row               0         0      22      10    14
-                update 1st row               0         0      11       5     8
-                set same store               0         0       0       0     0
-                swap 2nd and 2nd-last        0         0       5       2     5
-                remove 4th row               0         8       5       2     6
-                append 10 rows              80         0       5       2    65
-                clear                        0       152       5       2     5
-                create 1000 rows          8000         0       5       2  6005
-                replace 1000 rows         8000      8000       5       2  6005
-                select 2nd row               0         0    2002    1000  1004
-                update 1st row               0         0      11       5     8
-                set same store               0         0       0       0     0
-                swap 2nd and 2nd-last        0         0       5       2     5
-                remove 4th row               0         8       5       2     6
-                append 10 rows              80         0       5       2    65
-                clear                        0      8072       5       2     5
-
-                dom_create             clone_node  create_comment  create_element  create_text_node
-                mount                           1               2              10                 7
-                create 10 rows                 10               0               8                 0
-                replace 10 rows                10               0               0                 0
-                select 2nd row                  0               0               0                 0
-                update 1st row                  0               0               0                 0
-                set same store                  0               0               0                 0
-                swap 2nd and 2nd-last           0               0               0                 0
-                remove 4th row                  0               0               0                 0
-                append 10 rows                 10               0               0                 0
-                clear                           0               0               0                 0
-                create 1000 rows             1000               0               0                 0
-                replace 1000 rows            1000               0               0                 0
-                select 2nd row                  0               0               0                 0
-                update 1st row                  0               0               0                 0
-                set same store                  0               0               0                 0
-                swap 2nd and 2nd-last           0               0               0                 0
-                remove 4th row                  0               0               0                 0
-                append 10 rows                 10               0               0                 0
-                clear                           0               0               0                 0
-
-                dom_read               first_child  next_sibling  parent_node
-                mount                            2             8            0
-                create 10 rows                  52            20            2
-                replace 10 rows                 52            30            2
-                select 2nd row                   0             0            6
-                update 1st row                   3            21            2
-                set same store                   0             0            2
-                swap 2nd and 2nd-last            2            23            2
-                remove 4th row                   2            20            6
-                append 10 rows                  52            39            2
-                clear                            2             0            2
-                create 1000 rows              5002          2000            2
-                replace 1000 rows             5002          3000            2
-                select 2nd row                   0             0            6
-                update 1st row                   3          2001            2
-                set same store                   0             0            2
-                swap 2nd and 2nd-last            2          2003            2
-                remove 4th row                   2          2000            6
-                append 10 rows                  52          2019            2
-                clear                            2             0            2
-
-                dom_write              append_child  data  insert_before  remove_child  set_attr  text_content
-                mount                            18     0              1             0         0             0
-                create 10 rows                    7     0             10             0        16            20
-                replace 10 rows                   0     0             10             0        10            21
-                select 2nd row                    0     0              0             0         1             0
-                update 1st row                    0     1              0             0         0             0
-                set same store                    0     0              0             0         0             0
-                swap 2nd and 2nd-last             0     0              2             0         0             0
-                remove 4th row                    0     0              0             1         0             0
-                append 10 rows                    0     0             10             0        10            20
-                clear                             0     0              0             0         0             1
-                create 1000 rows                  0     0           1000             0      1000          2000
-                replace 1000 rows                 0     0           1000             0      1000          2001
-                select 2nd row                    0     0              0             0         1             0
-                update 1st row                    0     1              0             0         0             0
-                set same store                    0     0              0             0         0             0
-                swap 2nd and 2nd-last             0     0              2             0         0             0
-                remove 4th row                    0     0              0             1         0             0
-                append 10 rows                    0     0             10             0        10            20
-                clear                             0     0              0             0         0             1
-
-                loop                   item_created  item_disposed  item_reused
-                mount                             0              0            0
-                create 10 rows                   10              0            0
-                replace 10 rows                  10             10            0
-                select 2nd row                    0              0            0
-                update 1st row                    0              0           10
-                set same store                    0              0            0
-                swap 2nd and 2nd-last             0              0           10
-                remove 4th row                    0              1            9
-                append 10 rows                   10              0            9
-                clear                             0             19            0
-                create 1000 rows               1000              0            0
-                replace 1000 rows              1000           1000            0
-                select 2nd row                    0              0            0
-                update 1st row                    0              0         1000
-                set same store                    0              0            0
-                swap 2nd and 2nd-last             0              0         1000
-                remove 4th row                    0              1          999
-                append 10 rows                   10              0          999
-                clear                             0           1009            0
-
-                observers              added  compacted
-                mount                      8          0
-                create 10 rows            90          0
-                replace 10 rows           90         50
-                select 2nd row             0          0
-                update 1st row             0          0
-                set same store             0          0
-                swap 2nd and 2nd-last      0          0
-                remove 4th row             0          6
-                append 10 rows            90          0
-                clear                      0         99
-                create 1000 rows        9000          0
-                replace 1000 rows       9000       5000
-                select 2nd row             0          0
-                update 1st row             0          0
-                set same store             0          0
-                swap 2nd and 2nd-last      0          0
-                remove 4th row             0          6
-                append 10 rows            90          0
-                clear                      0       5054
-            "#]],
-        );
-    }
-
-    #[test]
-    fn costs_of_updating_a_field_next_to_a_large_array() {
-        check_costs(
-            indoc! {r#"
-                record Item {
-                  id: Int,
-                  label: String,
-                }
-
-                record Store {
-                  items: Array[Item],
-                  count: Int,
-                }
-
-                page Test {
-                  state fn body() -> Html {
-                    let (store, set_store) = create_state(Store {items: [], count: 0});
-                    let create = mut |_: ClickEvent| set_store(|s| Store {
-                      ...s,
-                      items: (1..=1000).map(|id| Item {id: id, label: "item ".concat(id.to_string())}),
-                    });
-                    let bump = mut |_: ClickEvent| set_store(|s| Store {...s, count: s.count + 1});
-                    let copy = mut |_: ClickEvent| set_store(|s| Store {...s, items: s.items.filter(|item| item.id > 0)});
-                    <div>
-                      <button on:click={create}>create</button>
-                      <button on:click={bump}>bump</button>
-                      <button on:click={copy}>copy</button>
-                      <p>{store.count.to_string()}</p>
-                      <ul>
-                        {for item in store.items key item.id {
-                          <li>{item.label}</li>
-                        }}
-                      </ul>
-                    </div>
-                  }
-                }
-            "#},
-            &[
-                ("create 1000 items", "button", 0),
-                ("bump count", "button", 1),
-                ("bump count", "button", 1),
-                ("copy items", "button", 2),
-            ],
-            expect![[r#"
-                step               alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount                364       24802      198        +237     +16552       +83       +23
-                create 1000 items  67007     4196352    29124      +50024   +3171272    +18009     +7000
-                bump count            53        3527       21          +0         +0        +0        +0
-                bump count            53        3527       21          +0         +0        +0        +0
-                copy items          6110      350189      167          +6       +360        +3        +0
-
-                computation        created  marked  queued   run
-                mount                    7       0       0     7
-                create 1000 items     1000       7       3  1006
-                bump count               0       7       3     5
-                bump count               0       7       3     5
-                copy items               0       7       3     6
-
-                dom_create         clone_node  create_comment  create_element  create_text_node
-                mount                       1               2               6                 3
-                create 1000 items        1000               0               1                 0
-                bump count                  0               0               0                 0
-                bump count                  0               0               0                 0
-                copy items                  0               0               0                 0
-
-                dom_read           first_child  next_sibling  parent_node
-                mount                        2             5            0
-                create 1000 items         1002             0            2
-                bump count                   1             0            2
-                bump count                   1             0            2
-                copy items                   2          2001            2
-
-                dom_write          append_child  data  insert_before  text_content
-                mount                        10     0              1             1
-                create 1000 items             0     0           1000          1000
-                bump count                    0     1              0             0
-                bump count                    0     1              0             0
-                copy items                    0     0              0             0
-
-                loop               item_created  item_reused
-                mount                         0            0
-                create 1000 items          1000            0
-                bump count                    0            0
-                bump count                    0            0
-                copy items                    0         1000
-
-                observers          added
-                mount                  8
-                create 1000 items   1000
-                bump count             0
-                bump count             0
-                copy items             0
-            "#]],
-        );
-    }
-
-    #[test]
-    fn costs_of_a_loop_over_a_range() {
-        check_costs(
-            indoc! {r#"
-                page Test {
-                  state fn body() -> Html {
-                    let (count, set_count) = create_state(0);
-                    let bump = mut |_: ClickEvent| set_count(|c| c + 1);
-                    <div>
-                      <button on:click={bump}>bump</button>
-                      <ul>
-                        {for i in 1..=100 {
-                          <li class="item">
-                            <span>{"item ".concat(i.to_string())}</span>
-                            <span>{count.to_string()}</span>
-                          </li>
-                        }}
-                      </ul>
-                    </div>
-                  }
-                }
-            "#},
-            &[("bump", "button", 0)],
-            expect![[r#"
-                step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount   7815      542947     4364       +3305    +243680     +1138      +207
-                bump     156        7813       36          +7      +2624        +3        +0
-
-                computation  created  marked  queued  run
-                mount            102       0       0  102
-                bump               0     102     100  102
-
-                dom_create  clone_node  create_comment  create_element  create_text_node
-                mount              101               2               6                 1
-                bump                 0               0               0                 0
-
-                dom_read  first_child  next_sibling  parent_node
-                mount             201           102            0
-                bump              100             0            2
-
-                dom_write  append_child  data  insert_before  set_attr  text_content
-                mount                 7     0            101         1           200
-                bump                  0   100              0         0             0
-
-                observers  added
-                mount        102
-                bump           0
-            "#]],
-        );
-    }
-    #[test]
-    fn costs_of_arm_and_capture_inputs() {
-        check_costs(
-            indoc! {r#"
-                page Test {
-                  state fn body() -> Html {
-                    let (pair, set_pair) = create_state(Some((0, 0)));
-                    let (label, _) = create_state("a");
-                    let (count, set_count) = create_state(0);
-                    let bump_first = mut |_: ClickEvent| set_pair(|p| match p {
-                      Some((a, b)) => Some((a + 1, b)),
-                      None => None,
-                    });
-                    let bump_count = mut |_: ClickEvent| set_count(|c| c + 1);
-                    let show = || -> Html {
-                      <p>{label}{count.to_string()}</p>
-                    };
-                    <div>
-                      <button on:click={bump_first}>first</button>
-                      <button on:click={bump_count}>count</button>
-                      {match pair {
-                        Some((a, b)) => <p>{a.to_string()}{b.to_string()}</p>,
-                        None => <p></p>,
-                      }}
-                      {show()}
-                    </div>
-                  }
-                }
-            "#},
-            &[("first", "button", 0), ("count", "button", 1)],
-            expect![[r#"
-                step   alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount    666       42140      344        +476     +31208      +165       +56
-                first     72        4847       22          +7       +400        +3        +0
-                count     59        4199       21          +0         +0        +0        +0
-
-                computation  created  marked  queued  run
-                mount             15       0       0   15
-                first              0       5       3    4
-                count              0       6       3    5
-
-                dom_create  clone_node  create_comment  create_element  create_text_node
-                mount                3               6               5                 6
-                first                0               0               0                 0
-                count                0               0               0                 0
-
-                dom_read  first_child  next_sibling  parent_node
-                mount               3             8            0
-                first               0             0            2
-                count               0             0            2
-
-                dom_write  append_child  data  insert_before
-                mount                14     4              3
-                first                 0     1              0
-                count                 0     1              0
-
-                observers  added
-                mount         16
-                first          0
-                count          0
-            "#]],
-        );
-    }
-
-    #[test]
-    fn costs_of_sliding_a_window() {
-        check_costs(
-            indoc! {r#"
-                record Row {
-                  id: Int,
-                  label: String,
-                }
-
-                page Test {
-                  state fn body() -> Html {
-                    let rows = (1..=1000).map(|id| Row {id: id, label: "item ".concat(id.to_string())});
-                    let (start, set_start) = create_state(0);
-                    let forward_1 = mut |_: ClickEvent| set_start(|s| s + 1);
-                    let forward_10 = mut |_: ClickEvent| set_start(|s| s + 10);
-                    let forward_100 = mut |_: ClickEvent| set_start(|s| s + 100);
-                    let backward_10 = mut |_: ClickEvent| set_start(|s| s - 10);
-                    let backward_1 = mut |_: ClickEvent| set_start(|s| s - 1);
-                    <div>
-                      <button on:click={forward_1}>forward 1</button>
-                      <button on:click={forward_10}>forward 10</button>
-                      <button on:click={forward_100}>forward 100</button>
-                      <button on:click={backward_10}>backward 10</button>
-                      <button on:click={backward_1}>backward 1</button>
-                      <ul>
-                        {for row in rows.slice(start, start + 100) key row.id {
-                          <li>{row.label}</li>
-                        }}
-                      </ul>
-                    </div>
-                  }
-                }
-            "#},
-            &[
-                ("forward 1", "button", 0),
-                ("forward 10", "button", 1),
-                ("forward 100", "button", 2),
-                ("backward 10", "button", 3),
-                ("backward 1", "button", 4),
-            ],
-            expect![[r#"
-                step         alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount        12353      747128     3197       +8005    +528904     +2793      +722
-                forward 1      771       44333      153         +17      +1000        +8        +0
-                forward 10    1249       75093      411          +0         +0        +0        +0
-                forward 100   6175      390101     2969          +0      +1024        +0        +0
-                backward 10   1254       77837      417          +0         +0        +0        +0
-                backward 1     760       48445      158          +0         +0        +0        +0
-
-                computation  created  disposed  marked  queued  run
-                mount            106         0       0       0  106
-                forward 1          1         1       6       2    7
-                forward 10        10        10       6       2   16
-                forward 100      100       100       6       2  106
-                backward 10       10        10       6       2   16
-                backward 1         1         1       6       2    7
-
-                dom_create   clone_node  create_comment  create_element  create_text_node
-                mount               101               2               8                 5
-                forward 1             1               0               0                 0
-                forward 10           10               0               0                 0
-                forward 100         100               0               0                 0
-                backward 10          10               0               0                 0
-                backward 1            1               0               0                 0
-
-                dom_read     first_child  next_sibling  parent_node
-                mount                101             6            0
-                forward 1              3           201            2
-                forward 10            12           201            2
-                forward 100          102           100            2
-                backward 10           12           191            2
-                backward 1             3           200            2
-
-                dom_write    append_child  insert_before  remove_child  text_content
-                mount                  13            101             0           100
-                forward 1               0              1             1             1
-                forward 10              0             10            10            10
-                forward 100             0            100             0           101
-                backward 10             0             10            10            10
-                backward 1              0              1             1             1
-
-                loop         item_created  item_disposed  item_reused
-                mount                 100              0            0
-                forward 1               1              1           99
-                forward 10             10             10           90
-                forward 100           100            100            0
-                backward 10            10             10           90
-                backward 1              1              1           99
-
-                observers    added  compacted
-                mount          108          0
-                forward 1        1          1
-                forward 10      10         10
-                forward 100    100        100
-                backward 10     10         10
-                backward 1       1          1
-            "#]],
-        );
-    }
-
-    #[test]
-    fn costs_of_branches_in_rows() {
-        check_costs(
-            indoc! {r#"
-                record Row {
-                  id: Int,
-                  level: Option[Int],
-                }
-
-                fn raise(level: Option[Int]) -> Option[Int] {
-                  match level {
-                    Some(n) => Some(n + 1),
-                    None => Some(1),
-                  }
-                }
-
-                page Test {
-                  state fn body() -> Html {
-                    let (rows, set_rows) = create_state((1..=100).map(|id| Row {id: id, level: None}));
-                    let raise_first = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| match row.id == 1 {
-                      true => Row {...row, level: raise(row.level)},
-                      false => row,
-                    }));
-                    let raise_all = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| Row {...row, level: raise(row.level)}));
-                    let reset_all = mut |_: ClickEvent| set_rows(|rs| rs.map(|row| Row {...row, level: None}));
-                    let badge = |id: Int| -> Html {
-                      <em>{id.to_string()}</em>
-                    };
-                    <div>
-                      <button on:click={raise_first}>raise first</button>
-                      <button on:click={raise_all}>raise all</button>
-                      <button on:click={reset_all}>reset all</button>
-                      <ul>
-                        {for row in rows key row.id {
-                          <li>
-                            {match row.level {
-                              Some(n) => <b>{n.to_string()}</b>,
-                              None => <i></i>,
-                            }}
-                            {badge(row.id)}
-                          </li>
-                        }}
-                      </ul>
-                    </div>
-                  }
-                }
-            "#},
-            &[
-                ("raise first", "button", 0),
-                ("raise all", "button", 1),
-                ("raise all again", "button", 1),
-                ("reset all", "button", 2),
-            ],
-            expect![[r#"
-                step             alloc  alloc_byte  realloc  live_alloc  live_byte  live_obj  live_arr
-                mount            30551     1855420    12851      +22428   +1406312     +7880     +2919
-                raise first        815       47271      161         +44      +2744       +16        +3
-                raise all         9434      554629     3015       +2573    +152992      +792      +297
-                raise all again   2306      170509      522          +0         +0        +0        +0
-                reset all         6204      371893     1628       -2600    -149600      -800      -300
-
-                computation      created  disposed  marked  queued  run
-                mount                704         0       0       0  704
-                raise first            1         0       9       5    9
-                raise all             99         0     505     303  503
-                raise all again        0         0     604     402  404
-                reset all              0       100     504     302  404
-
-                dom_create       clone_node  create_comment  create_element  create_text_node
-                mount                   301               6               8                 3
-                raise first               1               0               1                 0
-                raise all                99               0               0                 0
-                raise all again           0               0               0                 0
-                reset all               100               0               0                 0
-
-                dom_read         first_child  next_sibling  parent_node
-                mount                    201           304            0
-                raise first                3           204            3
-                raise all                102           498          101
-                raise all again          102           201            2
-                reset all                  2           501          102
-
-                dom_write        append_child  data  insert_before  remove_child  text_content
-                mount                      13     0            301             0           100
-                raise first                 0     0              1             1             1
-                raise all                   0     1             99            99            99
-                raise all again             0   100              0             0             0
-                reset all                   0     0            100           100             0
-
-                loop             item_created  item_reused
-                mount                     100            0
-                raise first                 0          100
-                raise all                   0          100
-                raise all again             0          100
-                reset all                   0          100
-
-                observers        added  compacted
-                mount              705          0
-                raise first          1          0
-                raise all           99          0
-                raise all again      0          0
-                reset all            0        100
+                export const islands = {
+                  "1": (s /*: Scope */, args /*: Readonly<[number]> */) /*: Html */ => f1(s, $.constant(args[0])),
+                };
             "#]],
         );
     }

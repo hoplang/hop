@@ -31,6 +31,7 @@ pub fn inline_function_calls(
         lambdas,
         entrypoints,
         mut value_ids,
+        function_ids,
     } = program;
 
     let mut graph: DependencyGraph<FunctionId> = DependencyGraph::new();
@@ -57,7 +58,7 @@ pub fn inline_function_calls(
     for body in bodies {
         body.for_each_block(&mut |block| {
             for binding in &block.bindings {
-                if let FlatOp::Call(function, _) = &binding.op {
+                if let FlatOp::Call(function, _) | FlatOp::Island(function, _) = &binding.op {
                     *call_sites.entry(*function).or_default() += 1;
                 }
             }
@@ -187,6 +188,7 @@ pub fn inline_function_calls(
         lambdas,
         entrypoints,
         value_ids,
+        function_ids,
     }
 }
 

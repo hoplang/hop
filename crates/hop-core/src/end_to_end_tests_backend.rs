@@ -4,7 +4,9 @@ use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_program_generator::{random_entrypoint_args, random_program_with_test_page};
 use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::flat_evaluator;
-use crate::ir::{RustTranspiler, TsTranspiler, flat_to_writer, optimize_flat, transpile};
+use crate::ir::{
+    RustTranspiler, TsTranspiler, flat_to_writer, insert_html_markers, optimize_flat, transpile,
+};
 use crate::session::Session;
 use crate::symbols::type_name::TypeName;
 use crate::target_language::TargetLanguage;
@@ -168,6 +170,7 @@ fn execute_evaluator(flat: &FlatProgram, pages: &[IrPage]) -> Result<String, Str
         pages,
         &page_name,
         HashMap::new(),
+        None,
         flat_evaluator::Limits::FUZZ,
     )
     .map_err(|e| format!("Evaluator failed: {}", e))
@@ -348,7 +351,10 @@ fn check_with_asset_path_rewriter(
 #[ignore = "needs tsc and bun"]
 fn fuzz_transpile_ts_renders_identically() {
     arbtest::arbtest(|u| {
-        let program = random_program_with_test_page(u);
+        let program = match u.arbitrary()? {
+            true => insert_html_markers(random_program_with_test_page(u)),
+            false => random_program_with_test_page(u),
+        };
         let (_, args) = random_entrypoint_args(&program, u)?.swap_remove(0);
         let flat = program.to_string();
         let pages = IrPage::for_entrypoints(&program);
@@ -358,6 +364,7 @@ fn fuzz_transpile_ts_renders_identically() {
             &pages,
             &page_name,
             args.clone(),
+            None,
             flat_evaluator::Limits::FUZZ,
         ) else {
             return Ok(());
@@ -386,7 +393,10 @@ fn fuzz_transpile_ts_renders_identically() {
 #[ignore = "needs rustc"]
 fn fuzz_transpile_rust_renders_identically() {
     arbtest::arbtest(|u| {
-        let program = random_program_with_test_page(u);
+        let program = match u.arbitrary()? {
+            true => insert_html_markers(random_program_with_test_page(u)),
+            false => random_program_with_test_page(u),
+        };
         let (_, args) = random_entrypoint_args(&program, u)?.swap_remove(0);
         let flat = program.to_string();
         let pages = IrPage::for_entrypoints(&program);
@@ -396,6 +406,7 @@ fn fuzz_transpile_rust_renders_identically() {
             &pages,
             &page_name,
             args.clone(),
+            None,
             flat_evaluator::Limits::FUZZ,
         ) else {
             return Ok(());

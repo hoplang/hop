@@ -52,6 +52,8 @@ enum NeededHelper {
     EncodeUriComponent,
     UrlFilter,
     EscapeHtml,
+    EncodedFloat,
+    EncodedString,
 }
 
 pub struct TsTranspiler {
@@ -565,6 +567,19 @@ impl Transpiler for TsTranspiler {
                             .replace(/\r/g, '&#13;');
                     }
                 "#},
+                NeededHelper::EncodedFloat => indoc! {r#"
+                    function encodedFloat(f: number): string {
+                        if (globalThis.Number.isNaN(f)) return '"7ff8000000000000"';
+                        const view = new globalThis.DataView(new globalThis.ArrayBuffer(8));
+                        view.setFloat64(0, f);
+                        return '"' + view.getUint32(0).toString(16).padStart(8, "0") + view.getUint32(4).toString(16).padStart(8, "0") + '"';
+                    }
+                "#},
+                NeededHelper::EncodedString => indoc! {r#"
+                    function encodedString(str: string): string {
+                        return globalThis.JSON.stringify(str).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+                    }
+                "#},
             });
             output.push('\n');
         }
@@ -711,6 +726,24 @@ impl Transpiler for TsTranspiler {
             .append(arena.text("output += escapeHtml("))
             .append(arena.text(name_ident(name)))
             .append(arena.text(");"))
+    }
+
+    fn transpile_write_encoded_string_statement<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        name: ValueId,
+    ) -> Doc<'a> {
+        self.needed_helpers.insert(NeededHelper::EncodedString);
+        arena.text(format!("output += encodedString({});", name_ident(name)))
+    }
+
+    fn transpile_write_encoded_float_statement<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        name: ValueId,
+    ) -> Doc<'a> {
+        self.needed_helpers.insert(NeededHelper::EncodedFloat);
+        arena.text(format!("output += encodedFloat({});", name_ident(name)))
     }
 
     fn transpile_for_statement<'a>(

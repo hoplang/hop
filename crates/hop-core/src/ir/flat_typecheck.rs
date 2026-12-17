@@ -305,6 +305,23 @@ impl<'a> Checker<'a> {
                             .map(|p| BoundType::of(&p.binder.typ)),
                     )?
             }
+            FlatOp::Island(callee, args) => {
+                let callee = self.callee(*callee)?;
+                declared == BoundType::Html
+                    && callee.modifier == IrModifier::State
+                    && callee.return_type == FlatType::HTML
+                    && callee.parameters.iter().all(|parameter| {
+                        matches!(&parameter.binder.typ, FlatType::Data(typ)
+                            if !self.declarations.holds_closure(typ))
+                    })
+                    && self.args(
+                        args,
+                        callee
+                            .parameters
+                            .iter()
+                            .map(|p| BoundType::of(&p.binder.typ)),
+                    )?
+            }
             FlatOp::Match(match_) => {
                 let subject = match self.data(match_.subject)? {
                     Some(FlatDataType::Function(_)) | None => {
@@ -361,7 +378,8 @@ impl<'a> Checker<'a> {
                     && self.read(*period)?.is(&FlatType::INT)
                     && handler
             }
-            FlatOp::HtmlText(_) => html,
+            FlatOp::HtmlText(_) | FlatOp::HtmlSeparator => html,
+            FlatOp::HtmlSlot(content) => html && self.read(*content)?.is(&FlatType::HTML),
             FlatOp::HtmlEscape(name) => html && self.read(*name)?.is(&FlatType::STRING),
             FlatOp::HtmlConcat(parts) => {
                 html && try_all(parts, |part| Ok(self.read(*part)?.is(&FlatType::HTML)))?
@@ -1568,6 +1586,45 @@ mod tests {
             })
             .build()
             .unwrap();
+    }
+
+    #[test]
+    fn accepts_an_island_of_a_state_fn_that_takes_data() {
+        FlatProgramBuilder::new()
+            .declare(IrModifier::State, "Card", [("label", Ty::String)], Ty::Html)
+            .define("Card", |t, _| t.escape(t.param("label")))
+            .entrypoint("Test", [], |t| t.island("Card", [t.str("A")]))
+            .build()
+            .unwrap();
+    }
+
+    #[test]
+    fn rejects_an_island_of_a_pure_fn() {
+        let error = FlatProgramBuilder::new()
+            .function("Card", [], Ty::Html, |t| t.text("A"))
+            .entrypoint("Test", [], |t| t.island("Card", []))
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::IllTypedBinding);
+    }
+
+    #[test]
+    fn rejects_an_island_of_a_state_fn_that_takes_a_closure() {
+        let error = FlatProgramBuilder::new()
+            .declare(
+                IrModifier::State,
+                "Card",
+                [("show", Ty::function([Ty::Int], Ty::Int))],
+                Ty::Html,
+            )
+            .define("Card", |t, _| t.text("A"))
+            .entrypoint("Test", [], |t| {
+                let show = t.lambda([FlatType::INT], |_, parameters| parameters[0]);
+                t.island("Card", [show])
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::IllTypedBinding);
     }
 
     #[test]

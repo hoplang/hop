@@ -236,6 +236,7 @@ impl FlatProgramBuilder {
             functions,
             lambdas: self.lambdas.into_inner(),
             value_ids: self.value_ids.into_inner(),
+            function_ids: self.function_ids,
         };
         flat_typecheck::typecheck(&program)?;
         Ok(program)
@@ -1085,6 +1086,17 @@ impl<'a> FlatBlockBuilder<'a> {
             callee.return_type.clone(),
             FlatOp::Call(callee.function.id, args),
         )
+    }
+
+    pub fn island(&self, name: &str, args: impl IntoIterator<Item = ValueId>) -> ValueId {
+        let callee = self
+            .program
+            .functions
+            .iter()
+            .find(|callee| callee.function.name.as_str() == name)
+            .unwrap();
+        let args = args.into_iter().collect();
+        self.push(FlatType::HTML, FlatOp::Island(callee.function.id, args))
     }
 
     pub fn lambda<F>(&self, parameters: impl IntoIterator<Item = FlatType>, body_fn: F) -> ValueId

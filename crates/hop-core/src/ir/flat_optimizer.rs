@@ -14,89 +14,9 @@ pub fn optimize_flat(program: FlatProgram) -> FlatProgram {
 mod tests {
     use super::*;
     use crate::hop::typing::{NumericType, Ty};
-    use crate::ir::browser::differential::Differential;
-    use crate::ir::entrypoint_id::EntrypointId;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
-    use crate::ir::flat_program_generator::{random_entrypoint_args, random_program};
     use crate::ir::flat_type::FlatType;
-    use crate::ir::flat_typecheck;
-    use crate::ir::runtime::value::Value;
-    use crate::symbols::attribute_name::AttributeName;
     use expect_test::{Expect, expect};
-    use std::collections::HashMap;
-
-    #[test]
-    #[ignore = "needs chromium"]
-    fn fuzz_random_programs_render_identically_after_optimization() {
-        let mut differential = Differential::start();
-        arbtest::arbtest(|u| {
-            let program = random_program(u);
-            let entrypoint_args = random_entrypoint_args(&program, u)?;
-            // The elements clicked on each entrypoint, one after each render,
-            // each an index into the clicks of that render, wrapped around.
-            let mut clicked = Vec::with_capacity(entrypoint_args.len());
-            for _ in &entrypoint_args {
-                let count = u.int_in_range(0..=4)?;
-                clicked.push(
-                    (0..count)
-                        .map(|_| u.arbitrary())
-                        .collect::<Result<Vec<usize>, _>>()?,
-                );
-            }
-
-            let optimized = optimize_flat(program.clone());
-            flat_typecheck::typecheck(&optimized).unwrap();
-
-            for ((entrypoint, args), clicked) in entrypoint_args.iter().zip(&clicked) {
-                let before = observe(&mut differential, &program, *entrypoint, args, clicked);
-                let after = observe(&mut differential, &optimized, *entrypoint, args, clicked);
-                // What follows a render or a click that hit a limit before
-                // has nothing to preserve.
-                assert!(
-                    after.len() >= before.len() && before == after[..before.len()],
-                    "entrypoint {entrypoint}, clicked {clicked:?}\n\
-                     -- before --\n{program}\n{before:#?}\n\
-                     -- after --\n{optimized}\n{after:#?}"
-                );
-            }
-            Ok(())
-        });
-    }
-
-    fn observe(
-        differential: &mut Differential,
-        program: &FlatProgram,
-        entrypoint: EntrypointId,
-        args: &HashMap<AttributeName, Value<'static>>,
-        clicked: &[usize],
-    ) -> Vec<String> {
-        let args: Vec<(&AttributeName, &Value<'_>)> = args.iter().collect();
-        let mut out = Vec::new();
-        let mut outcome = differential.mount(program, entrypoint, &args);
-        for step in 0..=clicked.len() {
-            let snapshot = match outcome {
-                Ok(Some(snapshot)) => snapshot,
-                Ok(None) => break,
-                Err(error) => panic!("{error}\n\n{program}"),
-            };
-            out.push(snapshot.description.clone());
-            let Some(choice) = clicked.get(step) else {
-                break;
-            };
-            let clickable: Vec<usize> = snapshot
-                .targets
-                .iter()
-                .filter(|target| target.clickable)
-                .map(|target| target.label)
-                .collect();
-            outcome = match (choice % 2, snapshot.next_due, clickable.is_empty()) {
-                (1, Some(due), _) | (_, Some(due), true) => differential.advance(due),
-                (_, _, false) => differential.click(clickable[choice / 2 % clickable.len()]),
-                (_, None, true) => break,
-            };
-        }
-        out
-    }
 
     fn check(program: FlatProgram, expected: Expect) {
         let before = program.to_string();

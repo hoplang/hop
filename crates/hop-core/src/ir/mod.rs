@@ -19,6 +19,7 @@ pub mod ir_page;
 pub mod ir_parameter;
 pub mod ir_test;
 mod lambda_id;
+mod marker_kind;
 mod typed_to_flat;
 mod value_id;
 pub mod wire_format;
@@ -38,16 +39,16 @@ pub mod flat_type_declarations_builder;
 pub mod flat_typecheck;
 #[cfg(test)]
 pub(crate) mod frontend_reference;
-#[cfg(test)]
-pub(crate) mod quick_browser;
 
 pub mod runtime;
 mod transpile;
 
-pub use document_shell::DocumentShell;
+pub use document_shell::{DocumentShell, IslandInjection};
 pub use flat_optimizer::optimize_flat;
 pub use flat_to_writer::flat_to_writer;
-pub use flat_transform::{InlineCandidate, inline_function_calls};
+pub use flat_transform::{
+    InlineCandidate, erase_islands, inline_function_calls, insert_html_markers,
+};
 pub use transpile::transpile;
 #[cfg(test)]
 pub(crate) use transpile::{RustTranspiler, TsTranspiler};
