@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::{Component, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
@@ -43,12 +43,13 @@ pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
             let _ = changes.send(result);
         },
     )?;
-    debouncer.watch(builder.project.root().as_path(), RecursiveMode::Recursive)?;
+    let root = builder.project.root().as_path().to_path_buf();
+    debouncer.watch(&root, RecursiveMode::Recursive)?;
     std::thread::spawn(move || {
         let _debouncer = debouncer;
         while let Ok(result) = changed.recv() {
-            let results = std::iter::once(result).chain(changed.try_iter());
-            if results.fold(false, |relevant, result| relevant | is_relevant(&result)) {
+            let results: Vec<_> = std::iter::once(result).chain(changed.try_iter()).collect();
+            if results.iter().any(|result| is_relevant(&root, result)) {
                 builds.send_replace(Arc::new(builder.build()));
             }
         }
@@ -70,22 +71,29 @@ pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
     Ok(())
 }
 
-fn is_relevant(result: &DebounceEventResult) -> bool {
+fn is_relevant(root: &std::path::Path, result: &DebounceEventResult) -> bool {
     result.as_ref().map_or(true, |events| {
         let changes = events.iter().filter(|event| !event.kind.is_access());
         changes.flat_map(|event| &event.paths).any(|path| {
-            !path.components().any(|component| match component {
-                Component::Normal(name) => name.to_str().is_some_and(should_skip_directory),
-                _ => false,
-            })
+            let path = path.strip_prefix(root).unwrap_or(path);
+            !path
+                .iter()
+                .any(|name| name.to_str().is_some_and(should_skip_directory))
         })
     })
 }
 
 struct Dev {
     latest: watch::Receiver<Arc<Build>>,
-    pages: Cache<(u64, String, u32), Result<PageModule, String>>,
+    pages: Cache<PageKey, Result<PageModule, String>>,
     modules: Cache<HashedFilename, Bytes>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct PageKey {
+    version: u64,
+    page: String,
+    seed: u32,
 }
 
 #[derive(Clone)]
@@ -152,31 +160,26 @@ impl Builder {
     }
 
     fn reload(&mut self) -> Result<()> {
-        let session = &mut self.session;
-        let documents = &mut self.documents;
         let document_ids = self.project.documents()?;
-        let removed: Vec<RootContainedFilePath> = documents
-            .keys()
-            .filter(|document_id| !document_ids.contains(document_id))
-            .cloned()
-            .collect();
-        for document_id in removed {
-            documents.remove(&document_id);
+        let removed = self
+            .documents
+            .extract_if(|document_id, _| !document_ids.contains(document_id));
+        for (document_id, _) in removed {
             match document_id.extension() {
-                Some("css") => session.remove_css_document(&document_id),
-                _ => session.remove_hop_document(&document_id),
+                Some("css") => self.session.remove_css_document(&document_id),
+                _ => self.session.remove_hop_document(&document_id),
             }
         }
         for document_id in document_ids {
             let document = self.project.load_document(&document_id)?;
-            if documents.get(&document_id) == Some(&document) {
+            if self.documents.get(&document_id) == Some(&document) {
                 continue;
             }
-            documents.insert(document_id.clone(), document.clone());
+            self.documents.insert(document_id.clone(), document.clone());
             match document_id.extension() {
-                Some("css") => session.update_css_document(&document_id, document),
+                Some("css") => self.session.update_css_document(&document_id, document),
                 _ => {
-                    session.update_hop_document(&document_id, document);
+                    self.session.update_hop_document(&document_id, document);
                 }
             }
         }
@@ -189,8 +192,8 @@ impl Builder {
             )
         })?;
 
-        let mut diagnostics = session.diagnostics();
-        for refs in session.asset_references().values() {
+        let mut diagnostics = self.session.diagnostics();
+        for refs in self.session.asset_references().values() {
             diagnostics.extend(
                 refs.iter()
                     .filter(|asset_ref| !self.project.root().resolve(asset_ref.path()).is_file())
@@ -204,7 +207,8 @@ impl Builder {
             anyhow::bail!("Compilation failed:\n{}", annotate(diagnostics));
         }
 
-        let asset_paths: BTreeSet<RootRelativeFilePath> = session
+        let asset_paths: BTreeSet<RootRelativeFilePath> = self
+            .session
             .asset_references()
             .values()
             .flatten()
@@ -281,11 +285,12 @@ fn compile_page(build: &Build, page: &str, seed: u32) -> Result<PageModule, Stri
 }
 
 fn snapshot(dev: &Dev, build: &Build, page: &str, seed: u32) -> String {
-    let compiled = dev
-        .pages
-        .get_with((build.version, page.to_string(), seed), || {
-            compile_page(build, page, seed)
-        });
+    let key = PageKey {
+        version: build.version,
+        page: page.to_string(),
+        seed,
+    };
+    let compiled = dev.pages.get_with(key, || compile_page(build, page, seed));
     let page = match &compiled {
         Ok(module) => {
             dev.modules
@@ -354,7 +359,8 @@ async fn shell() -> Html<&'static str> {
 #[derive(Deserialize)]
 struct EventsQuery {
     page: String,
-    seed: Option<u32>,
+    #[serde(default)]
+    seed: u32,
 }
 
 async fn events(
@@ -362,12 +368,9 @@ async fn events(
     Query(query): Query<EventsQuery>,
 ) -> impl IntoResponse {
     let retry = Event::default().retry(Duration::from_millis(250));
+    let EventsQuery { page, seed } = query;
     let snapshots = WatchStream::new(dev.latest.clone()).then(move |build| {
-        let (dev, page, seed) = (
-            Arc::clone(&dev),
-            query.page.clone(),
-            query.seed.unwrap_or(0),
-        );
+        let (dev, page) = (Arc::clone(&dev), page.clone());
         async move {
             let snapshot = tokio::task::spawn_blocking(move || snapshot(&dev, &build, &page, seed))
                 .await
