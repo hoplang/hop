@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use crate::hop::typing::Pattern;
 use crate::ir::flat_program::{
-    FlatArrayLoop, FlatBlock, FlatFor, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap,
+    FlatArrayFold, FlatArrayLoop, FlatBlock, FlatFor, FlatMatch, FlatMatchArm, FlatOp,
+    FlatOptionMap,
 };
 use crate::ir::flat_type::FlatType;
 use crate::ir::ir_binder::IrBinder;
@@ -113,6 +114,25 @@ impl<'a> Freshener<'a> {
                     kind: *kind,
                     var,
                     array,
+                    body: self.freshen_block(body),
+                })
+            }
+            FlatOp::ArrayFold(FlatArrayFold {
+                acc,
+                var,
+                array,
+                init,
+                body,
+            }) => {
+                let array = self.name(*array);
+                let init = self.name(*init);
+                let acc = self.fresh_binder(acc);
+                let var = self.fresh_binder(var);
+                FlatOp::ArrayFold(FlatArrayFold {
+                    acc,
+                    var,
+                    array,
+                    init,
                     body: self.freshen_block(body),
                 })
             }

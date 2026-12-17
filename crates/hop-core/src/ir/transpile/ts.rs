@@ -13,8 +13,8 @@ use crate::ir::ir_lambda::IrLambda;
 use crate::ir::ir_parameter::IrParameter;
 use crate::ir::value_id::ValueId;
 use crate::ir::writer_program::{
-    WriterArrayLoop, WriterBlock, WriterFunctionBody, WriterFunctionDeclaration, WriterOp,
-    WriterPageDeclaration, WriterProgram, WriterStmt,
+    WriterArrayFold, WriterArrayLoop, WriterBlock, WriterFunctionBody, WriterFunctionDeclaration,
+    WriterOp, WriterPageDeclaration, WriterProgram, WriterStmt,
 };
 use crate::ir::writer_switch::{WriterEnumMatchArm, WriterEnumPattern, WriterSwitch};
 use crate::ir::writer_type::{WriterEnum, WriterRecord, WriterResult, WriterSignature, WriterType};
@@ -1415,6 +1415,36 @@ impl Transpiler for TsTranspiler {
             )
             .append(arena.hardline())
             .append(arena.text("})"))
+    }
+
+    fn transpile_array_fold<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        fold: &'a WriterArrayFold,
+        typ: &'a WriterType,
+    ) -> Doc<'a> {
+        self.name_types.insert(fold.acc.var, fold.acc.typ.clone());
+        self.name_types.insert(fold.var.var, fold.var.typ.clone());
+        arena
+            .text(format!(
+                "{}.reduce(({}: ",
+                name_ident(fold.array),
+                name_ident(fold.acc.var)
+            ))
+            .append(self.transpile_type(arena, &fold.acc.typ))
+            .append(arena.text(format!(", {}: ", name_ident(fold.var.var))))
+            .append(self.transpile_type(arena, &fold.var.typ))
+            .append(arena.text("): "))
+            .append(self.transpile_type(arena, typ))
+            .append(arena.text(" => {"))
+            .append(
+                arena
+                    .hardline()
+                    .append(self.transpile_value_block(arena, &fold.body))
+                    .nest(4),
+            )
+            .append(arena.hardline())
+            .append(arena.text(format!("}}, {})", name_ident(fold.init))))
     }
 
     fn transpile_array_enumerate<'a>(

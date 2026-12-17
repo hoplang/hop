@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use crate::hop::typing::Pattern;
 use crate::ir::flat_program::{
-    FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatProgram,
+    FlatArrayFold, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
+    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::function_id::FunctionId;
@@ -130,6 +130,13 @@ impl Effects {
                         {
                             render_closures.insert(binder.var);
                         }
+                        FlatOp::ArrayFold(FlatArrayFold { acc, var, .. }) => {
+                            for binder in [acc, var] {
+                                if renders(&binder.typ) {
+                                    render_closures.insert(binder.var);
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -157,6 +164,7 @@ impl Effects {
             FlatOp::Match(match_) => match_.arms.iter().any(|arm| block(&arm.body)),
             FlatOp::HtmlFor(for_) => block(&for_.body),
             FlatOp::ArrayLoop(loop_) => block(&loop_.body),
+            FlatOp::ArrayFold(fold) => block(&fold.body),
             FlatOp::OptionMap(map) => block(&map.body),
             FlatOp::Data(_)
             | FlatOp::State(_)
@@ -227,6 +235,22 @@ fn eliminate_binding(
                 kind,
                 var,
                 array,
+                body,
+            })
+        }
+        FlatOp::ArrayFold(FlatArrayFold {
+            acc,
+            var,
+            array,
+            init,
+            body,
+        }) => {
+            let body = eliminate_block(body, live, keep, effects);
+            FlatOp::ArrayFold(FlatArrayFold {
+                acc,
+                var,
+                array,
+                init,
                 body,
             })
         }

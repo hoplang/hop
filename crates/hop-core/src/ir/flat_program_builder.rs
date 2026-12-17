@@ -3,9 +3,9 @@ use crate::hop::typing::{ComparableType, Constructor, NumericType, Pattern, Patt
 use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
-    ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
-    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
-    OptionMapKind,
+    ArrayLoopKind, FlatArrayFold, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor,
+    FlatFunction, FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern,
+    FlatProgram, OptionMapKind,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatRecord, FlatTypeDeclarations};
@@ -978,6 +978,35 @@ impl<'a> FlatBlockBuilder<'a> {
                 kind: ArrayLoopKind::Map,
                 var: IrBinder { var, typ: element },
                 array,
+                body,
+            }),
+        )
+    }
+
+    pub fn array_fold<F>(&self, array: ValueId, init: ValueId, body_fn: F) -> ValueId
+    where
+        F: FnOnce(&FlatBlockBuilder<'_>, ValueId, ValueId) -> ValueId,
+    {
+        let FlatType::Data(FlatDataType::Array(element_type)) = self.typ(array) else {
+            panic!();
+        };
+        let FlatType::Data(result) = self.typ(init) else {
+            panic!();
+        };
+        let element = *element_type;
+        let acc = self.program.binder(FlatType::Data(result.clone()));
+        let var = self.program.binder(FlatType::Data(element.clone()));
+        let body = self.block(|t| body_fn(t, acc, var)).into_block();
+        self.push(
+            FlatType::Data(result.clone()),
+            FlatOp::ArrayFold(FlatArrayFold {
+                acc: IrBinder {
+                    var: acc,
+                    typ: result,
+                },
+                var: IrBinder { var, typ: element },
+                array,
+                init,
                 body,
             }),
         )

@@ -1267,6 +1267,56 @@ fn an_any_that_reads_a_state_flips_after_a_click() {
 
 #[test]
 #[ignore = "needs chromium"]
+fn a_fold_that_reads_states_follows_its_array_its_initial_value_and_its_body() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (items, set_items) = create_state([1, 2]);
+                let (base, set_base) = create_state(0);
+                let (scale, set_scale) = create_state(1);
+                let add = mut |_: ClickEvent| set_items(|curr| curr.concat([curr.len() + 1]));
+                let raise = mut |_: ClickEvent| set_base(|curr| curr + 10);
+                let double = mut |_: ClickEvent| set_scale(|curr| curr * 2);
+                let total = items.fold(base, |sum, n| sum + n * scale);
+                <>
+                  <button on:click={add}>add</button>
+                  <button on:click={raise}>raise</button>
+                  <button on:click={double}>double</button>
+                  <p>{total.to_string()}</p>
+                </>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Click(1), Event::Click(2), Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <button@e1>add</button>
+            <button@e2>raise</button>
+            <button@e3>double</button>
+            <p@e4>3</p>
+            -- click button@e1 --
+            <button@e1>add</button>
+            <button@e2>raise</button>
+            <button@e3>double</button>
+            <p@e4>6</p>
+            -- click button@e2 --
+            <button@e1>add</button>
+            <button@e2>raise</button>
+            <button@e3>double</button>
+            <p@e4>16</p>
+            -- click button@e3 --
+            <button@e1>add</button>
+            <button@e2>raise</button>
+            <button@e3>double</button>
+            <p@e4>22</p>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
 fn a_find_that_reads_a_state_finds_another_element_after_each_click() {
     check(
         indoc! {r#"

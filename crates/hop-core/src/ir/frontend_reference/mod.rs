@@ -158,6 +158,14 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
             out.nest(|out| block(out, &loop_.body, "return"));
             out.line("});");
         }
+        FlatOp::ArrayFold(fold) => {
+            out.line(format!(
+                "const {var} = {}.reduce(({}, {}) => {{",
+                fold.array, fold.acc.var, fold.var.var
+            ));
+            out.nest(|out| block(out, &fold.body, "return"));
+            out.line(format!("}}, {});", fold.init));
+        }
         FlatOp::OptionMap(map) => {
             let helper = match map.kind {
                 OptionMapKind::Map => "$.optionMap",

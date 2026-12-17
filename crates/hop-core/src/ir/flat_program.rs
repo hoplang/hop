@@ -85,6 +85,7 @@ pub enum FlatOp {
     /// elements keep across renders. `Array[T] -> Html`.
     HtmlFor(FlatFor),
     ArrayLoop(FlatArrayLoop),
+    ArrayFold(FlatArrayFold),
     OptionMap(FlatOptionMap),
     Lambda(LambdaId, Vec<ValueId>),
     /// Invoke a closure.
@@ -113,6 +114,15 @@ pub struct FlatArrayLoop {
     pub kind: ArrayLoopKind,
     pub var: IrBinder<FlatDataType>,
     pub array: ValueId,
+    pub body: FlatBlock,
+}
+
+#[derive(Debug, Clone)]
+pub struct FlatArrayFold {
+    pub acc: IrBinder<FlatDataType>,
+    pub var: IrBinder<FlatDataType>,
+    pub array: ValueId,
+    pub init: ValueId,
     pub body: FlatBlock,
 }
 
@@ -182,6 +192,11 @@ impl FlatLambda {
                     FlatOp::ArrayLoop(loop_) => {
                         bound.insert(loop_.var.var);
                         close_block(&mut loop_.body, bound, capture);
+                    }
+                    FlatOp::ArrayFold(fold) => {
+                        bound.insert(fold.acc.var);
+                        bound.insert(fold.var.var);
+                        close_block(&mut fold.body, bound, capture);
                     }
                     FlatOp::OptionMap(map) => {
                         bound.insert(map.var.var);
@@ -266,6 +281,7 @@ impl FlatBlock {
                 }
                 FlatOp::HtmlFor(for_) => for_.body.for_each_block(f),
                 FlatOp::ArrayLoop(loop_) => loop_.body.for_each_block(f),
+                FlatOp::ArrayFold(fold) => fold.body.for_each_block(f),
                 FlatOp::OptionMap(map) => map.body.for_each_block(f),
                 FlatOp::Data(_)
                 | FlatOp::Call(..)
@@ -318,6 +334,10 @@ impl FlatOp {
                 }
             }
             FlatOp::ArrayLoop(loop_) => f(loop_.array),
+            FlatOp::ArrayFold(fold) => {
+                f(fold.array);
+                f(fold.init);
+            }
             FlatOp::OptionMap(map) => f(map.option),
             FlatOp::Apply(closure, args) => {
                 f(*closure);
@@ -362,6 +382,10 @@ impl FlatOp {
                 }
             }
             FlatOp::ArrayLoop(loop_) => f(&mut loop_.array),
+            FlatOp::ArrayFold(fold) => {
+                f(&mut fold.array);
+                f(&mut fold.init);
+            }
             FlatOp::OptionMap(map) => f(&mut map.option),
             FlatOp::Apply(closure, args) => {
                 f(closure);
@@ -376,6 +400,7 @@ impl FlatOp {
 #[cfg(test)]
 mod test_support {
     use super::ArrayLoopKind;
+    use super::FlatArrayFold;
     use super::FlatArrayLoop;
     use super::FlatFor;
     use super::FlatFunction;
@@ -514,6 +539,17 @@ mod test_support {
                         ArrayLoopKind::Find => "array_find",
                     };
                     write!(f, "{name} {var} in {array} {{")?;
+                    write!(Indent::new(f), "\n{body}")?;
+                    f.write_str("\n}")
+                }
+                FlatOp::ArrayFold(FlatArrayFold {
+                    acc,
+                    var,
+                    array,
+                    init,
+                    body,
+                }) => {
+                    write!(f, "array_fold {acc}, {var} in {array} from {init} {{")?;
                     write!(Indent::new(f), "\n{body}")?;
                     f.write_str("\n}")
                 }

@@ -77,11 +77,21 @@ pub struct WriterArrayLoop {
 }
 
 #[derive(Debug)]
+pub struct WriterArrayFold {
+    pub acc: IrBinder<WriterType>,
+    pub var: IrBinder<WriterType>,
+    pub array: ValueId,
+    pub init: ValueId,
+    pub body: WriterBlock,
+}
+
+#[derive(Debug)]
 pub enum WriterOp {
     Data(IrDataOp),
     Call(IrFunction, Vec<ValueId>),
     Match(WriterSwitch<WriterBlock>),
     ArrayLoop(WriterArrayLoop),
+    ArrayFold(WriterArrayFold),
     Lambda(IrLambda<WriterType, WriterFunctionBody>),
     Apply(ValueId, Vec<ValueId>),
 }
@@ -89,6 +99,7 @@ pub enum WriterOp {
 #[cfg(test)]
 mod test_support {
     use super::ArrayLoopKind;
+    use super::WriterArrayFold;
     use super::WriterArrayLoop;
     use super::WriterFor;
     use super::WriterFunctionBody;
@@ -154,6 +165,17 @@ mod test_support {
                         ArrayLoopKind::Find => "array_find",
                     };
                     write!(f, "{name} {var} in {array} {{")?;
+                    write!(Indent::new(f), "\n{body}")?;
+                    f.write_str("\n}")
+                }
+                WriterOp::ArrayFold(WriterArrayFold {
+                    acc,
+                    var,
+                    array,
+                    init,
+                    body,
+                }) => {
+                    write!(f, "array_fold {acc}, {var} in {array} from {init} {{")?;
                     write!(Indent::new(f), "\n{body}")?;
                     f.write_str("\n}")
                 }

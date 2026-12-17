@@ -80,6 +80,10 @@ pub fn analyze(program: &FlatProgram) -> Types {
                     }
                 }
                 FlatOp::ArrayLoop(loop_) => note(&mut types, loop_.var.var, &loop_.var.typ),
+                FlatOp::ArrayFold(fold) => {
+                    note(&mut types, fold.acc.var, &fold.acc.typ);
+                    note(&mut types, fold.var.var, &fold.var.typ);
+                }
                 FlatOp::OptionMap(map) => note(&mut types, map.var.var, &map.var.typ),
                 FlatOp::Data(_)
                 | FlatOp::Call(..)

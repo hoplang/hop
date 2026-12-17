@@ -7,8 +7,8 @@ use crate::ir::ir_function::IrFunction;
 use crate::ir::ir_lambda::IrLambda;
 use crate::ir::value_id::ValueId;
 use crate::ir::writer_program::{
-    WriterArrayLoop, WriterBlock, WriterFor, WriterFunctionBody, WriterFunctionDeclaration,
-    WriterOp, WriterPageDeclaration, WriterProgram, WriterStmt,
+    WriterArrayFold, WriterArrayLoop, WriterBlock, WriterFor, WriterFunctionBody,
+    WriterFunctionDeclaration, WriterOp, WriterPageDeclaration, WriterProgram, WriterStmt,
 };
 use crate::ir::writer_switch::WriterSwitch;
 use crate::ir::writer_type::{WriterSignature, WriterType};
@@ -391,6 +391,12 @@ pub trait Transpiler {
         loop_: &'a WriterArrayLoop,
         typ: &'a WriterType,
     ) -> Doc<'a>;
+    fn transpile_array_fold<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        fold: &'a WriterArrayFold,
+        typ: &'a WriterType,
+    ) -> Doc<'a>;
     fn transpile_int_to_string<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_url_filter<'a>(&mut self, arena: &'a Arena<'a>, value: ValueId) -> Doc<'a>;
     fn transpile_encode_uri_component<'a>(
@@ -561,6 +567,7 @@ pub trait Transpiler {
             }
             WriterOp::Match(match_) => self.transpile_match_value(arena, match_),
             WriterOp::ArrayLoop(loop_) => self.transpile_array_loop(arena, loop_, typ),
+            WriterOp::ArrayFold(fold) => self.transpile_array_fold(arena, fold, typ),
             WriterOp::Lambda(lambda) => self.transpile_lambda(arena, lambda, typ),
             WriterOp::Apply(closure, args) => self.transpile_apply(arena, *closure, args),
         }

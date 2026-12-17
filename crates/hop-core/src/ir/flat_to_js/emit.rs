@@ -350,6 +350,39 @@ fn write_binding(
             out.nest(|out| write_block(out, program, analysis, None, body, "return"));
             out.line(tail);
         }
+        FlatOp::ArrayFold(fold) => {
+            let FlatType::Data(result) = &binding.binder.typ else {
+                unreachable!("a fold gives data");
+            };
+            let head = format!(
+                "{}.reduce(({} /*: {} */, {} /*: {} */) /*: {} */ => {{",
+                read(analysis, fold.array),
+                fold.acc.var,
+                types::data(&fold.acc.typ),
+                fold.var.var,
+                types::data(&fold.var.typ),
+                types::data(result)
+            );
+            let init = read(analysis, fold.init);
+            let (head, tail) = match computation {
+                Some(_) if folded => (
+                    format!("const {binder} = () => {head}"),
+                    format!("}}, {init});"),
+                ),
+                Some(_) => (
+                    format!(
+                        "const {binder} = $.memo({}, [{}], () => {head}",
+                        scope.expect("render code has a scope"),
+                        sources()
+                    ),
+                    format!("}}, {init}));"),
+                ),
+                None => (format!("const {binder} = {head}"), format!("}}, {init});")),
+            };
+            out.line(head);
+            out.nest(|out| write_block(out, program, analysis, None, &fold.body, "return"));
+            out.line(tail);
+        }
         FlatOp::Match(match_) if analysis.reactivity.match_kind(var) == MatchKind::Data => {
             match folded {
                 true => out.line(format!("const {binder} = () => {{")),

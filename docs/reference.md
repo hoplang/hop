@@ -597,6 +597,7 @@ Array[T]    concat(a)               Array[T]              the elements followed 
 Array[T]    slice(i, j)             Array[T]              the elements at indices i up to but not including j, with i and j clamped to 0..=len()
 Array[T]    filter(f)               Array[T]              the elements x for which f(x) is true, in order
 Array[T]    map(f)                  Array[U]              f(x) for each element x, in order
+Array[T]    fold(init, f)           U                     init for an empty array, otherwise f(acc, x) for the last element x, where acc is the fold of the elements before it
 Array[T]    all(f)                  Bool                  true if f(x) is true for every element x
 Array[T]    any(f)                  Bool                  true if f(x) is true for some element x
 Array[T]    find(f)                 Option[T]             Some(x) for the first element x for which f(x) is true, None if there is none

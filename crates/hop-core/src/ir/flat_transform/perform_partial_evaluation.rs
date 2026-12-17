@@ -5,8 +5,9 @@ use crate::hop::typing::{Constructor, Pattern};
 use crate::html::{BLOCKED_URL, encode_uri_component, url_filter};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
-    FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram, OptionMapKind,
+    FlatArrayFold, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
+    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
+    OptionMapKind,
 };
 use crate::ir::flat_transform::freshener::Freshener;
 use crate::ir::flat_type::{FlatType, IrModifier};
@@ -124,6 +125,7 @@ fn fits(block: &FlatBlock, budget: &mut usize) -> bool {
             FlatOp::Match(match_) => match_.arms.iter().all(|arm| fits(&arm.body, budget)),
             FlatOp::HtmlFor(for_) => fits(&for_.body, budget),
             FlatOp::ArrayLoop(loop_) => fits(&loop_.body, budget),
+            FlatOp::ArrayFold(fold) => fits(&fold.body, budget),
             FlatOp::OptionMap(map) => fits(&map.body, budget),
             _ => true,
         }
@@ -384,6 +386,19 @@ impl<'a> Evaluator<'a> {
                 kind,
                 var,
                 array,
+                body: self.block(body),
+            }),
+            FlatOp::ArrayFold(FlatArrayFold {
+                acc,
+                var,
+                array,
+                init,
+                body,
+            }) => FlatOp::ArrayFold(FlatArrayFold {
+                acc,
+                var,
+                array,
+                init,
                 body: self.block(body),
             }),
             FlatOp::OptionMap(FlatOptionMap {

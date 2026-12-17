@@ -8,8 +8,9 @@ use crate::ir::document_shell::DocumentShell;
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
-    FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction, FlatLambda,
-    FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram, OptionMapKind,
+    FlatArrayFold, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
+    FlatLambda, FlatMatch, FlatMatchArm, FlatOp, FlatOptionMap, FlatPattern, FlatProgram,
+    OptionMapKind,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations};
@@ -23,8 +24,8 @@ use crate::ir::ir_page::IrPage;
 use crate::ir::ir_parameter::IrParameter;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
 use crate::ir::writer_program::{
-    WriterArrayLoop, WriterBlock, WriterFor, WriterFunctionBody, WriterFunctionDeclaration,
-    WriterOp, WriterPageDeclaration, WriterProgram, WriterStmt,
+    WriterArrayFold, WriterArrayLoop, WriterBlock, WriterFor, WriterFunctionBody,
+    WriterFunctionDeclaration, WriterOp, WriterPageDeclaration, WriterProgram, WriterStmt,
 };
 use crate::ir::writer_switch::{WriterEnumMatchArm, WriterEnumPattern, WriterSwitch};
 use crate::ir::writer_type::{
@@ -440,6 +441,19 @@ impl<'a> Lowerer<'a> {
                 self.read(*array, Reader::Value);
                 self.analyze_block(body);
             }
+            FlatOp::ArrayFold(FlatArrayFold {
+                acc,
+                var,
+                array,
+                init,
+                body,
+            }) => {
+                self.analyze_binder(acc);
+                self.analyze_binder(var);
+                self.read(*array, Reader::Value);
+                self.read(*init, Reader::Value);
+                self.analyze_block(body);
+            }
             FlatOp::OptionMap(FlatOptionMap {
                 var, option, body, ..
             }) => {
@@ -519,6 +533,7 @@ impl<'a> Lowerer<'a> {
                 | FlatOp::Interval(..)
                 | FlatOp::AssertEq(..)
                 | FlatOp::ArrayLoop(_)
+                | FlatOp::ArrayFold(_)
                 | FlatOp::OptionMap(_) => {
                     unreachable!("Html is not bound by an op of a value")
                 }
@@ -788,6 +803,36 @@ impl<'a> Lowerer<'a> {
                     kind: *kind,
                     var,
                     array,
+                    body: WriterBlock {
+                        bindings,
+                        result: self.name(body.result),
+                    },
+                })
+            }
+            FlatOp::ArrayFold(FlatArrayFold {
+                acc,
+                var,
+                array,
+                init,
+                body,
+            }) => {
+                let array = self.name(*array);
+                let init = self.name(*init);
+                let acc = IrBinder {
+                    var: self.bind(acc.var),
+                    typ: data_type(&acc.typ),
+                };
+                let var = IrBinder {
+                    var: self.bind(var.var),
+                    typ: data_type(&var.typ),
+                };
+                let mut bindings = Vec::new();
+                self.lower_value_bindings(&body.bindings, &mut bindings);
+                WriterOp::ArrayFold(WriterArrayFold {
+                    acc,
+                    var,
+                    array,
+                    init,
                     body: WriterBlock {
                         bindings,
                         result: self.name(body.result),
@@ -1326,6 +1371,7 @@ impl<'a> Lowerer<'a> {
             | FlatOp::Interval(..)
             | FlatOp::AssertEq(..)
             | FlatOp::ArrayLoop(_)
+            | FlatOp::ArrayFold(_)
             | FlatOp::OptionMap(_) => {
                 unreachable!("Html is not bound by an op of a value")
             }
@@ -2658,6 +2704,11 @@ mod tests {
                 WriterOp::ArrayLoop(loop_) => {
                     self.binder(&loop_.var);
                     self.value_block(&loop_.body);
+                }
+                WriterOp::ArrayFold(fold) => {
+                    self.binder(&fold.acc);
+                    self.binder(&fold.var);
+                    self.value_block(&fold.body);
                 }
                 WriterOp::Lambda(lambda) => {
                     for param in &lambda.parameters {

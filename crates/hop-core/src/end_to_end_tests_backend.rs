@@ -3979,6 +3979,56 @@ fn array_find() {
 }
 
 #[test]
+fn array_fold() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            record Item {
+              label: String,
+              count: Int,
+            }
+
+            record Tally {
+              items: Int,
+              total: Int,
+            }
+
+            impl Tally {
+              fn add(self, item: Item) -> Tally {
+                Tally {items: self.items + 1, total: self.total + item.count}
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let items = [
+                  Item {label: "A", count: 2},
+                  Item {label: "B", count: 3},
+                  Item {label: "C", count: 4},
+                ];
+                let empty: Array[Int] = [];
+                let add = |sum: Int, n: Int| sum + n;
+                let separator = "-";
+                let tally = items.fold(Tally {items: 0, total: 0}, |so_far, item| so_far.add(item));
+                let (sum, count) = [4, 5].fold((0, 0), |(total, seen), n| (total + n, seen + 1));
+                <>
+                  {items.fold("", |labels, item| labels.concat(item.label))}
+                  |
+                  {[1, 2, 3].fold(10, add).to_string()},
+                  {empty.fold(7, add).to_string()},
+                  {format!("{}/{}", tally.items, tally.total)},
+                  {format!("{}:{}", sum, count)},
+                  {[[1, 2], [3]].fold(0, |digits, row| row.fold(digits, |d, n| d * 10 + n)).to_string()},
+                  {[1, 2].fold("", |text, n| format!("{}{}{}", text, separator, n))}
+                </>
+              }
+            }
+        "#},
+        "ABC|16,7,3/9,9:2,123,-1-2",
+    );
+}
+
+#[test]
 fn option_map() {
     check(
         indoc! {r#"

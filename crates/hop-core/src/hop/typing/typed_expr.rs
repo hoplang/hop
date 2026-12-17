@@ -293,6 +293,13 @@ pub enum TypedExpr {
         typ: Type,
     },
 
+    ArrayFold {
+        array: Box<Self>,
+        init: Box<Self>,
+        f: Box<Self>,
+        typ: Type,
+    },
+
     ArrayAll {
         array: Box<Self>,
         f: Box<Self>,
@@ -495,6 +502,7 @@ impl TypedExpr {
             | TypedExpr::ArrayGet { typ, .. }
             | TypedExpr::ArrayEnumerate { typ, .. }
             | TypedExpr::ArrayMap { typ, .. }
+            | TypedExpr::ArrayFold { typ, .. }
             | TypedExpr::ArrayFind { typ, .. }
             | TypedExpr::State { typ, .. }
             | TypedExpr::Lambda { typ, .. }
@@ -705,6 +713,12 @@ impl Display for TypedExpr {
             }
             TypedExpr::ArrayFilter { array, f: keep } => write!(f, "{array}.filter({keep})"),
             TypedExpr::ArrayMap { array, f: map, .. } => write!(f, "{array}.map({map})"),
+            TypedExpr::ArrayFold {
+                array,
+                init,
+                f: step,
+                ..
+            } => write!(f, "{array}.fold({init}, {step})"),
             TypedExpr::ArrayAll { array, f: test } => write!(f, "{array}.all({test})"),
             TypedExpr::ArrayAny { array, f: test } => write!(f, "{array}.any({test})"),
             TypedExpr::ArrayFind { array, f: test, .. } => write!(f, "{array}.find({test})"),

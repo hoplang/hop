@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ir::flat_program::{
-    FlatArrayLoop, FlatBinding, FlatBlock, FlatMatchArm, FlatOp, FlatOptionMap, FlatProgram,
+    FlatArrayFold, FlatArrayLoop, FlatBinding, FlatBlock, FlatMatchArm, FlatOp, FlatOptionMap,
+    FlatProgram,
 };
 use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use crate::ir::ir_data_op::IrDataOp;
@@ -84,6 +85,7 @@ impl Reactivity {
                     }
                 }
                 FlatOp::ArrayLoop(FlatArrayLoop { body, .. })
+                | FlatOp::ArrayFold(FlatArrayFold { body, .. })
                 | FlatOp::OptionMap(FlatOptionMap { body, .. }) => self.block_sources(body, out),
                 _ => {}
             }
@@ -214,20 +216,15 @@ impl Pass<'_> {
                     }
                     self.block(&for_.body, true);
                 }
-                FlatOp::ArrayLoop(FlatArrayLoop {
-                    array: subject,
-                    body,
-                    ..
-                })
-                | FlatOp::OptionMap(FlatOptionMap {
-                    option: subject,
-                    body,
-                    ..
-                }) => {
+                FlatOp::ArrayLoop(FlatArrayLoop { body, .. })
+                | FlatOp::ArrayFold(FlatArrayFold { body, .. })
+                | FlatOp::OptionMap(FlatOptionMap { body, .. }) => {
                     self.block(body, false);
                     if reactive {
                         let mut sources = Vec::new();
-                        self.reactivity.note_source(*subject, &mut sources);
+                        binding.op.for_each_operand(&mut |var| {
+                            self.reactivity.note_source(var, &mut sources);
+                        });
                         self.reactivity.block_sources(body, &mut sources);
                         if sources.is_empty() {
                             self.reactivity.statics.insert(binding.binder.var);
@@ -312,6 +309,7 @@ impl Pass<'_> {
                         FlatOp::Data(_)
                         | FlatOp::Lambda(..)
                         | FlatOp::ArrayLoop(_)
+                        | FlatOp::ArrayFold(_)
                         | FlatOp::OptionMap(_) => true,
                         FlatOp::Call(id, _) => !self.types.is_render_function(*id),
                         FlatOp::Apply(closure, _) => !self.types.is_render_closure(*closure),

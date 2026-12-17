@@ -18,6 +18,7 @@ pub enum Primitive {
     ArraySlice,
     ArrayFilter,
     ArrayMap,
+    ArrayFold,
     ArrayAll,
     ArrayAny,
     ArrayFind,
@@ -44,6 +45,7 @@ impl Primitive {
             (TypeHead::Array, "slice") => Some(Primitive::ArraySlice),
             (TypeHead::Array, "filter") => Some(Primitive::ArrayFilter),
             (TypeHead::Array, "map") => Some(Primitive::ArrayMap),
+            (TypeHead::Array, "fold") => Some(Primitive::ArrayFold),
             (TypeHead::Array, "all") => Some(Primitive::ArrayAll),
             (TypeHead::Array, "any") => Some(Primitive::ArrayAny),
             (TypeHead::Array, "find") => Some(Primitive::ArrayFind),
@@ -103,6 +105,12 @@ impl Primitive {
             },
             Primitive::ArrayMap => TypedExpr::ArrayMap {
                 array: arg(),
+                f: arg(),
+                typ,
+            },
+            Primitive::ArrayFold => TypedExpr::ArrayFold {
+                array: arg(),
+                init: arg(),
                 f: arg(),
                 typ,
             },

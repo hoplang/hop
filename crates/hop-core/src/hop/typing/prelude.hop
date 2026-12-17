@@ -89,6 +89,14 @@ impl[T] Array[T] {
   /// Returns what `f` returns for each element, in order.
   pub fn map[U](self, f: Fn[T, U]) -> Array[U]
 
+  /// Returns `init` if the array is empty, and otherwise what `f` returns
+  /// for the fold of the elements before the last one and the last element.
+  pub fn fold[U](
+    self,
+    init: U,
+    f: Fn[U, T, U],
+  ) -> U
+
   /// Returns `true` if `predicate` returns `true` for every element. Returns
   /// `true` for an empty array.
   pub fn all(self, predicate: Fn[T, Bool]) -> Bool
