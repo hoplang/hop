@@ -114,6 +114,49 @@ fn f() -> Int {
             (integer_literal)))))))
 
 ================================================================================
+match arms with integer and string literal patterns
+================================================================================
+
+fn f(n: Int, s: String) -> Int {
+  match (n, s) { (-1, "a") => 1, (0, _) => 2, _ => 0 }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (match_expression
+        (tuple_expression
+          (identifier)
+          (identifier))
+        (match_block
+          (match_arm
+            (tuple_pattern
+              (negative_integer_pattern
+                (integer_literal))
+              (string_literal
+                (string_content)))
+            (integer_literal))
+          (match_arm
+            (tuple_pattern
+              (integer_literal)
+              (wildcard_pattern))
+            (integer_literal))
+          (match_arm
+            (wildcard_pattern)
+            (integer_literal)))))))
+
+================================================================================
 match subject is a record literal when the block holds fields
 ================================================================================
 

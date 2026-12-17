@@ -1,3 +1,4 @@
+use crate::hop::typing::Literal;
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::value_id::ValueId;
 use crate::ir::writer_type::WriterType;
@@ -36,6 +37,11 @@ pub enum WriterSwitch<Body> {
         some_arm_body: Body,
         none_arm_body: Body,
     },
+    Literal {
+        subject: ValueId,
+        arms: Vec<(Literal, Body)>,
+        fallback: Body,
+    },
 }
 
 #[cfg(test)]
@@ -53,7 +59,8 @@ mod test_support {
         ) -> fmt::Result {
             let (WriterSwitch::Bool { subject, .. }
             | WriterSwitch::Option { subject, .. }
-            | WriterSwitch::Enum { subject, .. }) = self;
+            | WriterSwitch::Enum { subject, .. }
+            | WriterSwitch::Literal { subject, .. }) = self;
             if let WriterSwitch::Enum { arms, .. } = self
                 && arms.is_empty()
             {
@@ -111,6 +118,18 @@ mod test_support {
                             }
                             arm_body(&mut arms, &enum_arm.body)?;
                         }
+                    }
+                    WriterSwitch::Literal {
+                        arms: literal_arms,
+                        fallback,
+                        ..
+                    } => {
+                        for (literal, body) in literal_arms {
+                            write!(arms, "\n{literal}")?;
+                            arm_body(&mut arms, body)?;
+                        }
+                        arms.write_str("\n_")?;
+                        arm_body(&mut arms, fallback)?;
                     }
                 }
             }

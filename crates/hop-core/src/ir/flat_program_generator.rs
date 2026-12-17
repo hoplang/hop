@@ -1435,7 +1435,10 @@ impl FlatGenerator<'_, '_> {
         }
         let can_branch = |field: &FlatDataType| Self::can_branch(types, field, depth - 1);
         match typ {
-            FlatDataType::Bool | FlatDataType::Option(_) => true,
+            FlatDataType::Bool
+            | FlatDataType::Option(_)
+            | FlatDataType::Int
+            | FlatDataType::String => true,
             FlatDataType::Tuple(elements) => elements.iter().any(can_branch),
             FlatDataType::Record(name) => types
                 .record(name)
@@ -1454,11 +1457,7 @@ impl FlatGenerator<'_, '_> {
                         .flat_map(|variant| &variant.fields)
                         .any(|field| can_branch(&field.typ))
             }
-            FlatDataType::String
-            | FlatDataType::Int
-            | FlatDataType::Float
-            | FlatDataType::Array(_)
-            | FlatDataType::Function(_) => false,
+            FlatDataType::Float | FlatDataType::Array(_) | FlatDataType::Function(_) => false,
         }
     }
 
@@ -1470,6 +1469,24 @@ impl FlatGenerator<'_, '_> {
         forced: bool,
         next_bind: &mut usize,
     ) -> Vec<Arm> {
+        if let FlatDataType::Int | FlatDataType::String = typ {
+            if !forced && (depth == 0 || self.index(3) == 0) {
+                return vec![self.leaf(next_bind)];
+            }
+            let mut arms: Vec<Arm> = Vec::new();
+            for _ in 0..self.count(1..=3) {
+                let pat = match typ {
+                    FlatDataType::Int if self.index(8) == 0 => Pat::Int(i32::MIN),
+                    FlatDataType::Int => Pat::Int(self.zigzag(2)),
+                    _ => Pat::Str(self.u.choose(STRING_LITERALS).unwrap().to_string()),
+                };
+                if !arms.iter().any(|(arm, _)| *arm == pat) {
+                    arms.push((pat, Vec::new()));
+                }
+            }
+            arms.push(self.leaf(next_bind));
+            return arms;
+        }
         let ctors = Self::constructors(b.types(), typ);
         if !forced && (depth == 0 || ctors.is_empty() || self.index(3) == 0) {
             return vec![self.leaf(next_bind)];
@@ -1547,13 +1564,15 @@ impl FlatGenerator<'_, '_> {
             .map(|name| self.data_type(Ty::named(name)))
             .filter(|typ| Self::can_branch(types, typ, MAX_PATTERN_DEPTH))
             .collect();
-        let base = match self.index(2 + branching.len()) {
+        let base = match self.index(4 + branching.len()) {
             0 => FlatDataType::Bool,
             1 => {
                 let ty = self.random_type_where(1, named, false);
                 FlatDataType::Option(Box::new(self.data_type(ty)))
             }
-            i => return branching[i - 2].clone(),
+            2 => FlatDataType::Int,
+            3 => FlatDataType::String,
+            i => return branching[i - 4].clone(),
         };
         if self.coin() {
             return base;
@@ -2884,97 +2903,96 @@ mod tests {
         }
         expect![[r#"
             -- generation --
-            13389 of 65536 input bytes consumed per program on average, at most 65536
-            1 of 32 programs exhaust the input
+            24219 of 65536 input bytes consumed per program on average, at most 65536
+            3 of 32 programs exhaust the input
 
             -- sizes --
-            under 256     3  #########
-            under 1K      1  ###
-            under 4K      6  ##################
-            under 16K    13  ########################################
-            under 64K     8  ########################
-            at 64K        1  ###
+            under 256     4  ##########
+            under 1K      0
+            under 4K      3  ########
+            under 16K     7  ##################
+            under 64K    15  ########################################
+            at 64K        3  ########
 
             -- programs --
-            188 of 7881 Html bindings have more than one reference
-            2.4 arms per match on average, at least 2 and at most 16
-            3651 of 9883 match arms bind names
-            1091 of 4101 matches produce a closure
-            5014 values are constructed of a type that holds a closure
-            5250 closures are taken out of a value that holds them
-            3490 states
-            173 of 296 loops have a key
-            1112 of 1441 elements have a click
-            177 handlers have more than one click
-            316 clicks apply a handler bound outside their block, 5 of them a parameter
-            124 of 150 inputs have a handler
-            51 of 150 inputs are checkboxes
-            101 of 120 textareas have a handler, 41 a value
+            187 of 10757 Html bindings have more than one reference
+            2.8 arms per match on average, at least 2 and at most 24
+            5831 of 19229 match arms bind names
+            1907 of 6890 matches produce a closure
+            9442 values are constructed of a type that holds a closure
+            8347 closures are taken out of a value that holds them
+            6658 states
+            153 of 279 loops have a key
+            1517 of 1948 elements have a click
+            224 handlers have more than one click
+            367 clicks apply a handler bound outside their block, 0 of them a parameter
+            159 of 195 inputs have a handler
+            72 of 195 inputs are checkboxes
+            148 of 181 textareas have a handler, 64 a value
 
             -- ops --
             op                       ops/program % progs  % live   % dyn
-            Apply                          226.1    96.9    99.1    92.4
-            Array                          118.7    93.8    95.9    29.9
-            ArrayAll                         0.7    43.8    95.5    68.2
-            ArrayAny                         1.1    53.1    94.4    88.9
-            ArrayConcat                      9.8    75.0    99.4    92.4
-            ArrayEnumerate                   1.4    59.4   100.0    75.6
-            ArrayFilter                     10.8    90.6    97.4    61.0
-            ArrayFind                        3.4    78.1    92.7    63.3
-            ArrayFold                       11.5    87.5    99.5    90.7
-            ArrayFromRange                   3.8    75.0    97.5     0.0
-            ArrayFromRangeInclusive          4.0    71.9    99.2     0.0
-            ArrayGet                        22.7    84.4    97.5    70.2
-            ArrayIsEmpty                     3.6    65.6    99.1    79.1
-            ArrayLength                     58.9    87.5    99.4    84.0
-            ArrayMap                        10.3    87.5    95.2    73.9
-            ArraySlice                      12.0    75.0    98.7    94.8
-            BoolLiteral                     34.0    87.5    96.4     0.0
-            BoolNegation                     4.7    65.6    99.3    76.0
-            Call                            24.7    84.4    99.5    92.6
-            Enum                            77.6    65.6    96.5    32.8
-            Equals                           3.5    65.6    99.1    77.0
-            FieldAccess                     76.2    93.8    99.9    99.8
-            FloatLiteral                    82.9    87.5    98.0     0.0
-            FloatToInt                      57.6    87.5    99.0    63.7
-            HtmlApply                        5.9    81.2    98.9    79.4
-            HtmlArrayFold                    0.3    25.0   100.0   100.0
-            HtmlFieldAccess                  0.0     3.1   100.0   100.0
-            HtmlFor                          9.2    90.6    99.0    77.4
-            HtmlHtmlConcat                  63.8   100.0    99.8    35.0
-            HtmlHtmlElement                 45.0    90.6    99.5    66.5
-            HtmlHtmlEscape                  25.5    78.1    99.8    51.7
-            HtmlHtmlText                    19.1    87.5    99.8     0.0
-            HtmlIsland                       2.2    87.5   100.0    84.5
-            HtmlLambda                      48.3    90.6    96.6    38.6
-            IntLiteral                     157.8    93.8    98.4     0.0
-            IntRemainder                    60.1    87.5    99.4    81.1
-            IntToFloat                      78.2    87.5    99.5    71.2
-            IntToString                     28.5    84.4    99.6    72.0
-            Interval                         5.6    81.2    96.7    77.8
-            Lambda                         221.0    93.8    98.4    63.1
-            LessThan                         3.6    62.5    99.1    87.8
-            LessThanOrEqual                  3.9    75.0    99.2    77.8
-            Match                          128.2    90.6    98.2    95.1
-            MutLambda                       85.3    96.9    98.1    41.9
-            NumericAdd                     135.3    87.5    99.5    85.3
-            NumericDivide                  136.1    87.5    99.3    81.8
-            NumericMultiply                138.6    87.5    99.4    84.4
-            NumericNegation                138.0    87.5    99.5    72.0
-            NumericSubtract                138.0    87.5    99.4    84.8
-            OptionAndThen                    3.0    75.0    95.8    82.3
-            OptionMap                        3.5    71.9    94.6    78.4
-            OptionNone                      47.2    90.6    95.1     0.0
-            OptionSome                      39.5    87.5    95.6    40.8
-            Record                          63.1    75.0    95.4    32.4
-            State                          109.1    90.6    97.7    58.4
-            StringConcat                    28.2    78.1    99.3    49.4
-            StringContains                   3.4    75.0    99.1    73.6
-            StringEncodeUriComponent        27.7    81.2    99.5    52.7
-            StringLiteral                   52.0    90.6    98.1     0.0
-            Tuple                          181.7    96.9    97.4    35.7
-            TupleIndex                     301.7    90.6    98.9    82.4
-            UrlFilter                       28.8    78.1    99.6    28.0
+            Apply                          396.8    93.8    96.9    90.5
+            Array                          214.9    93.8    95.0    32.2
+            ArrayAll                         1.2    56.2    97.3    81.1
+            ArrayAny                         1.2    56.2    89.5    68.4
+            ArrayConcat                     19.9    81.2    98.0    90.6
+            ArrayEnumerate                   1.6    56.2   100.0    70.6
+            ArrayFilter                     19.7    87.5    91.9    60.6
+            ArrayFind                        5.4    75.0    92.5    61.3
+            ArrayFold                       22.9    90.6    92.6    86.8
+            ArrayFromRange                   5.2    81.2    97.0     0.0
+            ArrayFromRangeInclusive          4.7    78.1    97.3     0.0
+            ArrayGet                        38.4    84.4    94.4    70.5
+            ArrayIsEmpty                     4.9    68.8    96.8    82.3
+            ArrayLength                    105.8    87.5    92.7    76.2
+            ArrayMap                        19.0    87.5    93.3    71.4
+            ArraySlice                      17.3    78.1    98.7    95.3
+            BoolLiteral                     65.3    87.5    95.3     0.0
+            BoolNegation                     6.4    68.8    97.1    75.6
+            Call                            32.5    84.4    98.7    93.8
+            Enum                           110.9    65.6    93.0    32.2
+            Equals                           5.9    75.0    97.9    73.5
+            FieldAccess                    136.2    93.8    99.7    99.5
+            FloatLiteral                   137.4    87.5    95.4     0.0
+            FloatToInt                     104.3    84.4    91.9    64.6
+            HtmlApply                        8.2    93.8    94.7    81.0
+            HtmlArrayFold                    0.4    31.2   100.0   100.0
+            HtmlFor                          8.7    84.4   100.0    75.6
+            HtmlHtmlConcat                  87.5   100.0   100.0    34.6
+            HtmlHtmlElement                 60.9    96.9    99.9    63.4
+            HtmlHtmlEscape                  38.8    84.4    99.7    43.9
+            HtmlHtmlText                    23.8    93.8    99.9     0.0
+            HtmlIsland                       2.4    87.5    98.7    92.2
+            HtmlLambda                      71.5    93.8    94.4    36.9
+            IntLiteral                     279.0    90.6    94.2     0.0
+            IntRemainder                   104.4    87.5    91.4    73.8
+            IntToFloat                     165.0    87.5    90.6    67.7
+            IntToString                     45.6    84.4    98.8    71.5
+            Interval                        14.5    81.2    97.6    85.1
+            Lambda                         404.8    90.6    95.1    62.4
+            LessThan                         5.4    75.0    97.7    81.4
+            LessThanOrEqual                  6.0    71.9    99.5    87.0
+            Match                          215.3    87.5    93.4    89.6
+            MutLambda                      142.0    96.9    97.0    43.2
+            NumericAdd                     279.6    87.5    90.7    79.9
+            NumericDivide                  269.9    87.5    91.0    77.5
+            NumericMultiply                274.4    87.5    90.9    80.0
+            NumericNegation                279.7    87.5    90.5    69.0
+            NumericSubtract                275.6    87.5    90.2    78.4
+            OptionAndThen                    4.3    81.2    87.1    73.4
+            OptionMap                        4.9    75.0    94.2    75.6
+            OptionNone                      98.7    93.8    96.8     0.0
+            OptionSome                      80.7    93.8    96.6    38.1
+            Record                         145.2    78.1    96.0    40.8
+            State                          208.1    93.8    96.8    60.5
+            StringConcat                    43.4    87.5    98.5    49.3
+            StringContains                   5.0    71.9    97.5    75.0
+            StringEncodeUriComponent        45.3    84.4    99.2    50.0
+            StringLiteral                  103.1    90.6    97.2     0.0
+            Tuple                          358.1    96.9    97.0    32.6
+            TupleIndex                     559.8    93.8    97.9    82.2
+            UrlFilter                       44.4    84.4    98.6    24.6
         "#]]
         .assert_eq(&report);
     }

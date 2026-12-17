@@ -5,6 +5,7 @@ use pretty::{Arena, DocAllocator};
 
 use super::Doc;
 use super::transpiler::Transpiler;
+use crate::hop::typing::Literal;
 use crate::ir::flat_program::ArrayLoopKind;
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
@@ -836,6 +837,34 @@ impl Transpiler for TsTranspiler {
                 |this, body| this.transpile_statements(arena, body),
                 "break;",
             ),
+            WriterSwitch::Literal {
+                subject,
+                arms,
+                fallback,
+            } => {
+                let mut doc = arena.nil();
+                for (literal, body) in arms {
+                    let (subject_type, literal) = match literal {
+                        Literal::Int(value) => {
+                            ("number", self.transpile_int_literal(arena, *value))
+                        }
+                        Literal::String(value) => {
+                            ("string", self.transpile_string_literal(arena, value))
+                        }
+                    };
+                    doc = doc
+                        .append(arena.text("if (("))
+                        .append(arena.text(name_ident(*subject)))
+                        .append(arena.text(format!(" as {subject_type}) === ")))
+                        .append(literal)
+                        .append(arena.text(") {"))
+                        .append(self.transpile_block(arena, body))
+                        .append(arena.text("} else "));
+                }
+                doc.append(arena.text("{"))
+                    .append(self.transpile_block(arena, fallback))
+                    .append(arena.text("}"))
+            }
         }
     }
 
@@ -1335,6 +1364,48 @@ impl Transpiler for TsTranspiler {
                     |this, block| this.transpile_value_block(arena, block),
                     "",
                 );
+                self.transpile_iife(arena, body)
+            }
+            WriterSwitch::Literal {
+                subject,
+                arms,
+                fallback,
+            } => {
+                let mut body = arena.nil();
+                for (literal, block) in arms {
+                    let (subject_type, literal) = match literal {
+                        Literal::Int(value) => {
+                            ("number", self.transpile_int_literal(arena, *value))
+                        }
+                        Literal::String(value) => {
+                            ("string", self.transpile_string_literal(arena, value))
+                        }
+                    };
+                    body = body
+                        .append(arena.text("if (("))
+                        .append(arena.text(name_ident(*subject)))
+                        .append(arena.text(format!(" as {subject_type}) === ")))
+                        .append(literal)
+                        .append(arena.text(") {"))
+                        .append(
+                            arena
+                                .hardline()
+                                .append(self.transpile_value_block(arena, block))
+                                .nest(4),
+                        )
+                        .append(arena.hardline())
+                        .append(arena.text("} else "));
+                }
+                let body = body
+                    .append(arena.text("{"))
+                    .append(
+                        arena
+                            .hardline()
+                            .append(self.transpile_value_block(arena, fallback))
+                            .nest(4),
+                    )
+                    .append(arena.hardline())
+                    .append(arena.text("}"));
                 self.transpile_iife(arena, body)
             }
         }

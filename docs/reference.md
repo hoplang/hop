@@ -746,6 +746,8 @@ MatchArm        ::= Pattern "=>" Expr
 Pattern         ::= WildcardPattern
                   | VariablePattern
                   | BoolPattern
+                  | IntPattern
+                  | StringPattern
                   | OptionPattern
                   | TuplePattern
                   | RecordPattern
@@ -756,8 +758,8 @@ Pattern         ::= WildcardPattern
 A pattern in parentheses, `(p)`, matches what `p` matches and binds what `p`
 binds.
 
-The subject has type `Bool`, `Option[T]`, a tuple type, or a record or enum
-type, and a subject of any other type is a compile error. So is a pattern that
+The subject has type `Bool`, `Int`, `String`, `Option[T]`, a tuple type, or a
+record or enum type, and a subject of any other type is a compile error. So is a pattern that
 does not have the type of the subject. The expressions of all arms have the
 same type, which is the type of the `match` expression, and arms of different
 types are a compile error.
@@ -819,6 +821,34 @@ let signed_in = true;
 match signed_in {
   true => "yes",
   false => "no",
+}
+```
+
+<a id="int-and-string-patterns"></a>
+
+#### Int and String patterns
+
+An integer pattern matches an `Int` with that value, and a string pattern
+matches a `String` with that value, after its escape sequences are resolved.
+Neither binds anything. Both are written as
+[literal expressions](#literal-expressions) are, and an integer pattern may be
+negative.
+
+```ebnf
+IntPattern    ::= "-"? IntLiteral
+StringPattern ::= StringLiteral
+```
+
+No list of literals covers every `Int` or `String`, so a `match` on one needs
+an arm that matches the values the literals leave out, such as `_` or a
+variable pattern:
+
+```hop
+let count = 2;
+match count {
+  0 => "none",
+  1 => "one",
+  _ => "many",
 }
 ```
 

@@ -178,11 +178,10 @@ impl MatchTypes for FlatTypeDeclarations {
                         .collect(),
                 }
             }
-            FlatDataType::String
-            | FlatDataType::Int
-            | FlatDataType::Float
-            | FlatDataType::Array(_)
-            | FlatDataType::Function(_) => TypeShape::Unmatchable,
+            FlatDataType::String | FlatDataType::Int => TypeShape::Literal,
+            FlatDataType::Float | FlatDataType::Array(_) | FlatDataType::Function(_) => {
+                TypeShape::Unmatchable
+            }
         }
     }
 }

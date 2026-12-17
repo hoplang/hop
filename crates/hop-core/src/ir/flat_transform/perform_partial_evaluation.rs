@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::document::CheapString;
-use crate::hop::typing::{Constructor, Pattern};
+use crate::hop::typing::{Constructor, Literal, Pattern};
 use crate::html::{BLOCKED_URL, encode_uri_component, url_filter};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
@@ -275,6 +275,12 @@ impl<'a> Evaluator<'a> {
             (Constructor::Record { .. }, IrDataOp::Record(operands)) => field_parts(operands),
             (Constructor::Tuple, IrDataOp::Tuple(elements)) => {
                 args.iter().zip(elements.iter().copied()).collect()
+            }
+            (Constructor::Literal(Literal::Int(literal)), IrDataOp::IntLiteral(value)) => {
+                return Some(literal == value);
+            }
+            (Constructor::Literal(Literal::String(literal)), IrDataOp::StringLiteral(value)) => {
+                return Some(literal == value);
             }
             _ => return None,
         };

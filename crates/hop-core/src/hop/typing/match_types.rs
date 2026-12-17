@@ -9,6 +9,7 @@ pub trait MatchTypes {
 
 pub enum TypeShape<'a, T> {
     Bool,
+    Literal,
     Option(&'a T),
     Tuple(&'a [T]),
     Record {

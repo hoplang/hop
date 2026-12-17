@@ -2727,6 +2727,18 @@
         },
         {
           "type": "SYMBOL",
+          "name": "integer_literal"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "negative_integer_pattern"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "string_literal"
+        },
+        {
+          "type": "SYMBOL",
           "name": "type_identifier"
         },
         {
@@ -2750,6 +2762,19 @@
     "wildcard_pattern": {
       "type": "STRING",
       "value": "_"
+    },
+    "negative_integer_pattern": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "-"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "integer_literal"
+        }
+      ]
     },
     "variant_pattern": {
       "type": "SEQ",

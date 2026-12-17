@@ -1510,6 +1510,8 @@ fn collect_names_in_pattern(pattern: &ParsedPattern, out: &mut HashSet<CheapStri
         | ParsedPattern::Binding { .. }
         | ParsedPattern::BoolTrue { .. }
         | ParsedPattern::BoolFalse { .. }
+        | ParsedPattern::IntLiteral { .. }
+        | ParsedPattern::StringLiteral { .. }
         | ParsedPattern::OptionNone { .. } => {}
     }
 }
@@ -6992,16 +6994,16 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                fn Main(name: String) -> Html {
-                    <div>{match name {Color::Red => "red"}}</div>
+                fn Main(ratio: Float) -> Html {
+                    <div>{match ratio {Color::Red => "red"}}</div>
                 }
             "#},
             expect![[r#"
-                error: Match is not implemented for type String
+                error: Match is not implemented for type Float
                   --> main.hop (line 2, col 17)
-                1 | fn Main(name: String) -> Html {
-                2 |     <div>{match name {Color::Red => "red"}}</div>
-                  |                 ^^^^
+                1 | fn Main(ratio: Float) -> Html {
+                2 |     <div>{match ratio {Color::Red => "red"}}</div>
+                  |                 ^^^^^
             "#]],
         );
     }
@@ -9262,7 +9264,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_match_with_int_type() {
+    fn rejects_option_pattern_on_int() {
         reject(
             indoc! {r#"
                 -- main.hop --
@@ -9273,11 +9275,11 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Match is not implemented for type Int
-                  --> main.hop (line 2, col 11)
-                1 | fn Main(count: Int) -> Html {
+                error: Pattern does not match type Int
+                  --> main.hop (line 3, col 9)
                 2 |     match count {
-                  |           ^^^^^
+                3 |         Some(x) => <>{x}</>,
+                  |         ^^^^^^^
             "#]],
         );
     }

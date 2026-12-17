@@ -190,11 +190,23 @@
         "named": true
       },
       {
+        "type": "integer_literal",
+        "named": true
+      },
+      {
+        "type": "negative_integer_pattern",
+        "named": true
+      },
+      {
         "type": "record_pattern",
         "named": true
       },
       {
         "type": "scoped_identifier",
+        "named": true
+      },
+      {
+        "type": "string_literal",
         "named": true
       },
       {
@@ -1305,6 +1317,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "negative_integer_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "integer_literal",
+          "named": true
+        }
+      ]
     }
   },
   {

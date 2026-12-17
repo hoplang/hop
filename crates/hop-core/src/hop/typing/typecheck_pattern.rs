@@ -6,7 +6,9 @@ use crate::hop::typing::r#type::{DataType, Type};
 use crate::hop::typing::type_env::{Name, NameKind, TypeEnv};
 use crate::hop::typing::type_error::{TypeError, TypeErrorKind};
 use crate::hop::typing::type_registry::{ResolvedType, TypeRegistry};
-use crate::hop::typing::typed_pattern::{Constructor, TypedBinder, TypedField, TypedPattern};
+use crate::hop::typing::typed_pattern::{
+    Constructor, Literal, TypedBinder, TypedField, TypedPattern,
+};
 use crate::symbols::var_name::VarName;
 
 /// Typecheck a pattern against the type of the value it matches. Every
@@ -93,6 +95,28 @@ pub fn typecheck_pattern(
         (ParsedPattern::BoolFalse { .. }, Some(ResolvedType::Bool)) => {
             Some(TypedPattern::Constructor {
                 constructor: Constructor::BoolFalse,
+                args: Vec::new(),
+                fields: Vec::new(),
+            })
+        }
+
+        (ParsedPattern::IntLiteral { value, .. }, Some(ResolvedType::Int)) => {
+            Some(TypedPattern::Constructor {
+                constructor: Constructor::Literal(Literal::Int(*value)),
+                args: Vec::new(),
+                fields: Vec::new(),
+            })
+        }
+
+        (ParsedPattern::StringLiteral { value, .. }, Some(ResolvedType::String)) => {
+            let value = value.cook(&mut |ch, range| {
+                errors.push(TypeError::new(
+                    TypeErrorKind::InvalidEscapeSequence { ch },
+                    range,
+                ));
+            })?;
+            Some(TypedPattern::Constructor {
+                constructor: Constructor::Literal(Literal::String(value)),
                 args: Vec::new(),
                 fields: Vec::new(),
             })
@@ -397,6 +421,8 @@ fn refutable_part(pattern: &ParsedPattern) -> Option<&ParsedPattern> {
             .find_map(|(_, _, field)| refutable_part(field)),
         ParsedPattern::BoolTrue { .. }
         | ParsedPattern::BoolFalse { .. }
+        | ParsedPattern::IntLiteral { .. }
+        | ParsedPattern::StringLiteral { .. }
         | ParsedPattern::OptionSome { .. }
         | ParsedPattern::OptionNone { .. }
         | ParsedPattern::EnumVariant { .. } => Some(pattern),
@@ -489,6 +515,72 @@ mod tests {
             panic!("expected a typecheck error, but pattern typechecked to:\n{actual}");
         }
         expected.assert_eq(&actual);
+    }
+
+    #[test]
+    fn accepts_int_literal_on_int() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::Int,
+            "-1",
+            expect![[r#"
+            -1
+        "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_string_literal_with_escape_on_string() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::String,
+            r#""a\nb""#,
+            expect![[r#"
+                "a\nb"
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_string_literal_on_int() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::Int,
+            r#""a""#,
+            expect![[r#"
+            error: Pattern does not match type Int
+            "a"
+            ^^^
+        "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_int_literal_on_float() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::Float,
+            "1",
+            expect![[r#"
+            error: Pattern does not match type Float
+            1
+            ^
+        "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_string_literal_with_invalid_escape() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::String,
+            r#""a\qb""#,
+            expect![[r#"
+                error: Invalid escape sequence '\q'
+                "a\qb"
+                  ^^
+            "#]],
+        );
     }
 
     #[test]

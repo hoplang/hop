@@ -315,16 +315,16 @@ mod tests {
     fn rejects_match_on_non_enum() {
         reject(
             TypeRegistryBuilder::new(),
-            &[("name", Ty::String)],
+            &[("ratio", Ty::Float)],
             indoc! {r#"
-                match name {
+                match ratio {
                     Color::Red => "red",
                 }
             "#},
             expect![[r#"
-                error: Match is not implemented for type String
-                match name {
-                      ^^^^
+                error: Match is not implemented for type Float
+                match ratio {
+                      ^^^^^
             "#]],
         );
     }

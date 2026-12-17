@@ -2141,6 +2141,48 @@ fn rest_spread_attributes_are_evaluated_in_caller_scope() {
 }
 
 #[test]
+fn int_and_string_literal_matches() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn describe(n: Int) -> String {
+              match n {
+                0 => "zero",
+                -1 => "minus one",
+                _ => "other",
+              }
+            }
+
+            fn greet(word: String, loud: Bool) -> String {
+              match (word, loud) {
+                ("a", true) => "A!",
+                ("a", false) => "a",
+                (w, _) => w,
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                <>
+                  {describe(0)},{describe(-1)},{describe(7)},
+                  {greet("a", true)},{greet("a", false)},{greet("b\"c", true)},
+                  {
+                    let label: String = "b";
+                    match label {
+                      "a" => <i>A</i>,
+                      "b" => <b>B</b>,
+                      _ => <>?</>,
+                    }
+                  }
+                </>
+              }
+            }
+        "#},
+        "zero,minus one,other,A!,a,b&quot;c,<b>B</b>",
+    );
+}
+
+#[test]
 fn bool_match_expr() {
     check(
         indoc! {r#"

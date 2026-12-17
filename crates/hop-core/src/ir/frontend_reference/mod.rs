@@ -1,5 +1,5 @@
 use crate::display::join;
-use crate::hop::typing::{Constructor, Pattern};
+use crate::hop::typing::{Constructor, Literal, Pattern};
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
@@ -223,6 +223,10 @@ fn pattern(path: &str, pattern: &FlatPattern, tests: &mut Vec<String>, binds: &m
             for (index, arg) in args.iter().enumerate() {
                 self::pattern(&format!("{path}[{index}]"), arg, tests, binds);
             }
+        }
+        Constructor::Literal(Literal::Int(value)) => tests.push(format!("{path} === {value}")),
+        Constructor::Literal(Literal::String(value)) => {
+            tests.push(format!("{path} === {}", js_string(value.as_str())));
         }
     }
     for field in fields {

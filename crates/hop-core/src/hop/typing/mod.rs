@@ -38,7 +38,7 @@ pub use typed_expr::{
 pub use typed_module::{
     TypedFunctionDeclaration, TypedModule, TypedPageDeclaration, TypedPageMember, TypedParameter,
 };
-pub use typed_pattern::{Constructor, Pattern, PatternField, TypedPattern};
+pub use typed_pattern::{Constructor, Literal, Pattern, PatternField, TypedPattern};
 
 #[cfg(test)]
 mod test_module_builder;

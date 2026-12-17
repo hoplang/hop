@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::display::join;
-use crate::hop::typing::{CaseVar, Decision, NumericType, compile_decision_tree};
+use crate::hop::typing::{CaseVar, Decision, Literal, NumericType, compile_decision_tree};
 use crate::ir::flat_program::{
     ArrayLoopKind, FlatArrayLoop, FlatBinding, FlatBlock, FlatMatch, FlatOp, FlatOptionMap,
     FlatProgram, OptionMapKind,
@@ -723,6 +723,14 @@ fn count_leaves(decision: &Decision<IrBinder<FlatDataType>, FlatDataType>, leave
                 count_leaves(&case.body, leaves);
             }
         }
+        Decision::SwitchLiteral {
+            cases, fallback, ..
+        } => {
+            for case in cases {
+                count_leaves(&case.body, leaves);
+            }
+            count_leaves(fallback, leaves);
+        }
     }
 }
 
@@ -854,6 +862,27 @@ fn statements(
                 }
             }
         }
+        Decision::SwitchLiteral {
+            variable,
+            cases,
+            fallback,
+        } => {
+            let path = paths[&variable.id].clone();
+            for (index, case) in cases.iter().enumerate() {
+                let literal = match &case.literal {
+                    Literal::Int(value) => value.to_string(),
+                    Literal::String(value) => js_string(value.as_str()),
+                };
+                match index {
+                    0 => out.line(format!("if ({path} === {literal}) {{")),
+                    _ => out.line(format!("}} else if ({path} === {literal}) {{")),
+                }
+                nested(out, &case.body, paths);
+            }
+            out.line("} else {");
+            nested(out, fallback, paths);
+            out.line("}");
+        }
     }
 }
 
@@ -956,6 +985,22 @@ fn tree(
                 branch(&mut lines, test, tree(&case.body, binders, paths, leaf));
             }
             lines.extend(tree(&last.body, binders, paths, leaf));
+        }
+        Decision::SwitchLiteral {
+            variable,
+            cases,
+            fallback,
+        } => {
+            let path = paths[&variable.id].clone();
+            for case in cases {
+                let literal = match &case.literal {
+                    Literal::Int(value) => value.to_string(),
+                    Literal::String(value) => js_string(value.as_str()),
+                };
+                let test = format!("{path} === {literal}");
+                branch(&mut lines, test, tree(&case.body, binders, paths, leaf));
+            }
+            lines.extend(tree(fallback, binders, paths, leaf));
         }
     }
     lines

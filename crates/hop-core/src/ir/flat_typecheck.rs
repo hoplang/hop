@@ -1,4 +1,6 @@
-use crate::hop::typing::{ComparableType, Constructor, NumericType, Pattern, compile_arms};
+use crate::hop::typing::{
+    ComparableType, Constructor, Literal, NumericType, Pattern, compile_arms,
+};
 use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
@@ -844,7 +846,9 @@ impl<'a> Checker<'a> {
             } => {
                 let declarations = self.declarations;
                 let resolved: Option<(&[FlatDataType], &[FlatField])> = match (constructor, typ) {
-                    (Constructor::BoolTrue | Constructor::BoolFalse, FlatDataType::Bool) => {
+                    (Constructor::BoolTrue | Constructor::BoolFalse, FlatDataType::Bool)
+                    | (Constructor::Literal(Literal::Int(_)), FlatDataType::Int)
+                    | (Constructor::Literal(Literal::String(_)), FlatDataType::String) => {
                         Some((&[], &[]))
                     }
                     (Constructor::OptionNone, FlatDataType::Option(_)) => Some((&[], &[])),

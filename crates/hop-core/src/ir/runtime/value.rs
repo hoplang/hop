@@ -2,7 +2,7 @@ use std::fmt;
 use std::ops::Index;
 use std::rc::Rc;
 
-use crate::hop::typing::{Constructor, Pattern};
+use crate::hop::typing::{Constructor, Literal, Pattern};
 use crate::html::{HtmlElementKind, write_escaped_html};
 use crate::ir::flat_program::{FlatLambda, FlatPattern};
 use crate::ir::runtime::bounded_vec::BoundedVec;
@@ -253,6 +253,10 @@ impl<'a> Value<'a> {
                 .iter()
                 .zip(elements.iter())
                 .all(|(arg, element)| element.matches(arg, bound)),
+            (Constructor::Literal(Literal::Int(literal)), Value::Int(value)) => literal == value,
+            (Constructor::Literal(Literal::String(literal)), Value::String(value)) => {
+                literal.as_str() == &**value
+            }
             _ => panic!("{self:?} cannot match the pattern {pattern:?}"),
         }
     }

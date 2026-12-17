@@ -270,9 +270,8 @@ impl MatchTypes for TypeRegistry {
                     })
                     .collect(),
             },
-            ResolvedType::String
-            | ResolvedType::Int
-            | ResolvedType::Float
+            ResolvedType::String | ResolvedType::Int => TypeShape::Literal,
+            ResolvedType::Float
             | ResolvedType::Array
             | ResolvedType::Function
             | ResolvedType::Param => TypeShape::Unmatchable,

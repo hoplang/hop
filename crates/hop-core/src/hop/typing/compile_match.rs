@@ -16,7 +16,7 @@ use crate::hop::typing::match_types::{MatchTypes, TypeShape};
 use crate::hop::typing::r#type::DataType;
 use crate::hop::typing::type_error::TypeErrorKind;
 use crate::hop::typing::type_registry::TypeRegistry;
-use crate::hop::typing::typed_pattern::Constructor;
+use crate::hop::typing::typed_pattern::{Constructor, Literal};
 use crate::hop::typing::typed_pattern::{Pattern, PatternField, TypedBinder, TypedPattern};
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
@@ -132,6 +132,12 @@ pub struct TupleCase<N, T> {
     pub body: Decision<N, T>,
 }
 
+#[derive(Clone, Debug)]
+pub struct LiteralCase<N, T> {
+    pub literal: Literal,
+    pub body: Decision<N, T>,
+}
+
 /// A binding for a field in a record or enum variant.
 #[derive(Debug, Clone)]
 pub struct FieldBinding<T> {
@@ -178,6 +184,12 @@ pub enum Decision<N, T> {
         variable: Variable<T>,
         case: Box<TupleCase<N, T>>,
     },
+
+    SwitchLiteral {
+        variable: Variable<T>,
+        cases: Vec<LiteralCase<N, T>>,
+        fallback: Box<Decision<N, T>>,
+    },
 }
 
 impl<N, T> Decision<N, T> {
@@ -219,6 +231,17 @@ impl<N, T> Decision<N, T> {
             Decision::SwitchTuple { variable, case } => {
                 used.insert(variable.id);
                 case.body.collect_used(used);
+            }
+            Decision::SwitchLiteral {
+                variable,
+                cases,
+                fallback,
+            } => {
+                used.insert(variable.id);
+                for case in cases {
+                    case.body.collect_used(used);
+                }
+                fallback.collect_used(used);
             }
         }
     }
@@ -278,6 +301,7 @@ fn constructor_index<T>(cons: &Constructor, shape: &TypeShape<'_, T>) -> usize {
         }
         // Records and tuples have only one constructor, so index is always 0
         Constructor::Record { .. } | Constructor::Tuple => 0,
+        Constructor::Literal(_) => unreachable!("literals are not switched on by index"),
     }
 }
 
@@ -448,6 +472,17 @@ fn compile_rows<N: Clone, M: MatchTypes>(
     let shape = types.shape(&branch_typ);
 
     let mut cases = match &shape {
+        TypeShape::Literal => {
+            return compile_literal_cases(
+                next_case,
+                types,
+                reachable,
+                missing_patterns,
+                var_info,
+                rows,
+                branch_var,
+            );
+        }
         TypeShape::Bool => {
             vec![
                 (Constructor::BoolFalse, Vec::new(), Vec::new()),
@@ -697,8 +732,93 @@ fn compile_rows<N: Clone, M: MatchTypes>(
                 }),
             })
         }
-        TypeShape::Unmatchable => unreachable!("Unsupported type for pattern matching"),
+        TypeShape::Literal | TypeShape::Unmatchable => {
+            unreachable!("Unsupported type for pattern matching")
+        }
     }
+}
+
+fn compile_literal_cases<N: Clone, M: MatchTypes>(
+    next_case: &mut usize,
+    types: &M,
+    reachable: &mut Vec<usize>,
+    missing_patterns: &mut Vec<Pattern<N>>,
+    var_info: &mut HashMap<CaseVar, VarInfo<M::Type>>,
+    rows: Vec<Row<N, M::Type>>,
+    branch_var: Variable<M::Type>,
+) -> Option<Decision<N, M::Type>> {
+    let mut cases: Vec<(Literal, Vec<Row<N, M::Type>>)> = Vec::new();
+    let mut tested: HashMap<Literal, usize> = HashMap::new();
+    let mut fallback_rows = Vec::new();
+
+    for mut row in rows {
+        if let Some(col) = row.remove_column(&branch_var) {
+            let Pattern::Constructor {
+                constructor: Constructor::Literal(literal),
+                ..
+            } = col.pattern
+            else {
+                unreachable!("a literal type is only matched by literal patterns")
+            };
+            if let Some(&index) = tested.get(&literal) {
+                cases[index].1.push(row);
+                continue;
+            }
+            tested.insert(literal.clone(), cases.len());
+            let mut rows = fallback_rows.clone();
+            rows.push(row);
+            cases.push((literal, rows));
+        } else {
+            for (_, rows) in &mut cases {
+                rows.push(row.clone());
+            }
+            fallback_rows.push(row);
+        }
+    }
+
+    let mut compiled_cases = Vec::with_capacity(cases.len());
+    for (literal, rows) in cases {
+        var_info.insert(
+            branch_var.id,
+            VarInfo {
+                constructor: Constructor::Literal(literal.clone()),
+                args: Vec::new(),
+            },
+        );
+        let body = compile_rows(
+            next_case,
+            types,
+            reachable,
+            missing_patterns,
+            var_info,
+            rows,
+        );
+        var_info.remove(&branch_var.id);
+        compiled_cases.push((literal, body));
+    }
+    let fallback = compile_rows(
+        next_case,
+        types,
+        reachable,
+        missing_patterns,
+        var_info,
+        fallback_rows,
+    );
+
+    let cases = compiled_cases
+        .into_iter()
+        .map(|(literal, body)| {
+            Some(LiteralCase {
+                literal,
+                body: body?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Decision::SwitchLiteral {
+        variable: branch_var,
+        cases,
+        fallback: Box::new(fallback?),
+    })
 }
 
 /// Given a row, returns the variable in that row that's referred to the
@@ -958,7 +1078,407 @@ mod tests {
                 out.push_str(&format_decision(&case.body, indent + 1));
                 out
             }
+            Decision::SwitchLiteral {
+                variable,
+                cases,
+                fallback,
+            } => {
+                let mut out = String::new();
+                for case in cases {
+                    out.push_str(&format!("{}{} is {}\n", pad, variable.id, case.literal));
+                    out.push_str(&format_decision(&case.body, indent + 1));
+                }
+                out.push_str(&format!("{}{} is _\n", pad, variable.id));
+                out.push_str(&format_decision(fallback, indent + 1));
+                out
+            }
         }
+    }
+
+    #[test]
+    fn accepts_int_literals() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::Int,
+            indoc! {"
+                match x {
+                    1 => 0,
+                    -2 => 1,
+                    _ => 2,
+                }
+            "},
+            expect![[r#"
+                #0 is 1
+                  branch 0
+                #0 is -2
+                  branch 1
+                #0 is _
+                  branch 2
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_int_without_fallback() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::Int,
+            indoc! {"
+                match x {
+                    1 => 0,
+                    2 => 1,
+                }
+            "},
+            expect![[r#"
+                error: Missing pattern(s) _
+                match x {
+                      ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_int_repeated_literal() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::Int,
+            indoc! {"
+                match x {
+                    1 => 0,
+                    1 => 1,
+                    _ => 2,
+                }
+            "},
+            expect![[r#"
+                error: Unreachable pattern 1
+                    1 => 1,
+                    ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_int_literal_after_wildcard() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::Int,
+            indoc! {"
+                match x {
+                    n => n,
+                    1 => 1,
+                }
+            "},
+            expect![[r#"
+                error: Unreachable pattern 1
+                    1 => 1,
+                    ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_int_literal_after_wildcard_row() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::Int, Ty::Int]),
+            indoc! {"
+                match x {
+                    (_, 2) => 0,
+                    (1, _) => 1,
+                    _ => 2,
+                }
+            "},
+            expect![[r#"
+                #0 is (#1, #2)
+                  #2 is 2
+                    branch 0
+                  #2 is _
+                    #1 is 1
+                      branch 1
+                    #1 is _
+                      branch 2
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_string_literals() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::String,
+            indoc! {r#"
+                match x {
+                    "a" => 0,
+                    "b\"c" => 1,
+                    s => 2,
+                }
+            "#},
+            expect![[r##"
+                #0 is "a"
+                  branch 0
+                #0 is "b\"c"
+                  branch 1
+                #0 is _
+                  let s = #0
+                  branch 2
+            "##]],
+        );
+    }
+
+    #[test]
+    fn rejects_string_missing_in_tuple() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::String, Ty::Bool]),
+            indoc! {r#"
+                match x {
+                    ("a", true) => 0,
+                    (_, false) => 1,
+                }
+            "#},
+            expect![[r#"
+                error: Missing pattern(s) (_, true)
+                match x {
+                      ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_int_literal_in_option() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::option(Ty::Int),
+            indoc! {"
+                match x {
+                    Some(0) => 0,
+                    Some(n) => 1,
+                    None => 2,
+                }
+            "},
+            expect![[r#"
+                #0 is Some(#1)
+                  #1 is 0
+                    branch 0
+                  #1 is _
+                    let n = #1
+                    branch 1
+                #0 is None
+                  branch 2
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_int_literal_in_option_without_fallback() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::option(Ty::Int),
+            indoc! {"
+                match x {
+                    Some(0) => 0,
+                    None => 1,
+                }
+            "},
+            expect![[r#"
+                error: Missing pattern(s) Some(_)
+                match x {
+                      ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_wildcard_row_before_new_literal() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::Int, Ty::Bool]),
+            indoc! {"
+                match x {
+                    (1, true) => 0,
+                    (_, false) => 1,
+                    (2, _) => 2,
+                    (3, _) => 3,
+                    _ => 4,
+                }
+            "},
+            expect![[r#"
+                #0 is (#1, #2)
+                  #1 is 1
+                    #2 is false
+                      branch 1
+                    #2 is true
+                      branch 0
+                  #1 is 2
+                    #2 is false
+                      branch 1
+                    #2 is true
+                      branch 2
+                  #1 is 3
+                    #2 is false
+                      branch 1
+                    #2 is true
+                      branch 3
+                  #1 is _
+                    #2 is false
+                      branch 1
+                    #2 is true
+                      branch 4
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_repeated_literal_that_splits_on_another_column() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::Int, Ty::Bool]),
+            indoc! {"
+                match x {
+                    (1, true) => 0,
+                    (2, _) => 1,
+                    (1, false) => 2,
+                    _ => 3,
+                }
+            "},
+            expect![[r#"
+                #0 is (#1, #2)
+                  #1 is 1
+                    #2 is false
+                      branch 2
+                    #2 is true
+                      branch 0
+                  #1 is 2
+                    branch 1
+                  #1 is _
+                    branch 3
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_missing_pattern_inside_literal_case() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::Int, Ty::Bool]),
+            indoc! {"
+                match x {
+                    (1, true) => 0,
+                    (2, _) => 1,
+                    (3, _) => 2,
+                    (_, true) => 3,
+                }
+            "},
+            expect![[r#"
+                error: Missing pattern(s) (1, false), (_, false)
+                match x {
+                      ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_literals_in_record_fields() {
+        accept(
+            TypeRegistryBuilder::new().record("Item", [("label", Ty::String), ("count", Ty::Int)]),
+            Ty::named("Item"),
+            indoc! {r#"
+                match x {
+                    Item {label: "a", count: 0} => 0,
+                    Item {label: "a", count: c} => 1,
+                    Item {label: l, count: _} => 2,
+                }
+            "#},
+            expect![[r##"
+                #0 is Item {label: #1, count: #2}
+                  #1 is "a"
+                    #2 is 0
+                      branch 0
+                    #2 is _
+                      let c = #2
+                      branch 1
+                  #1 is _
+                    let l = #1
+                    branch 2
+            "##]],
+        );
+    }
+
+    #[test]
+    fn rejects_missing_literal_fallback_in_enum_field() {
+        reject(
+            TypeRegistryBuilder::new().enum_(
+                "Outcome",
+                [
+                    ("Success", vec![("value", Ty::Int)]),
+                    ("Failure", vec![("message", Ty::String)]),
+                ],
+            ),
+            Ty::named("Outcome"),
+            indoc! {r#"
+                match x {
+                    Outcome::Success {value: 0} => 0,
+                    Outcome::Success {value: _} => 1,
+                    Outcome::Failure {message: "a"} => 2,
+                }
+            "#},
+            expect![[r#"
+                error: Missing pattern(s) Outcome::Failure {message: _}
+                match x {
+                      ^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_string_and_int_literals_nested() {
+        accept(
+            TypeRegistryBuilder::new(),
+            Ty::tuple([Ty::String, Ty::Int]),
+            indoc! {r#"
+                match x {
+                    ("a", 1) => 0,
+                    ("a", _) => 1,
+                    ("b", 1) => 2,
+                    _ => 3,
+                }
+            "#},
+            expect![[r##"
+                #0 is (#1, #2)
+                  #1 is "a"
+                    #2 is 1
+                      branch 0
+                    #2 is _
+                      branch 1
+                  #1 is "b"
+                    #2 is 1
+                      branch 2
+                    #2 is _
+                      branch 3
+                  #1 is _
+                    branch 3
+            "##]],
+        );
+    }
+
+    #[test]
+    fn rejects_negative_zero_after_zero() {
+        reject(
+            TypeRegistryBuilder::new(),
+            Ty::Int,
+            indoc! {"
+                match x {
+                    0 => 0,
+                    -0 => 1,
+                    _ => 2,
+                }
+            "},
+            expect![[r#"
+                error: Unreachable pattern 0
+                    -0 => 1,
+                    ^^
+            "#]],
+        );
     }
 
     #[test]

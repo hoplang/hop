@@ -821,6 +821,47 @@ fn a_handler_that_writes_in_one_arm_of_a_match_writes_nothing_in_the_other() {
 
 #[test]
 #[ignore = "needs chromium"]
+fn a_match_on_int_and_string_literals_takes_the_arm_of_the_current_value() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (count, set_count) = create_state(0);
+                let word = match count {
+                  0 => "zero",
+                  1 => "one",
+                  _ => "many",
+                };
+                <button on:click={mut |_| set_count(|curr| curr + 1)}>
+                  {match word {
+                    "zero" => <i>{word}</i>,
+                    _ => <b>{word}</b>,
+                  }}
+                </button>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Click(1), Event::Click(1)],
+        expect![[r#"
+            -- render --
+            <button@e1>
+              <i@e2>zero</i>
+            </button>
+            -- click button@e1 --
+            <button@e1>
+              <b@e3>one</b>
+            </button>
+            -- click button@e1 --
+            <button@e1>
+              <b@e3>many</b>
+            </button>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
 fn a_click_on_an_element_without_a_handler_runs_the_handlers_around_it() {
     check(
         indoc! {r#"

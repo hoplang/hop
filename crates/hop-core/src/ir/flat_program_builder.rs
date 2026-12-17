@@ -1,5 +1,7 @@
 use crate::document::CheapString;
-use crate::hop::typing::{ComparableType, Constructor, NumericType, Pattern, PatternField, Ty};
+use crate::hop::typing::{
+    ComparableType, Constructor, Literal, NumericType, Pattern, PatternField, Ty,
+};
 use crate::html::HtmlElementKind;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
@@ -610,6 +612,13 @@ impl<'a> FlatBlockBuilder<'a> {
             }
             (Pat::True, _) => constructor(Constructor::BoolTrue, Vec::new()),
             (Pat::False, _) => constructor(Constructor::BoolFalse, Vec::new()),
+            (Pat::Int(value), _) => {
+                constructor(Constructor::Literal(Literal::Int(value)), Vec::new())
+            }
+            (Pat::Str(value), _) => constructor(
+                Constructor::Literal(Literal::String(CheapString::new(value))),
+                Vec::new(),
+            ),
             (Pat::None, _) => constructor(Constructor::OptionNone, Vec::new()),
             (Pat::Some(inner), Some(FlatDataType::Option(inner_type))) => {
                 let inner =
@@ -1213,12 +1222,14 @@ impl KeyedFor<'_, '_> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Pat {
     Wildcard,
     Bind(String),
     True,
     False,
+    Int(i32),
+    Str(String),
     Some(Box<Pat>),
     None,
     Tuple(Vec<Pat>),

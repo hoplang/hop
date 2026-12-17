@@ -126,15 +126,15 @@ impl Type {
     pub fn is_matchable(&self) -> bool {
         match self {
             Type::Data(
-                DataType::Bool | DataType::Option(_) | DataType::Tuple(_) | DataType::Named { .. },
+                DataType::Bool
+                | DataType::String
+                | DataType::Int
+                | DataType::Option(_)
+                | DataType::Tuple(_)
+                | DataType::Named { .. },
             ) => true,
             Type::Data(
-                DataType::String
-                | DataType::Int
-                | DataType::Float
-                | DataType::Array(_)
-                | DataType::Function(_)
-                | DataType::Param(..),
+                DataType::Float | DataType::Array(_) | DataType::Function(_) | DataType::Param(..),
             )
             | Type::Html(_) => false,
         }

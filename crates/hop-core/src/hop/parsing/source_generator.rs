@@ -788,6 +788,8 @@ fn pattern(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Result<(
         Binding,
         True,
         False,
+        Int,
+        Str,
         None,
         Variant,
         Some,
@@ -800,6 +802,8 @@ fn pattern(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Result<(
         P::Binding,
         P::True,
         P::False,
+        P::Int,
+        P::Str,
         P::None,
         P::Variant,
     ];
@@ -812,6 +816,14 @@ fn pattern(u: &mut Unstructured<'_>, depth: usize, out: &mut String) -> Result<(
         P::Binding => out.push_str(u.choose(VAR_NAMES)?),
         P::True => out.push_str("true"),
         P::False => out.push_str("false"),
+        P::Int => {
+            let literals = match u.arbitrary()? {
+                true => INT_LITERALS_NEGATIVE,
+                false => INT_LITERALS_POSITIVE,
+            };
+            out.push_str(u.choose(literals)?);
+        }
+        P::Str => out.push_str(u.choose(STRING_LITERALS)?),
         P::None => out.push_str("None"),
         P::Variant => {
             out.push_str(u.choose(TYPE_NAMES)?);

@@ -1637,6 +1637,23 @@ fn format_pattern<'a>(
         ParsedPattern::Binding { name, .. } => return arena.text(name.as_str()),
         ParsedPattern::BoolTrue { .. } => return arena.text("true"),
         ParsedPattern::BoolFalse { .. } => return arena.text("false"),
+        ParsedPattern::IntLiteral {
+            minus_range,
+            digits_range,
+            ..
+        } => {
+            let digits = arena.text(digits_range.as_str());
+            return match minus_range {
+                Some(_) => arena.text("-").append(digits),
+                None => digits,
+            };
+        }
+        ParsedPattern::StringLiteral { value, .. } => {
+            return arena
+                .text("\"")
+                .append(arena.text(value.as_raw_str()))
+                .append(arena.text("\""));
+        }
         ParsedPattern::OptionNone { .. } => return arena.text("None"),
         ParsedPattern::OptionSome { inner, .. } => {
             return arena
@@ -2765,6 +2782,29 @@ mod tests {
                     }
                   }>
                   </div>
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn match_pattern_with_literals_keeps_them_as_written() {
+        check(
+            indoc! {r#"
+                fn label(n: Int, s: String) -> String {
+                  match (n, s) { (-1, "a\tb") => "x", (0, _) => "y", _ => "z" }
+                }
+            "#},
+            expect![[r#"
+                fn label(
+                  n: Int,
+                  s: String,
+                ) -> String {
+                  match (n, s) {
+                    (-1, "a\tb") => "x",
+                    (0, _) => "y",
+                    _ => "z",
+                  }
                 }
             "#]],
         );

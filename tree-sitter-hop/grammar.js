@@ -414,6 +414,9 @@ module.exports = grammar({
         $.wildcard_pattern,
         $.identifier,
         $.boolean_literal,
+        $.integer_literal,
+        $.negative_integer_pattern,
+        $.string_literal,
         $.type_identifier,
         $.scoped_identifier,
         $.variant_pattern,
@@ -422,6 +425,8 @@ module.exports = grammar({
       ),
 
     wildcard_pattern: (_) => "_",
+
+    negative_integer_pattern: ($) => seq("-", $.integer_literal),
 
     // A variant with positional fields, e.g. `Some(p)` or `Shape::Circle(r)`.
     variant_pattern: ($) =>

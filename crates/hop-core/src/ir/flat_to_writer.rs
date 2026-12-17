@@ -1496,6 +1496,43 @@ impl<'a> Lowerer<'a> {
                     arms: enum_arms,
                 }
             }
+
+            Decision::SwitchLiteral {
+                variable,
+                cases,
+                fallback,
+            } => {
+                let mut literal_arms = Vec::new();
+                for case in cases {
+                    let mut case_lets = Vec::new();
+                    let result = self.lower_data_decision(
+                        &case.body,
+                        arms,
+                        typ,
+                        used,
+                        parts,
+                        &mut case_lets,
+                    );
+                    literal_arms.push((
+                        case.literal.clone(),
+                        WriterBlock {
+                            bindings: case_lets,
+                            result,
+                        },
+                    ));
+                }
+                let mut fallback_lets = Vec::new();
+                let fallback_result =
+                    self.lower_data_decision(fallback, arms, typ, used, parts, &mut fallback_lets);
+                WriterSwitch::Literal {
+                    subject: parts[&variable.id],
+                    arms: literal_arms,
+                    fallback: WriterBlock {
+                        bindings: fallback_lets,
+                        result: fallback_result,
+                    },
+                }
+            }
         };
         let name = self.value_ids.next();
         lets.push(IrBinding {
@@ -1853,6 +1890,26 @@ impl<'a> Lowerer<'a> {
                 WriterSwitch::Enum {
                     subject: parts[&variable.id],
                     arms: enum_arms,
+                }
+            }
+
+            Decision::SwitchLiteral {
+                variable,
+                cases,
+                fallback,
+            } => {
+                let mut literal_arms = Vec::new();
+                for case in cases {
+                    let mut body = Vec::new();
+                    self.write_decision(&case.body, arms, used, parts, &mut body);
+                    literal_arms.push((case.literal.clone(), body));
+                }
+                let mut fallback_body = Vec::new();
+                self.write_decision(fallback, arms, used, parts, &mut fallback_body);
+                WriterSwitch::Literal {
+                    subject: parts[&variable.id],
+                    arms: literal_arms,
+                    fallback: fallback_body,
                 }
             }
         };
@@ -3055,6 +3112,12 @@ mod tests {
                     }
                     body(self, some_arm_body);
                     body(self, none_arm_body);
+                }
+                WriterSwitch::Literal { arms, fallback, .. } => {
+                    for (_, arm) in arms {
+                        body(self, arm);
+                    }
+                    body(self, fallback);
                 }
             }
         }

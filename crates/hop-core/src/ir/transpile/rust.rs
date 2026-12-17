@@ -6,6 +6,7 @@ use pretty::{Arena, DocAllocator};
 
 use super::Doc;
 use super::transpiler::Transpiler;
+use crate::hop::typing::Literal;
 use crate::ir::flat_program::ArrayLoopKind;
 use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
@@ -1092,6 +1093,41 @@ impl Transpiler for RustTranspiler {
                     .append(arena.hardline())
                     .append(arena.text("}"))
             }
+            WriterSwitch::Literal {
+                subject,
+                arms,
+                fallback,
+            } => {
+                let mut arm_docs: Vec<Doc<'a>> = Vec::new();
+                for (literal, body) in arms {
+                    let pattern = match literal {
+                        Literal::Int(value) => self.transpile_int_literal(arena, *value),
+                        Literal::String(value) => self.transpile_string_literal(arena, value),
+                    };
+                    arm_docs.push(
+                        pattern
+                            .append(arena.text(" => "))
+                            .append(self.transpile_braced_statements(arena, body)),
+                    );
+                }
+                arm_docs.push(
+                    arena
+                        .text("_ => ")
+                        .append(self.transpile_braced_statements(arena, fallback)),
+                );
+                arena
+                    .text("match ")
+                    .append(arena.text(name_ident(*subject)))
+                    .append(arena.text(" {"))
+                    .append(
+                        arena
+                            .hardline()
+                            .append(arena.intersperse(arm_docs, arena.hardline()))
+                            .nest(4),
+                    )
+                    .append(arena.hardline())
+                    .append(arena.text("}"))
+            }
         }
     }
 
@@ -1829,6 +1865,43 @@ impl Transpiler for RustTranspiler {
                 arena
                     .text("match ")
                     .append(subject_doc)
+                    .append(arena.text(" {"))
+                    .append(
+                        arena
+                            .hardline()
+                            .append(arena.intersperse(arm_docs, arena.hardline()))
+                            .nest(4),
+                    )
+                    .append(arena.hardline())
+                    .append(arena.text("}"))
+            }
+            WriterSwitch::Literal {
+                subject,
+                arms,
+                fallback,
+            } => {
+                let mut arm_docs: Vec<Doc<'a>> = Vec::new();
+                for (literal, body) in arms {
+                    let pattern = match literal {
+                        Literal::Int(value) => self.transpile_int_literal(arena, *value),
+                        Literal::String(value) => self.transpile_string_literal(arena, value),
+                    };
+                    arm_docs.push(
+                        pattern
+                            .append(arena.text(" => "))
+                            .append(self.transpile_arm_block(arena, body))
+                            .append(arena.text(",")),
+                    );
+                }
+                arm_docs.push(
+                    arena
+                        .text("_ => ")
+                        .append(self.transpile_arm_block(arena, fallback))
+                        .append(arena.text(",")),
+                );
+                arena
+                    .text("match ")
+                    .append(arena.text(name_ident(*subject)))
                     .append(arena.text(" {"))
                     .append(
                         arena

@@ -400,6 +400,16 @@ pub enum ParsedPattern {
     BoolTrue { range: DocumentRange },
     /// A boolean false pattern
     BoolFalse { range: DocumentRange },
+    IntLiteral {
+        value: i32,
+        minus_range: Option<DocumentRange>,
+        digits_range: DocumentRange,
+        range: DocumentRange,
+    },
+    StringLiteral {
+        value: UncookedString,
+        range: DocumentRange,
+    },
     /// An Option Some pattern, e.g. `Some(_)`
     OptionSome {
         inner: Box<ParsedPattern>,
@@ -445,6 +455,8 @@ impl ParsedPattern {
             | ParsedPattern::Binding { range, .. }
             | ParsedPattern::BoolTrue { range }
             | ParsedPattern::BoolFalse { range }
+            | ParsedPattern::IntLiteral { range, .. }
+            | ParsedPattern::StringLiteral { range, .. }
             | ParsedPattern::OptionSome { range, .. }
             | ParsedPattern::OptionNone { range }
             | ParsedPattern::EnumVariant { range, .. }
@@ -719,6 +731,8 @@ impl Display for ParsedPattern {
             ParsedPattern::Binding { name, .. } => return f.write_str(name.as_str()),
             ParsedPattern::BoolTrue { .. } => return f.write_str("true"),
             ParsedPattern::BoolFalse { .. } => return f.write_str("false"),
+            ParsedPattern::IntLiteral { value, .. } => return write!(f, "{value}"),
+            ParsedPattern::StringLiteral { value, .. } => return write!(f, "\"{value}\""),
             ParsedPattern::OptionNone { .. } => return f.write_str("None"),
             ParsedPattern::OptionSome { inner, .. } => return write!(f, "Some({inner})"),
             ParsedPattern::Tuple { args, .. } => return write_tuple(f, args),

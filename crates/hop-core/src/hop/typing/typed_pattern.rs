@@ -1,6 +1,7 @@
 use std::fmt::{self, Display};
 
 use crate::display::{join, write_tuple};
+use crate::document::CheapString;
 use crate::hop::typing::r#type::Type;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
@@ -57,9 +58,18 @@ pub enum Constructor {
         variant_name: TypeName,
     },
     /// A record pattern, e.g. `User {name: x, age: y}`
-    Record { type_name: TypeName },
+    Record {
+        type_name: TypeName,
+    },
     /// A tuple pattern, e.g. `(x, _)`
     Tuple,
+    Literal(Literal),
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum Literal {
+    Int(i32),
+    String(CheapString),
 }
 
 impl Display for Constructor {
@@ -75,6 +85,16 @@ impl Display for Constructor {
             Constructor::OptionNone => f.write_str("None"),
             Constructor::Record { type_name } => f.write_str(type_name.as_str()),
             Constructor::Tuple => Ok(()),
+            Constructor::Literal(literal) => write!(f, "{literal}"),
+        }
+    }
+}
+
+impl Display for Literal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Literal::Int(value) => write!(f, "{value}"),
+            Literal::String(value) => write!(f, "{:?}", value.as_str()),
         }
     }
 }

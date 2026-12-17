@@ -922,6 +922,36 @@ pub fn parse_pattern(
     if let Some(range) = next_if_eq(iter, comments, errors, LangToken::False) {
         return Ok(ParsedPattern::BoolFalse { range });
     }
+    let minus_range = next_if_eq(iter, comments, errors, LangToken::Minus);
+    if let Some((digits, digits_range)) = next_if_map(iter, comments, errors, |token| match token {
+        LangToken::IntLiteral(digits) => Some(digits),
+        _ => None,
+    }) {
+        let range = match &minus_range {
+            Some(minus) => minus.clone().to(digits_range.clone()),
+            None => digits_range.clone(),
+        };
+        let value = int_literal_value(digits.as_str(), minus_range.is_some())
+            .ok_or_else(|| errors.emit(ParseErrorKind::IntLiteralOutOfRange {}, range.clone()))?;
+        return Ok(ParsedPattern::IntLiteral {
+            value,
+            minus_range,
+            digits_range,
+            range,
+        });
+    }
+    if minus_range.is_some() {
+        return Err(match peek(iter) {
+            Some((token, range)) => errors.emit(ParseErrorKind::UnexpectedToken { token }, range),
+            None => errors.emit(ParseErrorKind::UnexpectedEof {}, iter.eof_range()),
+        });
+    }
+    if let Some((value, range)) = next_if_map(iter, comments, errors, |token| match token {
+        LangToken::StringLiteral(value) => Some(value),
+        _ => None,
+    }) {
+        return Ok(ParsedPattern::StringLiteral { value, range });
+    }
     if let Some(range) = next_if_eq(iter, comments, errors, LangToken::None) {
         return Ok(ParsedPattern::OptionNone { range });
     }
@@ -3325,6 +3355,52 @@ mod tests {
             "match color {}",
             expect![[r#"
                 match color {}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn accepts_match_with_literal_patterns() {
+        accept(
+            r#"match x { (0, "a") => 1, (-2147483648, "b\"c") => 2, _ => 3 }"#,
+            expect![[r#"
+                match x {
+                  (0, "a") => 1,
+                  (-2147483648, "b\"c") => 2,
+                  _ => 3,
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_minus_without_integer_in_pattern() {
+        reject(
+            r#"match x { -y => 1 }"#,
+            expect![[r#"
+                -- errors --
+                error: Unexpected token 'y'
+                match x { -y => 1 }
+                           ^
+                -- ast --
+                match x {}
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_out_of_range_integer_in_pattern() {
+        reject(
+            r#"match x { 2147483648 => 1, _ => 0 }"#,
+            expect![[r#"
+                -- errors --
+                error: Integer literal is out of range for Int (-2147483648 to 2147483647)
+                match x { 2147483648 => 1, _ => 0 }
+                          ^^^^^^^^^^
+                -- ast --
+                match x {
+                  _ => 0,
+                }
             "#]],
         );
     }
