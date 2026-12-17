@@ -2875,6 +2875,76 @@ mod tests {
     }
 
     #[test]
+    fn rejects_lowercase_doctype() {
+        reject(
+            "fn Main() -> Html {<!doctype html>}",
+            expect![[r#"
+                -- errors --
+                error: <!doctype> declarations are not allowed: one is inserted automatically
+                1 | fn Main() -> Html {<!doctype html>}
+                  |                    ^^^^^^^^^^^^^^^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_mixed_case_doctype() {
+        reject(
+            "fn Main() -> Html {<!DocType html>}",
+            expect![[r#"
+                -- errors --
+                error: <!doctype> declarations are not allowed: one is inserted automatically
+                1 | fn Main() -> Html {<!DocType html>}
+                  |                    ^^^^^^^^^^^^^^^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_unterminated_doctype() {
+        reject(
+            "fn Main() -> Html {<!doctype html",
+            expect![[r#"
+                -- errors --
+                error: Invalid markup declaration
+                1 | fn Main() -> Html {<!doctype html
+                  |                    ^^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_partial_doctype_keyword() {
+        reject(
+            "fn Main() -> Html {<!doc>}",
+            expect![[r#"
+                -- errors --
+                error: Invalid markup declaration
+                1 | fn Main() -> Html {<!doc>}
+                  |                    ^^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_markup_declaration_with_single_dash() {
+        reject(
+            "fn Main() -> Html {<!-a>}",
+            expect![[r#"
+                -- errors --
+                error: Invalid markup declaration
+                1 | fn Main() -> Html {<!-a>}
+                  |                    ^^^
+                -- ast --
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_when_function_parameter_has_parse_error_in_type_name() {
         reject(
             indoc! {"
