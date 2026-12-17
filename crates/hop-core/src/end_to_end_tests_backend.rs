@@ -29,7 +29,7 @@ fn execute_typescript(code: &str, page: &str) -> Result<String, String> {
 
     let runner_code = formatdoc! {r#"
       import {{ Test }} from './module.ts';
-      console.log({page});
+      process.stdout.write({page});
     "#};
 
     fs::write(&runner_file, runner_code)
@@ -48,7 +48,7 @@ fn execute_typescript(code: &str, page: &str) -> Result<String, String> {
         ));
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 fn typecheck_typescript(code: &str) -> Result<(), String> {
@@ -130,7 +130,7 @@ fn execute_rust(code: &str, page: &str) -> Result<String, String> {
         ));
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 fn typecheck_rust(code: &str) -> Result<(), String> {
@@ -363,7 +363,7 @@ fn fuzz_transpile_ts_renders_identically() {
             None,
             flat_evaluator::Limits::FUZZ,
         ) {
-            Ok(output) => output.trim().to_string(),
+            Ok(output) => output,
             Err(
                 EvalError::CallDepthLimit { .. }
                 | EvalError::StringLengthLimit { .. }
@@ -410,7 +410,7 @@ fn fuzz_transpile_rust_renders_identically() {
             None,
             flat_evaluator::Limits::FUZZ,
         ) {
-            Ok(output) => output.trim().to_string(),
+            Ok(output) => output,
             Err(
                 EvalError::CallDepthLimit { .. }
                 | EvalError::StringLengthLimit { .. }
@@ -435,6 +435,21 @@ fn fuzz_transpile_rust_renders_identically() {
         );
         Ok(())
     });
+}
+
+#[test]
+fn a_page_of_only_spaces_renders_every_space() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                <>{"   "}</>
+              }
+            }
+        "#},
+        "   ",
+    );
 }
 
 #[test]
