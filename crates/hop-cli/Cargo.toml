@@ -22,7 +22,8 @@ crc32fast = "1"
 axum = "0.8"
 notify-debouncer-full = "0.6"
 tokio-stream = { version = "0.1", features = ["sync"] }
-mime_guess = "2"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tempfile = "3.27"

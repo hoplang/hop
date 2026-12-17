@@ -1,10 +1,10 @@
 use crate::build::{HashedFilename, annotate_config_error, compute_hashed_filenames};
 use crate::project::{Project, should_skip_directory};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State as AxumState};
-use axum::http::{StatusCode, header};
+use axum::extract::{Path, Query, Request, State as AxumState};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
@@ -22,14 +22,17 @@ use std::convert::Infallible;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::WatchStream;
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
 
 const SHELL_JS: &str = include_str!("shell.js");
 const CACHE_IDLE: Duration = Duration::from_secs(60);
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
 pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
     let mut builder = Builder::new(project);
@@ -110,7 +113,22 @@ struct Build {
     css: String,
     css_url: String,
     asset_urls: Arc<HashMap<RootRelativeFilePath, String>>,
-    asset_files: Arc<HashMap<HashedFilename, PathBuf>>,
+    asset_files: Arc<HashMap<HashedFilename, AssetFile>>,
+}
+
+#[derive(Clone)]
+struct AssetFile {
+    path: PathBuf,
+    len: u64,
+    modified: SystemTime,
+}
+
+impl AssetFile {
+    async fn current_path(&self) -> Option<&std::path::Path> {
+        let metadata = tokio::fs::metadata(&self.path).await.ok()?;
+        let unchanged = metadata.len() == self.len && metadata.modified().ok()? == self.modified;
+        unchanged.then_some(self.path.as_path())
+    }
 }
 
 struct Builder {
@@ -121,7 +139,7 @@ struct Builder {
     tailwind_input: Option<(String, String)>,
     version: u64,
     asset_urls: Arc<HashMap<RootRelativeFilePath, String>>,
-    asset_files: Arc<HashMap<HashedFilename, PathBuf>>,
+    asset_files: Arc<HashMap<HashedFilename, AssetFile>>,
 }
 
 impl Builder {
@@ -214,11 +232,25 @@ impl Builder {
             .flatten()
             .map(|asset_ref| asset_ref.path().clone())
             .collect();
+        let files: HashMap<&RootRelativeFilePath, AssetFile> = asset_paths
+            .iter()
+            .map(|asset_path| {
+                let path = self.project.root().resolve(asset_path);
+                let metadata = std::fs::metadata(&path)
+                    .with_context(|| format!("Failed to read asset {path:?}"))?;
+                let file = AssetFile {
+                    len: metadata.len(),
+                    modified: metadata.modified()?,
+                    path,
+                };
+                Ok((asset_path, file))
+            })
+            .collect::<Result<_>>()?;
         let hashed_filenames = compute_hashed_filenames(&asset_paths, &self.project)?;
         self.asset_files = Arc::new(
             hashed_filenames
                 .iter()
-                .map(|(path, name)| (name.clone(), self.project.root().resolve(path)))
+                .map(|(path, name)| (name.clone(), files[path].clone()))
                 .collect(),
         );
         self.asset_urls = Arc::new(
@@ -343,7 +375,7 @@ async fn module(AxumState(dev): AxumState<Arc<Dev>>, Path(file): Path<String>) -
     }
     match dev.modules.get(file.as_str()) {
         Some(source) => {
-            let immutable = (header::CACHE_CONTROL, "public, max-age=31536000, immutable");
+            let immutable = (header::CACHE_CONTROL, IMMUTABLE);
             ([content_type, immutable], source).into_response()
         }
         None => (StatusCode::NOT_FOUND, "the page changed since its snapshot").into_response(),
@@ -387,21 +419,23 @@ async fn styles(AxumState(dev): AxumState<Arc<Dev>>) -> Response {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], css).into_response()
 }
 
-async fn asset(AxumState(dev): AxumState<Arc<Dev>>, Path(file): Path<String>) -> Response {
-    let path = dev.latest.borrow().asset_files.get(file.as_str()).cloned();
-    let Some(path) = path else {
+async fn asset(
+    AxumState(dev): AxumState<Arc<Dev>>,
+    Path(file): Path<String>,
+    request: Request,
+) -> Response {
+    let asset = dev.latest.borrow().asset_files.get(file.as_str()).cloned();
+    let Some(asset) = asset else {
         return (StatusCode::NOT_FOUND, "no such asset").into_response();
     };
-    match tokio::fs::read(&path).await {
-        Ok(bytes) => {
-            let name = path.file_name().and_then(|name| name.to_str());
-            if HashedFilename::new(name.unwrap_or_default(), &bytes).as_str() != file {
-                let message = "the asset changed since the last build";
-                return (StatusCode::NOT_FOUND, message).into_response();
-            }
-            let content_type = mime_guess::from_path(&path).first_or_octet_stream();
-            ([(header::CONTENT_TYPE, content_type.to_string())], bytes).into_response()
-        }
-        Err(error) => (StatusCode::NOT_FOUND, error.to_string()).into_response(),
+    let Some(path) = asset.current_path().await else {
+        let message = "the asset changed since the last build";
+        return (StatusCode::NOT_FOUND, message).into_response();
+    };
+    let Ok(mut response) = ServeFile::new(path).oneshot(request).await;
+    if response.status().is_success() {
+        let immutable = HeaderValue::from_static(IMMUTABLE);
+        response.headers_mut().insert(header::CACHE_CONTROL, immutable);
     }
+    response.into_response()
 }
