@@ -21,15 +21,14 @@ declare class DomMessageEvent extends DomEvent {
 }
 declare class DomNode {}
 declare class DomElement extends RuntimeElement {
-  readonly shadowRoot: DomShadowRoot | null;
+  id: string;
+  attachShadow(init: { readonly mode: "open" }): DomShadowRoot;
   replaceWith(node: DomElement): void;
   append(...nodes: ReadonlyArray<DomElement>): void;
   togglePopover(force: boolean): boolean;
 }
-interface DomRoot {
-  getElementById(id: string): DomElement | null;
-}
-declare class DomShadowRoot extends DomNode implements DomRoot {
+declare class DomShadowRoot extends DomNode {
+  innerHTML: string;
   getElementById(id: string): DomElement | null;
 }
 declare class EventSource {
@@ -41,7 +40,7 @@ declare class EventSource {
 declare var document: {
   readonly documentElement: DomElement,
   readonly head: DomElement,
-  getElementById(id: string): DomElement | null,
+  readonly body: DomElement,
   createElement(tag: string): DomElement,
   ...
 };
@@ -53,7 +52,12 @@ declare class DomWindow {
   addEventListener(type: "unhandledrejection", listener: (event: DomPromiseRejectionEvent) => void): void;
 }
 declare var window: DomWindow;
-declare var location: { reload(): void, ... };
+declare var location: { readonly pathname: string, readonly search: string, reload(): void, ... };
+declare class URLSearchParams {
+  constructor(search: string): void;
+  get(name: string): string | null;
+}
+declare function encodeURIComponent(part: string): string;
 */
 
 /*::
@@ -66,7 +70,7 @@ type Snapshot = {
     | { readonly type: "failed", readonly error: string },
 };
 type View = {
-  readonly style: DomElement,
+  readonly stylesheet: DomElement,
   readonly errorOverlay: DomElement,
   readonly head: Root,
   readonly body: Root,
@@ -79,24 +83,24 @@ type View = {
 function main() {
   installHotReload(new HotReload());
   const panicked = registerPanicHandler();
-  const host = elementById(document, "hop-dev");
-  const ui = host.shadowRoot;
-  if (!ui) throw new Error("the shell has no #hop-dev with a shadow root");
-  const connectionStatus = elementById(ui, "connection-status");
-  const eventSourceUrlScript = elementById(document, "event-source-url");
+  const stylesheet = document.createElement("link");
+  stylesheet.setAttribute("rel", "stylesheet");
+  document.head.append(stylesheet);
+  const app = document.createElement("div");
+  document.body.append(app);
+  const { errorOverlay, connectionStatus } = attachDevOverlay();
 
-  const eventSourceUrl /*: string */ = JSON.parse(eventSourceUrlScript.textContent);
   const view /*: View */ = {
-    style: elementById(document, "hop-css"),
-    errorOverlay: elementById(ui, "error-overlay"),
+    stylesheet,
+    errorOverlay,
     head: createRoot(document.head),
-    body: createRoot(elementById(document, "app")),
+    body: createRoot(app),
     css: null,
     url: null,
     wanted: null,
   };
 
-  const source = new EventSource(eventSourceUrl);
+  const source = new EventSource(eventSourceUrl());
   let opened = false;
   source.onopen = () => {
     if (opened) location.reload();
@@ -107,6 +111,50 @@ function main() {
   source.onmessage = (message) => {
     if (!panicked()) apply(view, JSON.parse(message.data));
   };
+}
+
+function attachDevOverlay() /*: { readonly errorOverlay: DomElement, readonly connectionStatus: DomElement } */ {
+  const host = document.createElement("hop-dev");
+  host.id = "hop-dev";
+  const ui = host.attachShadow({ mode: "open" });
+  ui.innerHTML = `
+    <style>
+      :host {
+        all: initial !important;
+      }
+      [popover] {
+        margin: 0;
+        border: 0;
+        box-sizing: border-box;
+      }
+      #error-overlay {
+        inset: 0;
+        width: auto;
+        height: auto;
+        padding: 16px;
+        overflow: auto;
+        background: rgb(24 24 24 / 0.94);
+        color: #f4f4f4;
+        white-space: pre-wrap;
+        font: 13px/1.5 ui-monospace, monospace;
+      }
+      #connection-status {
+        inset: auto 8px 8px auto;
+        padding: 4px 8px;
+        border-radius: 4px;
+        background: #b00020;
+        color: #fff;
+        font: 12px sans-serif;
+      }
+    </style>
+    <pre id="error-overlay" popover="manual"></pre>
+    <div id="connection-status" popover="manual">hop dev: disconnected</div>
+  `;
+  const errorOverlay = ui.getElementById("error-overlay");
+  const connectionStatus = ui.getElementById("connection-status");
+  if (!errorOverlay || !connectionStatus) throw new Error("the dev overlay is missing an element");
+  document.body.append(host);
+  return { errorOverlay, connectionStatus };
 }
 
 function registerPanicHandler() /*: () => boolean */ {
@@ -132,7 +180,7 @@ function registerPanicHandler() /*: () => boolean */ {
 
 function apply(view /*: View */, snapshot /*: Snapshot */) {
   if (snapshot.css !== view.css) {
-    view.style.textContent = snapshot.css;
+    view.stylesheet.setAttribute("href", snapshot.css);
     view.css = snapshot.css;
   }
   const { page } = snapshot;
@@ -181,13 +229,10 @@ function describe(error /*: unknown */) /*: string */ {
   return String(error);
 }
 
-function elementById(
-  root /*: DomRoot */,
-  id /*: string */,
-) /*: DomElement */ {
-  const found = root.getElementById(id);
-  if (!found) throw new Error(`the shell has no #${id}`);
-  return found;
+function eventSourceUrl() /*: string */ {
+  const seed = new URLSearchParams(location.search).get("seed") ?? "0";
+  const page = location.pathname.slice(1);
+  return `/events?page=${encodeURIComponent(page)}&seed=${seed}`;
 }
 
 main();

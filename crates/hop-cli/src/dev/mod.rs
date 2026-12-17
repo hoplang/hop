@@ -25,7 +25,6 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 use tokio_stream::wrappers::ReceiverStream;
 
-const SHELL_HTML: &str = include_str!("shell.html");
 const SHELL_JS: &str = include_str!("shell.js");
 
 pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
@@ -55,6 +54,7 @@ pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
         .route("/", get(index))
         .route("/{page}", get(shell))
         .route("/events", get(events))
+        .route("/hop/styles.css", get(styles))
         .route("/hop/{file}", get(module))
         .route("/assets/{file}", get(asset))
         .with_state(Arc::new(Dev { latest }));
@@ -226,8 +226,8 @@ impl Builder {
 }
 
 #[derive(Serialize)]
-struct Snapshot<'a> {
-    css: &'a str,
+struct Snapshot {
+    css: String,
     page: PageSnapshot,
 }
 
@@ -259,8 +259,10 @@ fn snapshot(build: &Build, page: &str, seed: u32) -> String {
             }
         }
     };
+    let mut hasher = DefaultHasher::new();
+    build.css.hash(&mut hasher);
     let snapshot = Snapshot {
-        css: &build.css,
+        css: format!("/hop/styles.css?v={:016x}", hasher.finish()),
         page,
     };
     serde_json::to_string(&snapshot).expect("a snapshot serializes")
@@ -324,21 +326,13 @@ async fn module(
     }
 }
 
-async fn shell(Path(page): Path<String>, Query(query): Query<PageQuery>) -> Html<String> {
-    let query = EventsQuery {
-        page,
-        seed: query.seed,
-    };
-    let query = serde_urlencoded::to_string(&query).expect("a query serializes");
-    let event_source_url =
-        serde_json::to_string(&format!("/events?{query}")).expect("a string serializes");
-    let (before_event_source_url, rest) = SHELL_HTML
-        .split_once("{{event_source_url}}")
-        .expect("the shell has a slot for the event source URL");
-    Html(format!("{before_event_source_url}{event_source_url}{rest}"))
+async fn shell() -> Html<&'static str> {
+    Html(
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<script type=\"module\" src=\"/hop/shell.js\"></script>\n",
+    )
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct EventsQuery {
     page: String,
     seed: Option<u32>,
@@ -376,6 +370,11 @@ async fn events(
         }
     });
     Sse::new(ReceiverStream::new(receiver)).keep_alive(KeepAlive::default())
+}
+
+async fn styles(AxumState(dev): AxumState<Arc<Dev>>) -> Response {
+    let css = dev.latest.borrow().css.clone();
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], css).into_response()
 }
 
 async fn asset(AxumState(dev): AxumState<Arc<Dev>>, Path(file): Path<String>) -> Response {
