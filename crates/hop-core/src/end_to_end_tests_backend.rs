@@ -164,8 +164,15 @@ fn typecheck_rust(code: &str) -> Result<(), String> {
 
 fn execute_evaluator(flat: &FlatProgram, pages: &[IrPage]) -> Result<String, String> {
     let page_name = TypeName::parse("Test").unwrap();
-    flat_evaluator::evaluate_page(flat, pages, &page_name, HashMap::new(), None)
-        .map_err(|e| format!("Evaluator failed: {}", e))
+    flat_evaluator::evaluate_page(
+        flat,
+        pages,
+        &page_name,
+        HashMap::new(),
+        None,
+        flat_evaluator::Limits::FUZZ,
+    )
+    .map_err(|e| format!("Evaluator failed: {}", e))
 }
 
 fn check(archive: &str, expected_output: &str) {
@@ -348,18 +355,24 @@ fn fuzz_transpile_ts_renders_identically() {
         let flat = program.to_string();
         let pages = IrPage::for_entrypoints(&program);
         let page_name = TypeName::parse("Test").unwrap();
-        let expected =
-            match flat_evaluator::evaluate_page(&program, &pages, &page_name, args.clone(), None) {
-                Ok(output) => output.trim().to_string(),
-                Err(
-                    EvalError::CallDepthLimit { .. }
-                    | EvalError::StringLengthLimit { .. }
-                    | EvalError::ArrayLengthLimit { .. }
-                    | EvalError::HtmlSizeLimit { .. }
-                    | EvalError::OpCountLimit { .. },
-                ) => return Ok(()),
-                Err(e) => panic!("Evaluator failed:\n{e}\n\nFlat:\n{flat}"),
-            };
+        let expected = match flat_evaluator::evaluate_page(
+            &program,
+            &pages,
+            &page_name,
+            args.clone(),
+            None,
+            flat_evaluator::Limits::FUZZ,
+        ) {
+            Ok(output) => output.trim().to_string(),
+            Err(
+                EvalError::CallDepthLimit { .. }
+                | EvalError::StringLengthLimit { .. }
+                | EvalError::ArrayLengthLimit { .. }
+                | EvalError::HtmlSizeLimit { .. }
+                | EvalError::OpCountLimit { .. },
+            ) => return Ok(()),
+            Err(e) => panic!("Evaluator failed:\n{e}\n\nFlat:\n{flat}"),
+        };
         let program = flat_to_writer(optimize_flat(program), &pages, &HashMap::new());
         let ir = program.to_string();
         let ts_code = transpile(TargetLanguage::Typescript, &program);
@@ -389,18 +402,24 @@ fn fuzz_transpile_rust_renders_identically() {
         let flat = program.to_string();
         let pages = IrPage::for_entrypoints(&program);
         let page_name = TypeName::parse("Test").unwrap();
-        let expected =
-            match flat_evaluator::evaluate_page(&program, &pages, &page_name, args.clone(), None) {
-                Ok(output) => output.trim().to_string(),
-                Err(
-                    EvalError::CallDepthLimit { .. }
-                    | EvalError::StringLengthLimit { .. }
-                    | EvalError::ArrayLengthLimit { .. }
-                    | EvalError::HtmlSizeLimit { .. }
-                    | EvalError::OpCountLimit { .. },
-                ) => return Ok(()),
-                Err(e) => panic!("Evaluator failed:\n{e}\n\nFlat:\n{flat}"),
-            };
+        let expected = match flat_evaluator::evaluate_page(
+            &program,
+            &pages,
+            &page_name,
+            args.clone(),
+            None,
+            flat_evaluator::Limits::FUZZ,
+        ) {
+            Ok(output) => output.trim().to_string(),
+            Err(
+                EvalError::CallDepthLimit { .. }
+                | EvalError::StringLengthLimit { .. }
+                | EvalError::ArrayLengthLimit { .. }
+                | EvalError::HtmlSizeLimit { .. }
+                | EvalError::OpCountLimit { .. },
+            ) => return Ok(()),
+            Err(e) => panic!("Evaluator failed:\n{e}\n\nFlat:\n{flat}"),
+        };
         let program = flat_to_writer(optimize_flat(program), &pages, &HashMap::new());
         let ir = program.to_string();
         let rust_code = transpile(TargetLanguage::Rust, &program);

@@ -22,14 +22,21 @@ use crate::ir::runtime::value::{
 use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::type_name::TypeName;
 
-/// The most frames that may be active at once, one for each call of a
-/// function and each application of a closure. A call or an application
-/// that would open one more fails with a call depth limit error.
-pub const MAX_CALL_DEPTH: usize = 12;
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// The most frames that may be active at once, one for each call of a
+    /// function and each application of a closure.
+    pub call_depth: usize,
+    /// The most ops one evaluation of a function from outside may evaluate.
+    pub op_count: usize,
+}
 
-/// The most ops one evaluation of a function from outside may evaluate,
-/// data and Html alike.
-pub const MAX_OP_COUNT: usize = 5_000;
+impl Limits {
+    pub const FUZZ: Limits = Limits {
+        call_depth: 12,
+        op_count: 5_000,
+    };
+}
 
 const ARRAY_LENGTH_LIMIT_ERROR: EvalError = EvalError::ArrayLengthLimit {
     limit: MAX_ARRAY_LENGTH,
@@ -45,6 +52,7 @@ pub fn evaluate_page<'a>(
     page_name: &TypeName,
     args: HashMap<AttributeName, Value<'a>>,
     shell: Option<&DocumentShell>,
+    limits: Limits,
 ) -> Result<String, EvalError> {
     let page = pages
         .iter()
@@ -54,10 +62,10 @@ pub fn evaluate_page<'a>(
         })?;
 
     let head = match &page.head {
-        Some(head) => evaluate_entrypoint(program, *head, args.clone())?,
+        Some(head) => evaluate_entrypoint(program, *head, args.clone(), limits)?,
         None => String::new(),
     };
-    let body = evaluate_entrypoint(program, page.body, args)?;
+    let body = evaluate_entrypoint(program, page.body, args, limits)?;
 
     let mut html = String::new();
     match shell {
@@ -80,8 +88,9 @@ pub fn evaluate_entrypoint<'a>(
     program: &'a FlatProgram,
     entrypoint_id: EntrypointId,
     args: HashMap<AttributeName, Value<'a>>,
+    limits: Limits,
 ) -> Result<String, EvalError> {
-    let value = invoke_entrypoint(program, entrypoint_id, args)?;
+    let value = invoke_entrypoint(program, entrypoint_id, args, limits)?;
     let mut markup = String::new();
     value.unwrap_html().write(&mut markup);
     Ok(markup)
@@ -91,6 +100,7 @@ pub(super) fn invoke_entrypoint<'a>(
     program: &'a FlatProgram,
     entrypoint_id: EntrypointId,
     mut args: HashMap<AttributeName, Value<'a>>,
+    limits: Limits,
 ) -> Result<Value<'a>, EvalError> {
     let entrypoint = &program.entrypoints[entrypoint_id.index()];
     let mut env = Env::default();
@@ -103,7 +113,7 @@ pub(super) fn invoke_entrypoint<'a>(
             })?;
         env.bindings.push((param.binder.var, value));
     }
-    evaluate_block(&entrypoint.body, env, program, None, 1, &mut 0)
+    evaluate_block(&entrypoint.body, env, program, None, 1, &mut 0, limits)
 }
 
 /// Evaluate a test, a function without parameters that tests, in the run.
@@ -114,13 +124,14 @@ pub fn evaluate_test<'a>(
     program: &'a FlatProgram,
     function: FunctionId,
     run: &mut TestRun<'a>,
+    limits: Limits,
 ) -> Result<(), EvalError> {
     let decl = program
         .functions
         .iter()
         .find(|decl| decl.function.id == function)
         .expect("the program declares the test");
-    evaluate_function(program, decl, Vec::new(), Some(run), 0, &mut 0)?;
+    evaluate_function(program, decl, Vec::new(), Some(run), 0, &mut 0, limits)?;
     Ok(())
 }
 
@@ -131,10 +142,11 @@ fn evaluate_function<'a>(
     run: Option<&mut TestRun<'a>>,
     depth: usize,
     op_count: &mut usize,
+    limits: Limits,
 ) -> Result<Value<'a>, EvalError> {
-    if depth >= MAX_CALL_DEPTH {
+    if depth >= limits.call_depth {
         return Err(EvalError::CallDepthLimit {
-            limit: MAX_CALL_DEPTH,
+            limit: limits.call_depth,
         });
     }
     let bindings = decl
@@ -153,6 +165,7 @@ fn evaluate_function<'a>(
         run,
         depth + 1,
         op_count,
+        limits,
     )
 }
 
@@ -163,12 +176,13 @@ fn evaluate_block<'a>(
     mut run: Option<&mut TestRun<'a>>,
     depth: usize,
     op_count: &mut usize,
+    limits: Limits,
 ) -> Result<Value<'a>, EvalError> {
     for binding in &block.bindings {
         *op_count += 1;
-        if *op_count > MAX_OP_COUNT {
+        if *op_count > limits.op_count {
             return Err(EvalError::OpCountLimit {
-                limit: MAX_OP_COUNT,
+                limit: limits.op_count,
             });
         }
         let value = evaluate_op(
@@ -178,6 +192,7 @@ fn evaluate_block<'a>(
             run.as_deref_mut(),
             depth,
             op_count,
+            limits,
         )?;
         env.bindings.push((binding.binder.var, value));
     }
@@ -191,10 +206,11 @@ fn evaluate_apply<'a>(
     run: Option<&mut TestRun<'a>>,
     depth: usize,
     op_count: &mut usize,
+    limits: Limits,
 ) -> Result<Value<'a>, EvalError> {
-    if depth >= MAX_CALL_DEPTH {
+    if depth >= limits.call_depth {
         return Err(EvalError::CallDepthLimit {
-            limit: MAX_CALL_DEPTH,
+            limit: limits.call_depth,
         });
     }
     match closure {
@@ -209,7 +225,15 @@ fn evaluate_apply<'a>(
                     .zip(captures.iter().cloned().chain(args))
                     .collect(),
             };
-            evaluate_block(&lambda.body, body_env, program, run, depth + 1, op_count)
+            evaluate_block(
+                &lambda.body,
+                body_env,
+                program,
+                run,
+                depth + 1,
+                op_count,
+                limits,
+            )
         }
         Closure::Setter => {
             unreachable!("only mut code applies a setter, and no mut code is evaluated")
@@ -244,6 +268,7 @@ fn evaluate_op<'a>(
     mut run: Option<&mut TestRun<'a>>,
     depth: usize,
     op_count: &mut usize,
+    limits: Limits,
 ) -> Result<Value<'a>, EvalError> {
     Ok(match &binding.op {
         FlatOp::Data(op) => evaluate_data_op(op, env)?,
@@ -332,12 +357,12 @@ fn evaluate_op<'a>(
                 .iter()
                 .find(|decl| decl.function.id == *function)
                 .unwrap();
-            evaluate_function(program, callee, values, run, depth, op_count)?
+            evaluate_function(program, callee, values, run, depth, op_count, limits)?
         }
 
         FlatOp::Match(match_) => {
             let (body, env) = enter_arm(match_, env);
-            evaluate_block(body, env, program, run, depth, op_count)?
+            evaluate_block(body, env, program, run, depth, op_count, limits)?
         }
 
         FlatOp::HtmlFor(FlatFor {
@@ -357,7 +382,15 @@ fn evaluate_op<'a>(
                         .map(|binder| (binder.var, item.clone()))
                         .collect(),
                 };
-                let part = evaluate_block(body, env, program, run.as_deref_mut(), depth, op_count)?;
+                let part = evaluate_block(
+                    body,
+                    env,
+                    program,
+                    run.as_deref_mut(),
+                    depth,
+                    op_count,
+                    limits,
+                )?;
                 parts.push(part.unwrap_html());
             }
             Value::Html(Html::new(HtmlNode::Concat(parts))?)
@@ -377,8 +410,15 @@ fn evaluate_op<'a>(
                     parent: parent.clone(),
                     bindings: vec![(loop_var.var, item.clone())],
                 };
-                let value =
-                    evaluate_block(body, env, program, run.as_deref_mut(), depth, op_count)?;
+                let value = evaluate_block(
+                    body,
+                    env,
+                    program,
+                    run.as_deref_mut(),
+                    depth,
+                    op_count,
+                    limits,
+                )?;
                 match kind {
                     ArrayLoopKind::Filter if value.as_bool() => out.push(item.clone()),
                     ArrayLoopKind::Filter => {}
@@ -413,8 +453,15 @@ fn evaluate_op<'a>(
                     parent: env.freeze(),
                     bindings,
                 };
-                let value =
-                    evaluate_block(body, env, program, run.as_deref_mut(), depth, op_count)?;
+                let value = evaluate_block(
+                    body,
+                    env,
+                    program,
+                    run.as_deref_mut(),
+                    depth,
+                    op_count,
+                    limits,
+                )?;
                 match kind {
                     OptionMapKind::Map => Value::Option(Some(Rc::new(value))),
                     OptionMapKind::AndThen => value,
@@ -435,7 +482,7 @@ fn evaluate_op<'a>(
         FlatOp::Apply(closure, args) => {
             let args = args.iter().map(|arg| env[arg].clone()).collect();
             let closure = env[closure].as_closure();
-            evaluate_apply(closure, args, program, run, depth, op_count)?
+            evaluate_apply(closure, args, program, run, depth, op_count, limits)?
         }
     })
 }
@@ -638,7 +685,7 @@ mod tests {
         arbtest::arbtest(|u| {
             let program = random_program(u);
             for (entrypoint, args) in random_entrypoint_args(&program, u)? {
-                match evaluate_entrypoint(&program, entrypoint, args) {
+                match evaluate_entrypoint(&program, entrypoint, args, Limits::FUZZ) {
                     Ok(_)
                     | Err(
                         EvalError::CallDepthLimit { .. }
@@ -743,7 +790,7 @@ mod tests {
             use html5ever::tendril::TendrilSink;
             let program = random_program(u);
             for (entrypoint, args) in random_entrypoint_args(&program, u)? {
-                let html = match invoke_entrypoint(&program, entrypoint, args) {
+                let html = match invoke_entrypoint(&program, entrypoint, args, Limits::FUZZ) {
                     Ok(value) => value.unwrap_html(),
                     Err(
                         EvalError::CallDepthLimit { .. }
@@ -793,7 +840,7 @@ mod tests {
 
                 let allocations = counting_allocator::allocations();
                 for (entrypoint, args) in random_entrypoint_args(&program, u)? {
-                    let _ = evaluate_entrypoint(&program, entrypoint, args);
+                    let _ = evaluate_entrypoint(&program, entrypoint, args, Limits::FUZZ);
                 }
                 evaluation_allocs += counting_allocator::allocations() - allocations;
                 Ok(())
@@ -819,7 +866,7 @@ mod tests {
             .into_iter()
             .map(|(name, value)| (AttributeName::parse(name).unwrap(), value))
             .collect();
-        let after = evaluate_entrypoint(&program, EntrypointId::new(0), args)
+        let after = evaluate_entrypoint(&program, EntrypointId::new(0), args, Limits::FUZZ)
             .expect("Evaluation should succeed");
         expected.assert_eq(&format!("-- before --\n{before}\n-- after --\n{after}\n"));
     }
@@ -1621,7 +1668,8 @@ mod tests {
             })
             .build()
             .unwrap();
-        let result = evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new());
+        let result =
+            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
         assert_eq!(
             result.unwrap_err().to_string(),
             "Program exceeded the call depth limit of 12"
@@ -1639,7 +1687,8 @@ mod tests {
             })
             .build()
             .unwrap();
-        let result = evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new());
+        let result =
+            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
         assert_eq!(
             result.unwrap_err().to_string(),
             "Program exceeded the call depth limit of 12"
@@ -1677,7 +1726,8 @@ mod tests {
             })
             .build()
             .unwrap();
-        let result = evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new());
+        let result =
+            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
         assert_eq!(
             result.unwrap_err().to_string(),
             "Program exceeded the call depth limit of 12"
@@ -1808,7 +1858,8 @@ mod tests {
             })
             .build()
             .unwrap();
-        let result = evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new());
+        let result =
+            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
         assert_eq!(
             result.unwrap_err().to_string(),
             "An array exceeded the array length limit of 10000000"
@@ -1827,7 +1878,8 @@ mod tests {
             })
             .build()
             .unwrap();
-        let result = evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new());
+        let result =
+            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
         assert_eq!(
             result.unwrap_err().to_string(),
             "A string exceeded the string length limit of 10000000 bytes"
@@ -1848,7 +1900,8 @@ mod tests {
             })
             .build()
             .unwrap();
-        let result = evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new());
+        let result =
+            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
         assert_eq!(
             result.unwrap_err().to_string(),
             "An Html value exceeded the Html size limit of 10000000"
@@ -1874,7 +1927,8 @@ mod tests {
             .entrypoint("Test", [], |t| t.call("Tree", [t.int(0)]))
             .build()
             .unwrap();
-        let result = evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new());
+        let result =
+            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
         assert_eq!(
             result.unwrap_err().to_string(),
             "An evaluation exceeded the op count limit of 5000"
@@ -1889,7 +1943,8 @@ mod tests {
             })
             .build()
             .unwrap();
-        let result = evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new());
+        let result =
+            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
         assert_eq!(
             result.unwrap_err(),
             EvalError::MissingParameter {

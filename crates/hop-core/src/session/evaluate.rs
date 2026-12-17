@@ -71,6 +71,7 @@ impl Session {
             page_name,
             args,
             Some(&shell),
+            ir::runtime::flat_evaluator::Limits::FUZZ,
         );
 
         rendered.map_err(|e| match e {

@@ -140,8 +140,15 @@ mod tests {
 
         let page_name = TypeName::parse("Test").unwrap();
         let (flat, pages) = session.compile_flat(None, None);
-        flat_evaluator::evaluate_page(&flat, &pages, &page_name, HashMap::new(), None)
-            .expect("evaluator failed")
+        flat_evaluator::evaluate_page(
+            &flat,
+            &pages,
+            &page_name,
+            HashMap::new(),
+            None,
+            flat_evaluator::Limits::FUZZ,
+        )
+        .expect("evaluator failed")
     }
 
     #[test]

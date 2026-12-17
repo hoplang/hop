@@ -2,8 +2,15 @@ use super::Session;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document_id::DocumentId;
-use crate::ir::runtime::flat_evaluator::evaluate_test;
+use crate::ir::runtime::flat_evaluator::{Limits, evaluate_test};
 use crate::ir::runtime::test_run::TestRun;
+
+const TEST_LIMITS: Limits = Limits {
+    call_depth: 1_000,
+    op_count: 100_000_000,
+};
+
+const TEST_STACK_BYTES: usize = 256 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RunTestsError {
@@ -51,49 +58,60 @@ impl Session {
         }
 
         let (program, tests) = self.compile_tests(module, name);
-        let results = tests
-            .tests
-            .iter()
-            .map(|test| {
-                let mut run = TestRun::default();
-                let evaluated = evaluate_test(&program, test.function, &mut run);
-                let mut failures: Vec<Diagnostic> = run
-                    .failures
-                    .iter()
-                    .map(|failure| {
-                        let assertion = &tests.assertions[failure.assertion.index()];
-                        Diagnostic {
-                            message: if assertion.reports_operands {
-                                format!(
-                                    "Assertion failed\n  left:  {}\n  right: {}",
-                                    failure.left, failure.right
-                                )
-                            } else {
-                                "Assertion failed".to_string()
-                            },
-                            range: assertion.range.clone(),
-                            severity: DiagnosticSeverity::Error,
-                        }
-                    })
-                    .collect();
-                if let Err(error) = evaluated {
-                    let declaration = self.parsed_modules[&test.module]
-                        .function_declarations()
-                        .find(|function| function.name == test.name)
-                        .expect("the module declares the test");
-                    failures.push(Diagnostic {
-                        message: error.to_string(),
-                        range: declaration.name_range.clone(),
-                        severity: DiagnosticSeverity::Error,
-                    });
-                }
-                TestResult {
-                    module: test.module.as_str().to_string(),
-                    name: test.name.to_string(),
-                    failures,
-                }
-            })
-            .collect();
+        // TODO: Rewrite Flat evaluator so we don't need to grow the stack.
+        let results = std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(TEST_STACK_BYTES)
+                .spawn_scoped(scope, || {
+                    tests
+                        .tests
+                        .iter()
+                        .map(|test| {
+                            let mut run = TestRun::default();
+                            let evaluated =
+                                evaluate_test(&program, test.function, &mut run, TEST_LIMITS);
+                            let mut failures: Vec<Diagnostic> = run
+                                .failures
+                                .iter()
+                                .map(|failure| {
+                                    let assertion = &tests.assertions[failure.assertion.index()];
+                                    Diagnostic {
+                                        message: if assertion.reports_operands {
+                                            format!(
+                                                "Assertion failed\n  left:  {}\n  right: {}",
+                                                failure.left, failure.right
+                                            )
+                                        } else {
+                                            "Assertion failed".to_string()
+                                        },
+                                        range: assertion.range.clone(),
+                                        severity: DiagnosticSeverity::Error,
+                                    }
+                                })
+                                .collect();
+                            if let Err(error) = evaluated {
+                                let declaration = self.parsed_modules[&test.module]
+                                    .function_declarations()
+                                    .find(|function| function.name == test.name)
+                                    .expect("the module declares the test");
+                                failures.push(Diagnostic {
+                                    message: error.to_string(),
+                                    range: declaration.name_range.clone(),
+                                    severity: DiagnosticSeverity::Error,
+                                });
+                            }
+                            TestResult {
+                                module: test.module.as_str().to_string(),
+                                name: test.name.to_string(),
+                                failures,
+                            }
+                        })
+                        .collect()
+                })
+                .expect("the tests can run on a thread of their own")
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        });
         Ok(results)
     }
 }
@@ -153,6 +171,55 @@ mod tests {
             None,
             expect![[r#"
                 main.hop doubles ... ok
+            "#]],
+        );
+    }
+
+    #[test]
+    fn a_test_may_call_hundreds_of_levels_deep() {
+        check(
+            indoc! {r#"
+                -- main.hop --
+                fn count_down(n: Int) -> Int {
+                  match n == 0 {
+                    true => 0,
+                    false => [n].map(|m| count_down(m - 1)).get(0).unwrap_or(0) + 1,
+                  }
+                }
+
+                test fn counts_down() -> Tuple[] {
+                  assert_eq!(count_down(450), 450)
+                }
+            "#},
+            None,
+            None,
+            expect![[r#"
+                main.hop counts_down ... ok
+            "#]],
+        );
+    }
+
+    #[test]
+    fn a_test_that_never_stops_calling_reports_the_call_depth_limit() {
+        check(
+            indoc! {r#"
+                -- main.hop --
+                fn forever(n: Int) -> Int {
+                  [n].map(|m| forever(m + 1)).get(0).unwrap_or(0)
+                }
+
+                test fn never_ends() -> Tuple[] {
+                  assert_eq!(forever(0), 0)
+                }
+            "#},
+            None,
+            None,
+            expect![[r#"
+                main.hop never_ends ... FAILED
+                Program exceeded the call depth limit of 1000
+                  --> main.hop (line 5, col 9)
+                5 | test fn never_ends() -> Tuple[] {
+                  |         ^^^^^^^^^^
             "#]],
         );
     }
@@ -350,17 +417,17 @@ mod tests {
             None,
             expect![[r#"
                 main.hop counts_down ... FAILED
-                Program exceeded the call depth limit of 12
-                  --> main.hop (line 8, col 9)
-                 8 | test fn counts_down() -> Tuple[] {
-                   |         ^^^^^^^^^^^
-
                 Assertion failed
                   left:  0
                   right: 1
                   --> main.hop (line 9, col 3)
                  9 |   assert_eq!(count_down(3), 1);
                    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+                Assertion failed
+                  --> main.hop (line 11, col 3)
+                11 |   assert!(false)
+                   |   ^^^^^^^^^^^^^^
             "#]],
         );
     }

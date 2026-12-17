@@ -821,7 +821,7 @@ mod tests {
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
     use crate::ir::flat_typecheck;
     use crate::ir::runtime::EvalError;
-    use crate::ir::runtime::flat_evaluator::evaluate_entrypoint;
+    use crate::ir::runtime::flat_evaluator::{Limits, evaluate_entrypoint};
     use crate::session::Session;
     use expect_test::{Expect, expect};
     use indoc::indoc;
@@ -836,7 +836,9 @@ mod tests {
             let before_program = program.clone();
             let before: Vec<Result<String, EvalError>> = entrypoint_args
                 .iter()
-                .map(|(entrypoint, args)| evaluate_entrypoint(&program, *entrypoint, args.clone()))
+                .map(|(entrypoint, args)| {
+                    evaluate_entrypoint(&program, *entrypoint, args.clone(), Limits::FUZZ)
+                })
                 .collect();
 
             let program = perform_partial_evaluation(program);
@@ -845,7 +847,7 @@ mod tests {
             // The pass drops no computation but a selected arm's siblings,
             // which never ran, so the output stays the same.
             for ((entrypoint, args), before) in entrypoint_args.iter().zip(before) {
-                let after = evaluate_entrypoint(&program, *entrypoint, args.clone());
+                let after = evaluate_entrypoint(&program, *entrypoint, args.clone(), Limits::FUZZ);
                 match (before, after) {
                     (Ok(before), Ok(after)) => assert_eq!(
                         before, after,

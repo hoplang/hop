@@ -312,7 +312,7 @@ mod tests {
     use crate::ir::flat_type::IrModifier;
     use crate::ir::flat_typecheck;
     use crate::ir::runtime::EvalError;
-    use crate::ir::runtime::flat_evaluator::evaluate_entrypoint;
+    use crate::ir::runtime::flat_evaluator::{Limits, evaluate_entrypoint};
     use expect_test::{Expect, expect};
 
     #[test]
@@ -325,7 +325,7 @@ mod tests {
             let before: Vec<Option<String>> = entrypoint_args
                 .iter()
                 .map(|(entrypoint, args)| {
-                    match evaluate_entrypoint(&program, *entrypoint, args.clone()) {
+                    match evaluate_entrypoint(&program, *entrypoint, args.clone(), Limits::FUZZ) {
                         Ok(output) => Some(output),
                         Err(
                             EvalError::CallDepthLimit { .. }
@@ -351,7 +351,9 @@ mod tests {
                     let Some(before) = before else {
                         continue;
                     };
-                    let after = evaluate_entrypoint(&program, *entrypoint, args.clone()).unwrap();
+                    let after =
+                        evaluate_entrypoint(&program, *entrypoint, args.clone(), Limits::FUZZ)
+                            .unwrap();
                     assert_eq!(
                         before, &after,
                         "entrypoint {entrypoint}\n-- before --\n{before_program}\n-- after --\n{program}"
