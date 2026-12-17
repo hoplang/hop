@@ -4,6 +4,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 const LAUNCH: &str = r#"trap "" INT TERM HUP
@@ -17,7 +18,7 @@ const LIMIT_MARGIN: Duration = Duration::from_secs(1);
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-pub const ORIGIN: &str = "http://chromium-runner.test";
+const ORIGIN: &str = "http://chromium-runner.test";
 
 pub struct Chromium {
     child: Child,
@@ -27,7 +28,12 @@ pub struct Chromium {
     last_id: u64,
     crashed: bool,
     limit: Duration,
-    modules: HashMap<String, String>,
+    files: HashMap<String, ServedFile>,
+}
+
+struct ServedFile {
+    content_type: &'static str,
+    body: String,
 }
 
 impl Chromium {
@@ -59,7 +65,7 @@ impl Chromium {
             last_id: 0,
             crashed: false,
             limit,
-            modules: HashMap::new(),
+            files: HashMap::new(),
         };
         let target = chromium
             .call(
@@ -81,14 +87,52 @@ impl Chromium {
         chromium
             .call("Fetch.enable", patterns, REPLY_TIMEOUT)
             .unwrap();
+        chromium.files.insert(
+            "/".to_string(),
+            ServedFile {
+                content_type: "text/html",
+                body: "<!doctype html>".to_string(),
+            },
+        );
+        chromium.navigate("/");
         chromium
     }
 
-    pub fn serve_module(&mut self, path: &str, source: &str) {
-        self.modules.insert(path.to_string(), source.to_string());
+    pub fn serve(&mut self, path: &str, body: &str) {
+        let content_type = match path.rsplit_once('.').map(|(_, extension)| extension) {
+            Some("js") => "text/javascript",
+            Some("css") => "text/css",
+            Some("html") => "text/html",
+            _ => panic!("the browser serves no content type for {path}"),
+        };
+        self.files.insert(
+            path.to_string(),
+            ServedFile {
+                content_type,
+                body: body.to_string(),
+            },
+        );
     }
 
-    pub fn evaluate(&mut self, expression: &str) -> Result<String, String> {
+    pub fn navigate(&mut self, path: &str) {
+        let reply = self
+            .call(
+                "Page.navigate",
+                json!({ "url": format!("{ORIGIN}{path}") }),
+                REPLY_TIMEOUT,
+            )
+            .unwrap();
+        if let Some(error) = reply["result"]["errorText"].as_str() {
+            panic!("the browser did not navigate to {path}: {error}");
+        }
+        self.evaluate::<()>(
+            "new Promise((resolve) => document.readyState === 'complete' \
+               ? resolve() : addEventListener('load', () => resolve()))",
+        )
+        .unwrap_or_else(|error| panic!("the document at {path} did not load: {error}"));
+    }
+
+    pub fn evaluate<T: DeserializeOwned>(&mut self, expression: &str) -> Result<T, String> {
         self.evaluate_in_time(expression).unwrap_or_else(|| {
             panic!(
                 "the browser stopped the expression, which ran longer than {} ms",
@@ -97,7 +141,10 @@ impl Chromium {
         })
     }
 
-    pub fn evaluate_in_time(&mut self, expression: &str) -> Option<Result<String, String>> {
+    pub fn evaluate_in_time<T: DeserializeOwned>(
+        &mut self,
+        expression: &str,
+    ) -> Option<Result<T, String>> {
         let started = Instant::now();
         let reply = self.call(
             "Runtime.evaluate",
@@ -128,11 +175,13 @@ impl Chromium {
                 .unwrap_or("the expression threw");
             return Some(Err(thrown.to_string()));
         }
-        Some(Ok(match &reply["result"]["result"]["value"] {
-            Value::String(string) => string.clone(),
-            Value::Null => String::new(),
-            value => value.to_string(),
-        }))
+        let value = &reply["result"]["result"]["value"];
+        Some(Ok(T::deserialize(value).unwrap_or_else(|error| {
+            panic!(
+                "the expression gave {value}, which does not deserialize as {}: {error}",
+                std::any::type_name::<T>()
+            )
+        })))
     }
 
     pub fn collect_garbage(&mut self) {
@@ -182,9 +231,9 @@ impl Chromium {
         let url = paused["request"]["url"].as_str().unwrap_or_default();
         let path = url.strip_prefix(ORIGIN).unwrap_or_default();
         let path = path.split_once('?').map_or(path, |(path, _)| path);
-        let (code, body) = match self.modules.get(path) {
-            Some(source) => (200, source.as_bytes()),
-            None => (404, &b""[..]),
+        let (code, content_type, body) = match self.files.get(path) {
+            Some(file) => (200, file.content_type, file.body.as_bytes()),
+            None => (404, "text/plain", &b""[..]),
         };
         let mut encoded = String::with_capacity(body.len().div_ceil(3) * 4);
         for chunk in body.chunks(3) {
@@ -204,7 +253,7 @@ impl Chromium {
                 "requestId": paused["requestId"],
                 "responseCode": code,
                 "responseHeaders": [
-                    { "name": "Content-Type", "value": "text/javascript" },
+                    { "name": "Content-Type", "value": content_type },
                     { "name": "Access-Control-Allow-Origin", "value": "*" },
                 ],
                 "body": encoded,
@@ -245,15 +294,12 @@ mod tests {
     #[ignore = "needs chromium"]
     fn should_evaluate_expressions_in_one_page() {
         let mut chromium = Chromium::start(LIMIT);
-        assert_eq!(
-            chromium.evaluate("document.body.append('A')"),
-            Ok(String::new())
-        );
+        assert_eq!(chromium.evaluate("document.body.append('A')"), Ok(()));
         assert_eq!(
             chromium.evaluate("document.body.textContent + 'B'"),
             Ok("AB".to_string())
         );
-        assert_eq!(chromium.evaluate("[1, 'A']"), Ok("[1,\"A\"]".to_string()));
+        assert_eq!(chromium.evaluate("[1, 'A']"), Ok((1, "A".to_string())));
     }
 
     #[test]
@@ -265,9 +311,25 @@ mod tests {
             Ok("A".to_string())
         );
         let error = chromium
-            .evaluate("Promise.reject(new TypeError('B'))")
+            .evaluate::<()>("Promise.reject(new TypeError('B'))")
             .unwrap_err();
         assert!(error.starts_with("TypeError: B"), "{error}");
+    }
+
+    #[test]
+    #[ignore = "needs chromium"]
+    fn should_fail_when_the_value_is_not_of_the_type_asked_for() {
+        let mut chromium = Chromium::start(LIMIT);
+        let evaluated = catch_unwind(AssertUnwindSafe(|| chromium.evaluate::<String>("1")));
+        let panic = evaluated.unwrap_err();
+        let message = panic.downcast_ref::<String>().unwrap();
+        assert!(
+            message.starts_with(
+                "the expression gave 1, which does not deserialize as alloc::string::String"
+            ),
+            "{message}"
+        );
+        assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
     }
 
     #[test]
@@ -282,19 +344,19 @@ mod tests {
               return (await import(b)).b;
             })()",
         );
-        assert_eq!(imported, Ok("2".to_string()));
+        assert_eq!(imported, Ok(2));
     }
 
     #[test]
     #[ignore = "needs chromium"]
     fn should_serve_modules_that_import_each_other() {
         let mut chromium = Chromium::start(LIMIT);
-        chromium.serve_module("/a.js", "export const a = 'å';");
-        chromium.serve_module(
+        chromium.serve("/a.js", "export const a = 'å';");
+        chromium.serve(
             "/b.js",
             "import { a } from './a.js'; export const b = a + 'B';",
         );
-        let imported = chromium.evaluate(&format!("import('{ORIGIN}/b.js').then((m) => m.b)"));
+        let imported = chromium.evaluate("import('/b.js').then((m) => m.b)");
         assert_eq!(imported, Ok("åB".to_string()));
     }
 
@@ -302,22 +364,35 @@ mod tests {
     #[ignore = "needs chromium"]
     fn should_serve_a_new_module_for_each_query_of_a_path() {
         let mut chromium = Chromium::start(LIMIT);
-        chromium.serve_module("/a.js", "export const a = {};");
-        chromium.serve_module("/b.js", "export { a } from './a.js'; export const b = {};");
-        let imported = chromium.evaluate(&format!(
-            "Promise.all([import('{ORIGIN}/b.js?1'), import('{ORIGIN}/b.js?2')])
-              .then(([one, two]) => [one.a === two.a, one.b === two.b])"
-        ));
-        assert_eq!(imported, Ok("[true,false]".to_string()));
+        chromium.serve("/a.js", "export const a = {};");
+        chromium.serve("/b.js", "export { a } from './a.js'; export const b = {};");
+        let imported = chromium.evaluate(
+            "Promise.all([import('/b.js?1'), import('/b.js?2')])
+              .then(([one, two]) => [one.a === two.a, one.b === two.b])",
+        );
+        assert_eq!(imported, Ok((true, false)));
+    }
+
+    #[test]
+    #[ignore = "needs chromium"]
+    fn should_navigate_to_a_document_it_serves() {
+        let mut chromium = Chromium::start(LIMIT);
+        chromium.serve("/a.html", "<!doctype html><p>A</p>");
+        chromium.serve("/b.js", "export const b = 'B';");
+        chromium.navigate("/a.html");
+        assert_eq!(
+            chromium.evaluate(
+                "import('./b.js').then((m) => [location.href, document.body.textContent + m.b])"
+            ),
+            Ok((format!("{ORIGIN}/a.html"), "AB".to_string()))
+        );
     }
 
     #[test]
     #[ignore = "needs chromium"]
     fn should_fail_to_import_a_module_it_does_not_serve() {
         let mut chromium = Chromium::start(LIMIT);
-        let error = chromium
-            .evaluate(&format!("import('{ORIGIN}/a.js')"))
-            .unwrap_err();
+        let error = chromium.evaluate::<()>("import('/a.js')").unwrap_err();
         assert!(error.starts_with("TypeError"), "{error}");
         assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
     }
@@ -326,7 +401,7 @@ mod tests {
     #[ignore = "needs chromium"]
     fn should_give_what_an_expression_throws() {
         let mut chromium = Chromium::start(LIMIT);
-        let error = chromium.evaluate("null.a").unwrap_err();
+        let error = chromium.evaluate::<()>("null.a").unwrap_err();
         assert!(error.starts_with("TypeError"), "{error}");
         assert_eq!(chromium.evaluate("'A'"), Ok("A".to_string()));
     }
@@ -356,7 +431,7 @@ mod tests {
             crash,
             Err("the page crashed, as when it runs out of memory".to_string())
         );
-        let evaluated = catch_unwind(AssertUnwindSafe(|| chromium.evaluate("'A'")));
+        let evaluated = catch_unwind(AssertUnwindSafe(|| chromium.evaluate::<String>("'A'")));
         let panic = evaluated.unwrap_err();
         assert_eq!(
             panic.downcast_ref::<String>().map(String::as_str),
@@ -379,7 +454,7 @@ mod tests {
                 "the browser did not evaluate the expression, as when it runs longer than 200 ms",
             ),
         ] {
-            let evaluated = catch_unwind(AssertUnwindSafe(|| chromium.evaluate(expression)));
+            let evaluated = catch_unwind(AssertUnwindSafe(|| chromium.evaluate::<()>(expression)));
             let panic = evaluated.unwrap_err();
             let message = panic.downcast_ref::<String>().unwrap();
             assert!(message.starts_with(expected), "{message}");

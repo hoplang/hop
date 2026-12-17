@@ -128,11 +128,11 @@ const differential = {
     frames = { incremental: make(), reference: make() };
   },
 
-  async prepare(origin /*: string */, version /*: number */) /*: Promise<void> */ {
+  async prepare(version /*: number */) /*: Promise<void> */ {
     const made = frames;
     if (made === null) throw new Error("no frames are made");
     const imports = (paths /*: ReadonlyArray<string> */) =>
-      `Promise.all([${paths.map((path) => `import(${JSON.stringify(`${origin}/${path}`)})`).join(", ")}])`;
+      `Promise.all([${paths.map((path) => `import(${JSON.stringify(`/${path}`)})`).join(", ")}])`;
     const [[incrementalPage, runtime, scopes, probes, program, hotReload], [referencePage, reference, referenceProgram]] = await Promise.all([
       made.incremental.contentWindow.eval/*:: <Promise<[Page, Runtime, Scopes, Probes, { readonly body: unknown, ... }, { readonly HotReload: Class<{}>, ... }]>> */(
         imports(["page.js", "runtime.js", "scopes.js", "probes.js", `program.js?${version}`, "hot_reload.js"]),

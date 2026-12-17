@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use chromium_runner::{Chromium, ORIGIN};
+use chromium_runner::Chromium;
 use serde::Deserialize;
 
 use crate::ir::entrypoint_id::EntrypointId;
@@ -92,12 +92,12 @@ impl Differential {
             .into_iter()
             .chain([probes, REFERENCE_MODULE, page])
         {
-            chromium.serve_module(&format!("/{name}"), source);
+            chromium.serve(&format!("/{name}"), source);
         }
-        chromium.serve_module("/hop/probes.js", PROBES_MODULE.1);
+        chromium.serve("/hop/probes.js", PROBES_MODULE.1);
         for script in [include_str!("differential.js"), "differential.start()"] {
             chromium
-                .evaluate(script)
+                .evaluate::<()>(script)
                 .unwrap_or_else(|error| panic!("the driver failed: {error}"));
         }
         Differential {
@@ -118,7 +118,7 @@ impl Differential {
             *self = Differential::start();
         } else if self.spoiled {
             self.chromium
-                .evaluate("differential.start()")
+                .evaluate::<()>("differential.start()")
                 .unwrap_or_else(|error| panic!("the driver failed: {error}"));
             self.spoiled = false;
         }
@@ -169,10 +169,7 @@ impl Differential {
     fn run(&mut self, expression: &str) -> Result<Option<Snapshot>, String> {
         let outcome = match self.chromium.evaluate_in_time(expression) {
             None => Ok(None),
-            Some(reply) => reply.and_then(|reply| {
-                let observed: Observed = serde_json::from_str(&reply).expect("the driver replies");
-                observed.compare()
-            }),
+            Some(observed) => observed.and_then(Observed::compare),
         };
         self.spoiled |= !matches!(outcome, Ok(Some(_)));
         outcome
@@ -181,13 +178,11 @@ impl Differential {
     fn prepare(&mut self, program: &FlatProgram, entry: EntrypointId) -> Result<(), String> {
         self.loads += 1;
         self.chromium
-            .serve_module("/program.js", &emit(program, &[("body", entry)]));
+            .serve("/program.js", &emit(program, &[("body", entry)]));
         self.chromium
-            .serve_module("/reference_program.js", &emit_reference(program, entry));
-        let origin = serde_json::to_string(ORIGIN).expect("a string serializes");
+            .serve("/reference_program.js", &emit_reference(program, entry));
         self.chromium
-            .evaluate(&format!("differential.prepare({origin}, {})", self.loads))
-            .map(drop)
+            .evaluate(&format!("differential.prepare({})", self.loads))
     }
 }
 
