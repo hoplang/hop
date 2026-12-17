@@ -2,9 +2,15 @@ use super::Session;
 use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::diagnostic_severity::DiagnosticSeverity;
 use crate::document::CheapString;
+use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_to_js::{PROBES_MODULE, RUNTIME_MODULES, emit, js_string, should_inline};
 use crate::ir::inline_function_calls;
+use crate::ir::ir_page::IrPage;
+use crate::ir::runtime::random::{LeafValues, random_value};
+use crate::ir::runtime::value::Value;
 use crate::ir::wire_format::encode_page_args;
+use crate::split_mix64::SplitMix64;
+use crate::symbols::attribute_name::AttributeName;
 use crate::symbols::type_name::TypeName;
 use std::sync::Arc;
 
@@ -101,6 +107,49 @@ impl Session {
             });
         }
         Ok(page_name)
+    }
+
+    fn random_page_args(
+        &self,
+        page_name: &TypeName,
+        program: &FlatProgram,
+        pages: &[IrPage],
+        seed: u32,
+    ) -> Vec<(AttributeName, Value<'static>)> {
+        let mut rng = SplitMix64::new(u64::from(seed));
+        let page_decl = self
+            .typed_modules
+            .values()
+            .find_map(|module| {
+                module
+                    .page_declarations()
+                    .iter()
+                    .find(|page| page.name == *page_name)
+            })
+            .expect("the session declares the page");
+        let page = pages
+            .iter()
+            .find(|page| page.name == *page_name)
+            .expect("the program compiles the page");
+        let parameters = &program.entrypoints[page.body.index()].parameters;
+        page_decl
+            .params
+            .iter()
+            .map(|param| {
+                let name: AttributeName = param.var_name.clone().into();
+                let parameter = parameters
+                    .iter()
+                    .find(|parameter| parameter.name == name)
+                    .expect("the body declares every parameter of the page");
+                let value = random_value(
+                    &mut rng,
+                    &parameter.binder.typ,
+                    &program.types,
+                    LeafValues::Placeholders,
+                );
+                (name, value)
+            })
+            .collect()
     }
 }
 

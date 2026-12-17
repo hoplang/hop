@@ -28,6 +28,7 @@ pub struct FlatProgram {
 
 #[derive(Debug, Clone)]
 pub struct FlatEntrypoint {
+    #[cfg_attr(not(test), expect(dead_code))]
     pub name: FunctionName,
     pub modifier: IrModifier,
     pub parameters: Vec<IrParameter<FlatDataType>>,

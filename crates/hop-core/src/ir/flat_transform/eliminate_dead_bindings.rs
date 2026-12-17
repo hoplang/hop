@@ -314,7 +314,6 @@ mod tests {
     use crate::ir::flat_type::FlatType;
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
     use crate::ir::flat_typecheck;
-    use crate::ir::runtime::EvalError;
     use crate::ir::runtime::flat_evaluator::{Limits, evaluate_entrypoint};
     use expect_test::{Expect, expect};
 
@@ -328,17 +327,7 @@ mod tests {
             let before: Vec<Option<String>> = entrypoint_args
                 .iter()
                 .map(|(entrypoint, args)| {
-                    match evaluate_entrypoint(&program, *entrypoint, args.clone(), Limits::FUZZ) {
-                        Ok(output) => Some(output),
-                        Err(
-                            EvalError::CallDepthLimit { .. }
-                            | EvalError::OpCountLimit { .. }
-                            | EvalError::HtmlSizeLimit { .. }
-                            | EvalError::StringLengthLimit { .. }
-                            | EvalError::ArrayLengthLimit { .. },
-                        ) => None,
-                        Err(error) => panic!("{error}"),
-                    }
+                    evaluate_entrypoint(&program, *entrypoint, args.clone(), Limits::FUZZ).ok()
                 })
                 .collect();
 

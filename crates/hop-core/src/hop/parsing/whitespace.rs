@@ -145,7 +145,6 @@ mod tests {
             &pages,
             &page_name,
             HashMap::new(),
-            None,
             flat_evaluator::Limits::FUZZ,
         )
         .expect("evaluator failed")

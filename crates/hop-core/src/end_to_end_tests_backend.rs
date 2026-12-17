@@ -3,7 +3,6 @@ use crate::document_annotator::DocumentAnnotator;
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_program_generator::{random_entrypoint_args, random_program_with_test_page};
 use crate::ir::ir_page::IrPage;
-use crate::ir::runtime::EvalError;
 use crate::ir::runtime::flat_evaluator;
 use crate::ir::{RustTranspiler, TsTranspiler, flat_to_writer, optimize_flat, transpile};
 use crate::session::Session;
@@ -169,7 +168,6 @@ fn execute_evaluator(flat: &FlatProgram, pages: &[IrPage]) -> Result<String, Str
         pages,
         &page_name,
         HashMap::new(),
-        None,
         flat_evaluator::Limits::FUZZ,
     )
     .map_err(|e| format!("Evaluator failed: {}", e))
@@ -355,23 +353,14 @@ fn fuzz_transpile_ts_renders_identically() {
         let flat = program.to_string();
         let pages = IrPage::for_entrypoints(&program);
         let page_name = TypeName::parse("Test").unwrap();
-        let expected = match flat_evaluator::evaluate_page(
+        let Ok(expected) = flat_evaluator::evaluate_page(
             &program,
             &pages,
             &page_name,
             args.clone(),
-            None,
             flat_evaluator::Limits::FUZZ,
-        ) {
-            Ok(output) => output,
-            Err(
-                EvalError::CallDepthLimit { .. }
-                | EvalError::StringLengthLimit { .. }
-                | EvalError::ArrayLengthLimit { .. }
-                | EvalError::HtmlSizeLimit { .. }
-                | EvalError::OpCountLimit { .. },
-            ) => return Ok(()),
-            Err(e) => panic!("Evaluator failed:\n{e}\n\nFlat:\n{flat}"),
+        ) else {
+            return Ok(());
         };
         let program = flat_to_writer(optimize_flat(program), &pages, &HashMap::new());
         let ir = program.to_string();
@@ -402,23 +391,14 @@ fn fuzz_transpile_rust_renders_identically() {
         let flat = program.to_string();
         let pages = IrPage::for_entrypoints(&program);
         let page_name = TypeName::parse("Test").unwrap();
-        let expected = match flat_evaluator::evaluate_page(
+        let Ok(expected) = flat_evaluator::evaluate_page(
             &program,
             &pages,
             &page_name,
             args.clone(),
-            None,
             flat_evaluator::Limits::FUZZ,
-        ) {
-            Ok(output) => output,
-            Err(
-                EvalError::CallDepthLimit { .. }
-                | EvalError::StringLengthLimit { .. }
-                | EvalError::ArrayLengthLimit { .. }
-                | EvalError::HtmlSizeLimit { .. }
-                | EvalError::OpCountLimit { .. },
-            ) => return Ok(()),
-            Err(e) => panic!("Evaluator failed:\n{e}\n\nFlat:\n{flat}"),
+        ) else {
+            return Ok(());
         };
         let program = flat_to_writer(optimize_flat(program), &pages, &HashMap::new());
         let ir = program.to_string();

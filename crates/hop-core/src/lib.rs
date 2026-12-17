@@ -35,7 +35,6 @@ pub use document::{Document, DocumentPosition, DocumentRange, PositionEncoding};
 pub use document_annotator::DocumentAnnotator;
 pub use document_id::DocumentId;
 pub use session::{
-    BuildOptions, BuildOutput, EvaluatePageError, FormatError, PageJsError, RunTestsError, Session,
-    TestResult,
+    BuildOptions, BuildOutput, FormatError, PageJsError, RunTestsError, Session, TestResult,
 };
 pub use target_language::TargetLanguage;

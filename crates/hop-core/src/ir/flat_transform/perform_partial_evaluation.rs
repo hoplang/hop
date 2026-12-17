@@ -835,7 +835,7 @@ mod tests {
     use crate::ir::flat_type::FlatType;
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
     use crate::ir::flat_typecheck;
-    use crate::ir::runtime::EvalError;
+    use crate::ir::runtime::eval_error::EvalError;
     use crate::ir::runtime::flat_evaluator::{Limits, evaluate_entrypoint};
     use crate::session::Session;
     use expect_test::{Expect, expect};
@@ -868,25 +868,16 @@ mod tests {
                         before, after,
                         "entrypoint {entrypoint}\n-- before --\n{before_program}\n-- after --\n{program}"
                     ),
-                    (
-                        Err(EvalError::HtmlSizeLimit { .. }),
-                        Err(EvalError::HtmlSizeLimit { .. }),
-                    )
-                    | (
-                        Err(EvalError::StringLengthLimit { .. }),
-                        Err(EvalError::StringLengthLimit { .. }),
-                    )
-                    | (
-                        Err(EvalError::ArrayLengthLimit { .. }),
-                        Err(EvalError::ArrayLengthLimit { .. }),
-                    ) => {}
+                    (Err(EvalError::HtmlSize { .. }), Err(EvalError::HtmlSize { .. }))
+                    | (Err(EvalError::StringLength { .. }), Err(EvalError::StringLength { .. }))
+                    | (Err(EvalError::ArrayLength { .. }), Err(EvalError::ArrayLength { .. })) => {}
                     // The pass evaluates ops ahead of time, so the program may
                     // stay under the op count limit after it.
-                    (Err(EvalError::OpCountLimit { .. }), _) => {}
+                    (Err(EvalError::OpCount { .. }), _) => {}
                     // The pass runs the body of a lambda in place of its
                     // application, which opens no frame, so the program may
                     // stay under the call depth limit after it.
-                    (Err(EvalError::CallDepthLimit { .. }), _) => {}
+                    (Err(EvalError::CallDepth { .. }), _) => {}
                     (before, after) => panic!(
                         "entrypoint {entrypoint}: before {before:?}, after {after:?}\n-- before --\n{before_program}\n-- after --\n{program}"
                     ),

@@ -1,9 +1,10 @@
+#[cfg(test)]
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::hop::typing::{ComparableType, NumericType};
 use crate::html::{BLOCKED_URL, encode_uri_component, url_filter};
-use crate::ir::document_shell::DocumentShell;
+#[cfg(test)]
 use crate::ir::entrypoint_id::EntrypointId;
 use crate::ir::flat_html_element::{FlatAttribute, FlatHtmlElement};
 use crate::ir::flat_program::{
@@ -12,6 +13,7 @@ use crate::ir::flat_program::{
 };
 use crate::ir::function_id::FunctionId;
 use crate::ir::ir_data_op::IrDataOp;
+#[cfg(test)]
 use crate::ir::ir_page::IrPage;
 use crate::ir::runtime::bounded_vec::BoundedVec;
 use crate::ir::runtime::eval_error::EvalError;
@@ -19,7 +21,9 @@ use crate::ir::runtime::test_run::{AssertionFailure, TestRun};
 use crate::ir::runtime::value::{
     Closure, Env, Html, HtmlAttribute, HtmlNode, MAX_ARRAY_LENGTH, MAX_STRING_LENGTH, Value,
 };
+#[cfg(test)]
 use crate::symbols::attribute_name::AttributeName;
+#[cfg(test)]
 use crate::symbols::type_name::TypeName;
 
 #[derive(Clone, Copy)]
@@ -31,6 +35,7 @@ pub struct Limits {
     pub op_count: usize,
 }
 
+#[cfg(test)]
 impl Limits {
     pub const FUZZ: Limits = Limits {
         call_depth: 12,
@@ -38,28 +43,26 @@ impl Limits {
     };
 }
 
-const ARRAY_LENGTH_LIMIT_ERROR: EvalError = EvalError::ArrayLengthLimit {
+const ARRAY_LENGTH_LIMIT_ERROR: EvalError = EvalError::ArrayLength {
     limit: MAX_ARRAY_LENGTH,
 };
 
-const STRING_LENGTH_LIMIT_ERROR: EvalError = EvalError::StringLengthLimit {
+const STRING_LENGTH_LIMIT_ERROR: EvalError = EvalError::StringLength {
     limit: MAX_STRING_LENGTH,
 };
 
+#[cfg(test)]
 pub fn evaluate_page<'a>(
     program: &'a FlatProgram,
     pages: &[IrPage],
     page_name: &TypeName,
     args: HashMap<AttributeName, Value<'a>>,
-    shell: Option<&DocumentShell>,
     limits: Limits,
 ) -> Result<String, EvalError> {
     let page = pages
         .iter()
         .find(|page| &page.name == page_name)
-        .ok_or_else(|| EvalError::PageNotFound {
-            page: page_name.clone(),
-        })?;
+        .expect("the program compiles the page");
 
     let head = match &page.head {
         Some(head) => evaluate_entrypoint(program, *head, args.clone(), limits)?,
@@ -67,23 +70,10 @@ pub fn evaluate_page<'a>(
     };
     let body = evaluate_entrypoint(program, page.body, args, limits)?;
 
-    let mut html = String::new();
-    match shell {
-        Some(shell) => {
-            html.push_str(shell.before_head);
-            html.push_str(&head);
-            html.push_str(&shell.after_head);
-            html.push_str(&body);
-            html.push_str(shell.after_body);
-        }
-        None => {
-            html.push_str(&head);
-            html.push_str(&body);
-        }
-    }
-    Ok(html)
+    Ok(head + &body)
 }
 
+#[cfg(test)]
 pub fn evaluate_entrypoint<'a>(
     program: &'a FlatProgram,
     entrypoint_id: EntrypointId,
@@ -96,7 +86,8 @@ pub fn evaluate_entrypoint<'a>(
     Ok(markup)
 }
 
-pub(super) fn invoke_entrypoint<'a>(
+#[cfg(test)]
+fn invoke_entrypoint<'a>(
     program: &'a FlatProgram,
     entrypoint_id: EntrypointId,
     mut args: HashMap<AttributeName, Value<'a>>,
@@ -107,10 +98,7 @@ pub(super) fn invoke_entrypoint<'a>(
     for param in &entrypoint.parameters {
         let value = args
             .remove(param.name())
-            .ok_or_else(|| EvalError::MissingParameter {
-                entrypoint: entrypoint.name.clone(),
-                param: param.name().clone(),
-            })?;
+            .expect("the caller passes every parameter");
         env.bindings.push((param.binder.var, value));
     }
     evaluate_block(&entrypoint.body, env, program, None, 1, &mut 0, limits)
@@ -145,7 +133,7 @@ fn evaluate_function<'a>(
     limits: Limits,
 ) -> Result<Value<'a>, EvalError> {
     if depth >= limits.call_depth {
-        return Err(EvalError::CallDepthLimit {
+        return Err(EvalError::CallDepth {
             limit: limits.call_depth,
         });
     }
@@ -181,7 +169,7 @@ fn evaluate_block<'a>(
     for binding in &block.bindings {
         *op_count += 1;
         if *op_count > limits.op_count {
-            return Err(EvalError::OpCountLimit {
+            return Err(EvalError::OpCount {
                 limit: limits.op_count,
             });
         }
@@ -209,7 +197,7 @@ fn evaluate_apply<'a>(
     limits: Limits,
 ) -> Result<Value<'a>, EvalError> {
     if depth >= limits.call_depth {
-        return Err(EvalError::CallDepthLimit {
+        return Err(EvalError::CallDepth {
             limit: limits.call_depth,
         });
     }
@@ -705,7 +693,6 @@ mod tests {
     use crate::ir::flat_type::FlatType;
     use crate::ir::flat_type_declarations_builder::FlatTypeDeclarationsBuilder;
     use crate::ir::runtime::value_builder::ValueBuilder;
-    use crate::symbols::function_name::FunctionName;
     use expect_test::{Expect, expect};
 
     #[test]
@@ -713,17 +700,7 @@ mod tests {
         arbtest::arbtest(|u| {
             let program = random_program(u);
             for (entrypoint, args) in random_entrypoint_args(&program, u)? {
-                match evaluate_entrypoint(&program, entrypoint, args, Limits::FUZZ) {
-                    Ok(_)
-                    | Err(
-                        EvalError::CallDepthLimit { .. }
-                        | EvalError::StringLengthLimit { .. }
-                        | EvalError::ArrayLengthLimit { .. }
-                        | EvalError::HtmlSizeLimit { .. }
-                        | EvalError::OpCountLimit { .. },
-                    ) => {}
-                    Err(error) => panic!("{error}"),
-                }
+                let _ = evaluate_entrypoint(&program, entrypoint, args, Limits::FUZZ);
             }
             Ok(())
         });
@@ -820,14 +797,7 @@ mod tests {
             for (entrypoint, args) in random_entrypoint_args(&program, u)? {
                 let html = match invoke_entrypoint(&program, entrypoint, args, Limits::FUZZ) {
                     Ok(value) => value.unwrap_html(),
-                    Err(
-                        EvalError::CallDepthLimit { .. }
-                        | EvalError::StringLengthLimit { .. }
-                        | EvalError::ArrayLengthLimit { .. }
-                        | EvalError::HtmlSizeLimit { .. }
-                        | EvalError::OpCountLimit { .. },
-                    ) => continue,
-                    Err(error) => panic!("{error}"),
+                    Err(_) => continue,
                 };
                 let mut markup = String::new();
                 html.write(&mut markup);
@@ -1960,25 +1930,6 @@ mod tests {
         assert_eq!(
             result.unwrap_err().to_string(),
             "An evaluation exceeded the op count limit of 5000"
-        );
-    }
-
-    #[test]
-    fn should_error_when_required_param_not_provided() {
-        let program = FlatProgramBuilder::new()
-            .entrypoint("Test", [("name", Ty::String)], |t| {
-                t.escape(t.param("name"))
-            })
-            .build()
-            .unwrap();
-        let result =
-            evaluate_entrypoint(&program, EntrypointId::new(0), HashMap::new(), Limits::FUZZ);
-        assert_eq!(
-            result.unwrap_err(),
-            EvalError::MissingParameter {
-                entrypoint: FunctionName::parse("Test").unwrap(),
-                param: AttributeName::parse("name").unwrap(),
-            }
         );
     }
 }
