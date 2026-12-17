@@ -24,8 +24,9 @@ use std::path::{Component, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, watch};
-use tokio_stream::wrappers::ReceiverStream;
+use tokio::sync::watch;
+use tokio_stream::StreamExt;
+use tokio_stream::wrappers::WatchStream;
 
 const SHELL_JS: &str = include_str!("shell.js");
 const CACHE_IDLE: Duration = Duration::from_secs(60);
@@ -360,38 +361,22 @@ async fn events(
     AxumState(dev): AxumState<Arc<Dev>>,
     Query(query): Query<EventsQuery>,
 ) -> impl IntoResponse {
-    let (sender, receiver) = mpsc::channel::<Result<Event, Infallible>>(16);
-    tokio::spawn(async move {
-        let mut latest = dev.latest.clone();
-        let retry = Event::default().retry(Duration::from_millis(250));
-        if sender.send(Ok(retry)).await.is_err() {
-            return;
-        }
-        let mut sent = None;
-        loop {
-            let build = Arc::clone(&latest.borrow_and_update());
-            let (dev, page, seed) = (
-                Arc::clone(&dev),
-                query.page.clone(),
-                query.seed.unwrap_or(0),
-            );
+    let retry = Event::default().retry(Duration::from_millis(250));
+    let snapshots = WatchStream::new(dev.latest.clone()).then(move |build| {
+        let (dev, page, seed) = (
+            Arc::clone(&dev),
+            query.page.clone(),
+            query.seed.unwrap_or(0),
+        );
+        async move {
             let snapshot = tokio::task::spawn_blocking(move || snapshot(&dev, &build, &page, seed))
                 .await
                 .expect("a snapshot does not panic");
-            if sent.as_ref() != Some(&snapshot) {
-                let event = Event::default().data(&snapshot);
-                if sender.send(Ok(event)).await.is_err() {
-                    return;
-                }
-                sent = Some(snapshot);
-            }
-            tokio::select! {
-                changed = latest.changed() => if changed.is_err() { return },
-                () = sender.closed() => return,
-            }
+            Event::default().data(snapshot)
         }
     });
-    Sse::new(ReceiverStream::new(receiver)).keep_alive(KeepAlive::default())
+    let events = tokio_stream::once(retry).chain(snapshots);
+    Sse::new(events.map(Ok::<_, Infallible>)).keep_alive(KeepAlive::default())
 }
 
 async fn styles(AxumState(dev): AxumState<Arc<Dev>>) -> Response {
