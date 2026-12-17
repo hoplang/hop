@@ -26,6 +26,7 @@ mime_guess = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tempfile = "3.27"
+moka = { version = "0.12.16", features = ["sync"] }
 
 [dev-dependencies]
 txtar = { path = "../txtar" }
