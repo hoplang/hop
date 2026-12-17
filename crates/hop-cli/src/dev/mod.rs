@@ -1,10 +1,10 @@
 use crate::build::{HashedFilename, annotate_config_error, compute_hashed_filenames};
 use crate::project::{Project, should_skip_directory};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, Request, State as AxumState};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
@@ -22,7 +22,7 @@ use std::convert::Infallible;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio_stream::StreamExt;
@@ -36,27 +36,18 @@ const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
 pub async fn serve(project: Project, listener: TcpListener) -> Result<()> {
     let mut builder = Builder::new(project);
+    let root = builder.project.root().as_path().to_path_buf();
     let (builds, latest) = watch::channel(Arc::new(builder.build()));
 
-    let (changes, changed) = std::sync::mpsc::channel();
-    let mut debouncer = new_debouncer(
-        Duration::from_millis(50),
-        None,
+    let mut debouncer = new_debouncer(Duration::from_millis(50), None, {
+        let root = root.clone();
         move |result: DebounceEventResult| {
-            let _ = changes.send(result);
-        },
-    )?;
-    let root = builder.project.root().as_path().to_path_buf();
-    debouncer.watch(&root, RecursiveMode::Recursive)?;
-    std::thread::spawn(move || {
-        let _debouncer = debouncer;
-        while let Ok(result) = changed.recv() {
-            let results: Vec<_> = std::iter::once(result).chain(changed.try_iter()).collect();
-            if results.iter().any(|result| is_relevant(&root, result)) {
+            if is_relevant(&root, &result) {
                 builds.send_replace(Arc::new(builder.build()));
             }
         }
-    });
+    })?;
+    debouncer.watch(&root, RecursiveMode::Recursive)?;
 
     let app = Router::new()
         .route("/", get(index))
@@ -113,22 +104,7 @@ struct Build {
     css: String,
     css_url: String,
     asset_urls: Arc<HashMap<RootRelativeFilePath, String>>,
-    asset_files: Arc<HashMap<HashedFilename, AssetFile>>,
-}
-
-#[derive(Clone)]
-struct AssetFile {
-    path: PathBuf,
-    len: u64,
-    modified: SystemTime,
-}
-
-impl AssetFile {
-    async fn current_path(&self) -> Option<&std::path::Path> {
-        let metadata = tokio::fs::metadata(&self.path).await.ok()?;
-        let unchanged = metadata.len() == self.len && metadata.modified().ok()? == self.modified;
-        unchanged.then_some(self.path.as_path())
-    }
+    asset_files: Arc<HashMap<HashedFilename, PathBuf>>,
 }
 
 struct Builder {
@@ -139,7 +115,7 @@ struct Builder {
     tailwind_input: Option<(String, String)>,
     version: u64,
     asset_urls: Arc<HashMap<RootRelativeFilePath, String>>,
-    asset_files: Arc<HashMap<HashedFilename, AssetFile>>,
+    asset_files: Arc<HashMap<HashedFilename, PathBuf>>,
 }
 
 impl Builder {
@@ -185,7 +161,8 @@ impl Builder {
         for (document_id, _) in removed {
             match document_id.extension() {
                 Some("css") => self.session.remove_css_document(&document_id),
-                _ => self.session.remove_hop_document(&document_id),
+                Some("hop") => self.session.remove_hop_document(&document_id),
+                _ => {}
             }
         }
         for document_id in document_ids {
@@ -196,9 +173,10 @@ impl Builder {
             self.documents.insert(document_id.clone(), document.clone());
             match document_id.extension() {
                 Some("css") => self.session.update_css_document(&document_id, document),
-                _ => {
+                Some("hop") => {
                     self.session.update_hop_document(&document_id, document);
                 }
+                _ => {}
             }
         }
 
@@ -232,25 +210,11 @@ impl Builder {
             .flatten()
             .map(|asset_ref| asset_ref.path().clone())
             .collect();
-        let files: HashMap<&RootRelativeFilePath, AssetFile> = asset_paths
-            .iter()
-            .map(|asset_path| {
-                let path = self.project.root().resolve(asset_path);
-                let metadata = std::fs::metadata(&path)
-                    .with_context(|| format!("Failed to read asset {path:?}"))?;
-                let file = AssetFile {
-                    len: metadata.len(),
-                    modified: metadata.modified()?,
-                    path,
-                };
-                Ok((asset_path, file))
-            })
-            .collect::<Result<_>>()?;
         let hashed_filenames = compute_hashed_filenames(&asset_paths, &self.project)?;
         self.asset_files = Arc::new(
             hashed_filenames
                 .iter()
-                .map(|(path, name)| (name.clone(), files[path].clone()))
+                .map(|(path, name)| (name.clone(), self.project.root().resolve(path)))
                 .collect(),
         );
         self.asset_urls = Arc::new(
@@ -424,18 +388,10 @@ async fn asset(
     Path(file): Path<String>,
     request: Request,
 ) -> Response {
-    let asset = dev.latest.borrow().asset_files.get(file.as_str()).cloned();
-    let Some(asset) = asset else {
+    let path = dev.latest.borrow().asset_files.get(file.as_str()).cloned();
+    let Some(path) = path else {
         return (StatusCode::NOT_FOUND, "no such asset").into_response();
     };
-    let Some(path) = asset.current_path().await else {
-        let message = "the asset changed since the last build";
-        return (StatusCode::NOT_FOUND, message).into_response();
-    };
-    let Ok(mut response) = ServeFile::new(path).oneshot(request).await;
-    if response.status().is_success() {
-        let immutable = HeaderValue::from_static(IMMUTABLE);
-        response.headers_mut().insert(header::CACHE_CONTROL, immutable);
-    }
+    let Ok(response) = ServeFile::new(path).oneshot(request).await;
     response.into_response()
 }
