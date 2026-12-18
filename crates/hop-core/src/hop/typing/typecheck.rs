@@ -16909,7 +16909,7 @@ mod tests {
                     element(
                       tag: "button",
                       attrs: [
-                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                        on:click: mut |_: PointerEvent| -> Tuple[] {
                           both(first: bump, second: flip)
                         },
                       ],
@@ -17109,7 +17109,7 @@ mod tests {
                   create_keydown_listener(handler)
                 }
                 state fn Main() -> Html {
-                  create_keydown_listener(mut |_: ClickEvent| ());
+                  create_keydown_listener(mut |_: PointerEvent| ());
                   create_keydown_listener(mut || ());
                   <b></b>
                 }
@@ -17121,15 +17121,15 @@ mod tests {
                 2 |   create_keydown_listener(handler)
                   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-                error: Expected MutFn[KeyboardEvent, Tuple[]] got MutFn[ClickEvent, Tuple[]]
+                error: Expected MutFn[KeyboardEvent, Tuple[]] got MutFn[PointerEvent, Tuple[]]
                   --> main.hop (line 5, col 27)
                 4 | state fn Main() -> Html {
-                5 |   create_keydown_listener(mut |_: ClickEvent| ());
-                  |                           ^^^^^^^^^^^^^^^^^^^^^^
+                5 |   create_keydown_listener(mut |_: PointerEvent| ());
+                  |                           ^^^^^^^^^^^^^^^^^^^^^^^^
 
                 error: Expected MutFn[KeyboardEvent, Tuple[]] got MutFn[Tuple[]]
                   --> main.hop (line 6, col 27)
-                5 |   create_keydown_listener(mut |_: ClickEvent| ());
+                5 |   create_keydown_listener(mut |_: PointerEvent| ());
                 6 |   create_keydown_listener(mut || ());
                   |                           ^^^^^^^^^
             "#]],
@@ -17203,7 +17203,7 @@ mod tests {
                     element(
                       tag: "li",
                       attrs: [
-                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                        on:click: mut |_: PointerEvent| -> Tuple[] {
                           set_open(|_: Bool| -> Bool {
                             not(open)
                           })
@@ -17248,7 +17248,7 @@ mod tests {
                     true => let (count, set_count) = create_state(0) in element(
                       tag: "button",
                       attrs: [
-                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                        on:click: mut |_: PointerEvent| -> Tuple[] {
                           set_count(|old: Int| -> Int {
                             add(old, 1)
                           })
@@ -17291,7 +17291,7 @@ mod tests {
                     let (open, set_open) = create_state(false) in element(
                       tag: "li",
                       attrs: [
-                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                        on:click: mut |_: PointerEvent| -> Tuple[] {
                           set_open(|_: Bool| -> Bool {
                             not(open)
                           })
@@ -17376,13 +17376,13 @@ mod tests {
                 2 |   let (count, set_count) = create_state(0);
                   |               ^^^^^^^^^
 
-                error: Expected MutFn[ClickEvent, Tuple[]] got Fn[Int]
+                error: Expected MutFn[PointerEvent, Tuple[]] got Fn[Int]
                   --> main.hop (line 4, col 23)
                 3 |   <>
                 4 |     <button on:click={|| count + 1}>{count.to_string()}</button>
                   |                       ^^^^^^^^^^^^
 
-                error: Expected MutFn[ClickEvent, Tuple[]] got String
+                error: Expected MutFn[PointerEvent, Tuple[]] got String
                   --> main.hop (line 5, col 22)
                 4 |     <button on:click={|| count + 1}>{count.to_string()}</button>
                 5 |     <button on:click="go()">x</button>
@@ -17418,13 +17418,13 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Expected MutFn[ClickEvent, Tuple[]] got String
+                error: Expected MutFn[PointerEvent, Tuple[]] got String
                   --> main.hop (line 10, col 22)
                  9 |   <>
                 10 |     <Button on:click="go()"/>
                    |                      ^^^^^^
 
-                error: Expected MutFn[ClickEvent, Tuple[]] got Fn[Int]
+                error: Expected MutFn[PointerEvent, Tuple[]] got Fn[Int]
                   --> main.hop (line 11, col 23)
                 10 |     <Button on:click="go()"/>
                 11 |     <Button on:click={|| 1}/>
@@ -17487,7 +17487,7 @@ mod tests {
                 -- main.hop --
                 state fn Listed() -> Html {
                   let (count, set_count) = create_state(0);
-                  let writes = [mut |_: ClickEvent| set_count(|_| 1)];
+                  let writes = [mut |_: PointerEvent| set_count(|_| 1)];
                   <>
                     {for write in writes { <button on:click={write}></button> }}
                     <b>{count.to_string()}</b>
@@ -17497,7 +17497,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Listed() -> Html {
-                  let (count, set_count) = create_state(0) in let writes = [mut |_: ClickEvent| -> Tuple[] {
+                  let (count, set_count) = create_state(0) in let writes = [mut |_: PointerEvent| -> Tuple[] {
                     set_count(|_: Int| -> Int {
                       1
                     })
@@ -17552,7 +17552,7 @@ mod tests {
                   } in element(
                     tag: "button",
                     attrs: [
-                      on:click: mut |_: ClickEvent| -> Tuple[] {
+                      on:click: mut |_: PointerEvent| -> Tuple[] {
                         twice(press: bump); match gt(count, 2) {
                           true => set_count(|_: Int| -> Int {
                             0
@@ -17825,7 +17825,7 @@ mod tests {
                 fn Main() -> Html {
                   <button on:click={mut |event| event.prevent_default()}>A</button>
                 }
-                fn handler() -> MutFn[ClickEvent, Tuple[]] {
+                fn handler() -> MutFn[PointerEvent, Tuple[]] {
                   mut |_| ()
                 }
                 fn Row(label: String) -> Html {
@@ -17850,7 +17850,7 @@ mod tests {
 
                 error: A mut lambda can only be constructed inside a state fn
                   --> main.hop (line 5, col 3)
-                 4 | fn handler() -> MutFn[ClickEvent, Tuple[]] {
+                 4 | fn handler() -> MutFn[PointerEvent, Tuple[]] {
                  5 |   mut |_| ()
                    |   ^^^
 
@@ -17899,7 +17899,7 @@ mod tests {
                 fn Wrap(...rest: Params[Panel]) -> Html {
                   <Panel ...rest/>
                 }
-                fn Row(on_select: MutFn[ClickEvent, Tuple[]], item: Item) -> Html {
+                fn Row(on_select: MutFn[PointerEvent, Tuple[]], item: Item) -> Html {
                   <>
                     <Panel label="A"><i>B</i></Panel>
                     <Pick item={item}/>
@@ -17939,7 +17939,7 @@ mod tests {
                 25 |     <Press on:click={on_select}/>
                    |      ^^^^^
 
-                error: A state fn called outside a state fn can only take data, but on:click is MutFn[ClickEvent, Tuple[]]
+                error: A state fn called outside a state fn can only take data, but on:click is MutFn[PointerEvent, Tuple[]]
                   --> main.hop (line 25, col 22)
                 24 |     <Card/>
                 25 |     <Press on:click={on_select}/>
@@ -17990,7 +17990,7 @@ mod tests {
                 }
                 state fn Pick(item: Item, open?: Bool = false) -> Html {
                   let (shown, set_shown) = create_state(open);
-                  let toggle = mut |_: ClickEvent| set_shown(|curr| !curr);
+                  let toggle = mut |_: PointerEvent| set_shown(|curr| !curr);
                   <button on:click={toggle}>{item.label}{match shown { true => "A", false => "B" }}</button>
                 }
                 state fn Outer(item: Item) -> Html {
@@ -18035,7 +18035,7 @@ mod tests {
                 }
 
                 state fn Pick(item: Item, open: Bool) -> Html {
-                  let (shown, set_shown) = create_state(open) in let toggle = mut |_: ClickEvent| -> Tuple[] {
+                  let (shown, set_shown) = create_state(open) in let toggle = mut |_: PointerEvent| -> Tuple[] {
                     set_shown(|curr: Bool| -> Bool {
                       not(curr)
                     })
@@ -18150,7 +18150,7 @@ mod tests {
                     element(
                       tag: "button",
                       attrs: [
-                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                        on:click: mut |_: PointerEvent| -> Tuple[] {
                           ()
                         },
                       ],
@@ -18166,7 +18166,7 @@ mod tests {
                     element(
                       tag: "button",
                       attrs: [
-                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                        on:click: mut |_: PointerEvent| -> Tuple[] {
                           ()
                         },
                       ],
@@ -18182,7 +18182,7 @@ mod tests {
                     element(
                       tag: "button",
                       attrs: [
-                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                        on:click: mut |_: PointerEvent| -> Tuple[] {
                           ()
                         },
                       ],
@@ -18220,7 +18220,7 @@ mod tests {
                   let (count, set_count) = create_state(0) in element(
                     tag: "button",
                     attrs: [
-                      on:click: mut |_: ClickEvent| -> Tuple[] {
+                      on:click: mut |_: PointerEvent| -> Tuple[] {
                         set_count(|curr: Int| -> Int {
                           add(curr, 1)
                         })
@@ -18800,7 +18800,7 @@ mod tests {
                     let (count, set_count) = create_state(0) in element(
                       tag: "button",
                       attrs: [
-                        on:click: mut |_: ClickEvent| -> Tuple[] {
+                        on:click: mut |_: PointerEvent| -> Tuple[] {
                           set_count(|n: Int| -> Int {
                             add(n, 1)
                           })
@@ -18979,7 +18979,7 @@ mod tests {
                   }); mul(inner, 10)) in element(
                     tag: "button",
                     attrs: [
-                      on:click: mut |_: ClickEvent| -> Tuple[] {
+                      on:click: mut |_: PointerEvent| -> Tuple[] {
                         set_count(|curr: Int| -> Int {
                           add(curr, 1)
                         })
@@ -19022,7 +19022,7 @@ mod tests {
                   let pair = create_state(0) in let (count, set_count) = pair in element(
                     tag: "button",
                     attrs: [
-                      on:click: mut |_: ClickEvent| -> Tuple[] {
+                      on:click: mut |_: PointerEvent| -> Tuple[] {
                         set_count(|n: Int| -> Int {
                           add(n, 1)
                         })
@@ -20327,7 +20327,7 @@ mod tests {
 
                 state fn Keep[T: Storable](initial: T, show: Fn[T, Html]) -> Html {
                   let (value, set_value) = create_state(initial);
-                  let again = mut |_: ClickEvent| {
+                  let again = mut |_: PointerEvent| {
                     let next = give(value);
                     set_value(|_| next)
                   };
@@ -20344,7 +20344,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 state fn Keep(initial: T, show: Fn[T, Html]) -> Html {
-                  let (value, set_value) = create_state(initial) in let again = mut |_: ClickEvent| -> Tuple[] {
+                  let (value, set_value) = create_state(initial) in let again = mut |_: PointerEvent| -> Tuple[] {
                     let next = give[T](x: value) in set_value(|_: T| -> T {
                       next
                     })
@@ -20519,7 +20519,7 @@ mod tests {
                   x
                 }
 
-                fn c[ClickEvent](x: ClickEvent) -> ClickEvent {
+                fn c[PointerEvent](x: PointerEvent) -> PointerEvent {
                   x
                 }
             "#},
@@ -20536,11 +20536,11 @@ mod tests {
                  9 | fn b[Item](x: Item) -> Item {
                    |      ^^^^
 
-                error: ClickEvent is already defined
+                error: PointerEvent is already defined
                   --> main.hop (line 13, col 6)
                 12 | 
-                13 | fn c[ClickEvent](x: ClickEvent) -> ClickEvent {
-                   |      ^^^^^^^^^^
+                13 | fn c[PointerEvent](x: PointerEvent) -> PointerEvent {
+                   |      ^^^^^^^^^^^^
             "#]],
         );
     }
@@ -21613,11 +21613,11 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_click_event_without_an_import() {
+    fn accepts_a_pointer_event_without_an_import() {
         accept(
             indoc! {r#"
                 -- main.hop --
-                mut fn pressed(event: ClickEvent) -> Tuple[] {
+                mut fn pressed(event: PointerEvent) -> Tuple[] {
                   match event.shift_key {
                     true => event.prevent_default(),
                     false => event.stop_propagation(),
@@ -21626,10 +21626,10 @@ mod tests {
             "#},
             expect![[r#"
                 -- main.hop --
-                mut fn pressed(event: ClickEvent) -> Tuple[] {
+                mut fn pressed(event: PointerEvent) -> Tuple[] {
                   match event.shift_key {
-                    true => ClickEvent::prevent_default(self: event),
-                    false => ClickEvent::stop_propagation(self: event),
+                    true => PointerEvent::prevent_default(self: event),
+                    false => PointerEvent::stop_propagation(self: event),
                   }
                 }
             "#]],
@@ -21714,7 +21714,7 @@ mod tests {
                 -- main.hop --
                 state fn Main() -> Html {
                   <>
-                    <input value="" on:input={mut |_: ClickEvent| ()}/>
+                    <input value="" on:input={mut |_: PointerEvent| ()}/>
                     <input value="" on:input={|| 1}/>
                     <button on:input={mut |_| ()}></button>
                     <div on:input={mut |_| ()}></div>
@@ -21722,15 +21722,15 @@ mod tests {
                 }
             "#},
             expect![[r#"
-                error: Expected MutFn[InputEvent, Tuple[]] got MutFn[ClickEvent, Tuple[]]
+                error: Expected MutFn[InputEvent, Tuple[]] got MutFn[PointerEvent, Tuple[]]
                   --> main.hop (line 3, col 31)
                 2 |   <>
-                3 |     <input value="" on:input={mut |_: ClickEvent| ()}/>
-                  |                               ^^^^^^^^^^^^^^^^^^^^^^
+                3 |     <input value="" on:input={mut |_: PointerEvent| ()}/>
+                  |                               ^^^^^^^^^^^^^^^^^^^^^^^^
 
                 error: Expected MutFn[InputEvent, Tuple[]] got Fn[Int]
                   --> main.hop (line 4, col 31)
-                3 |     <input value="" on:input={mut |_: ClickEvent| ()}/>
+                3 |     <input value="" on:input={mut |_: PointerEvent| ()}/>
                 4 |     <input value="" on:input={|| 1}/>
                   |                               ^^^^
 
@@ -21859,22 +21859,22 @@ mod tests {
                 -- main.hop --
                 state fn Main() -> Html {
                   <>
-                    <div on:keydown={mut |_: ClickEvent| ()}></div>
+                    <div on:keydown={mut |_: PointerEvent| ()}></div>
                     <button on:click={mut |_: KeyboardEvent| ()}></button>
                     <input on:keydown={|| 1}/>
                   </>
                 }
             "#},
             expect![[r#"
-                error: Expected MutFn[KeyboardEvent, Tuple[]] got MutFn[ClickEvent, Tuple[]]
+                error: Expected MutFn[KeyboardEvent, Tuple[]] got MutFn[PointerEvent, Tuple[]]
                   --> main.hop (line 3, col 22)
                 2 |   <>
-                3 |     <div on:keydown={mut |_: ClickEvent| ()}></div>
-                  |                      ^^^^^^^^^^^^^^^^^^^^^^
+                3 |     <div on:keydown={mut |_: PointerEvent| ()}></div>
+                  |                      ^^^^^^^^^^^^^^^^^^^^^^^^
 
-                error: Expected MutFn[ClickEvent, Tuple[]] got MutFn[KeyboardEvent, Tuple[]]
+                error: Expected MutFn[PointerEvent, Tuple[]] got MutFn[KeyboardEvent, Tuple[]]
                   --> main.hop (line 4, col 23)
-                3 |     <div on:keydown={mut |_: ClickEvent| ()}></div>
+                3 |     <div on:keydown={mut |_: PointerEvent| ()}></div>
                 4 |     <button on:click={mut |_: KeyboardEvent| ()}></button>
                   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -21910,33 +21910,33 @@ mod tests {
         reject(
             indoc! {r#"
                 -- main.hop --
-                record ClickEvent {
+                record PointerEvent {
                   shift_key: Bool,
                 }
             "#},
             expect![[r#"
-                error: ClickEvent is already defined
+                error: PointerEvent is already defined
                   --> main.hop (line 1, col 8)
-                1 | record ClickEvent {
-                  |        ^^^^^^^^^^
+                1 | record PointerEvent {
+                  |        ^^^^^^^^^^^^
             "#]],
         );
     }
 
     #[test]
-    fn rejects_a_click_event_in_a_state() {
+    fn rejects_a_pointer_event_in_a_state() {
         reject(
             indoc! {r#"
                 -- main.hop --
-                state fn Main(event: ClickEvent) -> Html {
+                state fn Main(event: PointerEvent) -> Html {
                   let (latest, set_latest) = create_state(event);
                   <p>{latest.shift_key}</p>
                 }
             "#},
             expect![[r#"
-                error: ClickEvent is not Storable, which create_state requires of T
+                error: PointerEvent is not Storable, which create_state requires of T
                   --> main.hop (line 2, col 30)
-                1 | state fn Main(event: ClickEvent) -> Html {
+                1 | state fn Main(event: PointerEvent) -> Html {
                 2 |   let (latest, set_latest) = create_state(event);
                   |                              ^^^^^^^^^^^^^^^^^^^
             "#]],

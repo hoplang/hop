@@ -149,7 +149,7 @@ mod tests {
             import { ASSERT } from "./probes.js";
             /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
             /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-            /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+            /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
             const t0 /*: () => DomElement */ = $.template(["button", [], [["["], ["]"], ""]]);
             const t1 /*: () => DomElement */ = $.template(["b", [], []]);
             function f0(s /*: Scope */, v5 /*: Tracked<string> */, v6 /*: Tracked<number> */) /*: Html */ {
@@ -157,7 +157,7 @@ mod tests {
               const v8 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 8, v7);
               const v9 /*: Tracked<number> */ = $.memo(s, [v8], () => $.read(v8)[0]);
               const v10 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v8)[1];
-              const v19 /*: Tracked<Fn<[T_ClickEvent], Readonly<[]>>> */ = $.memo(s, [v6], () => ((v17 /*: number */, v18 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v11 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+              const v19 /*: Tracked<Fn<[T_PointerEvent], Readonly<[]>>> */ = $.memo(s, [v6], () => ((v17 /*: number */, v18 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v11 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                 const v15 /*: Fn<[number], number> */ = ((v14 /*: number */) => (v12 /*: number */) /*: number */ => {
                   const v13 /*: number */ = ((v12 + v14) | 0);
                   return v13;

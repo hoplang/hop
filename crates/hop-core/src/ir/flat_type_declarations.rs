@@ -17,7 +17,7 @@ pub struct FlatRecord {
 }
 
 impl FlatRecord {
-    pub fn click_event() -> FlatRecord {
+    pub fn pointer_event() -> FlatRecord {
         let callback = FlatDataType::Function(FlatSignature {
             modifier: IrModifier::Mut,
             parameters: Vec::new(),
@@ -32,13 +32,13 @@ impl FlatRecord {
             ("stop_propagation", callback),
         ];
         FlatRecord {
-            name: TypeName::new(CheapString::new("ClickEvent".to_string()))
-                .expect("ClickEvent is a type name"),
+            name: TypeName::new(CheapString::new("PointerEvent".to_string()))
+                .expect("PointerEvent is a type name"),
             fields: fields
                 .into_iter()
                 .map(|(name, typ)| FlatField {
                     name: FieldName::new(CheapString::new(name.to_string()))
-                        .expect("the fields of ClickEvent have field names"),
+                        .expect("the fields of PointerEvent have field names"),
                     typ,
                 })
                 .collect(),

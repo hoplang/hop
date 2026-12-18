@@ -2331,7 +2331,7 @@ mod tests {
             "#},
             expect![[r#"
                 fn Button@f0(
-                  on:click@v18: MutFn[ClickEvent, Tuple[]],
+                  on:click@v18: MutFn[PointerEvent, Tuple[]],
                   class@v19: String,
                 ) -> Html {
                   let v20: Html = concat()
@@ -2350,7 +2350,7 @@ mod tests {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
+                  let v11: MutFn[PointerEvent, Tuple[]] = l1[v3]
                   let v12: String = "a"
                   let v13: Html = f0(v11, v12)
                   let v14: String = int_to_string(v2)
@@ -2368,7 +2368,7 @@ mod tests {
                 mut lambda l1[
                   v10: MutFn[Fn[Int, Int], Tuple[]],
                 ](
-                  v4: ClickEvent,
+                  v4: PointerEvent,
                 ) -> Tuple[] {
                   let v8: Fn[Int, Int] = l0[]
                   let v9: Tuple[] = v10(v8)
@@ -2880,7 +2880,7 @@ mod tests {
                   let v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v7)
                   let v9: Int = tuple_index(v8, 0)
                   let v10: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v8, 1)
-                  let v18: MutFn[ClickEvent, Tuple[]] = l1[v10]
+                  let v18: MutFn[PointerEvent, Tuple[]] = l1[v10]
                   let v19: Html = escape(v6)
                   let v20: Html = text(" ")
                   let v21: String = int_to_string(v9)
@@ -2913,7 +2913,7 @@ mod tests {
                 mut lambda l1[
                   v17: MutFn[Fn[Int, Int], Tuple[]],
                 ](
-                  v11: ClickEvent,
+                  v11: PointerEvent,
                 ) -> Tuple[] {
                   let v15: Fn[Int, Int] = l0[]
                   let v16: Tuple[] = v17(v15)
@@ -2969,7 +2969,7 @@ mod tests {
                   let v20: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v19)
                   let v21: Int = tuple_index(v20, 0)
                   let v22: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v20, 1)
-                  let v30: MutFn[ClickEvent, Tuple[]] = l2[v22]
+                  let v30: MutFn[PointerEvent, Tuple[]] = l2[v22]
                   let v31: Html = escape(v18)
                   let v32: Html = text(" ")
                   let v33: String = int_to_string(v21)
@@ -2994,7 +2994,7 @@ mod tests {
                 mut lambda l2[
                   v29: MutFn[Fn[Int, Int], Tuple[]],
                 ](
-                  v23: ClickEvent,
+                  v23: PointerEvent,
                 ) -> Tuple[] {
                   let v27: Fn[Int, Int] = l1[]
                   let v28: Tuple[] = v29(v27)
@@ -3029,7 +3029,7 @@ mod tests {
     fn should_pass_a_handler_to_an_element_through_a_parameter() {
         check(
             indoc! {r#"
-                fn Button(on_press: MutFn[ClickEvent, Tuple[]], children: Html) -> Html {
+                fn Button(on_press: MutFn[PointerEvent, Tuple[]], children: Html) -> Html {
                   <button on:click={on_press}>{children}</button>
                 }
                 page Test() {
@@ -3043,7 +3043,7 @@ mod tests {
             "#},
             expect![[r#"
                 fn Button@f0(
-                  on_press@v18: MutFn[ClickEvent, Tuple[]],
+                  on_press@v18: MutFn[PointerEvent, Tuple[]],
                   children@v19: Html,
                 ) -> Html {
                   let v20: Html = concat(v19)
@@ -3055,7 +3055,7 @@ mod tests {
                   let v1: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v0)
                   let v2: Bool = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Bool, Bool], Tuple[]] = tuple_index(v1, 1)
-                  let v10: MutFn[ClickEvent, Tuple[]] = l1[v3]
+                  let v10: MutFn[PointerEvent, Tuple[]] = l1[v3]
                   let v13: String = match v2 {
                     true => {
                       let v11: String = "on"
@@ -3080,7 +3080,7 @@ mod tests {
                 mut lambda l1[
                   v9: MutFn[Fn[Bool, Bool], Tuple[]],
                 ](
-                  v4: ClickEvent,
+                  v4: PointerEvent,
                 ) -> Tuple[] {
                   let v7: Fn[Bool, Bool] = l0[]
                   let v8: Tuple[] = v9(v7)
@@ -3182,7 +3182,7 @@ mod tests {
                   v11: Bool,
                   v12: MutFn[Fn[Bool, Bool], Tuple[]],
                 ](
-                  v5: ClickEvent,
+                  v5: PointerEvent,
                 ) -> Tuple[] {
                   let v9: Fn[Bool, Bool] = l0[v11]
                   let v10: Tuple[] = v12(v9)
@@ -3194,7 +3194,7 @@ mod tests {
                 ](
                   v4: String,
                 ) -> Html {
-                  let v13: MutFn[ClickEvent, Tuple[]] = l1[v17, v18]
+                  let v13: MutFn[PointerEvent, Tuple[]] = l1[v17, v18]
                   let v14: Html = escape(v4)
                   let v15: Html = concat(v14)
                   let v16: Html = element("li", {}, v15) on_click v13
@@ -3241,7 +3241,7 @@ mod tests {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v24: MutFn[ClickEvent, Tuple[]] = l3[v2, v3]
+                  let v24: MutFn[PointerEvent, Tuple[]] = l3[v2, v3]
                   let v25: String = int_to_string(v2)
                   let v26: Html = escape(v25)
                   let v27: Html = concat(v26)
@@ -3274,7 +3274,7 @@ mod tests {
                   v22: Int,
                   v23: MutFn[Fn[Int, Int], Tuple[]],
                 ](
-                  v4: ClickEvent,
+                  v4: PointerEvent,
                 ) -> Tuple[] {
                   let v12: MutFn[Tuple[]] = l1[v22, v23]
                   let v13: Tuple[] = f0(v12)

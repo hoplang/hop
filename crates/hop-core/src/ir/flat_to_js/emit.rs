@@ -1257,7 +1257,7 @@ mod tests {
                       v16
                     }
                   }
-                  let v24: MutFn[ClickEvent, Tuple[]] = l3[v7]
+                  let v24: MutFn[PointerEvent, Tuple[]] = l3[v7]
                   let v25: Int = f0(v2)
                   let v26: String = int_to_string(v25)
                   let v27: Html = escape(v26)
@@ -1288,7 +1288,7 @@ mod tests {
                 mut lambda l3[
                   v23: MutFn[Fn[Bool, Bool], Tuple[]],
                 ](
-                  v18: ClickEvent,
+                  v18: PointerEvent,
                 ) -> Tuple[] {
                   let v21: Fn[Bool, Bool] = l2[]
                   let v22: Tuple[] = v23(v21)
@@ -1317,7 +1317,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 function f0(s /*: Scope */, v31 /*: Tracked<number> */) /*: Tracked<number> */ {
                   const v32 /*: number */ = 1;
@@ -1371,7 +1371,7 @@ mod tests {
                       $.arm(1, v17a1, [])
                     );
                   });
-                  const v24 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v23 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */) => (v18 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                  const v24 /*: Fn<[T_PointerEvent], Readonly<[]>> */ = ((v23 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */) => (v18 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                     const v21 /*: Fn<[boolean], boolean> */ = (v19 /*: boolean */) /*: boolean */ => {
                       const v20 /*: boolean */ = (!v19);
                       return v20;
@@ -1529,7 +1529,7 @@ mod tests {
                   let v13: String = "B"
                   let v14: Html = element("input", {}) value v13
                   let v15: Html = element("input", {})
-                  let v22: MutFn[ClickEvent, Tuple[]] = l3[v3]
+                  let v22: MutFn[PointerEvent, Tuple[]] = l3[v3]
                   let v23: Html = text("clear")
                   let v24: Html = concat(v23)
                   let v25: Html = element("button", {}, v24) on_click v22
@@ -1563,7 +1563,7 @@ mod tests {
                 mut lambda l3[
                   v21: MutFn[Fn[String, String], Tuple[]],
                 ](
-                  v16: ClickEvent,
+                  v16: PointerEvent,
                 ) -> Tuple[] {
                   let v19: Fn[String, String] = l2[]
                   let v20: Tuple[] = v21(v19)
@@ -1576,8 +1576,8 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
+                /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", [], []], ["input", [], []], ["input", [], []], ["button", [], ["clear"]]]]);
                 function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: string */ = "A";
@@ -1593,7 +1593,7 @@ mod tests {
                     return v9;
                   })(v3);
                   const v13 /*: string */ = "B";
-                  const v22 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v21 /*: Fn<[Fn<[string], string>], Readonly<[]>> */) => (v16 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                  const v22 /*: Fn<[T_PointerEvent], Readonly<[]>> */ = ((v21 /*: Fn<[Fn<[string], string>], Readonly<[]>> */) => (v16 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                     const v19 /*: Fn<[string], string> */ = (v17 /*: string */) /*: string */ => {
                       const v18 /*: string */ = "";
                       return v18;
@@ -2673,7 +2673,7 @@ mod tests {
                     let v27: Html = element("li", {}, v26)
                     v27
                   }
-                  let v31: MutFn[ClickEvent, Tuple[]] = l0[]
+                  let v31: MutFn[PointerEvent, Tuple[]] = l0[]
                   let v32: Html = text("go")
                   let v33: Html = concat(v32)
                   let v34: Html = element("button", {}, v33) on_click v31
@@ -2692,7 +2692,7 @@ mod tests {
                   v4
                 }
                 mut lambda l0[](
-                  v29: ClickEvent,
+                  v29: PointerEvent,
                 ) -> Tuple[] {
                   let v30: Tuple[] = ()
                   v30
@@ -2704,7 +2704,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["details", [], [["h1", [], ["Items"]], ["p", [], ["", [""], " of ", [""], ""]], ["["], ["]"], ["button", [], ["go"]]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 function f0(s /*: Scope */, v10 /*: Tracked<string> */, v11 /*: Tracked<boolean> */, v12 /*: Tracked<string> */, v13 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
@@ -2718,7 +2718,7 @@ mod tests {
                     });
                     return v27;
                   });
-                  const v31 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = (v29 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                  const v31 /*: Fn<[T_PointerEvent], Readonly<[]>> */ = (v29 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                     const v30 /*: Readonly<[]> */ = [];
                     return v30;
                   };
@@ -2915,7 +2915,7 @@ mod tests {
                   let v0: Int = 0
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
-                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v1]
+                  let v11: MutFn[PointerEvent, Tuple[]] = l1[v1]
                   let v12: String = int_to_string(v2)
                   let v13: Html = escape(v12)
                   let v14: Html = concat(v13)
@@ -2932,7 +2932,7 @@ mod tests {
                 mut lambda l1[
                   v10: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                 ](
-                  v3: ClickEvent,
+                  v3: PointerEvent,
                 ) -> Tuple[] {
                   let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v10, 1)
                   let v8: Fn[Int, Int] = l0[]
@@ -2946,13 +2946,13 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: number */ = 0;
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
-                  const v11 /*: Tracked<Fn<[T_ClickEvent], Readonly<[]>>> */ = $.memo(s, [v1], () => ((v10 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => (v3 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                  const v11 /*: Tracked<Fn<[T_PointerEvent], Readonly<[]>>> */ = $.memo(s, [v1], () => ((v10 /*: Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]> */) => (v3 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                     const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = v10[1];
                     const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
                       const v6 /*: number */ = 1;
@@ -3000,7 +3000,7 @@ mod tests {
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
                   let v3: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v1, 1)
-                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v3]
+                  let v11: MutFn[PointerEvent, Tuple[]] = l1[v3]
                   let v12: String = int_to_string(v2)
                   let v13: Html = escape(v12)
                   let v14: Html = concat(v13)
@@ -3017,7 +3017,7 @@ mod tests {
                 mut lambda l1[
                   v10: MutFn[Fn[Int, Int], Tuple[]],
                 ](
-                  v4: ClickEvent,
+                  v4: PointerEvent,
                 ) -> Tuple[] {
                   let v8: Fn[Int, Int] = l0[]
                   let v9: Tuple[] = v10(v8)
@@ -3030,14 +3030,14 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: number */ = 0;
                   const v1 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 1, v0);
                   const v2 /*: Tracked<number> */ = $.memo(s, [v1], () => $.read(v1)[0]);
                   const v3 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v1)[1];
-                  const v11 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v4 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                  const v11 /*: Fn<[T_PointerEvent], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v4 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                     const v8 /*: Fn<[number], number> */ = (v5 /*: number */) /*: number */ => {
                       const v6 /*: number */ = 1;
                       const v7 /*: number */ = ((v5 + v6) | 0);
@@ -3797,7 +3797,7 @@ mod tests {
                   let v3: Int = tuple_index(v2, 0)
                   let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
                   let v5: Option[String] = array_get(v0, v3)
-                  let v13: MutFn[ClickEvent, Tuple[]] = l1[v4]
+                  let v13: MutFn[PointerEvent, Tuple[]] = l1[v4]
                   let v14: Html = text("next")
                   let v15: Html = concat(v14)
                   let v16: Html = element("button", {}, v15) on_click v13
@@ -3852,7 +3852,7 @@ mod tests {
                 mut lambda l1[
                   v12: MutFn[Fn[Int, Int], Tuple[]],
                 ](
-                  v6: ClickEvent,
+                  v6: PointerEvent,
                 ) -> Tuple[] {
                   let v10: Fn[Int, Int] = l0[]
                   let v11: Tuple[] = v12(v10)
@@ -3865,7 +3865,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
@@ -3877,7 +3877,7 @@ mod tests {
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
                   const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
                   const v5 /*: Tracked<Option<string>> */ = $.memo(s, [v0, v3], () => $.arrayGet($.read(v0), $.read(v3)));
-                  const v13 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v12 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v6 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                  const v13 /*: Fn<[T_PointerEvent], Readonly<[]>> */ = ((v12 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v6 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                     const v10 /*: Fn<[number], number> */ = (v7 /*: number */) /*: number */ => {
                       const v8 /*: number */ = 1;
                       const v9 /*: number */ = ((v7 + v8) | 0);
@@ -3986,7 +3986,7 @@ mod tests {
                   let v4: Int = tuple_index(v3, 0)
                   let v5: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v3, 1)
                   let v6: Option[String] = array_get(v1, v4)
-                  let v14: MutFn[ClickEvent, Tuple[]] = l1[v5]
+                  let v14: MutFn[PointerEvent, Tuple[]] = l1[v5]
                   let v15: Html = text("next")
                   let v16: Html = concat(v15)
                   let v17: Html = element("button", {}, v16) on_click v14
@@ -4025,7 +4025,7 @@ mod tests {
                 mut lambda l1[
                   v13: MutFn[Fn[Int, Int], Tuple[]],
                 ](
-                  v7: ClickEvent,
+                  v7: PointerEvent,
                 ) -> Tuple[] {
                   let v11: Fn[Int, Int] = l0[]
                   let v12: Tuple[] = v13(v11)
@@ -4038,7 +4038,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
@@ -4048,7 +4048,7 @@ mod tests {
                   const v4 /*: Tracked<number> */ = $.memo(s, [v3], () => $.read(v3)[0]);
                   const v5 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v3)[1];
                   const v6 /*: Tracked<Option<string>> */ = $.memo(s, [v1, v4], () => $.arrayGet($.read(v1), $.read(v4)));
-                  const v14 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v13 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v7 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                  const v14 /*: Fn<[T_PointerEvent], Readonly<[]>> */ = ((v13 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v7 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                     const v11 /*: Fn<[number], number> */ = (v8 /*: number */) /*: number */ => {
                       const v9 /*: number */ = 1;
                       const v10 /*: number */ = ((v8 + v9) | 0);
@@ -4137,7 +4137,7 @@ mod tests {
                   let v2: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v1)
                   let v3: Int = tuple_index(v2, 0)
                   let v4: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v2, 1)
-                  let v12: MutFn[ClickEvent, Tuple[]] = l1[v4]
+                  let v12: MutFn[PointerEvent, Tuple[]] = l1[v4]
                   let v13: Html = text("next")
                   let v14: Html = concat(v13)
                   let v15: Html = element("button", {}, v14) on_click v12
@@ -4158,7 +4158,7 @@ mod tests {
                 mut lambda l1[
                   v11: MutFn[Fn[Int, Int], Tuple[]],
                 ](
-                  v5: ClickEvent,
+                  v5: PointerEvent,
                 ) -> Tuple[] {
                   let v9: Fn[Int, Int] = l0[]
                   let v10: Tuple[] = v11(v9)
@@ -4171,7 +4171,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
@@ -4187,7 +4187,7 @@ mod tests {
                   const v2 /*: Tracked<Readonly<[number, Fn<[Fn<[number], number>], Readonly<[]>>]>> */ = $.state(s, 2, v1);
                   const v3 /*: Tracked<number> */ = $.memo(s, [v2], () => $.read(v2)[0]);
                   const v4 /*: Fn<[Fn<[number], number>], Readonly<[]>> */ = $.read(v2)[1];
-                  const v12 /*: Fn<[T_ClickEvent], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v5 /*: T_ClickEvent */) /*: Readonly<[]> */ => {
+                  const v12 /*: Fn<[T_PointerEvent], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[number], number>], Readonly<[]>> */) => (v5 /*: T_PointerEvent */) /*: Readonly<[]> */ => {
                     const v9 /*: Fn<[number], number> */ = (v6 /*: number */) /*: number */ => {
                       const v7 /*: number */ = 1;
                       const v8 /*: number */ = ((v6 + v7) | 0);

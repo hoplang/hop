@@ -961,7 +961,7 @@ fn the_state_of_a_loop_without_a_key_follows_the_index() {
         indoc! {r#"
             state fn Counter(label: String) -> Html {
               let (count, set_count) = create_state(0);
-              let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
               
               <button on:click={incr_count}>
                 {label}:{count.to_string()}
@@ -971,7 +971,7 @@ fn the_state_of_a_loop_without_a_key_follows_the_index() {
             page Test {
               state fn body() -> Html {
                 let (reversed, set_reversed) = create_state(false);
-                let reverse = mut |_: ClickEvent| set_reversed(|curr| !curr);
+                let reverse = mut |_: PointerEvent| set_reversed(|curr| !curr);
                 let ids = match reversed {
                   true => [2, 1],
                   false => [1, 2],
@@ -1012,7 +1012,7 @@ fn state_and_an_element_of_a_call_in_an_arm_start_over_when_the_match_takes_the_
         indoc! {r#"
             state fn Counter() -> Html {
               let (count, set_count) = create_state(0);
-              let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
               
               <button on:click={incr_count}>
                 {count.to_string()}
@@ -1022,7 +1022,7 @@ fn state_and_an_element_of_a_call_in_an_arm_start_over_when_the_match_takes_the_
             page Test {
               state fn body() -> Html {
                 let (open, set_open) = create_state(true);
-                let toggle_open = mut |_: ClickEvent| set_open(|curr| !curr);
+                let toggle_open = mut |_: PointerEvent| set_open(|curr| !curr);
                 
                 <>
                   <b on:click={toggle_open}>toggle</b>
@@ -1069,7 +1069,7 @@ fn an_element_bound_outside_a_match_keeps_its_identity_in_each_arm() {
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(true);
-                let toggle_on = mut |_: ClickEvent| set_on(|curr| !curr);
+                let toggle_on = mut |_: PointerEvent| set_on(|curr| !curr);
                 let field = <input/>;
                 
                 <>
@@ -1113,8 +1113,8 @@ fn a_click_runs_the_handlers_of_the_elements_around_it_innermost_first() {
               state fn body() -> Html {
                 let (clicked, set_clicked) = create_state("none");
                 let (inner, set_inner) = create_state(0);
-                let div_click = mut |_: ClickEvent| set_clicked(|_| "div");
-                let btn_click = mut |_: ClickEvent| {
+                let div_click = mut |_: PointerEvent| set_clicked(|_| "div");
+                let btn_click = mut |_: PointerEvent| {
                   set_clicked(|_| "button");
                   set_inner(|curr| curr + 1)
                 };
@@ -1154,7 +1154,7 @@ fn an_element_a_match_hides_keeps_its_identity_while_it_is_evaluated() {
             page Test {
               state fn body() -> Html {
                 let (shown, set_shown) = create_state(true);
-                let toggle_shown = mut |_: ClickEvent| set_shown(|curr| !curr);
+                let toggle_shown = mut |_: PointerEvent| set_shown(|curr| !curr);
                 let field = <input/>;
                 
                 <>
@@ -1196,8 +1196,8 @@ fn state_a_match_hides_keeps_its_value_while_it_is_evaluated() {
               state fn body() -> Html {
                 let (shown, set_shown) = create_state(true);
                 let (count, set_count) = create_state(0);
-                let toggle_shown = mut |_: ClickEvent| set_shown(|curr| !curr);
-                let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                let toggle_shown = mut |_: PointerEvent| set_shown(|curr| !curr);
+                let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
                 
                 <>
                   <b on:click={toggle_shown}>toggle</b>
@@ -1236,7 +1236,7 @@ fn a_handler_that_writes_in_one_arm_of_a_match_writes_nothing_in_the_other() {
             page Test {
               state fn body() -> Html {
                 let (count, set_count) = create_state(0);
-                let incr = mut |_: ClickEvent| match count < 1 {
+                let incr = mut |_: PointerEvent| match count < 1 {
                   true => set_count(|curr| curr + 1),
                   false => (),
                 };
@@ -1309,7 +1309,7 @@ fn a_click_on_an_element_without_a_handler_runs_the_handlers_around_it() {
             page Test {
               state fn body() -> Html {
                 let (count, set_count) = create_state(0);
-                let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
                 
                 <>
                   <button on:click={incr_count}>
@@ -1353,8 +1353,8 @@ fn state_takes_its_initial_value_only_when_it_is_first_bound() {
               state fn body() -> Html {
                 let (a, set_a) = create_state(1);
                 let (b, set_b) = create_state(a * 10);
-                let incr_a = mut |_: ClickEvent| set_a(|curr| curr + 1);
-                let incr_b = mut |_: ClickEvent| set_b(|curr| curr + 1);
+                let incr_a = mut |_: PointerEvent| set_a(|curr| curr + 1);
+                let incr_b = mut |_: PointerEvent| set_b(|curr| curr + 1);
                 
                 <>
                   <button on:click={incr_a}>
@@ -1393,7 +1393,7 @@ fn state_keeps_its_value_when_the_argument_its_initial_value_reads_changes() {
         indoc! {r#"
             state fn Counter(start: Int) -> Html {
               let (count, set_count) = create_state(start);
-              let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
               
               <button on:click={incr_count}>
                 {start.to_string()}/{count.to_string()}
@@ -1402,7 +1402,7 @@ fn state_keeps_its_value_when_the_argument_its_initial_value_reads_changes() {
             page Test {
               state fn body() -> Html {
                 let (base, set_base) = create_state(0);
-                let incr_base = mut |_: ClickEvent| set_base(|curr| curr + 100);
+                let incr_base = mut |_: PointerEvent| set_base(|curr| curr + 100);
                 
                 <>
                   <b on:click={incr_base}>incr</b>
@@ -1445,7 +1445,7 @@ fn each_application_of_a_lambda_has_states_of_its_own_and_shares_the_states_it_c
                 
                 <Twice row={state || {
                   let (inner, set_inner) = create_state(0);
-                  let incr_both = mut |_: ClickEvent| {
+                  let incr_both = mut |_: PointerEvent| {
                     set_inner(|curr| curr + 1);
                     set_outer(|curr| curr + 1)
                   };
@@ -1484,14 +1484,14 @@ fn state_bound_in_an_arm_starts_over_when_the_match_takes_the_arm_again() {
             page Test {
               state fn body() -> Html {
                 let (left, set_left) = create_state(true);
-                let toggle_left = mut |_: ClickEvent| set_left(|curr| !curr);
+                let toggle_left = mut |_: PointerEvent| set_left(|curr| !curr);
                 
                 <>
                   <b on:click={toggle_left}>switch</b>
                   {match left {
                     true => {
                       let (count, set_count) = create_state(0);
-                      let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                      let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
                       
                       <button on:click={incr_count}>
                         left {count.to_string()}
@@ -1499,7 +1499,7 @@ fn state_bound_in_an_arm_starts_over_when_the_match_takes_the_arm_again() {
                     },
                     false => {
                       let (count, set_count) = create_state(100);
-                      let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                      let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
                       
                       <button on:click={incr}>
                         right {count.to_string()}
@@ -1553,8 +1553,8 @@ fn state_bound_in_a_loop_follows_its_key_and_starts_over_when_the_key_comes_back
             page Test {
               state fn body() -> Html {
                 let (ids, set_ids) = create_state([1, 2]);
-                let flip = mut |_: ClickEvent| set_ids(|_| [2, 1]);
-                let drop = mut |_: ClickEvent| set_ids(|_| [2]);
+                let flip = mut |_: PointerEvent| set_ids(|_| [2, 1]);
+                let drop = mut |_: PointerEvent| set_ids(|_| [2]);
                 
                 <>
                   <b on:click={flip}>
@@ -1565,7 +1565,7 @@ fn state_bound_in_a_loop_follows_its_key_and_starts_over_when_the_key_comes_back
                   </i>
                   {for id in ids key id {
                     let (count, set_count) = create_state(0);
-                    let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                    let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
                     
                     <button on:click={incr_count}>
                       {id.to_string()}:{count.to_string()}
@@ -1619,7 +1619,7 @@ fn a_loop_that_is_all_an_element_holds_adds_an_item_after_those_it_keeps() {
             page Test {
               state fn body() -> Html {
                 let (ids, set_ids) = create_state([1, 2]);
-                let add = mut |_: ClickEvent| set_ids(|curr| curr.concat([3]));
+                let add = mut |_: PointerEvent| set_ids(|curr| curr.concat([3]));
                 <>
                   <button on:click={add}>add</button>
                   <ul>
@@ -1659,7 +1659,7 @@ fn a_slice_that_reads_a_state_shows_the_items_in_its_clamped_window_after_each_c
             page Test {
               state fn body() -> Html {
                 let (start, set_start) = create_state(-1);
-                let next = mut |_: ClickEvent| set_start(|curr| curr + 2);
+                let next = mut |_: PointerEvent| set_start(|curr| curr + 2);
                 let shown = ["a", "b", "c", "d"].slice(start, start + 2);
                 <>
                   <button on:click={next}>next</button>
@@ -1706,7 +1706,7 @@ fn a_filter_that_reads_a_state_keeps_what_passes_after_each_click() {
             page Test {
               state fn body() -> Html {
                 let (min, set_min) = create_state(1);
-                let raise = mut |_: ClickEvent| set_min(|curr| curr + 2);
+                let raise = mut |_: PointerEvent| set_min(|curr| curr + 2);
                 let big = [3, 1, 4, 1, 5].filter(|n| n > min);
                 <>
                   <button on:click={raise}>raise</button>
@@ -1754,7 +1754,7 @@ fn a_negative_zero_reaches_what_divides_by_it_after_a_click() {
             page Test {
               state fn body() -> Html {
                 let (sign, set_sign) = create_state(1);
-                let flip = mut |_: ClickEvent| set_sign(|curr| 0 - curr);
+                let flip = mut |_: PointerEvent| set_sign(|curr| 0 - curr);
                 let zero = 0.0 * sign.to_float();
                 <>
                   <button on:click={flip}>flip</button>
@@ -1791,7 +1791,7 @@ fn float_to_int_gives_no_negative_zero_after_a_click() {
             page Test {
               state fn body() -> Html {
                 let (scale, set_scale) = create_state(1);
-                let grow = mut |_: ClickEvent| set_scale(|curr| curr + 1);
+                let grow = mut |_: PointerEvent| set_scale(|curr| curr + 1);
                 let small = -0.3 * scale.to_float();
                 <>
                   <button on:click={grow}>grow</button>
@@ -1827,8 +1827,8 @@ fn a_record_state_compared_to_a_saved_record_follows_clicks() {
               state fn body() -> Html {
                 let saved = Draft {title: "A", tags: ["x"]};
                 let (draft, set_draft) = create_state(Draft {title: "A", tags: ["x"]});
-                let edit = mut |_: ClickEvent| set_draft(|curr| Draft {title: curr.title, tags: ["x", "y"]});
-                let reset = mut |_: ClickEvent| set_draft(|_| Draft {title: "A", tags: ["x"]});
+                let edit = mut |_: PointerEvent| set_draft(|curr| Draft {title: curr.title, tags: ["x", "y"]});
+                let reset = mut |_: PointerEvent| set_draft(|_| Draft {title: "A", tags: ["x"]});
                 <>
                   <button on:click={edit}>edit</button>
                   <button on:click={reset}>reset</button>
@@ -1869,7 +1869,7 @@ fn an_any_that_reads_a_state_flips_after_a_click() {
             page Test {
               state fn body() -> Html {
                 let (min, set_min) = create_state(3);
-                let raise = mut |_: ClickEvent| set_min(|curr| curr + 2);
+                let raise = mut |_: PointerEvent| set_min(|curr| curr + 2);
                 let found = [3, 1, 4].any(|n| n >= min);
                 <>
                   <button on:click={raise}>raise</button>
@@ -1906,9 +1906,9 @@ fn a_fold_that_reads_states_follows_its_array_its_initial_value_and_its_body() {
                 let (items, set_items) = create_state([1, 2]);
                 let (base, set_base) = create_state(0);
                 let (scale, set_scale) = create_state(1);
-                let add = mut |_: ClickEvent| set_items(|curr| curr.concat([curr.len() + 1]));
-                let raise = mut |_: ClickEvent| set_base(|curr| curr + 10);
-                let double = mut |_: ClickEvent| set_scale(|curr| curr * 2);
+                let add = mut |_: PointerEvent| set_items(|curr| curr.concat([curr.len() + 1]));
+                let raise = mut |_: PointerEvent| set_base(|curr| curr + 10);
+                let double = mut |_: PointerEvent| set_scale(|curr| curr * 2);
                 let total = items.fold(base, |sum, n| sum + n * scale);
                 <>
                   <button on:click={add}>add</button>
@@ -1954,7 +1954,7 @@ fn a_find_that_reads_a_state_finds_another_element_after_each_click() {
             page Test {
               state fn body() -> Html {
                 let (min, set_min) = create_state(2);
-                let raise = mut |_: ClickEvent| set_min(|curr| curr + 2);
+                let raise = mut |_: PointerEvent| set_min(|curr| curr + 2);
                 let found = [1, 3, 5].find(|n| n >= min);
                 <>
                   <button on:click={raise}>raise</button>
@@ -1992,7 +1992,7 @@ fn an_option_map_that_reads_a_state_maps_another_value_after_each_click() {
             page Test {
               state fn body() -> Html {
                 let (step, set_step) = create_state(0);
-                let raise = mut |_: ClickEvent| set_step(|curr| curr + 2);
+                let raise = mut |_: PointerEvent| set_step(|curr| curr + 2);
                 let found = [1, 3, 5].find(|n| n > step).map(|n| n * 10);
                 let shifted = Some(1).map(|n| n + step);
                 <>
@@ -2034,7 +2034,7 @@ fn an_option_and_then_that_reads_a_state_gives_another_option_after_each_click()
             page Test {
               state fn body() -> Html {
                 let (step, set_step) = create_state(0);
-                let raise = mut |_: ClickEvent| set_step(|curr| curr + 1);
+                let raise = mut |_: PointerEvent| set_step(|curr| curr + 1);
                 let found = [1, 2, 3].get(step).and_then(|n| [10, 20].get(n - 1));
                 let shifted = Some(step).and_then(|n| match n % 2 == 0 {
                   true => Some(n * 10),
@@ -2124,7 +2124,7 @@ fn a_setter_that_maps_a_keyed_loop_updates_only_the_items_it_changes() {
                   Item {id: 2, label: "b"},
                   Item {id: 3, label: "c"},
                 ]);
-                let mark = mut |_: ClickEvent| set_items(|curr| curr.map(|item| match item.id % 2 == 0 {
+                let mark = mut |_: PointerEvent| set_items(|curr| curr.map(|item| match item.id % 2 == 0 {
                   true => Item {...item, label: item.label.concat("!")},
                   false => item,
                 }));
@@ -2176,8 +2176,8 @@ fn a_loop_that_moves_from_all_an_element_holds_to_among_siblings_updates_where_i
               state fn body() -> Html {
                 let (wrap, set_wrap) = create_state(true);
                 let (ids, set_ids) = create_state([1]);
-                let toggle = mut |_: ClickEvent| set_wrap(|curr| !curr);
-                let add = mut |_: ClickEvent| set_ids(|curr| curr.concat([2]));
+                let toggle = mut |_: PointerEvent| set_wrap(|curr| !curr);
+                let add = mut |_: PointerEvent| set_ids(|curr| curr.concat([2]));
                 let items = for id in ids key id {
                   <i>{id.to_string()}</i>
                 };
@@ -2224,7 +2224,7 @@ fn the_iterations_of_a_repeated_key_follow_the_order_they_take_it_in() {
             page Test {
               state fn body() -> Html {
                 let (ids, set_ids) = create_state([1, 1]);
-                let drop = mut |_: ClickEvent| set_ids(|_| [1]);
+                let drop = mut |_: PointerEvent| set_ids(|_| [1]);
                 
                 <>
                   <b on:click={drop}>
@@ -2232,7 +2232,7 @@ fn the_iterations_of_a_repeated_key_follow_the_order_they_take_it_in() {
                   </b>
                   {for id in ids key id {
                     let (count, set_count) = create_state(0);
-                    let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                    let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
                     
                     <button on:click={incr}>
                       {id.to_string()}:{count.to_string()}
@@ -2268,7 +2268,7 @@ fn the_states_of_nested_loops_follow_the_keys_of_both_loops() {
             page Test {
               state fn body() -> Html {
                 let (rows, set_rows) = create_state(["a", "b"]);
-                let flip = mut |_: ClickEvent| set_rows(|_| ["b", "a"]);
+                let flip = mut |_: PointerEvent| set_rows(|_| ["b", "a"]);
                 
                 <>
                   <b on:click={flip}>
@@ -2277,7 +2277,7 @@ fn the_states_of_nested_loops_follow_the_keys_of_both_loops() {
                   {for row in rows key row {
                     {for col in [1, 2] key col {
                       let (count, set_count) = create_state(0);
-                      let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                      let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
                       
                       <button on:click={incr_count}>
                         {row}{col.to_string()}:{count.to_string()}
@@ -2321,7 +2321,7 @@ fn an_element_keeps_its_identity_when_the_value_of_an_attribute_changes() {
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(false);
-                let toggle_on = mut |_: ClickEvent| set_on(|curr| !curr);
+                let toggle_on = mut |_: PointerEvent| set_on(|curr| !curr);
                 
                 <button
                   class={match on {
@@ -2355,7 +2355,7 @@ fn each_level_of_a_recursive_call_has_states_of_its_own() {
         indoc! {r#"
             state fn Level(depth: Int, levels: Int) -> Html {
               let (count, set_count) = create_state(0);
-              let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
               
               <div>
                 <button on:click={incr_count}>
@@ -2371,7 +2371,7 @@ fn each_level_of_a_recursive_call_has_states_of_its_own() {
             page Test {
               state fn body() -> Html {
                 let (levels, set_levels) = create_state(2);
-                let incr_levels = mut |_: ClickEvent| set_levels(|curr| curr + 1);
+                let incr_levels = mut |_: PointerEvent| set_levels(|curr| curr + 1);
                 
                 <>
                   <b on:click={incr_levels}>deeper</b>
@@ -2441,7 +2441,7 @@ fn a_handler_calls_a_mut_fn_that_applies_the_mut_fns_it_takes() {
                 let (b, set_b) = create_state(0);
                 let incr_a = mut || set_a(|curr| curr + 1);
                 let incr_b = mut || set_b(|curr| curr + 10);
-                let incr_both = mut |_: ClickEvent| both(incr_a, incr_b);
+                let incr_both = mut |_: PointerEvent| both(incr_a, incr_b);
                 
                 <button on:click={incr_both}>
                   {a.to_string()}/{b.to_string()}
@@ -2467,7 +2467,7 @@ fn a_handler_calls_a_mut_fn_that_applies_the_mut_fns_it_takes() {
 fn a_handler_passed_as_a_parameter_is_the_click_of_the_element_that_takes_it() {
     check(
         indoc! {r#"
-            fn Button(press: MutFn[ClickEvent, Tuple[]], children: Html) -> Html {
+            fn Button(press: MutFn[PointerEvent, Tuple[]], children: Html) -> Html {
               <button on:click={press}>
                 {children}
               </button>
@@ -2476,8 +2476,8 @@ fn a_handler_passed_as_a_parameter_is_the_click_of_the_element_that_takes_it() {
             page Test {
               state fn body() -> Html {
                 let (count, set_count) = create_state(0);
-                let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
-                let reset_count = mut |_: ClickEvent| set_count(|_| 0);
+                let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
+                let reset_count = mut |_: PointerEvent| set_count(|_| 0);
                 
                 <>
                   <Button press={incr_count}>
@@ -2520,8 +2520,8 @@ fn a_handler_updates_a_field_of_a_record_in_state_and_keeps_the_others() {
             page Test {
               state fn body() -> Html {
                 let (setting, set_setting) = create_state(Setting {mode: Mode::Light, level: 1});
-                let dark = mut |_: ClickEvent| set_setting(|curr| Setting {...curr, mode: Mode::Dark});
-                let raise = mut |_: ClickEvent| set_setting(|curr| Setting {...curr, level: curr.level + 1});
+                let dark = mut |_: PointerEvent| set_setting(|curr| Setting {...curr, mode: Mode::Dark});
+                let raise = mut |_: PointerEvent| set_setting(|curr| Setting {...curr, level: curr.level + 1});
                 let mode = match setting.mode {
                   Mode::Light => "light",
                   Mode::Dark => "dark",
@@ -2668,7 +2668,7 @@ fn a_handler_that_updates_a_record_state_twice_applies_both_updates() {
             page Test {
               state fn body() -> Html {
                 let (setting, set_setting) = create_state(Setting {level: 0, size: 0});
-                let update = mut |_: ClickEvent| {
+                let update = mut |_: PointerEvent| {
                   set_setting(|curr| Setting {...curr, level: curr.level + 1});
                   set_setting(|curr| Setting {...curr, size: curr.size + 1})
                 };
@@ -2699,7 +2699,7 @@ fn the_states_of_a_keyed_loop_follow_the_keys() {
         indoc! {r#"
             state fn Counter(label: String) -> Html {
               let (count, set_count) = create_state(0);
-              let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
               
               <button on:click={incr_count}>
                 {label}:{count.to_string()}
@@ -2709,7 +2709,7 @@ fn the_states_of_a_keyed_loop_follow_the_keys() {
             page Test {
               state fn body() -> Html {
                 let (ids, set_ids) = create_state([1, 2]);
-                let flip = mut |_: ClickEvent| set_ids(|_| [2, 1]);
+                let flip = mut |_: PointerEvent| set_ids(|_| [2, 1]);
                 
                 <>
                   <b on:click={flip}>
@@ -2747,7 +2747,7 @@ fn a_component_reads_and_writes_a_state_its_caller_passes() {
     check(
         indoc! {r#"
             state fn Stepper(value: Int, set_value: MutFn[Fn[Int, Int], Tuple[]]) -> Html {
-              let step = mut |_: ClickEvent| {
+              let step = mut |_: PointerEvent| {
                 set_value(|curr| curr + 1);
                 set_value(|curr| curr * 2)
               };
@@ -2798,7 +2798,7 @@ fn a_let_pattern_takes_apart_state_that_holds_a_tuple() {
               state fn body() -> Html {
                 let (pair, set_pair) = create_state((0, "a"));
                 let (count, label) = pair;
-                let step = mut |_: ClickEvent| set_pair(|curr| {
+                let step = mut |_: PointerEvent| set_pair(|curr| {
                   let (n, l) = curr;
                   (n + 1, l.concat("b"))
                 });
@@ -2829,7 +2829,7 @@ fn each_closure_a_state_fn_returns_reads_and_writes_the_state_of_its_own_call() 
         indoc! {r#"
             state fn counter() -> StateFn[String, Html] {
               let (count, set_count) = create_state(0);
-              let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
 
               state |label| {
                 <button on:click={incr_count}>
@@ -2874,7 +2874,7 @@ fn each_closure_a_state_fn_returns_reads_and_writes_the_state_of_its_own_call() 
 fn a_handler_a_state_fn_returns_writes_the_state_of_its_own_call() {
     check(
         indoc! {r#"
-            state fn incrementer(step: Int, set_total: MutFn[Fn[Int, Int], Tuple[]]) -> MutFn[ClickEvent, Tuple[]] {
+            state fn incrementer(step: Int, set_total: MutFn[Fn[Int, Int], Tuple[]]) -> MutFn[PointerEvent, Tuple[]] {
               let (clicks, set_clicks) = create_state(0);
               mut |_| {
                 set_clicks(|curr| curr + 1);
@@ -2928,8 +2928,8 @@ fn a_handler_that_a_match_produces_runs_the_arm_of_the_latest_render() {
               state fn body() -> Html {
                 let (count, set_count) = create_state(0);
                 let step = match count < 2 {
-                  true => mut |_: ClickEvent| set_count(|curr| curr + 1),
-                  false => mut |_: ClickEvent| set_count(|curr| curr + 10),
+                  true => mut |_: PointerEvent| set_count(|curr| curr + 1),
+                  false => mut |_: PointerEvent| set_count(|curr| curr + 10),
                 };
                 <button on:click={step}>{count.to_string()}</button>
               }
@@ -2955,7 +2955,7 @@ fn a_handler_that_a_match_produces_runs_the_arm_of_the_latest_render() {
 fn a_handler_that_a_state_fn_returns_from_a_match_runs_the_arm_of_the_latest_render() {
     check(
         indoc! {r#"
-            state fn stepper(count: Int, set_count: MutFn[Fn[Int, Int], Tuple[]]) -> MutFn[ClickEvent, Tuple[]] {
+            state fn stepper(count: Int, set_count: MutFn[Fn[Int, Int], Tuple[]]) -> MutFn[PointerEvent, Tuple[]] {
               match count < 2 {
                 true => mut |_| set_count(|curr| curr + 1),
                 false => mut |_| set_count(|curr| curr + 10),
@@ -2993,16 +2993,16 @@ fn state_of_a_closure_starts_over_when_a_match_produces_another_lambda() {
             page Test {
               state fn body() -> Html {
                 let (bold, set_bold) = create_state(false);
-                let flip = mut |_: ClickEvent| set_bold(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_bold(|curr| !curr);
                 let counter = match bold {
                   true => state || {
                     let (count, set_count) = create_state(0);
-                    let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                    let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
                     <b on:click={incr}>{count.to_string()}</b>
                   },
                   false => state || {
                     let (count, set_count) = create_state(0);
-                    let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                    let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
                     <i on:click={incr}>{count.to_string()}</i>
                   },
                 };
@@ -3052,10 +3052,10 @@ fn state_of_a_closure_stays_when_every_arm_of_a_match_produces_the_same_closure(
             page Test {
               state fn body() -> Html {
                 let (flag, set_flag) = create_state(false);
-                let flip = mut |_: ClickEvent| set_flag(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_flag(|curr| !curr);
                 let counter = state || {
                   let (count, set_count) = create_state(0);
-                  let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                  let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
                   <i on:click={incr}>{count.to_string()}</i>
                 };
                 let chosen = match flag {
@@ -3108,7 +3108,7 @@ fn state_of_a_closure_stays_when_a_match_produces_the_same_lambda_with_other_cap
             state fn counter(step: Int) -> StateFn[Html] {
               state || {
                 let (count, set_count) = create_state(0);
-                let incr = mut |_: ClickEvent| set_count(|curr| curr + step);
+                let incr = mut |_: PointerEvent| set_count(|curr| curr + step);
                 <i on:click={incr}>{count.to_string()}</i>
               }
             }
@@ -3116,7 +3116,7 @@ fn state_of_a_closure_stays_when_a_match_produces_the_same_lambda_with_other_cap
             page Test {
               state fn body() -> Html {
                 let (big, set_big) = create_state(false);
-                let flip = mut |_: ClickEvent| set_big(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_big(|curr| !curr);
                 let chosen = match big {
                   true => counter(10),
                   false => counter(1),
@@ -3167,10 +3167,10 @@ fn state_of_a_closure_applied_in_each_arm_starts_over_when_the_match_takes_anoth
             page Test {
               state fn body() -> Html {
                 let (flag, set_flag) = create_state(false);
-                let flip = mut |_: ClickEvent| set_flag(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_flag(|curr| !curr);
                 let counter = state || {
                   let (count, set_count) = create_state(0);
-                  let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                  let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
                   <i on:click={incr}>{count.to_string()}</i>
                 };
                 <>
@@ -3221,10 +3221,10 @@ fn html_passed_to_a_closure_moves_to_the_lambda_a_match_switches_to() {
               state fn body() -> Html {
                 let (place, set_place) = create_state(Place::Wrap);
                 let (count, set_count) = create_state(0);
-                let wrap = mut |_: ClickEvent| set_place(|_| Place::Wrap);
-                let bare = mut |_: ClickEvent| set_place(|_| Place::Bare);
-                let strike = mut |_: ClickEvent| set_place(|_| Place::Strike);
-                let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                let wrap = mut |_: PointerEvent| set_place(|_| Place::Wrap);
+                let bare = mut |_: PointerEvent| set_place(|_| Place::Bare);
+                let strike = mut |_: PointerEvent| set_place(|_| Place::Strike);
+                let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
                 let show = match place {
                   Place::Wrap => |content: Html| -> Html { <b>{content}</b> },
                   Place::Bare => |content: Html| -> Html { content },
@@ -3322,8 +3322,8 @@ fn handlers_in_an_array_of_tuples_update_the_state_they_capture() {
             page Test {
               state fn body() -> Html {
                 let (count, set_count) = create_state(0);
-                let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
-                let decr = mut |_: ClickEvent| set_count(|curr| curr - 2);
+                let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
+                let decr = mut |_: PointerEvent| set_count(|curr| curr - 2);
                 let steps = [
                   (incr, "+"),
                   (decr, "-"),
@@ -3376,7 +3376,7 @@ fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_a
                 label: label,
                 show: state || {
                   let (count, set_count) = create_state(0);
-                  let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                  let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
                   <b on:click={incr}>{label}{count.to_string()}</b>
                 },
               }
@@ -3385,7 +3385,7 @@ fn state_of_closures_in_the_fields_of_records_follows_the_key_of_the_loop_that_a
             page Test {
               state fn body() -> Html {
                 let (flipped, set_flipped) = create_state(false);
-                let flip = mut |_: ClickEvent| set_flipped(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_flipped(|curr| !curr);
                 let counters = match flipped {
                   true => [counter("b"), counter("a")],
                   false => [counter("a"), counter("b")],
@@ -3444,14 +3444,14 @@ fn a_keyed_for_pattern_reads_the_parts_of_a_row_that_changes_in_place() {
         indoc! {r#"
             state fn Counter(tag: String) -> Html {
               let (count, set_count) = create_state(0);
-              let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
               <b on:click={incr}>{tag}{count.to_string()}</b>
             }
 
             page Test {
               state fn body() -> Html {
                 let (flipped, set_flipped) = create_state(false);
-                let flip = mut |_: ClickEvent| set_flipped(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_flipped(|curr| !curr);
                 let rows = match flipped {
                   true => [(2, "B"), (1, "A")],
                   false => [(1, "a"), (2, "b")],
@@ -3507,7 +3507,7 @@ fn lambda_parameter_patterns_read_the_parts_of_values_that_change() {
             page Test {
               state fn body() -> Html {
                 let (flipped, set_flipped) = create_state(false);
-                let flip = mut |_: ClickEvent| set_flipped(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_flipped(|curr| !curr);
                 let rows = match flipped {
                   true => [(2, "B"), (1, "A")],
                   false => [(1, "a"), (2, "b")],
@@ -3558,14 +3558,14 @@ fn state_of_a_closure_in_an_option_starts_over_when_the_option_holds_another_lam
         indoc! {r#"
             state fn Counter(tag: String) -> Html {
               let (count, set_count) = create_state(0);
-              let incr = mut |_: ClickEvent| set_count(|curr| curr + 1);
+              let incr = mut |_: PointerEvent| set_count(|curr| curr + 1);
               <b on:click={incr}>{tag}{count.to_string()}</b>
             }
 
             page Test {
               state fn body() -> Html {
                 let (step, set_step) = create_state(0);
-                let next = mut |_: ClickEvent| set_step(|curr| curr + 1);
+                let next = mut |_: PointerEvent| set_step(|curr| curr + 1);
                 let shown = match step == 0 {
                   true => Some(|| <Counter tag="a"/>),
                   false => match step == 1 {
@@ -3620,7 +3620,7 @@ fn a_match_that_gives_data_applies_a_state_closure_it_binds() {
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(true);
-                let toggle = mut |_: ClickEvent| set_on(|curr| !curr);
+                let toggle = mut |_: PointerEvent| set_on(|curr| !curr);
                 let counter = match on {
                   true => Some(state || -> Int {
                     let (count, _) = create_state(1);
@@ -3667,7 +3667,7 @@ fn closures_that_two_calls_of_a_function_make_capture_values_of_their_own() {
             page Test {
               state fn body() -> Html {
                 let (n, set_n) = create_state(0);
-                let bump = mut |_: ClickEvent| set_n(|curr| curr + 1);
+                let bump = mut |_: PointerEvent| set_n(|curr| curr + 1);
                 let adders = [adder(1), adder(2)];
                 let sum = match adders.get(n) {
                   Some(add) => add(10).to_string(),
@@ -3849,7 +3849,7 @@ fn the_text_an_arm_binds_stays_when_the_subject_is_set_to_an_equal_value() {
             page Test {
               state fn body() -> Html {
                 let (picked, set_picked) = create_state(Some("a"));
-                let again = mut |_: ClickEvent| set_picked(|curr| match curr {
+                let again = mut |_: PointerEvent| set_picked(|curr| match curr {
                   Some(s) => Some(s),
                   None => None,
                 });
@@ -3886,8 +3886,8 @@ fn a_text_stays_when_a_state_the_match_no_longer_chooses_changes() {
               state fn body() -> Html {
                 let (use_x, set_use_x) = create_state(true);
                 let (x, set_x) = create_state("x");
-                let flip = mut |_: ClickEvent| set_use_x(|curr| !curr);
-                let grow = mut |_: ClickEvent| set_x(|curr| curr.concat("!"));
+                let flip = mut |_: PointerEvent| set_use_x(|curr| !curr);
+                let grow = mut |_: PointerEvent| set_x(|curr| curr.concat("!"));
                 let shown = match use_x {
                   true => x,
                   false => "y",
@@ -3928,7 +3928,7 @@ fn an_arm_a_match_leaves_does_not_take_the_element_the_new_arm_shows() {
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(false);
-                let toggle = mut |_: ClickEvent| set_on(|curr| !curr);
+                let toggle = mut |_: PointerEvent| set_on(|curr| !curr);
                 let field = <input/>;
 
                 <>
@@ -3971,7 +3971,7 @@ fn a_presence_attribute_follows_its_state_on_and_off() {
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(false);
-                let toggle = mut |_: ClickEvent| set_on(|curr| !curr);
+                let toggle = mut |_: PointerEvent| set_on(|curr| !curr);
 
                 <>
                   <b on:click={toggle}>toggle</b>
@@ -4020,12 +4020,12 @@ fn each_lambda_in_an_array_has_state_of_its_own() {
                 let shows = [
                   state || {
                     let (model, set_model) = create_state(Model::new());
-                    let incr = mut |_: ClickEvent| set_model(|curr| curr.incr(1));
+                    let incr = mut |_: PointerEvent| set_model(|curr| curr.incr(1));
                     <b on:click={incr}>{model.count.to_string()}</b>
                   },
                   state || {
                     let (model, set_model) = create_state(Model::new());
-                    let incr = mut |_: ClickEvent| set_model(|curr| curr.incr(10));
+                    let incr = mut |_: PointerEvent| set_model(|curr| curr.incr(10));
                     <i on:click={incr}>{model.count.to_string()}</i>
                   },
                 ];
@@ -4087,15 +4087,15 @@ fn state_of_lambdas_in_an_array_starts_over_when_a_loop_without_a_key_applies_an
             page Test {
               state fn body() -> Html {
                 let (flipped, set_flipped) = create_state(false);
-                let flip = mut |_: ClickEvent| set_flipped(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_flipped(|curr| !curr);
                 let first = state || {
                   let (model, set_model) = create_state(Model::new());
-                  let incr = mut |_: ClickEvent| set_model(|curr| curr.incr(1));
+                  let incr = mut |_: PointerEvent| set_model(|curr| curr.incr(1));
                   <b on:click={incr}>{model.count.to_string()}</b>
                 };
                 let second = state || {
                   let (model, set_model) = create_state(Model::new());
-                  let incr = mut |_: ClickEvent| set_model(|curr| curr.incr(10));
+                  let incr = mut |_: PointerEvent| set_model(|curr| curr.incr(10));
                   <i on:click={incr}>{model.count.to_string()}</i>
                 };
                 let shows = match flipped {
@@ -4185,12 +4185,12 @@ fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() 
             page Test {
               state fn body() -> Html {
                 let (flipped, set_flipped) = create_state(false);
-                let flip = mut |_: ClickEvent| set_flipped(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_flipped(|curr| !curr);
                 let first = Item {
                   label: "A",
                   show: state || {
                     let (model, set_model) = create_state(Model::new());
-                    let incr = mut |_: ClickEvent| set_model(|curr| curr.incr(1));
+                    let incr = mut |_: PointerEvent| set_model(|curr| curr.incr(1));
                     <b on:click={incr}>{model.count.to_string()}</b>
                   },
                 };
@@ -4198,7 +4198,7 @@ fn state_of_lambdas_in_an_array_follows_the_key_of_the_loop_that_applies_them() 
                   label: "B",
                   show: state || {
                     let (model, set_model) = create_state(Model::new());
-                    let incr = mut |_: ClickEvent| set_model(|curr| curr.incr(10));
+                    let incr = mut |_: PointerEvent| set_model(|curr| curr.incr(10));
                     <i on:click={incr}>{model.count.to_string()}</i>
                   },
                 };
@@ -4275,7 +4275,7 @@ fn an_arm_stays_when_the_updates_of_a_click_leave_its_subject_the_same() {
                 let (c, _) = create_state(0);
                 let rest = b + c;
                 let sum = a + rest;
-                let shift = mut |_: ClickEvent| {
+                let shift = mut |_: PointerEvent| {
                   set_a(|curr| curr + 1);
                   set_b(|curr| curr - 1)
                 };
@@ -4311,7 +4311,7 @@ fn the_rows_a_loop_keeps_show_state_bound_outside_the_loop() {
             page Test {
               state fn body() -> Html {
                 let (count, set_count) = create_state(0);
-                let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
 
                 <>
                   <b on:click={incr_count}>raise</b>
@@ -4345,7 +4345,7 @@ fn an_arm_stays_when_the_value_its_pattern_binds_changes() {
             page Test {
               state fn body() -> Html {
                 let (picked, set_picked) = create_state(Some(0));
-                let raise = mut |_: ClickEvent| set_picked(|curr| match curr {
+                let raise = mut |_: PointerEvent| set_picked(|curr| match curr {
                   Some(n) => Some(n + 1),
                   None => None,
                 });
@@ -4381,16 +4381,16 @@ fn state_closures_in_an_array_applied_outside_a_match_keep_their_state_and_eleme
             page Test {
               state fn body() -> Html {
                 let (first, set_first) = create_state(true);
-                let flip = mut |_: ClickEvent| set_first(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_first(|curr| !curr);
                 let counters = [
                   state || -> Html {
                     let (count, set_count) = create_state(0);
-                    let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                    let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
                     <button on:click={incr_count}>A:{count.to_string()}</button>
                   },
                   state || -> Html {
                     let (count, set_count) = create_state(0);
-                    let incr_count = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                    let incr_count = mut |_: PointerEvent| set_count(|curr| curr + 1);
                     <button on:click={incr_count}>B:{count.to_string()}</button>
                   },
                 ];
@@ -4457,8 +4457,8 @@ fn a_match_keeps_its_arm_when_a_nested_match_changes_arm_and_gives_the_same_valu
               state fn body() -> Html {
                 let (entered, set_entered) = create_state(false);
                 let (n, set_n) = create_state(0);
-                let enter = mut |_: ClickEvent| set_entered(|_| true);
-                let raise = mut |_: ClickEvent| set_n(|curr| curr + 1);
+                let enter = mut |_: PointerEvent| set_entered(|_| true);
+                let raise = mut |_: PointerEvent| set_n(|curr| curr + 1);
                 let zero = match entered {
                   true => match n == 0 {
                     true => n,
@@ -4505,7 +4505,7 @@ fn a_text_stays_when_the_match_takes_an_arm_that_gives_the_same_value() {
             page Test {
               state fn body() -> Html {
                 let (picked, set_picked) = create_state(Some("none"));
-                let clear = mut |_: ClickEvent| set_picked(|_| None);
+                let clear = mut |_: PointerEvent| set_picked(|_| None);
                 let shown = match picked {
                   Some(s) => s,
                   None => "none",
@@ -4540,8 +4540,8 @@ fn text_reading_a_nested_match_in_an_arm() {
               state fn body() -> Html {
                 let (entered, set_entered) = create_state(false);
                 let (on, set_on) = create_state(false);
-                let enter = mut |_: ClickEvent| set_entered(|_| true);
-                let flip = mut |_: ClickEvent| set_on(|curr| !curr);
+                let enter = mut |_: PointerEvent| set_entered(|_| true);
+                let flip = mut |_: PointerEvent| set_on(|curr| !curr);
                 let inner = match entered {
                   true => match on {
                     true => "A",
@@ -4590,8 +4590,8 @@ fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match() {
               state fn body() -> Html {
                 let (entered, set_entered) = create_state(false);
                 let (on, set_on) = create_state(false);
-                let enter = mut |_: ClickEvent| set_entered(|_| true);
-                let flip = mut |_: ClickEvent| set_on(|curr| !curr);
+                let enter = mut |_: PointerEvent| set_entered(|_| true);
+                let flip = mut |_: PointerEvent| set_on(|curr| !curr);
                 let inner = match entered {
                   true => match on {
                     true => "A",
@@ -4641,7 +4641,7 @@ fn nested_loops_over_the_same_keys_both_follow_a_reorder() {
             page Test {
               state fn body() -> Html {
                 let (keys, set_keys) = create_state(["A", "B"]);
-                let flip = mut |_: ClickEvent| set_keys(|_| ["B", "A"]);
+                let flip = mut |_: PointerEvent| set_keys(|_| ["B", "A"]);
 
                 <>
                   <b on:click={flip}>flip</b>
@@ -4683,7 +4683,7 @@ fn state_bound_in_an_arm_takes_the_latest_value_that_an_arm_two_matches_out_bind
                 let (picked, set_picked) = create_state(Some(1));
                 let (open, _) = create_state(true);
                 let (n, set_n) = create_state(0);
-                let both = mut |_: ClickEvent| {
+                let both = mut |_: PointerEvent| {
                   set_n(|_| 1);
                   set_picked(|_| Some(2))
                 };
@@ -4735,9 +4735,9 @@ fn state_bound_in_an_arm_starts_when_the_match_takes_the_arm_before_anything_rea
                 let (entered, set_entered) = create_state(false);
                 let (shown, set_shown) = create_state(false);
                 let (n, set_n) = create_state(0);
-                let enter = mut |_: ClickEvent| set_entered(|_| true);
-                let raise = mut |_: ClickEvent| set_n(|curr| curr + 1);
-                let show = mut |_: ClickEvent| set_shown(|_| true);
+                let enter = mut |_: PointerEvent| set_entered(|_| true);
+                let raise = mut |_: PointerEvent| set_n(|curr| curr + 1);
+                let show = mut |_: PointerEvent| set_shown(|_| true);
                 let first = match entered {
                   true => {
                     let (kept, _) = create_state(n);
@@ -4804,8 +4804,8 @@ fn state_bound_in_an_arm_takes_the_latest_value_of_a_nested_match_that_binds_sta
               state fn body() -> Html {
                 let (entered, set_entered) = create_state(false);
                 let (on, set_on) = create_state(false);
-                let enter = mut |_: ClickEvent| set_entered(|_| true);
-                let flip = mut |_: ClickEvent| set_on(|curr| !curr);
+                let enter = mut |_: PointerEvent| set_entered(|_| true);
+                let flip = mut |_: PointerEvent| set_on(|curr| !curr);
                 let inner = match entered {
                   true => match on {
                     true => {
@@ -4859,8 +4859,8 @@ fn text_reading_a_value_that_a_nested_match_in_an_arm_binds() {
               state fn body() -> Html {
                 let (entered, set_entered) = create_state(false);
                 let (picked, set_picked) = create_state(Some(1));
-                let enter = mut |_: ClickEvent| set_entered(|_| true);
-                let raise = mut |_: ClickEvent| set_picked(|_| Some(2));
+                let enter = mut |_: PointerEvent| set_entered(|_| true);
+                let raise = mut |_: PointerEvent| set_picked(|_| Some(2));
                 let inner = match entered {
                   true => match picked {
                     Some(x) => x,
@@ -4908,7 +4908,7 @@ fn a_match_that_changes_as_the_arm_around_it_drops_it_leaves_the_page() {
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(true);
-                let toggle_on = mut |_: ClickEvent| set_on(|curr| !curr);
+                let toggle_on = mut |_: PointerEvent| set_on(|curr| !curr);
                 let inner = match on {
                   true => <i>a</i>,
                   false => <b>b</b>,
@@ -4945,7 +4945,7 @@ fn a_match_that_changes_as_the_arm_around_it_moves_it_shows_its_new_arm_where_it
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(true);
-                let toggle_on = mut |_: ClickEvent| set_on(|curr| !curr);
+                let toggle_on = mut |_: PointerEvent| set_on(|curr| !curr);
                 let inner = match on {
                   true => <i>a</i>,
                   false => <b>b</b>,
@@ -4991,12 +4991,12 @@ fn state_that_an_arm_of_a_match_returns_updates_while_the_match_keeps_the_arm() 
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(true);
-                let flip = mut |_: ClickEvent| set_on(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_on(|curr| !curr);
                 let (count, set_count) = match on {
                   true => create_state(0),
                   false => create_state(100),
                 };
-                let bump = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                let bump = mut |_: PointerEvent| set_count(|curr| curr + 1);
                 <>
                   <b on:click={flip}>flip</b>
                   <button on:click={bump}>{count.to_string()}</button>
@@ -5044,8 +5044,8 @@ fn a_value_that_an_arm_binding_state_gives_follows_a_state_bound_outside_the_mat
               state fn body() -> Html {
                 let (on, set_on) = create_state(true);
                 let (n, set_n) = create_state(0);
-                let flip = mut |_: ClickEvent| set_on(|curr| !curr);
-                let raise = mut |_: ClickEvent| set_n(|curr| curr + 1);
+                let flip = mut |_: PointerEvent| set_on(|curr| !curr);
+                let raise = mut |_: PointerEvent| set_n(|curr| curr + 1);
                 let shown = match on {
                   true => {
                     let (k, _) = create_state(10);
@@ -5106,12 +5106,12 @@ fn state_a_match_gives_starts_over_when_the_match_takes_the_arm_again() {
             page Test {
               state fn body() -> Html {
                 let (big, set_big) = create_state(false);
-                let flip = mut |_: ClickEvent| set_big(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_big(|curr| !curr);
                 let (count, set_count) = match big {
                   true => create_state(100),
                   false => create_state(0),
                 };
-                let raise = mut |_: ClickEvent| set_count(|curr| curr + 1);
+                let raise = mut |_: PointerEvent| set_count(|curr| curr + 1);
 
                 <>
                   <b on:click={flip}>flip</b>
@@ -7485,7 +7485,7 @@ fn state_in_an_arm_stays_when_one_click_leaves_the_arm_and_takes_it_again() {
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(false);
-                let flip_twice = mut |_: ClickEvent| {
+                let flip_twice = mut |_: PointerEvent| {
                   set_on(|curr| !curr);
                   set_on(|curr| !curr)
                 };
@@ -7598,7 +7598,7 @@ fn a_state_function_keeps_a_value_of_a_type_parameter_bound_to_storable_in_a_sta
               show: Fn[T, Html],
             ) -> Html {
               let ((value, _), set_shown) = create_state((first, true));
-              let flip = mut |_: ClickEvent| set_shown(|(_, on)| match on {
+              let flip = mut |_: PointerEvent| set_shown(|(_, on)| match on {
                 true => (second, false),
                 false => (first, true),
               });
@@ -8245,7 +8245,7 @@ fn a_server_rendered_pre_and_svg_keep_their_content_as_they_hydrate() {
             page Test {
               state fn body() -> Html {
                 let (on, set_on) = create_state(false);
-                let flip = mut |_: ClickEvent| set_on(|curr| !curr);
+                let flip = mut |_: PointerEvent| set_on(|curr| !curr);
                 <div>
                   <pre>{"\nA"}</pre>
                   <svg><circle class={match on {true => "on", false => "off"}}/></svg>

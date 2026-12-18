@@ -155,7 +155,7 @@ impl[T] Option[T] {
   pub fn and_then[U](self, f: Fn[T, Option[U]]) -> Option[U]
 }
 
-pub record ClickEvent {
+pub record PointerEvent {
   shift_key: Bool,
   ctrl_key: Bool,
   alt_key: Bool,
@@ -164,7 +164,7 @@ pub record ClickEvent {
   stop_propagation: MutFn[Tuple[]],
 }
 
-impl ClickEvent {
+impl PointerEvent {
   pub mut fn prevent_default(self) -> Tuple[] {
     let prevent_default = self.prevent_default;
     prevent_default()

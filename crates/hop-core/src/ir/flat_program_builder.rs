@@ -51,7 +51,7 @@ impl FlatProgramBuilder {
 
     pub fn with_types(mut types: FlatTypeDeclarations) -> Self {
         for event in [
-            FlatRecord::click_event(),
+            FlatRecord::pointer_event(),
             FlatRecord::input_event(),
             FlatRecord::keyboard_event(),
         ] {
@@ -1221,7 +1221,7 @@ impl<'a> FlatBlockBuilder<'a> {
     }
 
     pub fn event_handler(&self, body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId) -> ValueId {
-        let event = FlatType::Data(FlatDataType::Record(FlatRecord::click_event().name));
+        let event = FlatType::Data(FlatDataType::Record(FlatRecord::pointer_event().name));
         self.mut_lambda([event], |t, _| body_fn(t))
     }
 

@@ -887,7 +887,7 @@ mod tests {
                   let v0: Int = 0
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v2: Int = tuple_index(v1, 0)
-                  let v11: MutFn[ClickEvent, Tuple[]] = l1[v1]
+                  let v11: MutFn[PointerEvent, Tuple[]] = l1[v1]
                   let v12: String = int_to_string(v2)
                   let v13: Html = escape(v12)
                   let v14: Html = element("button", {}, v13) on_click v11
@@ -903,7 +903,7 @@ mod tests {
                 mut lambda l1[
                   v10: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                 ](
-                  v3: ClickEvent,
+                  v3: PointerEvent,
                 ) -> Tuple[] {
                   let v7: Fn[Int, Int] = l0[]
                   let v8: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v10, 1)
@@ -928,7 +928,7 @@ mod tests {
                 mut lambda l1[
                   v10: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                 ](
-                  v3: ClickEvent,
+                  v3: PointerEvent,
                 ) -> Tuple[] {
                   let v7: Fn[Int, Int] = l0[]
                   let v8: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v10, 1)
@@ -939,14 +939,14 @@ mod tests {
                   let v18: Int = 0
                   let v19: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v18)
                   let v20: Int = tuple_index(v19, 0)
-                  let v21: MutFn[ClickEvent, Tuple[]] = l1[v19]
+                  let v21: MutFn[PointerEvent, Tuple[]] = l1[v19]
                   let v22: String = int_to_string(v20)
                   let v23: Html = escape(v22)
                   let v24: Html = element("button", {}, v23) on_click v21
                   let v25: Int = 0
                   let v26: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v25)
                   let v27: Int = tuple_index(v26, 0)
-                  let v28: MutFn[ClickEvent, Tuple[]] = l1[v26]
+                  let v28: MutFn[PointerEvent, Tuple[]] = l1[v26]
                   let v29: String = int_to_string(v27)
                   let v30: Html = escape(v29)
                   let v31: Html = element("button", {}, v30) on_click v28
@@ -1038,7 +1038,7 @@ mod tests {
                   v26: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                   v27: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]],
                 ](
-                  v9: ClickEvent,
+                  v9: PointerEvent,
                 ) -> Tuple[] {
                   let v17: MutFn[Tuple[]] = l1[v26]
                   let v24: MutFn[Tuple[]] = l3[v27]
@@ -1051,7 +1051,7 @@ mod tests {
                   let v6: Bool = false
                   let v7: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v6)
                   let v8: Int = tuple_index(v5, 0)
-                  let v28: MutFn[ClickEvent, Tuple[]] = l4[v5, v7]
+                  let v28: MutFn[PointerEvent, Tuple[]] = l4[v5, v7]
                   let v29: String = int_to_string(v8)
                   let v30: Html = escape(v29)
                   let v31: Html = element("button", {}, v30) on_click v28
@@ -1092,7 +1092,7 @@ mod tests {
                   v26: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                   v27: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]],
                 ](
-                  v9: ClickEvent,
+                  v9: PointerEvent,
                 ) -> Tuple[] {
                   let v17: MutFn[Tuple[]] = l1[v26]
                   let v24: MutFn[Tuple[]] = l3[v27]
@@ -1106,7 +1106,7 @@ mod tests {
                   let v6: Bool = false
                   let v7: Tuple[Bool, MutFn[Fn[Bool, Bool], Tuple[]]] = state(v6)
                   let v8: Int = tuple_index(v5, 0)
-                  let v28: MutFn[ClickEvent, Tuple[]] = l4[v5, v7]
+                  let v28: MutFn[PointerEvent, Tuple[]] = l4[v5, v7]
                   let v29: String = int_to_string(v8)
                   let v30: Html = escape(v29)
                   let v31: Html = element("button", {}, v30) on_click v28

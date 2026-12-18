@@ -40,7 +40,7 @@ declare class DomNode extends DomEventTarget {
   cloneNode(deep: boolean): DomNode;
   insertBefore(node: DomNode, before: DomNode | null): DomNode;
   removeChild(child: DomNode): DomNode;
-  [key: symbol]: Tracked<Fn<[ClickEvent], Unit>> | Fn<[ClickEvent], Unit> | void;
+  [key: symbol]: Tracked<Fn<[PointerEvent], Unit>> | Fn<[PointerEvent], Unit> | void;
 }
 declare class DomText extends DomNode {
   data: string;
@@ -86,7 +86,7 @@ declare var document: {
 
 /*::
 type Unit = Readonly<[]>;
-type ClickEvent = {
+type PointerEvent = {
   readonly shift_key: boolean,
   readonly ctrl_key: boolean,
   readonly alt_key: boolean,
@@ -366,7 +366,7 @@ export function onInput(
 
 export function onClick(
   node /*: DomElement */,
-  handler /*: Tracked<Fn<[ClickEvent], Unit>> | Fn<[ClickEvent], Unit> */,
+  handler /*: Tracked<Fn<[PointerEvent], Unit>> | Fn<[PointerEvent], Unit> */,
 ) /*: void */ {
   node[clickHandler] = handler;
 }

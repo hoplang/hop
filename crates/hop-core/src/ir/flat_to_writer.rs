@@ -1979,7 +1979,7 @@ mod tests {
                         ("n", Ty::Int),
                         (
                             "on_press",
-                            Ty::mut_function([Ty::named("ClickEvent")], Ty::tuple([])),
+                            Ty::mut_function([Ty::named("PointerEvent")], Ty::tuple([])),
                         ),
                     ],
                     Ty::Html,
@@ -2020,7 +2020,7 @@ mod tests {
                 -- flat --
                 fn Buttons@f0(
                   n@v0: Int,
-                  on_press@v1: MutFn[ClickEvent, Tuple[]],
+                  on_press@v1: MutFn[PointerEvent, Tuple[]],
                 ) -> Html {
                   let v2: Int = 0
                   let v3: Bool = int_lt_eq(v0, v2)
@@ -2052,7 +2052,7 @@ mod tests {
                 mut lambda l1[
                   v23: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                 ](
-                  v16: ClickEvent,
+                  v16: PointerEvent,
                 ) -> Tuple[] {
                   let v20: Fn[Int, Int] = l0[]
                   let v21: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v23, 1)
@@ -2063,7 +2063,7 @@ mod tests {
                   let v13: Int = 0
                   let v14: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v13)
                   let v15: Int = tuple_index(v14, 0)
-                  let v24: MutFn[ClickEvent, Tuple[]] = l1[v14]
+                  let v24: MutFn[PointerEvent, Tuple[]] = l1[v14]
                   let v25: Int = 2
                   let v26: Html = f0(v25, v24)
                   let v27: String = int_to_string(v15)

@@ -50,9 +50,9 @@ pub enum FlatTypeError {
     /// A loop has a key that is neither an Int nor a String.
     KeyNotIntOrString,
     /// A click names a value that is not a closure that mutates, from a
-    /// ClickEvent to the empty tuple.
+    /// PointerEvent to the empty tuple.
     ClickNotHandler,
-    ClickEventNotDeclared,
+    PointerEventNotDeclared,
     InputNotHandler,
     InputEventNotDeclared,
     KeydownNotHandler,
@@ -451,9 +451,9 @@ impl<'a> Checker<'a> {
                 let handlers = [
                     (
                         element.on_click,
-                        FlatRecord::click_event(),
+                        FlatRecord::pointer_event(),
                         FlatTypeError::ClickNotHandler,
-                        FlatTypeError::ClickEventNotDeclared,
+                        FlatTypeError::PointerEventNotDeclared,
                     ),
                     (
                         element.on_input,
@@ -1535,7 +1535,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_keydown_listener_whose_handler_takes_a_click_event() {
+    fn rejects_a_keydown_listener_whose_handler_takes_a_pointer_event() {
         let error = FlatProgramBuilder::new()
             .state_entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| t.tuple([]));
@@ -1548,7 +1548,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_keydown_whose_handler_takes_a_click_event() {
+    fn rejects_a_keydown_whose_handler_takes_a_pointer_event() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| t.tuple([]));
@@ -1581,7 +1581,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_an_input_whose_handler_takes_a_click_event() {
+    fn rejects_an_input_whose_handler_takes_a_pointer_event() {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 let handler = t.event_handler(|t| t.tuple([]));

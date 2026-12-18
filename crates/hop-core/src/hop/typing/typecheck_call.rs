@@ -519,7 +519,7 @@ pub fn typecheck_call(
             Receiver::Parameter(param) => param.typ.clone(),
             Receiver::Attribute { name, element } => {
                 let event = match name.as_str().to_ascii_lowercase().as_str() {
-                    "on:click" => Some("ClickEvent"),
+                    "on:click" => Some("PointerEvent"),
                     "on:input" => Some("InputEvent"),
                     "on:keydown" => Some("KeyboardEvent"),
                     _ => None,

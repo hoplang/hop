@@ -328,14 +328,14 @@ struct FlatGenerator<'a, 'b> {
     types: FlatTypeDeclarations,
 }
 
-fn click_event() -> FlatType {
-    FlatType::Data(FlatDataType::Record(FlatRecord::click_event().name))
+fn pointer_event() -> FlatType {
+    FlatType::Data(FlatDataType::Record(FlatRecord::pointer_event().name))
 }
 
 fn handler_type() -> FlatType {
     FlatType::function(
         IrModifier::Mut,
-        [click_event()],
+        [pointer_event()],
         FlatType::Data(FlatDataType::UNIT),
     )
 }
@@ -442,7 +442,7 @@ fn random_program_inner(u: &mut Unstructured<'_>, entrypoints: Entrypoints) -> F
     }
 
     g.types = types.build();
-    g.types.records.push(FlatRecord::click_event());
+    g.types.records.push(FlatRecord::pointer_event());
     g.types.records.push(FlatRecord::input_event());
     g.types.records.push(FlatRecord::keyboard_event());
     g.records = g
@@ -1117,7 +1117,7 @@ impl FlatGenerator<'_, '_> {
             unreachable!("{typ} is not a closure type");
         };
         let mutates = signature.modifier == IrModifier::Mut;
-        let event_fields: &[&str] = if parameters == [click_event()] {
+        let event_fields: &[&str] = if parameters == [pointer_event()] {
             &["shift_key", "ctrl_key", "alt_key", "meta_key"]
         } else if parameters == [input_event()] {
             &["value", "checked"]
@@ -1135,7 +1135,7 @@ impl FlatGenerator<'_, '_> {
         } else {
             &[]
         };
-        let handles_callbacks = parameters == [click_event()] || parameters == [keyboard_event()];
+        let handles_callbacks = parameters == [pointer_event()] || parameters == [keyboard_event()];
         let mut inner = scope.inner(&b.value_types(), signature.modifier);
         let depth = depth.saturating_sub(1);
         let nesting = nesting.saturating_sub(1);
@@ -1942,7 +1942,7 @@ impl FlatGenerator<'_, '_> {
         }));
         let click = self.index(3);
         let on_click = (click != 0).then(|| {
-            scope.push(b.mut_lambda([click_event()], |b, params| {
+            scope.push(b.mut_lambda([pointer_event()], |b, params| {
                 if click == 2 {
                     b.apply(b.field_access(params[0], "prevent_default"), []);
                 }

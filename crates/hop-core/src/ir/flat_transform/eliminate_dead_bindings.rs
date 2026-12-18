@@ -471,7 +471,7 @@ mod tests {
                   v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                   v9: Fn[Int, Int],
                 ](
-                  v5: ClickEvent,
+                  v5: PointerEvent,
                 ) -> Tuple[] {
                   let v6: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v8, 1)
                   let v7: Tuple[] = v6(v9)
@@ -481,7 +481,7 @@ mod tests {
                   let v0: Int = 0
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v4: Fn[Int, Int] = l0[]
-                  let v10: MutFn[ClickEvent, Tuple[]] = l1[v1, v4]
+                  let v10: MutFn[PointerEvent, Tuple[]] = l1[v1, v4]
                   let v11: Html = text("x")
                   let v12: Html = element("button", {}, v11) on_click v10
                   v12
@@ -498,7 +498,7 @@ mod tests {
                   v8: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                   v9: Fn[Int, Int],
                 ](
-                  v5: ClickEvent,
+                  v5: PointerEvent,
                 ) -> Tuple[] {
                   let v6: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v8, 1)
                   let v7: Tuple[] = v6(v9)
@@ -508,7 +508,7 @@ mod tests {
                   let v0: Int = 0
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
                   let v4: Fn[Int, Int] = l0[]
-                  let v10: MutFn[ClickEvent, Tuple[]] = l1[v1, v4]
+                  let v10: MutFn[PointerEvent, Tuple[]] = l1[v1, v4]
                   let v11: Html = text("x")
                   let v12: Html = element("button", {}, v11) on_click v10
                   v12
@@ -564,7 +564,7 @@ mod tests {
                 mut lambda l3[
                   v18: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                 ](
-                  v11: ClickEvent,
+                  v11: PointerEvent,
                 ) -> Tuple[] {
                   let v15: Fn[Int, Int] = l2[]
                   let v16: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v18, 1)
@@ -577,7 +577,7 @@ mod tests {
                   let v2: Int = 0
                   let v3: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v2)
                   let v10: MutFn[Tuple[]] = l1[v3]
-                  let v19: MutFn[ClickEvent, Tuple[]] = l3[v1]
+                  let v19: MutFn[PointerEvent, Tuple[]] = l3[v1]
                   let v20: Html = text("x")
                   let v21: Html = element("button", {}, v20) on_click v19
                   v21
@@ -608,7 +608,7 @@ mod tests {
                 mut lambda l3[
                   v18: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]],
                 ](
-                  v11: ClickEvent,
+                  v11: PointerEvent,
                 ) -> Tuple[] {
                   let v15: Fn[Int, Int] = l2[]
                   let v16: MutFn[Fn[Int, Int], Tuple[]] = tuple_index(v18, 1)
@@ -618,7 +618,7 @@ mod tests {
                 state entrypoint Test@e0() -> Html {
                   let v0: Int = 0
                   let v1: Tuple[Int, MutFn[Fn[Int, Int], Tuple[]]] = state(v0)
-                  let v19: MutFn[ClickEvent, Tuple[]] = l3[v1]
+                  let v19: MutFn[PointerEvent, Tuple[]] = l3[v1]
                   let v20: Html = text("x")
                   let v21: Html = element("button", {}, v20) on_click v19
                   v21
