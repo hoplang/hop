@@ -28,6 +28,7 @@ pub enum Primitive {
     OptionAndThen,
     CreateState,
     CreateInterval,
+    CreateKeydownListener,
 }
 
 impl Primitive {
@@ -65,6 +66,7 @@ impl Primitive {
         match name {
             "create_state" => Some(Primitive::CreateState),
             "create_interval" => Some(Primitive::CreateInterval),
+            "create_keydown_listener" => Some(Primitive::CreateKeydownListener),
             _ => None,
         }
     }
@@ -155,6 +157,7 @@ impl Primitive {
                 period: arg(),
                 handler: arg(),
             },
+            Primitive::CreateKeydownListener => TypedExpr::KeydownListener { handler: arg() },
         }
     }
 }

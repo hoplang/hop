@@ -402,6 +402,10 @@ pub enum TypedExpr {
         handler: Box<Self>,
     },
 
+    KeydownListener {
+        handler: Box<Self>,
+    },
+
     /// An assertion that the condition is true, e.g. assert!(x > 0), which
     /// a test fn makes. Its value is the empty tuple, and `range` is where
     /// it is written, which a test that fails reports.
@@ -532,9 +536,10 @@ impl TypedExpr {
                 Type::array(DataType::Int)
             }
 
-            TypedExpr::Assert { .. } | TypedExpr::AssertEq { .. } | TypedExpr::Interval { .. } => {
-                Type::UNIT
-            }
+            TypedExpr::Assert { .. }
+            | TypedExpr::AssertEq { .. }
+            | TypedExpr::Interval { .. }
+            | TypedExpr::KeydownListener { .. } => Type::UNIT,
 
             TypedExpr::FloatLiteral { .. } | TypedExpr::IntToFloat { .. } => Type::FLOAT,
             TypedExpr::IntLiteral { .. } | TypedExpr::IntRemainder { .. } => Type::INT,
@@ -789,6 +794,9 @@ impl Display for TypedExpr {
             }
             TypedExpr::Asset { path } => write!(f, "asset!(\"/{}\")", path.as_str()),
             TypedExpr::State { initial, .. } => write!(f, "create_state({initial})"),
+            TypedExpr::KeydownListener { handler } => {
+                write!(f, "create_keydown_listener({handler})")
+            }
             TypedExpr::Interval { period, handler } => {
                 write!(f, "create_interval({period}, {handler})")
             }

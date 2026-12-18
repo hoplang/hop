@@ -395,6 +395,13 @@ fn write_binding(
             ));
             out.line(format!("const {binder} = [];"));
         }
+        FlatOp::KeydownListener(handler) => {
+            out.line(format!(
+                "$.keydownListener({}, {handler});",
+                scope.expect("render code has a scope")
+            ));
+            out.line(format!("const {binder} = [];"));
+        }
         FlatOp::HtmlText(_)
         | FlatOp::HtmlSlot(_)
         | FlatOp::HtmlSeparator
@@ -1308,7 +1315,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 function f0(s /*: Scope */, v31 /*: Tracked<number> */) /*: Tracked<number> */ {
                   const v32 /*: number */ = 1;
@@ -1567,7 +1574,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", [], []], ["input", [], []], ["input", [], []], ["button", [], ["clear"]]]]);
                 function f0(s /*: Scope */) /*: Html */ {
@@ -2695,7 +2702,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["details", [], [["h1", [], ["Items"]], ["p", [], ["", [""], " of ", [""], ""]], ["["], ["]"], ["button", [], ["go"]]]]);
                 const t1 /*: () => DomElement */ = $.template(["li", [], []]);
                 function f0(s /*: Scope */, v10 /*: Tracked<string> */, v11 /*: Tracked<boolean> */, v12 /*: Tracked<string> */, v13 /*: Tracked<ReadonlyArray<string>> */) /*: Html */ {
@@ -2937,7 +2944,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: number */ = 0;
@@ -3021,7 +3028,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], []]);
                 function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: number */ = 0;
@@ -3856,7 +3863,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
@@ -4029,7 +4036,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);
@@ -4162,7 +4169,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+                /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["button", [], ["next"]]);
                 const t1 /*: () => DomElement */ = $.template(["input", [], []]);
                 const t2 /*: () => DomElement */ = $.template(["input", [], []]);

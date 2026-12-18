@@ -39,6 +39,7 @@ pub fn collect_callees(
             | FlatOp::State(_)
             | FlatOp::AssertEq(..)
             | FlatOp::Interval(..)
+            | FlatOp::KeydownListener(_)
             | FlatOp::HtmlText(_)
             | FlatOp::HtmlSlot(_)
             | FlatOp::HtmlSeparator

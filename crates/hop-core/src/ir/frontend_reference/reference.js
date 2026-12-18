@@ -11,6 +11,13 @@ declare class DomEvent {
   readonly altKey: boolean;
   readonly metaKey: boolean;
   preventDefault(): void;
+  stopPropagation(): void;
+}
+declare class DomKeyboardEvent extends DomEvent {
+  readonly key: string;
+  readonly code: string;
+  readonly repeat: boolean;
+  readonly isComposing: boolean;
 }
 declare class DomNode extends DomEventTarget {
   readonly parentNode: DomNode | null;
@@ -23,12 +30,18 @@ declare class DomElement extends DomNode {
   checked: boolean;
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
+  addEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void;
   addEventListener(type: "click" | "input", listener: (event: DomEvent) => void): void;
 }
 declare var Element: typeof DomElement;
 declare opaque type Timer;
 declare function setInterval(callback: () => void, ms: number): Timer;
 declare function clearInterval(timer: Timer): void;
+declare var window: {
+  addEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void,
+  removeEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void,
+  ...
+};
 declare var document: {
   createTextNode(data: string): DomNode,
   createElement(tag: string): DomElement,
@@ -51,13 +64,15 @@ type Element = {
   readonly checked: boolean | void,
   readonly onClick: Closure | void,
   readonly onInput: Closure | void,
+  readonly onKeydown: Closure | void,
 };
 type Attribute = Readonly<[string, string | null]>;
 type Html = string | Element | ReadonlyArray<Html>;
 type Binding =
   | { readonly kind: "state", value: unknown }
   | { readonly kind: "element", readonly element: Element }
-  | { readonly kind: "interval", readonly handler: Closure, readonly timer: Timer };
+  | { readonly kind: "interval", readonly handler: Closure, readonly timer: Timer }
+  | { readonly kind: "keydown", readonly handler: Closure, readonly listener: (event: DomKeyboardEvent) => void };
 type Render = Map<string, Binding>;
 type Closure = (scope: Scope, ...args: ReadonlyArray<any>) => unknown; // flowlint-line unclear-type:off
 type Page = {
@@ -140,6 +155,21 @@ export function interval(scope /*: Scope */, site /*: number */, period /*: numb
   return [];
 }
 
+export function keydownListener(scope /*: Scope */, site /*: number */, handler /*: Closure */) /*: Readonly<[]> */ {
+  const { id, kept, next } = bind(scope, site);
+  const { page } = scope;
+  const fire = (event /*: DomKeyboardEvent */) => {
+    const listener = page.latest.get(id);
+    ASSERT(listener?.kind === "keydown", "a keydown reaches a listener the latest render declares");
+    listener.handler({ path: [], page, next: null }, keyboardEvent(event, () => event.stopPropagation()));
+    render(page);
+  };
+  const listener = kept?.kind === "keydown" ? kept.listener : fire;
+  if (kept?.kind !== "keydown") window.addEventListener("keydown", listener);
+  next.set(id, { kind: "keydown", handler, listener });
+  return [];
+}
+
 export function element(
   scope /*: Scope */,
   site /*: number */,
@@ -152,6 +182,7 @@ export function element(
     checked,
     onClick,
     onInput,
+    onKeydown,
   } /*: {
     readonly tag: string,
     readonly svg?: boolean,
@@ -161,11 +192,12 @@ export function element(
     readonly checked?: boolean,
     readonly onClick?: Closure,
     readonly onInput?: Closure,
+    readonly onKeydown?: Closure,
   } */,
 ) /*: Html */ {
   const { id, kept, next } = bind(scope, site);
   const node = kept?.kind === "element" ? kept.element.node : svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
-  const element /*: Element */ = { node, attributes, children, value, checked, onClick, onInput };
+  const element /*: Element */ = { node, attributes, children, value, checked, onClick, onInput, onKeydown };
   next.set(id, { kind: "element", element });
   return element;
 }
@@ -174,6 +206,7 @@ export function mount(container /*: DomElement */, entry /*: (scope: Scope, args
   const page /*: Page */ = { container, entry, args, latest: new Map() };
   container.addEventListener("click", (event) => onClick(page, event));
   container.addEventListener("input", (event) => onInput(page, event));
+  container.addEventListener("keydown", (event) => onKeydown(page, event));
   render(page);
   return page;
 }
@@ -182,7 +215,7 @@ function render(page /*: Page */) /*: void */ {
   const next /*: Render */ = new Map();
   const tree = page.entry({ path: [], page, next }, page.args);
   show(page, next, tree);
-  stopTimersNotKept(page.latest, next);
+  stopEffectsNotKept(page.latest, next);
   page.latest = next;
 }
 
@@ -250,10 +283,10 @@ function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
   }
   let stopped = false;
   const click = {
-    shift: event.shiftKey,
-    ctrl: event.ctrlKey,
-    alt: event.altKey,
-    meta: event.metaKey,
+    shift_key: event.shiftKey,
+    ctrl_key: event.ctrlKey,
+    alt_key: event.altKey,
+    meta_key: event.metaKey,
     prevent_default: () => {
       event.preventDefault();
       return [];
@@ -270,6 +303,47 @@ function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
   render(page);
 }
 
+function onKeydown(page /*: Page */, event /*: DomKeyboardEvent */) /*: void */ {
+  const target = event.target;
+  ASSERT(target instanceof Element, "a keydown targets an element");
+  const handlers /*: Array<Closure> */ = [];
+  for (let node /*: DomNode | null */ = target; node !== null && node !== page.container; node = node.parentNode) {
+    const handler = latestElementOf(page, node)?.onKeydown;
+    if (handler !== undefined) handlers.push(handler);
+  }
+  let stopped = false;
+  const keydown = keyboardEvent(event, () => {
+    stopped = true;
+    event.stopPropagation();
+  });
+  for (const handler of handlers) {
+    handler({ path: [], page, next: null }, keydown);
+    if (stopped) break;
+  }
+  render(page);
+}
+
+function keyboardEvent(event /*: DomKeyboardEvent */, stop /*: () => void */) /*: {...} */ {
+  return {
+    key: event.key,
+    code: event.code,
+    shift_key: event.shiftKey,
+    ctrl_key: event.ctrlKey,
+    alt_key: event.altKey,
+    meta_key: event.metaKey,
+    repeat: event.repeat,
+    is_composing: event.isComposing,
+    prevent_default: () => {
+      event.preventDefault();
+      return [];
+    },
+    stop_propagation: () => {
+      stop();
+      return [];
+    },
+  };
+}
+
 function onInput(page /*: Page */, event /*: DomEvent */) /*: void */ {
   const target = event.target;
   ASSERT(target instanceof Element, "an input targets an element");
@@ -277,8 +351,10 @@ function onInput(page /*: Page */, event /*: DomEvent */) /*: void */ {
   render(page);
 }
 
-function stopTimersNotKept(previous /*: Render */, next /*: Render */) /*: void */ {
+function stopEffectsNotKept(previous /*: Render */, next /*: Render */) /*: void */ {
   for (const [id, binding] of previous) {
-    if (binding.kind === "interval" && !next.has(id)) clearInterval(binding.timer);
+    if (next.has(id)) continue;
+    if (binding.kind === "interval") clearInterval(binding.timer);
+    if (binding.kind === "keydown") window.removeEventListener("keydown", binding.listener);
   }
 }

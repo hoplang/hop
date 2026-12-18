@@ -27,6 +27,12 @@ declare class DomEvent {
   preventDefault(): void;
   stopPropagation(): void;
 }
+declare class DomKeyboardEvent extends DomEvent {
+  readonly key: string;
+  readonly code: string;
+  readonly repeat: boolean;
+  readonly isComposing: boolean;
+}
 declare class DomNode extends DomEventTarget {
   readonly parentNode: DomNode | null;
   readonly nextSibling: DomNode | null;
@@ -51,6 +57,7 @@ declare class DomElement extends DomNode {
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
+  addEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
 }
 declare var Node: typeof DomNode;
@@ -61,6 +68,11 @@ declare opaque type IntervalId;
 declare function setInterval(callback: () => void, ms: number): IntervalId;
 declare function clearInterval(id: IntervalId): void;
 
+declare var window: {
+  addEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void,
+  removeEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void,
+  ...
+};
 declare var document: {
   readonly head: DomElement,
   readonly body: DomElement,
@@ -75,10 +87,22 @@ declare var document: {
 /*::
 type Unit = Readonly<[]>;
 type ClickEvent = {
-  readonly shift: boolean,
-  readonly ctrl: boolean,
-  readonly alt: boolean,
-  readonly meta: boolean,
+  readonly shift_key: boolean,
+  readonly ctrl_key: boolean,
+  readonly alt_key: boolean,
+  readonly meta_key: boolean,
+  readonly prevent_default: Fn<[], Unit>,
+  readonly stop_propagation: Fn<[], Unit>,
+};
+type KeyboardEvent = {
+  readonly key: string,
+  readonly code: string,
+  readonly shift_key: boolean,
+  readonly ctrl_key: boolean,
+  readonly alt_key: boolean,
+  readonly meta_key: boolean,
+  readonly repeat: boolean,
+  readonly is_composing: boolean,
   readonly prevent_default: Fn<[], Unit>,
   readonly stop_propagation: Fn<[], Unit>,
 };
@@ -122,6 +146,9 @@ let cursor /*: DomNode | null */ = null;
 const clickHandler /*: symbol */ = Symbol();
 
 const inputHandlers /*: WeakMap<DomElement, Tracked<Fn<[InputEvent], Unit>> | Fn<[InputEvent], Unit>> */ =
+  new WeakMap();
+
+const keydownHandlers /*: WeakMap<DomNode, Tracked<Fn<[KeyboardEvent], Unit>> | Fn<[KeyboardEvent], Unit>> */ =
   new WeakMap();
 
 class Region {
@@ -344,6 +371,13 @@ export function onClick(
   node[clickHandler] = handler;
 }
 
+export function onKeydown(
+  node /*: DomElement */,
+  handler /*: Tracked<Fn<[KeyboardEvent], Unit>> | Fn<[KeyboardEvent], Unit> */,
+) /*: void */ {
+  keydownHandlers.set(node, handler);
+}
+
 export function interval(
   scope /*: Scope */,
   site /*: number */,
@@ -370,6 +404,24 @@ export function interval(
   onDispose(scope, () => {
     if (timer !== null) clearInterval(timer);
   });
+}
+
+export function keydownListener(
+  scope /*: Scope */,
+  handler /*: Tracked<Fn<[KeyboardEvent], Unit>> | Fn<[KeyboardEvent], Unit> */,
+) /*: void */ {
+  const listener = (event /*: DomKeyboardEvent */) => {
+    const run = typeof handler === "function" ? handler : read(handler);
+    const argument = keyboardEvent(event, () => {
+      event.stopPropagation();
+      return [];
+    });
+    transaction(() => {
+      run(argument);
+    });
+  };
+  window.addEventListener("keydown", listener);
+  onDispose(scope, () => window.removeEventListener("keydown", listener));
 }
 
 export function show(scope /*: Scope */, html /*: Tracked<Html> */) /*: Region */ {
@@ -487,7 +539,22 @@ function parseIslandArgs/*:: <A> */(text /*: string */) /*: A */ {
 
 export function start(islands /*: { readonly [key: string]: Island } */) /*: { dispose(): void } */ {
   const body = document.body;
-  body.addEventListener("click", (event /*: DomEvent */) => dispatchClick(body, event));
+  body.addEventListener("click", (event /*: DomEvent */) =>
+    dispatch(body, event, (node) => node[clickHandler], (stop) => ({
+      shift_key: event.shiftKey,
+      ctrl_key: event.ctrlKey,
+      alt_key: event.altKey,
+      meta_key: event.metaKey,
+      prevent_default: () => {
+        event.preventDefault();
+        return [];
+      },
+      stop_propagation: stop,
+    })),
+  );
+  body.addEventListener("keydown", (event /*: DomKeyboardEvent */) =>
+    dispatch(body, event, (node) => keydownHandlers.get(node), (stop) => keyboardEvent(event, stop)),
+  );
   body.addEventListener("input", (event /*: DomEvent */) => dispatchInput(event));
   const roots /*: Array<{ dispose(): void, ... }> */ = [];
   mountIslands(body, islands, roots);
@@ -517,35 +584,48 @@ function mountIslands(
   }
 }
 
-function dispatchClick(container /*: DomElement */, event /*: DomEvent */) /*: void */ {
-  const target = event.target;
-  ASSERT(target instanceof Node, "a click has no target node");
-  const handlers /*: Array<Fn<[ClickEvent], Unit>> */ = [];
-  for (let node /*: DomNode | null */ = target; node !== container; node = node.parentNode) {
-    ASSERT(node !== null, "a click target is outside the container");
-    const click = node[clickHandler];
-    if (typeof click === "function") handlers.push(click);
-    else if (click) handlers.push(read(click));
-  }
-  let stopped = false;
-  const clickEvent /*: ClickEvent */ = {
-    shift: event.shiftKey,
-    ctrl: event.ctrlKey,
-    alt: event.altKey,
-    meta: event.metaKey,
+function keyboardEvent(event /*: DomKeyboardEvent */, stop /*: Fn<[], Unit> */) /*: KeyboardEvent */ {
+  return {
+    key: event.key,
+    code: event.code,
+    shift_key: event.shiftKey,
+    ctrl_key: event.ctrlKey,
+    alt_key: event.altKey,
+    meta_key: event.metaKey,
+    repeat: event.repeat,
+    is_composing: event.isComposing,
     prevent_default: () => {
       event.preventDefault();
       return [];
     },
-    stop_propagation: () => {
-      stopped = true;
-      event.stopPropagation();
-      return [];
-    },
+    stop_propagation: stop,
   };
+}
+
+function dispatch/*:: <E extends Value> */(
+  container /*: DomElement */,
+  event /*: DomEvent */,
+  handlerOf /*: (node: DomNode) => Tracked<Fn<[E], Unit>> | Fn<[E], Unit> | void */,
+  payload /*: (stop: Fn<[], Unit>) => E */,
+) /*: void */ {
+  const target = event.target;
+  ASSERT(target instanceof Node, "an event has no target node");
+  const handlers /*: Array<Fn<[E], Unit>> */ = [];
+  for (let node /*: DomNode | null */ = target; node !== container; node = node.parentNode) {
+    ASSERT(node !== null, "an event target is outside the container");
+    const handler = handlerOf(node);
+    if (typeof handler === "function") handlers.push(handler);
+    else if (handler) handlers.push(read(handler));
+  }
+  let stopped = false;
+  const argument = payload(() => {
+    stopped = true;
+    event.stopPropagation();
+    return [];
+  });
   transaction(() => {
     for (let i = 0; i < handlers.length; i++) {
-      handlers[i](clickEvent);
+      handlers[i](argument);
       if (stopped) break;
     }
   });

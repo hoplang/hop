@@ -16,6 +16,20 @@ declare class DomEvent {
 }
 declare var Event: typeof DomEvent;
 declare var MouseEvent: typeof DomEvent;
+export type KeyInit = {
+  readonly key: string,
+  readonly code: string,
+  readonly shiftKey: boolean,
+  readonly ctrlKey: boolean,
+  readonly altKey: boolean,
+  readonly metaKey: boolean,
+  readonly repeat: boolean,
+  readonly isComposing: boolean,
+};
+declare class DomKeyboardEvent extends DomEvent {
+  constructor(type: "keydown", init: { ...KeyInit, readonly bubbles: boolean, readonly cancelable: boolean }): void;
+}
+declare var KeyboardEvent: typeof DomKeyboardEvent;
 declare class DomNode extends DomEventTarget {
   readonly isConnected: boolean;
 }
@@ -87,6 +101,7 @@ export type Node =
       readonly value: string | null,
       readonly checked: boolean | null,
       readonly clickable: boolean,
+      readonly pressable: boolean,
       readonly typeable: boolean,
       readonly children: ReadonlyArray<Node>,
     };
@@ -103,6 +118,7 @@ type Timer = { readonly callback: () => void, readonly ms: number, due: number, 
 const SVG = "http://www.w3.org/2000/svg";
 const TOGGLES = "input[type=checkbox], input[type=radio]";
 const CLICKABLE = `[data-clickable], [data-clickable] *, ${TOGGLES}`;
+const PRESSABLE = "[data-pressable], [data-pressable] *";
 
 const timers /*: Set<Timer> */ = new Set();
 let now = 0;
@@ -172,6 +188,7 @@ function tree(parent /*: DomElement */) /*: Array<Node> */ {
         value: node.matches("input, textarea, select") ? node.value.toWellFormed() : null,
         checked: input ? node.checked : null,
         clickable: node.matches(CLICKABLE),
+        pressable: node.matches(PRESSABLE),
         typeable: textarea || (input && !node.matches(TOGGLES)),
         children: textarea ? [] : tree(node),
       });
@@ -279,6 +296,15 @@ export function click(label /*: number */) /*: Observation */ {
     failure(() => {
       if (target.namespaceURI !== SVG) target.click();
       else target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    }),
+  );
+}
+
+export function press(label /*: number */, init /*: KeyInit */) /*: Observation */ {
+  const target = find(label);
+  return observe(
+    failure(() => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
     }),
   );
 }

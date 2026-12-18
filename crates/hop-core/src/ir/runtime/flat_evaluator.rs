@@ -268,7 +268,7 @@ fn evaluate_op<'a>(
             Value::Closure(Rc::new(Closure::Setter)),
         ])),
 
-        FlatOp::Interval(..) => Value::Tuple(Rc::new([])),
+        FlatOp::Interval(..) | FlatOp::KeydownListener(_) => Value::Tuple(Rc::new([])),
 
         FlatOp::AssertEq(assertion, left, right) => {
             let run = run.expect("only a block that tests asserts");
@@ -914,8 +914,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2625985 allocations
-            program evaluation: 30585 allocations
+            program generation: 8015531 allocations
+            program evaluation: 23852 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

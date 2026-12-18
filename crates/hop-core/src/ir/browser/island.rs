@@ -14,6 +14,18 @@ pub struct IslandBrowser {
     loads: usize,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Keydown {
+    pub key: &'static str,
+    pub code: &'static str,
+    pub shift_key: bool,
+    pub ctrl_key: bool,
+    pub alt_key: bool,
+    pub meta_key: bool,
+    pub repeat: bool,
+    pub is_composing: bool,
+}
+
 #[derive(Deserialize)]
 struct Loaded {
     server: Observation,
@@ -95,6 +107,20 @@ impl IslandBrowser {
 
     pub fn click(&mut self, label: usize) -> Result<Option<Snapshot>, String> {
         self.run(&format!("island.click({label})"))
+    }
+
+    pub fn press(&mut self, label: usize, keydown: &Keydown) -> Result<Option<Snapshot>, String> {
+        self.run(&format!(
+            "island.press({label}, {{key: {}, code: {}, shiftKey: {}, ctrlKey: {}, altKey: {}, metaKey: {}, repeat: {}, isComposing: {}}})",
+            js_string(keydown.key),
+            js_string(keydown.code),
+            keydown.shift_key,
+            keydown.ctrl_key,
+            keydown.alt_key,
+            keydown.meta_key,
+            keydown.repeat,
+            keydown.is_composing,
+        ))
     }
 
     pub fn type_into(&mut self, label: usize, units: &[u16]) -> Result<Option<Snapshot>, String> {

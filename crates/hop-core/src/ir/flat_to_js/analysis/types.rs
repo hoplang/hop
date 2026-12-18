@@ -92,6 +92,7 @@ pub fn analyze(program: &FlatProgram) -> Types {
                 | FlatOp::Apply(..)
                 | FlatOp::State(_)
                 | FlatOp::Interval(..)
+                | FlatOp::KeydownListener(_)
                 | FlatOp::AssertEq(..)
                 | FlatOp::HtmlText(_)
                 | FlatOp::HtmlSlot(_)

@@ -17071,6 +17071,72 @@ mod tests {
     }
 
     #[test]
+    fn accepts_a_keydown_listener_in_a_state_fn() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                state fn Main() -> Html {
+                  let (last, set_last) = create_state("");
+                  create_keydown_listener(mut |event| set_last(|_| event.code));
+                  <b>{last}</b>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                state fn Main() -> Html {
+                  let (last, set_last) = create_state("") in create_keydown_listener(mut |event: KeyboardEvent| -> Tuple[] {
+                    set_last(|_: String| -> String {
+                      event.code
+                    })
+                  }); element(
+                    tag: "b",
+                    attrs: [],
+                    children: concat(
+                      escape(last),
+                    ),
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_keydown_listener_outside_a_state_fn_or_with_another_handler() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                mut fn effect(handler: MutFn[KeyboardEvent, Tuple[]]) -> Tuple[] {
+                  create_keydown_listener(handler)
+                }
+                state fn Main() -> Html {
+                  create_keydown_listener(mut |_: ClickEvent| ());
+                  create_keydown_listener(mut || ());
+                  <b></b>
+                }
+            "#},
+            expect![[r#"
+                error: State fn called from a mut fn
+                  --> main.hop (line 2, col 3)
+                1 | mut fn effect(handler: MutFn[KeyboardEvent, Tuple[]]) -> Tuple[] {
+                2 |   create_keydown_listener(handler)
+                  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+                error: Expected MutFn[KeyboardEvent, Tuple[]] got MutFn[ClickEvent, Tuple[]]
+                  --> main.hop (line 5, col 27)
+                4 | state fn Main() -> Html {
+                5 |   create_keydown_listener(mut |_: ClickEvent| ());
+                  |                           ^^^^^^^^^^^^^^^^^^^^^^
+
+                error: Expected MutFn[KeyboardEvent, Tuple[]] got MutFn[Tuple[]]
+                  --> main.hop (line 6, col 27)
+                5 |   create_keydown_listener(mut |_: ClickEvent| ());
+                6 |   create_keydown_listener(mut || ());
+                  |                           ^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_an_interval_with_the_wrong_arguments() {
         reject(
             indoc! {r#"
@@ -21552,7 +21618,7 @@ mod tests {
             indoc! {r#"
                 -- main.hop --
                 mut fn pressed(event: ClickEvent) -> Tuple[] {
-                  match event.shift {
+                  match event.shift_key {
                     true => event.prevent_default(),
                     false => event.stop_propagation(),
                   }
@@ -21561,7 +21627,7 @@ mod tests {
             expect![[r#"
                 -- main.hop --
                 mut fn pressed(event: ClickEvent) -> Tuple[] {
-                  match event.shift {
+                  match event.shift_key {
                     true => ClickEvent::prevent_default(self: event),
                     false => ClickEvent::stop_propagation(self: event),
                   }
@@ -21732,12 +21798,120 @@ mod tests {
     }
 
     #[test]
+    fn accepts_a_keydown_handler_on_any_element_that_matches_on_the_key() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                state fn Main() -> Html {
+                  let (open, set_open) = create_state(true);
+                  <div on:keydown={mut |event| match event.key {
+                    "Escape" => {
+                      event.prevent_default();
+                      set_open(|_| false)
+                    },
+                    _ => (),
+                  }}>
+                    <svg on:keydown={mut |event| event.stop_propagation()}></svg>
+                    {match open {true => "open", false => "closed"}}
+                  </div>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                state fn Main() -> Html {
+                  let (open, set_open) = create_state(true) in element(
+                    tag: "div",
+                    attrs: [
+                      on:keydown: mut |event: KeyboardEvent| -> Tuple[] {
+                        match event.key {
+                          "Escape" => KeyboardEvent::prevent_default(self: event); set_open(|_: Bool| -> Bool {
+                            false
+                          }),
+                          _ => (),
+                        }
+                      },
+                    ],
+                    children: concat(
+                      element(
+                        tag: "svg",
+                        attrs: [
+                          on:keydown: mut |event: KeyboardEvent| -> Tuple[] {
+                            KeyboardEvent::stop_propagation(self: event)
+                          },
+                        ],
+                        children: concat(),
+                      ),
+                      escape(match open {
+                        true => "open",
+                        false => "closed",
+                      }),
+                    ),
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_keydown_handler_of_another_type() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                state fn Main() -> Html {
+                  <>
+                    <div on:keydown={mut |_: ClickEvent| ()}></div>
+                    <button on:click={mut |_: KeyboardEvent| ()}></button>
+                    <input on:keydown={|| 1}/>
+                  </>
+                }
+            "#},
+            expect![[r#"
+                error: Expected MutFn[KeyboardEvent, Tuple[]] got MutFn[ClickEvent, Tuple[]]
+                  --> main.hop (line 3, col 22)
+                2 |   <>
+                3 |     <div on:keydown={mut |_: ClickEvent| ()}></div>
+                  |                      ^^^^^^^^^^^^^^^^^^^^^^
+
+                error: Expected MutFn[ClickEvent, Tuple[]] got MutFn[KeyboardEvent, Tuple[]]
+                  --> main.hop (line 4, col 23)
+                3 |     <div on:keydown={mut |_: ClickEvent| ()}></div>
+                4 |     <button on:click={mut |_: KeyboardEvent| ()}></button>
+                  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+                error: Expected MutFn[KeyboardEvent, Tuple[]] got Fn[Int]
+                  --> main.hop (line 5, col 24)
+                4 |     <button on:click={mut |_: KeyboardEvent| ()}></button>
+                5 |     <input on:keydown={|| 1}/>
+                  |                        ^^^^
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_record_named_keyboard_event() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                record KeyboardEvent {
+                  key: String,
+                }
+            "#},
+            expect![[r#"
+                error: KeyboardEvent is already defined
+                  --> main.hop (line 1, col 8)
+                1 | record KeyboardEvent {
+                  |        ^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_a_record_with_the_name_of_a_prelude_type() {
         reject(
             indoc! {r#"
                 -- main.hop --
                 record ClickEvent {
-                  shift: Bool,
+                  shift_key: Bool,
                 }
             "#},
             expect![[r#"
@@ -21756,7 +21930,7 @@ mod tests {
                 -- main.hop --
                 state fn Main(event: ClickEvent) -> Html {
                   let (latest, set_latest) = create_state(event);
-                  <p>{latest.shift}</p>
+                  <p>{latest.shift_key}</p>
                 }
             "#},
             expect![[r#"

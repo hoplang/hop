@@ -39,6 +39,7 @@ pub(super) struct Element {
     value: Option<String>,
     checked: Option<bool>,
     clickable: bool,
+    pressable: bool,
     typeable: bool,
     children: Vec<Node>,
 }
@@ -53,6 +54,7 @@ pub struct Target {
     pub label: usize,
     pub tag: String,
     pub clickable: bool,
+    pub pressable: bool,
     pub typeable: bool,
 }
 
@@ -98,6 +100,7 @@ pub(super) fn compare(
                 label: element.label,
                 tag: element.tag.clone(),
                 clickable: element.clickable,
+                pressable: element.pressable,
                 typeable: element.typeable,
             });
             pending.extend(element.children.iter().rev());
@@ -136,6 +139,7 @@ impl PartialEq for Element {
             && self.value == other.value
             && self.checked == other.checked
             && self.clickable == other.clickable
+            && self.pressable == other.pressable
             && self.typeable == other.typeable
             && self.children == other.children
     }

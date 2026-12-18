@@ -23,6 +23,7 @@ pub fn erase_islands(mut program: FlatProgram) -> FlatProgram {
                 | FlatOp::State(_)
                 | FlatOp::AssertEq(..)
                 | FlatOp::Interval(..)
+                | FlatOp::KeydownListener(_)
                 | FlatOp::HtmlText(_)
                 | FlatOp::HtmlSlot(_)
                 | FlatOp::HtmlSeparator

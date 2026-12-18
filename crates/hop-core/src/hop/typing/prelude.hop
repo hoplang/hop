@@ -148,15 +148,40 @@ impl[T] Option[T] {
 }
 
 pub record ClickEvent {
-  shift: Bool,
-  ctrl: Bool,
-  alt: Bool,
-  meta: Bool,
+  shift_key: Bool,
+  ctrl_key: Bool,
+  alt_key: Bool,
+  meta_key: Bool,
   prevent_default: MutFn[Tuple[]],
   stop_propagation: MutFn[Tuple[]],
 }
 
 impl ClickEvent {
+  pub mut fn prevent_default(self) -> Tuple[] {
+    let prevent_default = self.prevent_default;
+    prevent_default()
+  }
+
+  pub mut fn stop_propagation(self) -> Tuple[] {
+    let stop_propagation = self.stop_propagation;
+    stop_propagation()
+  }
+}
+
+pub record KeyboardEvent {
+  key: String,
+  code: String,
+  shift_key: Bool,
+  ctrl_key: Bool,
+  alt_key: Bool,
+  meta_key: Bool,
+  repeat: Bool,
+  is_composing: Bool,
+  prevent_default: MutFn[Tuple[]],
+  stop_propagation: MutFn[Tuple[]],
+}
+
+impl KeyboardEvent {
   pub mut fn prevent_default(self) -> Tuple[] {
     let prevent_default = self.prevent_default;
     prevent_default()
@@ -184,4 +209,11 @@ pub state fn create_state[T: Storable](
 pub state fn create_interval(
   period: Int,
   handler: MutFn[Tuple[]],
+) -> Tuple[]
+
+/// Calls `handler` for each key pressed on the page, after the `on:keydown`
+/// handlers of the elements around its target, unless one of them stops
+/// propagation.
+pub state fn create_keydown_listener(
+  handler: MutFn[KeyboardEvent, Tuple[]],
 ) -> Tuple[]

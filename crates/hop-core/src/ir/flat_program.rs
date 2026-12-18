@@ -69,6 +69,7 @@ pub enum FlatOp {
     /// `T -> Tuple[T, MutFn[Fn[T, T], Tuple[]]]`.
     State(ValueId),
     Interval(ValueId, ValueId),
+    KeydownListener(ValueId),
     /// Fail the assertion of the source unless the values are equal.
     /// `(T, T) -> Tuple[]`.
     AssertEq(AssertionId, ValueId, ValueId),
@@ -296,6 +297,7 @@ impl FlatBlock {
                 | FlatOp::State(_)
                 | FlatOp::AssertEq(..)
                 | FlatOp::Interval(..)
+                | FlatOp::KeydownListener(_)
                 | FlatOp::HtmlText(_)
                 | FlatOp::HtmlSlot(_)
                 | FlatOp::HtmlSeparator
@@ -312,7 +314,10 @@ impl FlatOp {
         match self {
             FlatOp::Data(op) => op.for_each_operand(f),
             FlatOp::HtmlText(_) | FlatOp::HtmlSeparator => {}
-            FlatOp::HtmlEscape(name) | FlatOp::HtmlSlot(name) | FlatOp::State(name) => f(*name),
+            FlatOp::HtmlEscape(name)
+            | FlatOp::HtmlSlot(name)
+            | FlatOp::State(name)
+            | FlatOp::KeydownListener(name) => f(*name),
             FlatOp::AssertEq(_, left, right) | FlatOp::Interval(left, right) => {
                 f(*left);
                 f(*right);
@@ -334,6 +339,9 @@ impl FlatOp {
                     f(handler);
                 }
                 if let Some(handler) = element.on_input {
+                    f(handler);
+                }
+                if let Some(handler) = element.on_keydown {
                     f(handler);
                 }
             }
@@ -363,7 +371,10 @@ impl FlatOp {
         match self {
             FlatOp::Data(op) => op.for_each_operand_mut(f),
             FlatOp::HtmlText(_) | FlatOp::HtmlSeparator => {}
-            FlatOp::HtmlEscape(name) | FlatOp::HtmlSlot(name) | FlatOp::State(name) => f(name),
+            FlatOp::HtmlEscape(name)
+            | FlatOp::HtmlSlot(name)
+            | FlatOp::State(name)
+            | FlatOp::KeydownListener(name) => f(name),
             FlatOp::AssertEq(_, left, right) | FlatOp::Interval(left, right) => {
                 f(left);
                 f(right);
@@ -385,6 +396,9 @@ impl FlatOp {
                     f(handler);
                 }
                 if let Some(handler) = &mut element.on_input {
+                    f(handler);
+                }
+                if let Some(handler) = &mut element.on_keydown {
                     f(handler);
                 }
             }
@@ -489,6 +503,7 @@ mod test_support {
                     write!(f, "assert_eq#{assertion}({left}, {right})")
                 }
                 FlatOp::Interval(period, handler) => write!(f, "interval({period}, {handler})"),
+                FlatOp::KeydownListener(handler) => write!(f, "keydown_listener({handler})"),
                 FlatOp::HtmlText(content) => write!(f, "text({:?})", content.as_str()),
                 FlatOp::HtmlSlot(content) => write!(f, "slot({content})"),
                 FlatOp::HtmlSeparator => write!(f, "separator()"),
@@ -524,6 +539,9 @@ mod test_support {
                     }
                     if let Some(handler) = element.on_input {
                         write!(f, " on_input {handler}")?;
+                    }
+                    if let Some(handler) = element.on_keydown {
+                        write!(f, " on_keydown {handler}")?;
                     }
                     Ok(())
                 }

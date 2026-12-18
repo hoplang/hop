@@ -55,6 +55,8 @@ pub enum FlatTypeError {
     ClickEventNotDeclared,
     InputNotHandler,
     InputEventNotDeclared,
+    KeydownNotHandler,
+    KeyboardEventNotDeclared,
     InputHandlerNotOnInput,
     ValueNotOnInput,
     InputWithValueAttribute,
@@ -279,7 +281,9 @@ impl<'a> Checker<'a> {
         modifier: IrModifier,
     ) -> Result<(), FlatTypeError> {
         let allowed = match binding.op {
-            FlatOp::State(_) | FlatOp::Interval(..) => modifier == IrModifier::State,
+            FlatOp::State(_) | FlatOp::Interval(..) | FlatOp::KeydownListener(_) => {
+                modifier == IrModifier::State
+            }
             FlatOp::AssertEq(..) => modifier == IrModifier::Test,
             _ => true,
         };
@@ -380,6 +384,22 @@ impl<'a> Checker<'a> {
                     && self.read(*period)?.is(&FlatType::INT)
                     && handler
             }
+            FlatOp::KeydownListener(handler) => {
+                let event = FlatRecord::keyboard_event();
+                let handler = match self.read(*handler)? {
+                    BoundType::Data(FlatDataType::Function(signature)) => {
+                        signature.modifier == IrModifier::Mut
+                            && signature.parameters
+                                == [FlatType::Data(FlatDataType::Record(event.name.clone()))]
+                            && *signature.result == FlatType::Data(FlatDataType::UNIT)
+                    }
+                    _ => false,
+                };
+                if self.declarations.record(&event.name) != Some(&event) {
+                    return Err(FlatTypeError::KeyboardEventNotDeclared);
+                }
+                declared == BoundType::Data(&FlatDataType::UNIT) && handler
+            }
             FlatOp::HtmlText(_) | FlatOp::HtmlSeparator => html,
             FlatOp::HtmlSlot(content) => html && self.read(*content)?.is(&FlatType::HTML),
             FlatOp::HtmlEscape(name) => html && self.read(*name)?.is(&FlatType::STRING),
@@ -440,6 +460,12 @@ impl<'a> Checker<'a> {
                         FlatRecord::input_event(),
                         FlatTypeError::InputNotHandler,
                         FlatTypeError::InputEventNotDeclared,
+                    ),
+                    (
+                        element.on_keydown,
+                        FlatRecord::keyboard_event(),
+                        FlatTypeError::KeydownNotHandler,
+                        FlatTypeError::KeyboardEventNotDeclared,
                     ),
                 ];
                 for (handler, event, not_handler, not_declared) in handlers {
@@ -920,6 +946,7 @@ mod tests {
     use super::{FlatTypeError, typecheck};
     use crate::hop::typing::{ComparableType, NumericType, Ty};
     use crate::html::HtmlElementKind;
+    use crate::ir::flat_html_element::FlatHtmlElement;
     use crate::ir::flat_program::FlatOp;
     use crate::ir::flat_program_builder::{FlatProgramBuilder, Pat};
     use crate::ir::flat_type::{FlatType, IrModifier};
@@ -1464,6 +1491,87 @@ mod tests {
         let error = FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
                 t.element_on_click("button", vec![], t.int(1), Some(t.text("x")))
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::ClickNotHandler);
+    }
+
+    #[test]
+    fn accepts_a_keydown_whose_handler_takes_a_keyboard_event() {
+        FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let handler = t.keydown_handler(|t, event| {
+                    t.apply(t.field_access(event, "prevent_default"), [])
+                });
+                t.html_element(FlatHtmlElement {
+                    element: HtmlElementKind::Div,
+                    attributes: vec![],
+                    children: Some(t.text("x")),
+                    value: None,
+                    checked: None,
+                    on_click: None,
+                    on_input: None,
+                    on_keydown: Some(handler),
+                })
+            })
+            .build()
+            .unwrap();
+    }
+
+    #[test]
+    fn rejects_a_keydown_listener_outside_a_state_entrypoint() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let handler = t.keydown_handler(|t, _| t.tuple([]));
+                t.keydown_listener(handler);
+                t.text("x")
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::EffectNotAllowed);
+    }
+
+    #[test]
+    fn rejects_a_keydown_listener_whose_handler_takes_a_click_event() {
+        let error = FlatProgramBuilder::new()
+            .state_entrypoint("Test", [], |t| {
+                let handler = t.event_handler(|t| t.tuple([]));
+                t.keydown_listener(handler);
+                t.text("x")
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::IllTypedBinding);
+    }
+
+    #[test]
+    fn rejects_a_keydown_whose_handler_takes_a_click_event() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let handler = t.event_handler(|t| t.tuple([]));
+                t.html_element(FlatHtmlElement {
+                    element: HtmlElementKind::Div,
+                    attributes: vec![],
+                    children: Some(t.text("x")),
+                    value: None,
+                    checked: None,
+                    on_click: None,
+                    on_input: None,
+                    on_keydown: Some(handler),
+                })
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::KeydownNotHandler);
+    }
+
+    #[test]
+    fn rejects_a_click_whose_handler_takes_a_keyboard_event() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let handler = t.keydown_handler(|t, _| t.tuple([]));
+                t.element_on_click("button", vec![], handler, Some(t.text("x")))
             })
             .build()
             .unwrap_err();

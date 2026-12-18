@@ -159,7 +159,7 @@ impl Effects {
     fn has_effect(&self, op: &FlatOp) -> bool {
         let block = |block: &FlatBlock| block.bindings.iter().any(|b| self.has_effect(&b.op));
         match op {
-            FlatOp::Interval(..) => true,
+            FlatOp::Interval(..) | FlatOp::KeydownListener(_) => true,
             FlatOp::Call(function, _) | FlatOp::Island(function, _) => {
                 self.render_functions.contains(function)
             }

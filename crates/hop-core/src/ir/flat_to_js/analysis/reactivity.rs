@@ -243,7 +243,7 @@ impl Pass<'_> {
                     self.reactivity.statics.insert(binding.binder.var);
                     continue;
                 }
-                FlatOp::Interval(..) => {
+                FlatOp::Interval(..) | FlatOp::KeydownListener(_) => {
                     if reactive {
                         self.reactivity.statics.insert(binding.binder.var);
                     }
@@ -325,6 +325,7 @@ impl Pass<'_> {
                         FlatOp::Match(match_) => match_.arms.iter().all(|arm| self.only_data(arm)),
                         FlatOp::State(_)
                         | FlatOp::Interval(..)
+                        | FlatOp::KeydownListener(_)
                         | FlatOp::AssertEq(..)
                         | FlatOp::HtmlText(_)
                         | FlatOp::HtmlSlot(_)

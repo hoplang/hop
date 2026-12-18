@@ -521,6 +521,7 @@ pub fn typecheck_call(
                 let event = match name.as_str().to_ascii_lowercase().as_str() {
                     "on:click" => Some("ClickEvent"),
                     "on:input" => Some("InputEvent"),
+                    "on:keydown" => Some("KeyboardEvent"),
                     _ => None,
                 };
                 match event {

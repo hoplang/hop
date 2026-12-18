@@ -2,7 +2,7 @@
 
 /*::
 import typeof * as Page from "./page.js";
-import type { Container, Observation } from "./page.js";
+import type { Container, KeyInit, Observation } from "./page.js";
 
 declare class Frame {
   readonly contentWindow: { eval<T>(source: string): T, ... };
@@ -73,6 +73,10 @@ const island = {
 
   click(label /*: number */) /*: Observed */ {
     return both((page) => page.click(label));
+  },
+
+  press(label /*: number */, init /*: KeyInit */) /*: Observed */ {
+    return both((page) => page.press(label, init));
   },
 
   typeInto(label /*: number */, text /*: string */) /*: Observed */ {

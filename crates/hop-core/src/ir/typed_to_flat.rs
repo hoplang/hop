@@ -951,6 +951,7 @@ impl<'a> Compiler<'a> {
                 let mut attributes = Vec::with_capacity(attrs.attributes.len() + self.rest.len());
                 let mut on_click = None;
                 let mut on_input = None;
+                let mut on_keydown = None;
                 let mut shown = None;
                 let mut checked = None;
                 let mut text = None;
@@ -971,6 +972,7 @@ impl<'a> Compiler<'a> {
                             match name.as_str().to_ascii_lowercase().as_str() {
                                 "on:click" => on_click = handler,
                                 "on:input" => on_input = handler,
+                                "on:keydown" => on_keydown = handler,
                                 other => unreachable!("{other} is not an event"),
                             }
                             continue;
@@ -1013,6 +1015,7 @@ impl<'a> Compiler<'a> {
                                 let handler = match name.as_str().to_ascii_lowercase().as_str() {
                                     "on:click" => &mut on_click,
                                     "on:input" => &mut on_input,
+                                    "on:keydown" => &mut on_keydown,
                                     other => unreachable!("{other} is not an event"),
                                 };
                                 assert!(handler.is_none(), "a handler is set twice");
@@ -1067,6 +1070,7 @@ impl<'a> Compiler<'a> {
                     checked,
                     on_click,
                     on_input,
+                    on_keydown,
                 }));
             }
             TypedExpr::Call {
@@ -1278,6 +1282,9 @@ impl<'a> Compiler<'a> {
                 let period = self.compile_expr(period);
                 let handler = self.compile_expr(handler);
                 FlatOp::Interval(period, handler)
+            }
+            TypedExpr::KeydownListener { handler } => {
+                FlatOp::KeydownListener(self.compile_expr(handler))
             }
             TypedExpr::Lambda { params, body, .. } => {
                 let Type::Data(DataType::Function(function)) = &typ else {

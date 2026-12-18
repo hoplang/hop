@@ -149,7 +149,7 @@ mod tests {
             import { ASSERT } from "./probes.js";
             /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
             /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-            /*:: type T_ClickEvent = { readonly "shift": boolean, readonly "ctrl": boolean, readonly "alt": boolean, readonly "meta": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
+            /*:: type T_ClickEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
             const t0 /*: () => DomElement */ = $.template(["button", [], [["["], ["]"], ""]]);
             const t1 /*: () => DomElement */ = $.template(["b", [], []]);
             function f0(s /*: Scope */, v5 /*: Tracked<string> */, v6 /*: Tracked<number> */) /*: Html */ {

@@ -24,10 +24,10 @@ impl FlatRecord {
             result: Box::new(FlatType::Data(FlatDataType::UNIT)),
         });
         let fields = [
-            ("shift", FlatDataType::Bool),
-            ("ctrl", FlatDataType::Bool),
-            ("alt", FlatDataType::Bool),
-            ("meta", FlatDataType::Bool),
+            ("shift_key", FlatDataType::Bool),
+            ("ctrl_key", FlatDataType::Bool),
+            ("alt_key", FlatDataType::Bool),
+            ("meta_key", FlatDataType::Bool),
             ("prevent_default", callback.clone()),
             ("stop_propagation", callback),
         ];
@@ -39,6 +39,38 @@ impl FlatRecord {
                 .map(|(name, typ)| FlatField {
                     name: FieldName::new(CheapString::new(name.to_string()))
                         .expect("the fields of ClickEvent have field names"),
+                    typ,
+                })
+                .collect(),
+        }
+    }
+
+    pub fn keyboard_event() -> FlatRecord {
+        let callback = FlatDataType::Function(FlatSignature {
+            modifier: IrModifier::Mut,
+            parameters: Vec::new(),
+            result: Box::new(FlatType::Data(FlatDataType::UNIT)),
+        });
+        let fields = [
+            ("key", FlatDataType::String),
+            ("code", FlatDataType::String),
+            ("shift_key", FlatDataType::Bool),
+            ("ctrl_key", FlatDataType::Bool),
+            ("alt_key", FlatDataType::Bool),
+            ("meta_key", FlatDataType::Bool),
+            ("repeat", FlatDataType::Bool),
+            ("is_composing", FlatDataType::Bool),
+            ("prevent_default", callback.clone()),
+            ("stop_propagation", callback),
+        ];
+        FlatRecord {
+            name: TypeName::new(CheapString::new("KeyboardEvent".to_string()))
+                .expect("KeyboardEvent is a type name"),
+            fields: fields
+                .into_iter()
+                .map(|(name, typ)| FlatField {
+                    name: FieldName::new(CheapString::new(name.to_string()))
+                        .expect("the fields of KeyboardEvent have field names"),
                     typ,
                 })
                 .collect(),

@@ -234,6 +234,11 @@ impl<'a> Builder<'a> {
             self.fills
                 .push(Fill::Line(format!("$.onInput({node}, {handler});")));
         }
+        if let Some(handler) = element.on_keydown {
+            let node = self.name(index);
+            self.fills
+                .push(Fill::Line(format!("$.onKeydown({node}, {handler});")));
+        }
         let Some(children) = element.children else {
             return;
         };

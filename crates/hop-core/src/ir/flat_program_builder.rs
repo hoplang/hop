@@ -50,7 +50,11 @@ impl FlatProgramBuilder {
     }
 
     pub fn with_types(mut types: FlatTypeDeclarations) -> Self {
-        for event in [FlatRecord::click_event(), FlatRecord::input_event()] {
+        for event in [
+            FlatRecord::click_event(),
+            FlatRecord::input_event(),
+            FlatRecord::keyboard_event(),
+        ] {
             if types.record(&event.name).is_none() {
                 types.records.push(event);
             }
@@ -818,6 +822,10 @@ impl<'a> FlatBlockBuilder<'a> {
         self.push_element(tag, attributes, children, Some(event_handler))
     }
 
+    pub fn html_element(&self, element: FlatHtmlElement) -> ValueId {
+        self.push_html(FlatOp::HtmlElement(element))
+    }
+
     pub fn input(
         &self,
         attributes: impl IntoIterator<Item = (AttributeName, FlatAttribute)>,
@@ -834,6 +842,7 @@ impl<'a> FlatBlockBuilder<'a> {
             checked,
             on_click,
             on_input,
+            on_keydown: None,
         }))
     }
 
@@ -853,6 +862,7 @@ impl<'a> FlatBlockBuilder<'a> {
             checked: None,
             on_click,
             on_input,
+            on_keydown: None,
         }))
     }
 
@@ -871,6 +881,7 @@ impl<'a> FlatBlockBuilder<'a> {
             checked: None,
             on_click,
             on_input: None,
+            on_keydown: None,
         }))
     }
 
@@ -886,6 +897,13 @@ impl<'a> FlatBlockBuilder<'a> {
         self.push(
             FlatType::Data(FlatDataType::UNIT),
             FlatOp::Interval(period, handler),
+        )
+    }
+
+    pub fn keydown_listener(&self, handler: ValueId) -> ValueId {
+        self.push(
+            FlatType::Data(FlatDataType::UNIT),
+            FlatOp::KeydownListener(handler),
         )
     }
 
@@ -1191,6 +1209,14 @@ impl<'a> FlatBlockBuilder<'a> {
     pub fn event_handler(&self, body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId) -> ValueId {
         let event = FlatType::Data(FlatDataType::Record(FlatRecord::click_event().name));
         self.mut_lambda([event], |t, _| body_fn(t))
+    }
+
+    pub fn keydown_handler(
+        &self,
+        body_fn: impl FnOnce(&FlatBlockBuilder<'_>, ValueId) -> ValueId,
+    ) -> ValueId {
+        let event = FlatType::Data(FlatDataType::Record(FlatRecord::keyboard_event().name));
+        self.mut_lambda([event], |t, params| body_fn(t, params[0]))
     }
 
     pub fn input_handler(

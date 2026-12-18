@@ -1,4 +1,4 @@
-use crate::ir::browser::island::IslandBrowser;
+use crate::ir::browser::island::{IslandBrowser, Keydown};
 use crate::ir::browser::observation::{Snapshot, Target};
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_program_generator::{random_entrypoint_args, random_program_with_test_page};
@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 enum Event {
     Click(usize),
+    Keydown(usize, Keydown),
     Advance(u64),
     Input(usize, &'static str),
     InputUtf16(usize, &'static [u16]),
@@ -162,6 +163,29 @@ fn hydrate(
                 format!("-- click {}@e{label} --", tag(label)),
                 browser.click(label),
             ),
+            Event::Keydown(label, ref keydown) => {
+                let flags = [
+                    ("shift", keydown.shift_key),
+                    ("ctrl", keydown.ctrl_key),
+                    ("alt", keydown.alt_key),
+                    ("meta", keydown.meta_key),
+                    ("repeat", keydown.repeat),
+                    ("composing", keydown.is_composing),
+                ]
+                .into_iter()
+                .filter(|(_, set)| *set)
+                .map(|(name, _)| format!(" +{name}"))
+                .collect::<String>();
+                (
+                    format!(
+                        "-- keydown {:?} {:?}{flags} on {}@e{label} --",
+                        keydown.key,
+                        keydown.code,
+                        tag(label)
+                    ),
+                    browser.press(label, keydown),
+                )
+            }
             Event::Input(label, text) => (
                 format!("-- type {text:?} into {}@e{label} --", tag(label)),
                 browser.type_into(label, &text.encode_utf16().collect::<Vec<_>>()),
@@ -183,6 +207,16 @@ fn hydrate(
 }
 
 const TYPED: &[&str] = &["", "A", "AB", "<b>", "a\"b'c", "line\nbreak\r", "é", "a😀b"];
+
+const PRESSED: &[(&str, &str)] = &[
+    ("Enter", "Enter"),
+    ("Escape", "Escape"),
+    ("a", "KeyA"),
+    ("A", "KeyA"),
+    ("ArrowDown", "ArrowDown"),
+    (" ", "Space"),
+    ("Process", "KeyB"),
+];
 
 const MAX_SEED_BYTES: u32 = 16_384;
 
@@ -245,6 +279,11 @@ fn fuzz_server_rendered_islands_follow_the_reference() {
                 .iter()
                 .filter(|target| target.clickable)
                 .collect();
+            let pressable: Vec<&Target> = snapshot
+                .targets
+                .iter()
+                .filter(|target| target.pressable)
+                .collect();
             let outcome = if position == choices.len() / 2 {
                 steps.push("navigate".to_string());
                 browser.load(&html, &assets, &reference, &args)
@@ -258,6 +297,21 @@ fn fuzz_server_rendered_islands_follow_the_reference() {
             {
                 steps.push(format!("advance {due}ms"));
                 browser.advance(due)
+            } else if choice % 4 == 2 && !pressable.is_empty() {
+                let label = pressable[usize::from(choice / 4) % pressable.len()].label;
+                let (key, code) = PRESSED[usize::from(choice / 16) % PRESSED.len()];
+                let keydown = Keydown {
+                    key,
+                    code,
+                    shift_key: choice & 0x80 != 0,
+                    ctrl_key: choice & 0x40 != 0,
+                    alt_key: choice & 0x20 != 0,
+                    meta_key: choice & 0x10 != 0,
+                    repeat: choice & 0x08 != 0,
+                    is_composing: choice & 0x04 != 0,
+                };
+                steps.push(format!("press {keydown:?} on e{label}"));
+                browser.press(label, &keydown)
             } else if !clickable.is_empty() {
                 let label = clickable[usize::from(choice) % clickable.len()].label;
                 steps.push(format!("click e{label}"));
@@ -273,6 +327,385 @@ fn fuzz_server_rendered_islands_follow_the_reference() {
         Ok(())
     })
     .size_max(MAX_SEED_BYTES);
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_keydown_handler_takes_the_key_the_code_and_the_flags() {
+    check(
+        indoc! {r#"
+            fn flag(set: Bool, name: String) -> String {
+              match set {true => " +".concat(name), false => ""}
+            }
+
+            fn describe(event: KeyboardEvent) -> String {
+              event.key
+                .concat(" ")
+                .concat(event.code)
+                .concat(flag(event.shift_key, "shift"))
+                .concat(flag(event.ctrl_key, "ctrl"))
+                .concat(flag(event.alt_key, "alt"))
+                .concat(flag(event.meta_key, "meta"))
+                .concat(flag(event.repeat, "repeat"))
+                .concat(flag(event.is_composing, "composing"))
+            }
+
+            page Test {
+              state fn body() -> Html {
+                let (last, set_last) = create_state("");
+                <div tabindex="0" on:keydown={mut |event| set_last(|_| describe(event))}>
+                  {last}
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::Keydown(
+                1,
+                Keydown {
+                    key: "Enter",
+                    code: "Enter",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Keydown(
+                1,
+                Keydown {
+                    key: "A",
+                    code: "KeyA",
+                    shift_key: true,
+                    ctrl_key: true,
+                    alt_key: true,
+                    meta_key: true,
+                    repeat: true,
+                    is_composing: true,
+                },
+            ),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1 tabindex="0"/>
+            -- keydown "Enter" "Enter" on div@e1 --
+            <div@e1 tabindex="0">Enter Enter</div>
+            -- keydown "A" "KeyA" +shift +ctrl +alt +meta +repeat +composing on div@e1 --
+            <div@e1 tabindex="0">A KeyA +shift +ctrl +alt +meta +repeat +composing</div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_keydown_reaches_the_handlers_around_its_target_until_one_stops_propagation() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (inner, set_inner) = create_state("");
+                let (outer, set_outer) = create_state("");
+                <div on:keydown={mut |event| set_outer(|curr| curr.concat(event.key))}>
+                  <input on:keydown={mut |event| {
+                    set_inner(|curr| curr.concat(event.key));
+                    match event.key {
+                      "Escape" => event.stop_propagation(),
+                      _ => (),
+                    }
+                  }}/>
+                  <b>{inner}</b>
+                  <i>{outer}</i>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::Keydown(
+                2,
+                Keydown {
+                    key: "A",
+                    code: "KeyA",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Keydown(
+                2,
+                Keydown {
+                    key: "Escape",
+                    code: "Escape",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Keydown(
+                3,
+                Keydown {
+                    key: "B",
+                    code: "KeyB",
+                    ..Keydown::default()
+                },
+            ),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2/>
+              <b@e3/>
+              <i@e4/>
+            </div>
+            -- keydown "A" "KeyA" on input@e2 --
+            <div@e1>
+              <input@e2/>
+              <b@e3>A</b>
+              <i@e4>A</i>
+            </div>
+            -- keydown "Escape" "Escape" on input@e2 --
+            <div@e1>
+              <input@e2/>
+              <b@e3>AEscape</b>
+              <i@e4>A</i>
+            </div>
+            -- keydown "B" "KeyB" on b@e3 --
+            <div@e1>
+              <input@e2/>
+              <b@e3>AEscape</b>
+              <i@e4>AB</i>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_keydown_handler_forwarded_through_a_rest_parameter_runs() {
+    check(
+        indoc! {r#"
+            fn Field(...rest: HtmlInputParams) -> Html {
+              <input ...rest/>
+            }
+
+            page Test {
+              state fn body() -> Html {
+                let (keys, set_keys) = create_state("");
+                <>
+                  <Field on:keydown={mut |event| set_keys(|curr| curr.concat(event.key))}/>
+                  <b>{keys}</b>
+                </>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::Keydown(
+                1,
+                Keydown {
+                    key: "A",
+                    code: "KeyA",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Keydown(
+                1,
+                Keydown {
+                    key: "Enter",
+                    code: "Enter",
+                    ..Keydown::default()
+                },
+            ),
+        ],
+        expect![[r#"
+            -- render --
+            <input@e1/>
+            <b@e2/>
+            -- keydown "A" "KeyA" on input@e1 --
+            <input@e1/>
+            <b@e2>A</b>
+            -- keydown "Enter" "Enter" on input@e1 --
+            <input@e1/>
+            <b@e2>AEnter</b>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_keydown_listener_hears_keys_pressed_anywhere_unless_a_handler_stops_them() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (heard, set_heard) = create_state("");
+                create_keydown_listener(mut |event| set_heard(|curr| curr.concat(event.key)));
+                <div>
+                  <input/>
+                  <input on:keydown={mut |event| match event.key {
+                    "Escape" => event.stop_propagation(),
+                    _ => (),
+                  }}/>
+                  <b>{heard}</b>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::Keydown(
+                2,
+                Keydown {
+                    key: "A",
+                    code: "KeyA",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Keydown(
+                3,
+                Keydown {
+                    key: "B",
+                    code: "KeyB",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Keydown(
+                3,
+                Keydown {
+                    key: "Escape",
+                    code: "Escape",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Keydown(
+                4,
+                Keydown {
+                    key: "Escape",
+                    code: "Escape",
+                    ..Keydown::default()
+                },
+            ),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2/>
+              <input@e3/>
+              <b@e4/>
+            </div>
+            -- keydown "A" "KeyA" on input@e2 --
+            <div@e1>
+              <input@e2/>
+              <input@e3/>
+              <b@e4>A</b>
+            </div>
+            -- keydown "B" "KeyB" on input@e3 --
+            <div@e1>
+              <input@e2/>
+              <input@e3/>
+              <b@e4>AB</b>
+            </div>
+            -- keydown "Escape" "Escape" on input@e3 --
+            <div@e1>
+              <input@e2/>
+              <input@e3/>
+              <b@e4>AB</b>
+            </div>
+            -- keydown "Escape" "Escape" on b@e4 --
+            <div@e1>
+              <input@e2/>
+              <input@e3/>
+              <b@e4>ABEscape</b>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_keydown_listener_in_an_arm_stops_when_the_arm_goes_away() {
+    check(
+        indoc! {r#"
+            state fn Menu(close: MutFn[Tuple[]]) -> Html {
+              create_keydown_listener(mut |event| match event.key {
+                "Escape" => close(),
+                _ => (),
+              });
+              <ul><li>A</li></ul>
+            }
+
+            page Test {
+              state fn body() -> Html {
+                let (open, set_open) = create_state(true);
+                let (pressed, set_pressed) = create_state(0);
+                create_keydown_listener(mut |_| set_pressed(|curr| curr + 1));
+                <div>
+                  <button on:click={mut |_| set_open(|_| true)}>open</button>
+                  <b>{pressed.to_string()}</b>
+                  {match open {
+                    true => <Menu close={mut || set_open(|_| false)}/>,
+                    false => <></>,
+                  }}
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::Keydown(
+                3,
+                Keydown {
+                    key: "Escape",
+                    code: "Escape",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Keydown(
+                3,
+                Keydown {
+                    key: "Escape",
+                    code: "Escape",
+                    ..Keydown::default()
+                },
+            ),
+            Event::Click(2),
+            Event::Keydown(
+                3,
+                Keydown {
+                    key: "Escape",
+                    code: "Escape",
+                    ..Keydown::default()
+                },
+            ),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <button@e2>open</button>
+              <b@e3>0</b>
+              <ul@e4>
+                <li@e5>A</li>
+              </ul>
+            </div>
+            -- keydown "Escape" "Escape" on b@e3 --
+            <div@e1>
+              <button@e2>open</button>
+              <b@e3>1</b>
+            </div>
+            -- keydown "Escape" "Escape" on b@e3 --
+            <div@e1>
+              <button@e2>open</button>
+              <b@e3>2</b>
+            </div>
+            -- click button@e2 --
+            <div@e1>
+              <button@e2>open</button>
+              <b@e3>2</b>
+              <ul@e6>
+                <li@e7>A</li>
+              </ul>
+            </div>
+            -- keydown "Escape" "Escape" on b@e3 --
+            <div@e1>
+              <button@e2>open</button>
+              <b@e3>3</b>
+            </div>
+        "#]],
+    );
 }
 
 #[test]

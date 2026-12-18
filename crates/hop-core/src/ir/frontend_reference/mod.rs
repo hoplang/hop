@@ -124,6 +124,9 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
         FlatOp::Interval(period, handler) => out.line(format!(
             "const {var} = reference.interval(s, {site}, {period}, {handler});"
         )),
+        FlatOp::KeydownListener(handler) => out.line(format!(
+            "const {var} = reference.keydownListener(s, {site}, {handler});"
+        )),
         FlatOp::AssertEq(..) => unreachable!("only a test asserts, and no test is emitted"),
         FlatOp::HtmlText(text) => {
             out.line(format!("const {var} = {};", js_string(text.as_str())));
@@ -260,6 +263,7 @@ fn element_call(site: usize, element: &FlatHtmlElement) -> String {
         ("checked", element.checked),
         ("onClick", element.on_click),
         ("onInput", element.on_input),
+        ("onKeydown", element.on_keydown),
     ] {
         if let Some(var) = var {
             fields.push(format!("{field}: {var}"));
