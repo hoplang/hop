@@ -1,6 +1,6 @@
 // @flow strict
 
-import { read, write, transaction } from "./signals.js";
+import { read, write, transaction, idle } from "./signals.js";
 import { createRootScope, storeState, memo, effect, onDispose, join, branch, loop, ARM, APPLY } from "./scopes.js";
 import { ASSERT } from "./probes.js";
 export { read, constant } from "./signals.js";
@@ -444,6 +444,7 @@ export function keydownListener(
   handler /*: Tracked<Fn<[KeyboardEvent], Unit>> | Fn<[KeyboardEvent], Unit> */,
 ) /*: void */ {
   const listener = (event /*: DomKeyboardEvent */) => {
+    if (!idle()) return;
     const run = typeof handler === "function" ? handler : read(handler);
     const argument = keyboardEvent(event, () => {
       event.stopPropagation();
@@ -647,6 +648,7 @@ function dispatch/*:: <E extends Value> */(
   handlerOf /*: (node: DomNode) => Tracked<Fn<[E], Unit>> | Fn<[E], Unit> | void */,
   payload /*: (stop: Fn<[], Unit>) => E */,
 ) /*: void */ {
+  if (!idle()) return;
   const target = event.target;
   ASSERT(target instanceof Node, "an event has no target node");
   const handlers /*: Array<Fn<[E], Unit>> */ = [];
@@ -671,6 +673,7 @@ function dispatch/*:: <E extends Value> */(
 }
 
 function dispatchInput(event /*: DomInputEvent */) /*: void */ {
+  if (!idle()) return;
   const target = event.target;
   ASSERT(target instanceof Element, "an input has no target element");
   const handler = inputHandlers.get(target);

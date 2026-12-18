@@ -63,6 +63,7 @@ declare class DomElement extends DomNode {
   value: string;
   checked: boolean;
   click(): void;
+  focus(): void;
   dispatchEvent(event: DomEvent): boolean;
 }
 type DomChild = DomElement | DomText | DomComment;
@@ -299,6 +300,15 @@ export async function open(html /*: string */) /*: Promise<{ readonly observatio
     observation: observe(failureOf(errors)),
     replaced: gone.length === 0 ? null : `${gone.length} nodes, the first ${describeNode(gone[0])}`,
   };
+}
+
+export function takeFocus(label /*: number */) /*: Observation */ {
+  const target = find(label);
+  return observe(failure(() => target.focus()));
+}
+
+export function look() /*: Observation */ {
+  return observe(null);
 }
 
 export function click(label /*: number */) /*: Observation */ {

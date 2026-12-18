@@ -180,6 +180,10 @@ export function write/*:: <T> */(source /*: Writable<T> */, value /*: T */) /*: 
   for (let i = 0; i < observers.length; i++) mark(observers[i], STATE_DIRTY);
 }
 
+export function idle() /*: boolean */ {
+  return phase === PHASE_IDLE;
+}
+
 export function transaction(mutate /*: () => void */) /*: void */ {
   ASSERT(phase === PHASE_IDLE, "a transaction starts inside another");
   phase = PHASE_MUTATING;

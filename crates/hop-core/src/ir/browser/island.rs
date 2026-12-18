@@ -137,6 +137,10 @@ impl IslandBrowser {
         self.run(&format!("island.focus({label}, {})", js_string(kind)))
     }
 
+    pub fn take_focus(&mut self, label: usize) -> Result<Option<Snapshot>, String> {
+        self.run(&format!("island.takeFocus({label})"))
+    }
+
     pub fn type_into(&mut self, label: usize, units: &[u16]) -> Result<Option<Snapshot>, String> {
         let units: Vec<String> = units.iter().map(u16::to_string).collect();
         self.run(&format!(

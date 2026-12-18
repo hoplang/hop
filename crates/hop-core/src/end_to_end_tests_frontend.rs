@@ -23,6 +23,7 @@ enum Event {
     Keydown(usize, Keydown),
     FocusIn(usize),
     FocusOut(usize),
+    TakeFocus(usize),
     Advance(u64),
     Input(usize, &'static str),
     InputUtf16(usize, &'static [u16]),
@@ -198,6 +199,13 @@ fn hydrate(
                     tag(label)
                 ),
                 browser.type_into(label, units),
+            ),
+            Event::TakeFocus(label) => (
+                format!(
+                    "-- move focus to {}@e{label} in the live page --",
+                    tag(label)
+                ),
+                browser.take_focus(label),
             ),
             Event::FocusIn(label) => (
                 format!("-- focusin on {}@e{label} --", tag(label)),
@@ -8720,6 +8728,47 @@ fn a_focus_handler_forwarded_through_a_rest_parameter_runs() {
             <div@e1>
               <button@e2 type="button">A</button>
               <p@e3>blurred</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn removing_the_focused_element_does_not_start_a_transaction_inside_another() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (shown, set_shown) = create_state(true);
+                let (lost, set_lost) = create_state(0);
+                <div on:focusout={mut |_| set_lost(|n| n + 1)}>
+                  <b>{lost.to_string()}</b>
+                  {match shown {
+                    true => <button on:click={mut |_| set_shown(|_| false)}>A</button>,
+                    false => <p>B</p>,
+                  }}
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::TakeFocus(3), Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <b@e2>0</b>
+              <button@e3>A</button>
+            </div>
+            -- move focus to button@e3 in the live page --
+            <div@e1>
+              <b@e2>0</b>
+              <button@e3>A</button>
+            </div>
+            -- click button@e3 --
+            <div@e1>
+              <b@e2>0</b>
+              <p@e4>B</p>
             </div>
         "#]],
     );

@@ -167,6 +167,7 @@ export function keydownListener(scope /*: Scope */, site /*: number */, handler 
   const { id, kept, next } = bind(scope, site);
   const { page } = scope;
   const fire = (event /*: DomKeyboardEvent */) => {
+    if (rendering) return;
     const listener = page.latest.get(id);
     ASSERT(listener?.kind === "keydown", "a keydown reaches a listener the latest render declares");
     listener.handler({ path: [], page, next: null }, keyboardEvent(event, () => event.stopPropagation()));
@@ -236,12 +237,16 @@ export function mount(container /*: DomElement */, entry /*: (scope: Scope, args
   return page;
 }
 
+let rendering = false;
+
 function render(page /*: Page */) /*: void */ {
+  rendering = true;
   const next /*: Render */ = new Map();
   const tree = page.entry({ path: [], page, next }, page.args);
   show(page, next, tree);
   stopEffectsNotKept(page.latest, next);
   page.latest = next;
+  rendering = false;
 }
 
 function show(page /*: Page */, next /*: Render */, tree /*: Html */) /*: void */ {
@@ -299,6 +304,7 @@ function latestElementOf(page /*: Page */, node /*: DomNode */) /*: Element | vo
 }
 
 function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
+  if (rendering) return;
   const target = event.target;
   ASSERT(target instanceof Element, "a click targets an element");
   const handlers /*: Array<Closure> */ = [];
@@ -329,6 +335,7 @@ function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
 }
 
 function onFocus(page /*: Page */, event /*: DomEvent */, handlerOf /*: (element: Element) => Closure | void */) /*: void */ {
+  if (rendering) return;
   const target = event.target;
   ASSERT(target instanceof Element, "a focus event targets an element");
   const handlers /*: Array<Closure> */ = [];
@@ -353,6 +360,7 @@ function onFocus(page /*: Page */, event /*: DomEvent */, handlerOf /*: (element
 }
 
 function onKeydown(page /*: Page */, event /*: DomKeyboardEvent */) /*: void */ {
+  if (rendering) return;
   const target = event.target;
   ASSERT(target instanceof Element, "a keydown targets an element");
   const handlers /*: Array<Closure> */ = [];
@@ -394,6 +402,7 @@ function keyboardEvent(event /*: DomKeyboardEvent */, stop /*: () => void */) /*
 }
 
 function onInput(page /*: Page */, event /*: DomInputEvent */) /*: void */ {
+  if (rendering) return;
   const target = event.target;
   ASSERT(target instanceof Element, "an input targets an element");
   const data = event.data;
