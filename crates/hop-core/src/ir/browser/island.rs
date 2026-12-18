@@ -97,8 +97,12 @@ impl IslandBrowser {
         self.run(&format!("island.click({label})"))
     }
 
-    pub fn type_into(&mut self, label: usize, text: &str) -> Result<Option<Snapshot>, String> {
-        self.run(&format!("island.typeInto({label}, {})", js_string(text)))
+    pub fn type_into(&mut self, label: usize, units: &[u16]) -> Result<Option<Snapshot>, String> {
+        let units: Vec<String> = units.iter().map(u16::to_string).collect();
+        self.run(&format!(
+            "island.typeInto({label}, String.fromCharCode({}))",
+            units.join(", ")
+        ))
     }
 
     pub fn advance(&mut self, ms: u64) -> Result<Option<Snapshot>, String> {

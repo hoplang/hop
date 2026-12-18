@@ -47,6 +47,7 @@ fn function_ident(function: &IrFunction) -> String {
 enum NeededHelper {
     View,
     EncodeUriComponent,
+    StringSlice,
     UrlFilter,
     EscapeHtml,
     EncodedFloat,
@@ -668,6 +669,18 @@ impl Transpiler for RustTranspiler {
                             }
                         }
                         encoded
+                    }
+                "#},
+                NeededHelper::StringSlice => indoc! {r#"
+                    fn string_slice(string: &str, start: i32, end: i32) -> &str {
+                        let start = start.max(0) as usize;
+                        let end = (end.max(0) as usize).max(start);
+                        let from = string.char_indices().nth(start).map_or(string.len(), |(offset, _)| offset);
+                        let until = string[from..]
+                            .char_indices()
+                            .nth(end - start)
+                            .map_or(string.len(), |(offset, _)| from + offset);
+                        &string[from..until]
                     }
                 "#},
                 NeededHelper::UrlFilter => indoc! {r#"
@@ -1931,6 +1944,26 @@ impl Transpiler for RustTranspiler {
             "{}.contains({})",
             name_ident(string),
             name_ident(other)
+        ))
+    }
+
+    fn transpile_string_length<'a>(&mut self, arena: &'a Arena<'a>, string: ValueId) -> Doc<'a> {
+        arena.text(format!("({}.chars().count() as i32)", name_ident(string)))
+    }
+
+    fn transpile_string_slice<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a> {
+        self.needed_helpers.insert(NeededHelper::StringSlice);
+        arena.text(format!(
+            "string_slice({}, {}, {})",
+            name_ident(string),
+            name_ident(start),
+            name_ident(end)
         ))
     }
 

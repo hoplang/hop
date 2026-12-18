@@ -601,7 +601,9 @@ Array[T]    fold(init, f)           U                     init for an empty arra
 Array[T]    all(f)                  Bool                  true if f(x) is true for every element x
 Array[T]    any(f)                  Bool                  true if f(x) is true for some element x
 Array[T]    find(f)                 Option[T]             Some(x) for the first element x for which f(x) is true, None if there is none
+String      len()                   Int                   number of Unicode scalar values
 String      is_empty()              Bool                  true if the string is ""
+String      slice(i, j)             String                the Unicode scalar values at indices i up to but not including j, with i and j clamped to 0..=len()
 String      concat(s)               String                the string followed by s
 String      contains(s)             Bool                  true if the substring occur consecutively in the string, true if s is ""
 String      encode_uri_component()  String                each UTF-8 byte other than A-Z, a-z, 0-9, -, ., _ and ~ replaced with % and two uppercase hex digits

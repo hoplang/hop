@@ -669,6 +669,17 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
             }
             Value::String(encoded.into())
         }
+        IrDataOp::StringLength(operand) => {
+            Value::Int(env[operand].as_string().chars().count() as i32)
+        }
+        IrDataOp::StringSlice(string, start, end) => Value::String(
+            string_slice(
+                env[string].as_string(),
+                env[start].as_int(),
+                env[end].as_int(),
+            )
+            .into(),
+        ),
         IrDataOp::ArrayIsEmpty(operand) => Value::Bool(env[operand].as_array().is_empty()),
         IrDataOp::ArrayGet(array, index) => Value::Option(
             usize::try_from(env[index].as_int())
@@ -716,6 +727,20 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
         IrDataOp::FloatToInt(operand) => Value::Int(env[operand].as_float() as i32),
         IrDataOp::IntToFloat(operand) => Value::Float(env[operand].as_int() as f64),
     })
+}
+
+pub(crate) fn string_slice(string: &str, start: i32, end: i32) -> &str {
+    let start = start.max(0) as usize;
+    let end = (end.max(0) as usize).max(start);
+    let from = string
+        .char_indices()
+        .nth(start)
+        .map_or(string.len(), |(offset, _)| offset);
+    let until = string[from..]
+        .char_indices()
+        .nth(end - start)
+        .map_or(string.len(), |(offset, _)| from + offset);
+    &string[from..until]
 }
 
 #[cfg(test)]
@@ -889,8 +914,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 2743605 allocations
-            program evaluation: 19008 allocations
+            program generation: 2625985 allocations
+            program evaluation: 30585 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

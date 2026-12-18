@@ -1343,6 +1343,14 @@ impl<'a> Compiler<'a> {
             TypedExpr::StringEncodeUriComponent { string } => FlatOp::Data(
                 IrDataOp::StringEncodeUriComponent(self.compile_expr(string)),
             ),
+            TypedExpr::StringLength { string } => {
+                FlatOp::Data(IrDataOp::StringLength(self.compile_expr(string)))
+            }
+            TypedExpr::StringSlice { string, start, end } => {
+                let string = self.compile_expr(string);
+                let start = self.compile_expr(start);
+                FlatOp::Data(IrDataOp::StringSlice(string, start, self.compile_expr(end)))
+            }
             TypedExpr::ArrayIsEmpty { array } => {
                 FlatOp::Data(IrDataOp::ArrayIsEmpty(self.compile_expr(array)))
             }

@@ -90,6 +90,30 @@ export function encodeUriComponent(string /*: string */) /*: string */ {
   return start === 0 ? encoded : out + encoded.slice(start);
 }
 
+export function stringLength(string /*: string */) /*: number */ {
+  let length = string.length;
+  for (let i = 0; i < string.length; i++) {
+    const code = string.charCodeAt(i);
+    if (code >= 0xdc00 && code <= 0xdfff) length--;
+  }
+  return length;
+}
+
+export function stringSlice(string /*: string */, start /*: number */, end /*: number */) /*: string */ {
+  let unit = 0;
+  let scalar = 0;
+  for (; scalar < start && unit < string.length; scalar++) {
+    const code = string.charCodeAt(unit);
+    unit += code >= 0xd800 && code <= 0xdbff ? 2 : 1;
+  }
+  const from = unit;
+  for (; scalar < end && unit < string.length; scalar++) {
+    const code = string.charCodeAt(unit);
+    unit += code >= 0xd800 && code <= 0xdbff ? 2 : 1;
+  }
+  return string.slice(from, unit);
+}
+
 export function intDivide(left /*: number */, right /*: number */) /*: number */ {
   return right === 0 ? 0 : Math.floor(left / right) | 0;
 }

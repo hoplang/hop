@@ -1083,6 +1083,10 @@ pub(crate) fn data_op(read: &dyn Fn(ValueId) -> String, op: &IrDataOp) -> String
         IrDataOp::IntToString(a) => format!("String({})", r(a)),
         IrDataOp::UrlFilter(a) => format!("$.urlFilter({})", r(a)),
         IrDataOp::StringEncodeUriComponent(a) => format!("$.encodeUriComponent({})", r(a)),
+        IrDataOp::StringLength(a) => format!("$.stringLength({})", r(a)),
+        IrDataOp::StringSlice(a, b, c) => {
+            format!("$.stringSlice({}, {}, {})", r(a), r(b), r(c))
+        }
         IrDataOp::FloatToInt(a) => format!("$.floatToInt({})", r(a)),
         IrDataOp::IntToFloat(a) => r(a),
         IrDataOp::FieldAccess(a, field) => format!("{}[{}]", r(a), js_string(field.as_str())),

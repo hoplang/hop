@@ -5,7 +5,7 @@ import { createRootScope, storeState, memo, effect, onDispose, join, branch, loo
 import { ASSERT } from "./probes.js";
 export { read, constant } from "./signals.js";
 export { memo, effect, createCallScope, createArmScope, each } from "./scopes.js";
-export { arrayFromRange, arrayGet, arrayFind, optionMap, optionAndThen, equals, floatToInt, urlFilter, encodeUriComponent, intDivide, intRemainder } from "./stdlib.js";
+export { arrayFromRange, arrayGet, arrayFind, optionMap, optionAndThen, equals, floatToInt, urlFilter, encodeUriComponent, stringLength, stringSlice, intDivide, intRemainder } from "./stdlib.js";
 
 /*::
 import type { Tracked, Writable } from "./signals.js";
@@ -557,7 +557,7 @@ function dispatchInput(event /*: DomEvent */) /*: void */ {
   const handler = inputHandlers.get(target);
   if (handler === undefined) return;
   const run = typeof handler === "function" ? handler : read(handler);
-  const inputEvent /*: InputEvent */ = { value: target.value, checked: target.checked === true };
+  const inputEvent /*: InputEvent */ = { value: target.value.toWellFormed(), checked: target.checked === true };
   transaction(() => {
     run(inputEvent);
   });

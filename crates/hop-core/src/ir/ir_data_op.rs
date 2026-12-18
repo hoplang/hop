@@ -20,6 +20,8 @@ pub enum IrDataOp {
     StringConcat(Vec<ValueId>),
     StringContains(ValueId, ValueId),
     StringEncodeUriComponent(ValueId),
+    StringLength(ValueId),
+    StringSlice(ValueId, ValueId, ValueId),
     /// `(T, T) -> T` for the `T` it stores.
     NumericAdd(NumericType, ValueId, ValueId),
     /// `(T, T) -> T` for the `T` it stores.
@@ -86,6 +88,7 @@ impl IrDataOp {
             | IrDataOp::IntToString(name)
             | IrDataOp::UrlFilter(name)
             | IrDataOp::StringEncodeUriComponent(name)
+            | IrDataOp::StringLength(name)
             | IrDataOp::FloatToInt(name)
             | IrDataOp::IntToFloat(name) => f(*name),
 
@@ -118,7 +121,7 @@ impl IrDataOp {
                 f(*right);
             }
 
-            IrDataOp::ArraySlice(array, start, end) => {
+            IrDataOp::ArraySlice(array, start, end) | IrDataOp::StringSlice(array, start, end) => {
                 f(*array);
                 f(*start);
                 f(*end);
@@ -145,6 +148,7 @@ impl IrDataOp {
             | IrDataOp::IntToString(name)
             | IrDataOp::UrlFilter(name)
             | IrDataOp::StringEncodeUriComponent(name)
+            | IrDataOp::StringLength(name)
             | IrDataOp::FloatToInt(name)
             | IrDataOp::IntToFloat(name) => f(name),
 
@@ -177,7 +181,7 @@ impl IrDataOp {
                 f(right);
             }
 
-            IrDataOp::ArraySlice(array, start, end) => {
+            IrDataOp::ArraySlice(array, start, end) | IrDataOp::StringSlice(array, start, end) => {
                 f(array);
                 f(start);
                 f(end);
@@ -225,6 +229,10 @@ mod test_support {
                 IrDataOp::StringContains(l, r) => write!(f, "string_contains({l}, {r})"),
                 IrDataOp::StringEncodeUriComponent(operand) => {
                     write!(f, "encode_uri_component({operand})")
+                }
+                IrDataOp::StringLength(operand) => write!(f, "string_length({operand})"),
+                IrDataOp::StringSlice(string, start, end) => {
+                    write!(f, "string_slice({string}, {start}, {end})")
                 }
                 IrDataOp::NumericAdd(NumericType::Int, l, r) => write!(f, "int_add({l}, {r})"),
                 IrDataOp::NumericAdd(NumericType::Float, l, r) => write!(f, "float_add({l}, {r})"),

@@ -39,10 +39,22 @@ impl Float {
 }
 
 impl String {
+  /// Returns the number of Unicode scalar values in the string.
+  pub fn len(self) -> Int
+
   /// Returns `true` if the string is empty.
   pub fn is_empty(self) -> Bool {
     self == ""
   }
+
+  /// Returns the Unicode scalar values from index `start` up to but not
+  /// including index `end`. Both indices are clamped to the bounds of the
+  /// string, and the result is empty if `start` is not less than `end`.
+  pub fn slice(
+    self,
+    start: Int,
+    end: Int,
+  ) -> String
 
   /// Returns the string followed by `other`.
   pub fn concat(self, other: String) -> String

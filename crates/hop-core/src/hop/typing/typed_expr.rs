@@ -239,6 +239,16 @@ pub enum TypedExpr {
         string: Box<Self>,
     },
 
+    StringLength {
+        string: Box<Self>,
+    },
+
+    StringSlice {
+        string: Box<Self>,
+        start: Box<Self>,
+        end: Box<Self>,
+    },
+
     /// Array length expression, e.g. items.len()
     ArrayLength {
         array: Box<Self>,
@@ -533,6 +543,7 @@ impl TypedExpr {
             | TypedExpr::StringLiteral { .. }
             | TypedExpr::IntToString { .. }
             | TypedExpr::StringEncodeUriComponent { .. }
+            | TypedExpr::StringSlice { .. }
             | TypedExpr::Asset { .. } => Type::STRING,
 
             TypedExpr::NumericAdd { operand_types, .. }
@@ -562,7 +573,9 @@ impl TypedExpr {
             | TypedExpr::ArrayAll { .. }
             | TypedExpr::ArrayAny { .. } => Type::BOOL,
 
-            TypedExpr::ArrayLength { .. } | TypedExpr::FloatToInt { .. } => Type::INT,
+            TypedExpr::ArrayLength { .. }
+            | TypedExpr::StringLength { .. }
+            | TypedExpr::FloatToInt { .. } => Type::INT,
 
             TypedExpr::HtmlConcat { .. }
             | TypedExpr::HtmlText { .. }
@@ -704,6 +717,10 @@ impl Display for TypedExpr {
             }
             TypedExpr::StringEncodeUriComponent { string } => {
                 write!(f, "{string}.encode_uri_component()")
+            }
+            TypedExpr::StringLength { string } => write!(f, "{string}.len()"),
+            TypedExpr::StringSlice { string, start, end } => {
+                write!(f, "{string}.slice({start}, {end})")
             }
             TypedExpr::ArrayIsEmpty { array } => write!(f, "{array}.is_empty()"),
             TypedExpr::ArrayGet { array, index, .. } => write!(f, "{array}.get({index})"),

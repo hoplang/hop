@@ -15,6 +15,7 @@ use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
 use crate::ir::ir_data_op::IrDataOp;
+use crate::ir::runtime::flat_evaluator::string_slice;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
 use crate::symbols::field_name::FieldName;
 
@@ -760,6 +761,26 @@ impl<'a> Evaluator<'a> {
                         Some(IrDataOp::IntLiteral(value)) => {
                             Some(IrDataOp::FloatLiteral(*value as f64))
                         }
+                        _ => None,
+                    },
+                    IrDataOp::StringLength(operand) => match self.values.get(operand) {
+                        Some(IrDataOp::StringLiteral(value)) => {
+                            Some(IrDataOp::IntLiteral(value.as_str().chars().count() as i32))
+                        }
+                        _ => None,
+                    },
+                    IrDataOp::StringSlice(string, start, end) => match (
+                        self.values.get(string),
+                        self.values.get(start),
+                        self.values.get(end),
+                    ) {
+                        (
+                            Some(IrDataOp::StringLiteral(string)),
+                            Some(IrDataOp::IntLiteral(start)),
+                            Some(IrDataOp::IntLiteral(end)),
+                        ) => Some(IrDataOp::StringLiteral(CheapString::new(
+                            string_slice(string.as_str(), *start, *end).to_string(),
+                        ))),
                         _ => None,
                     },
                     IrDataOp::StringContains(string, other) => {

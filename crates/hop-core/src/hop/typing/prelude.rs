@@ -10,6 +10,8 @@ pub enum Primitive {
     StringConcat,
     StringContains,
     StringEncodeUriComponent,
+    StringLength,
+    StringSlice,
     ArrayLength,
     ArrayIsEmpty,
     ArrayGet,
@@ -37,6 +39,8 @@ impl Primitive {
             (TypeHead::String, "concat") => Some(Primitive::StringConcat),
             (TypeHead::String, "contains") => Some(Primitive::StringContains),
             (TypeHead::String, "encode_uri_component") => Some(Primitive::StringEncodeUriComponent),
+            (TypeHead::String, "len") => Some(Primitive::StringLength),
+            (TypeHead::String, "slice") => Some(Primitive::StringSlice),
             (TypeHead::Array, "len") => Some(Primitive::ArrayLength),
             (TypeHead::Array, "is_empty") => Some(Primitive::ArrayIsEmpty),
             (TypeHead::Array, "get") => Some(Primitive::ArrayGet),
@@ -82,6 +86,12 @@ impl Primitive {
             Primitive::StringEncodeUriComponent => {
                 TypedExpr::StringEncodeUriComponent { string: arg() }
             }
+            Primitive::StringLength => TypedExpr::StringLength { string: arg() },
+            Primitive::StringSlice => TypedExpr::StringSlice {
+                string: arg(),
+                start: arg(),
+                end: arg(),
+            },
             Primitive::ArrayLength => TypedExpr::ArrayLength { array: arg() },
             Primitive::ArrayIsEmpty => TypedExpr::ArrayIsEmpty { array: arg() },
             Primitive::ArrayGet => TypedExpr::ArrayGet {

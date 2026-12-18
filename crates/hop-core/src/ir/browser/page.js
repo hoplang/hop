@@ -169,7 +169,7 @@ function tree(parent /*: DomElement */) /*: Array<Node> */ {
         svg: node.namespaceURI === SVG,
         label: labels.get(node) ?? 0,
         attributes: [...node.attributes].map(({ name, value }) => [name, value]),
-        value: node.matches("input, textarea, select") ? node.value : null,
+        value: node.matches("input, textarea, select") ? node.value.toWellFormed() : null,
         checked: input ? node.checked : null,
         clickable: node.matches(CLICKABLE),
         typeable: textarea || (input && !node.matches(TOGGLES)),

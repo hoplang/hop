@@ -51,6 +51,8 @@ enum NeededHelper {
     Equals,
     FloatToInt,
     EncodeUriComponent,
+    StringLength,
+    StringSlice,
     UrlFilter,
     EscapeHtml,
     EncodedFloat,
@@ -540,6 +542,32 @@ impl Transpiler for TsTranspiler {
                             start = i + 1;
                         }
                         return start === 0 ? encoded : out + encoded.slice(start);
+                    }
+                "#},
+                NeededHelper::StringLength => indoc! {r#"
+                    function stringLength(string: string): number {
+                        let length = string.length;
+                        for (let i = 0; i < string.length; i++) {
+                            const code = string.charCodeAt(i);
+                            if (code >= 0xdc00 && code <= 0xdfff) length--;
+                        }
+                        return length;
+                    }
+                "#},
+                NeededHelper::StringSlice => indoc! {r#"
+                    function stringSlice(string: string, start: number, end: number): string {
+                        let unit = 0;
+                        let scalar = 0;
+                        for (; scalar < start && unit < string.length; scalar++) {
+                            const code = string.charCodeAt(unit);
+                            unit += code >= 0xd800 && code <= 0xdbff ? 2 : 1;
+                        }
+                        const from = unit;
+                        for (; scalar < end && unit < string.length; scalar++) {
+                            const code = string.charCodeAt(unit);
+                            unit += code >= 0xd800 && code <= 0xdbff ? 2 : 1;
+                        }
+                        return string.slice(from, unit);
                     }
                 "#},
                 NeededHelper::UrlFilter => indoc! {r#"
@@ -1425,6 +1453,27 @@ impl Transpiler for TsTranspiler {
             "{}.includes({})",
             name_ident(string),
             name_ident(other)
+        ))
+    }
+
+    fn transpile_string_length<'a>(&mut self, arena: &'a Arena<'a>, string: ValueId) -> Doc<'a> {
+        self.needed_helpers.insert(NeededHelper::StringLength);
+        arena.text(format!("stringLength({})", name_ident(string)))
+    }
+
+    fn transpile_string_slice<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a> {
+        self.needed_helpers.insert(NeededHelper::StringSlice);
+        arena.text(format!(
+            "stringSlice({}, {}, {})",
+            name_ident(string),
+            name_ident(start),
+            name_ident(end)
         ))
     }
 

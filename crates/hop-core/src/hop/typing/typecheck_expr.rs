@@ -4069,15 +4069,15 @@ mod tests {
     }
 
     #[test]
-    fn rejects_len_on_non_array() {
+    fn rejects_len_on_int() {
         reject(
             TypeRegistryBuilder::new(),
-            &[("name", Ty::String)],
-            "name.len()",
+            &[("count", Ty::Int)],
+            "count.len()",
             expect![[r#"
-                error: Method 'len' is not available on type String
-                name.len()
-                     ^^^
+                error: Method 'len' is not available on type Int
+                count.len()
+                      ^^^
             "#]],
         );
     }

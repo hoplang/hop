@@ -22,6 +22,7 @@ enum Event {
     Click(usize),
     Advance(u64),
     Input(usize, &'static str),
+    InputUtf16(usize, &'static [u16]),
 }
 
 fn check(
@@ -163,7 +164,14 @@ fn hydrate(
             ),
             Event::Input(label, text) => (
                 format!("-- type {text:?} into {}@e{label} --", tag(label)),
-                browser.type_into(label, text),
+                browser.type_into(label, &text.encode_utf16().collect::<Vec<_>>()),
+            ),
+            Event::InputUtf16(label, units) => (
+                format!(
+                    "-- type UTF-16 {units:04x?} into {}@e{label} --",
+                    tag(label)
+                ),
+                browser.type_into(label, units),
             ),
             Event::Advance(ms) => (format!("-- advance {ms}ms --"), browser.advance(ms)),
         };
@@ -174,7 +182,7 @@ fn hydrate(
     out
 }
 
-const TYPED: &[&str] = &["", "A", "AB", "<b>", "a\"b'c", "line\nbreak\r"];
+const TYPED: &[&str] = &["", "A", "AB", "<b>", "a\"b'c", "line\nbreak\r", "é", "a😀b"];
 
 const MAX_SEED_BYTES: u32 = 16_384;
 
@@ -244,7 +252,7 @@ fn fuzz_server_rendered_islands_follow_the_reference() {
                 let label = typeable[usize::from(choice / 4) % typeable.len()].label;
                 let text = TYPED[usize::from(choice / 16) % TYPED.len()];
                 steps.push(format!("type {text:?} into e{label}"));
-                browser.type_into(label, text)
+                browser.type_into(label, &text.encode_utf16().collect::<Vec<_>>())
             } else if choice % 4 == 1
                 && let Some(due) = snapshot.next_due
             {
@@ -4818,6 +4826,103 @@ fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
             <div@e1>
               <input@e2 {value: "AB"}/>
               <p@e3>AB</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn typed_text_is_measured_and_sliced_by_unicode_scalar_values() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (text, set_text) = create_state("A😀B");
+                <div>
+                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <p>{text.len().to_string()}</p>
+                  <p>{text.slice(1, 3)}</p>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::Input(2, "日本語"),
+            Event::Input(2, "é"),
+            Event::InputUtf16(2, &[0x41, 0xd800, 0x42]),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A😀B"}/>
+              <p@e3>3</p>
+              <p@e4>😀B</p>
+            </div>
+            -- type "日本語" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "日本語"}/>
+              <p@e3>3</p>
+              <p@e4>本語</p>
+            </div>
+            -- type "é" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "é"}/>
+              <p@e3>1</p>
+              <p@e4/>
+            </div>
+            -- type UTF-16 [0041, d800, 0042] into input@e2 --
+            <div@e1>
+              <input@e2 {value: "A�B"}/>
+              <p@e3>3</p>
+              <p@e4>�B</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn typed_lone_surrogates_reach_the_handler_as_replacement_characters() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (text, set_text) = create_state("");
+                <div>
+                  <input on:input={mut |event| set_text(|_| event.value)}/>
+                  <p>{text.encode_uri_component()}</p>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::InputUtf16(2, &[0x41, 0xd800]),
+            Event::InputUtf16(2, &[0xdc00, 0x42]),
+            Event::InputUtf16(2, &[0xd83d, 0xde00]),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2/>
+              <p@e3/>
+            </div>
+            -- type UTF-16 [0041, d800] into input@e2 --
+            <div@e1>
+              <input@e2 {value: "A�"}/>
+              <p@e3>A%EF%BF%BD</p>
+            </div>
+            -- type UTF-16 [dc00, 0042] into input@e2 --
+            <div@e1>
+              <input@e2 {value: "�B"}/>
+              <p@e3>%EF%BF%BDB</p>
+            </div>
+            -- type UTF-16 [d83d, de00] into input@e2 --
+            <div@e1>
+              <input@e2 {value: "😀"}/>
+              <p@e3>%F0%9F%98%80</p>
             </div>
         "#]],
     );

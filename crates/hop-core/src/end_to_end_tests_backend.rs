@@ -3866,6 +3866,60 @@ fn string_encode_uri_component() {
 }
 
 #[test]
+fn string_len_counts_unicode_scalar_values() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let texts = ["", "A", "AB", "é", "日本", "A😀B"];
+                <>
+                  {for text in texts {
+                    <>{text.len().to_string()}|</>
+                  }}
+                </>
+              }
+            }
+        "#},
+        "0|1|2|1|2|3|",
+    );
+}
+
+#[test]
+fn string_slice_cuts_at_unicode_scalar_values_and_clamps_its_bounds() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let text = "A😀Bé日";
+                let bounds = [
+                  (0, 1),
+                  (1, 2),
+                  (1, 4),
+                  (-5, 2),
+                  (2, 99),
+                  (3, 1),
+                  (-3, -1),
+                  (5, 5),
+                  (6, 9),
+                ];
+                <>
+                  {for bound in bounds {
+                    match bound {
+                      (start, end) => <>{text.slice(start, end)}|</>,
+                    }
+                  }}
+                  {"".slice(0, 1)}|
+                </>
+              }
+            }
+        "#},
+        "A|😀|😀Bé|A😀|Bé日||||||",
+    );
+}
+
+#[test]
 fn int_max_min_clamp() {
     check(
         indoc! {r#"

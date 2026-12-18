@@ -374,6 +374,14 @@ pub trait Transpiler {
         string: ValueId,
         other: ValueId,
     ) -> Doc<'a>;
+    fn transpile_string_length<'a>(&mut self, arena: &'a Arena<'a>, string: ValueId) -> Doc<'a>;
+    fn transpile_string_slice<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        start: ValueId,
+        end: ValueId,
+    ) -> Doc<'a>;
     fn transpile_array_is_empty<'a>(&mut self, arena: &'a Arena<'a>, array: ValueId) -> Doc<'a>;
     fn transpile_array_get<'a>(
         &mut self,
@@ -538,6 +546,12 @@ pub trait Transpiler {
             }
             WriterOp::Data(IrDataOp::StringContains(string, other)) => {
                 self.transpile_string_contains(arena, *string, *other)
+            }
+            WriterOp::Data(IrDataOp::StringLength(operand)) => {
+                self.transpile_string_length(arena, *operand)
+            }
+            WriterOp::Data(IrDataOp::StringSlice(string, start, end)) => {
+                self.transpile_string_slice(arena, *string, *start, *end)
             }
             WriterOp::Data(IrDataOp::ArrayIsEmpty(operand)) => {
                 self.transpile_array_is_empty(arena, *operand)

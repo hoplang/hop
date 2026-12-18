@@ -736,6 +736,17 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
+    pub fn string_length(&self, string: ValueId) -> ValueId {
+        self.push(FlatType::INT, FlatOp::Data(IrDataOp::StringLength(string)))
+    }
+
+    pub fn string_slice(&self, string: ValueId, start: ValueId, end: ValueId) -> ValueId {
+        self.push(
+            FlatType::STRING,
+            FlatOp::Data(IrDataOp::StringSlice(string, start, end)),
+        )
+    }
+
     pub fn array_length(&self, operand: ValueId) -> ValueId {
         self.push(FlatType::INT, FlatOp::Data(IrDataOp::ArrayLength(operand)))
     }
