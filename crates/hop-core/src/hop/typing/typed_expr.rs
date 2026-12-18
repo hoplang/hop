@@ -235,6 +235,16 @@ pub enum TypedExpr {
         other: Box<Self>,
     },
 
+    StringStartsWith {
+        string: Box<Self>,
+        other: Box<Self>,
+    },
+
+    StringEndsWith {
+        string: Box<Self>,
+        other: Box<Self>,
+    },
+
     StringEncodeUriComponent {
         string: Box<Self>,
     },
@@ -574,6 +584,8 @@ impl TypedExpr {
             | TypedExpr::BoolLogicalAnd { .. }
             | TypedExpr::BoolLogicalOr { .. }
             | TypedExpr::StringContains { .. }
+            | TypedExpr::StringStartsWith { .. }
+            | TypedExpr::StringEndsWith { .. }
             | TypedExpr::ArrayIsEmpty { .. }
             | TypedExpr::ArrayAll { .. }
             | TypedExpr::ArrayAny { .. } => Type::BOOL,
@@ -719,6 +731,12 @@ impl Display for TypedExpr {
             TypedExpr::ArrayLength { array } => write!(f, "{array}.len()"),
             TypedExpr::StringContains { string, other } => {
                 write!(f, "{string}.contains({other})")
+            }
+            TypedExpr::StringStartsWith { string, other } => {
+                write!(f, "{string}.starts_with({other})")
+            }
+            TypedExpr::StringEndsWith { string, other } => {
+                write!(f, "{string}.ends_with({other})")
             }
             TypedExpr::StringEncodeUriComponent { string } => {
                 write!(f, "{string}.encode_uri_component()")

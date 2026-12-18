@@ -775,7 +775,9 @@ impl<'a> Checker<'a> {
                         _ => false,
                     }
             }
-            IrDataOp::StringContains(left, right) => {
+            IrDataOp::StringContains(left, right)
+            | IrDataOp::StringStartsWith(left, right)
+            | IrDataOp::StringEndsWith(left, right) => {
                 all(&[*left, *right], FlatType::STRING)? && *declared == FlatDataType::Bool
             }
             IrDataOp::ArrayConcat(left, right) => {

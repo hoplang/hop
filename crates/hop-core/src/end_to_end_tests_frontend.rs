@@ -5630,6 +5630,77 @@ fn a_contains_on_the_text_of_an_input_follows_what_is_typed() {
 
 #[test]
 #[ignore = "needs chromium"]
+fn a_starts_with_and_an_ends_with_on_the_text_of_an_input_follow_what_is_typed() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (text, set_text) = create_state("A");
+                <div>
+                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <p>
+                    {match text.starts_with("A😀") {
+                      true => "starts",
+                      false => "other",
+                    }}
+                  </p>
+                  <p>
+                    {match text.ends_with("😀B") {
+                      true => "ends",
+                      false => "other",
+                    }}
+                  </p>
+                  <p>
+                    {match "A😀B".starts_with(text) {
+                      true => "prefix",
+                      false => "other",
+                    }}
+                  </p>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::Input(2, "A😀B"),
+            Event::Input(2, "😀B"),
+            Event::Input(2, ""),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2 {value: "A"}/>
+              <p@e3>other</p>
+              <p@e4>other</p>
+              <p@e5>prefix</p>
+            </div>
+            -- type "A😀B" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "A😀B"}/>
+              <p@e3>starts</p>
+              <p@e4>ends</p>
+              <p@e5>prefix</p>
+            </div>
+            -- type "😀B" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "😀B"}/>
+              <p@e3>other</p>
+              <p@e4>ends</p>
+              <p@e5>other</p>
+            </div>
+            -- type "" into input@e2 --
+            <div@e1>
+              <input@e2/>
+              <p@e3>other</p>
+              <p@e4>other</p>
+              <p@e5>prefix</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
 fn an_encode_uri_component_on_the_text_of_an_input_follows_what_is_typed() {
     check(
         indoc! {r#"

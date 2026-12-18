@@ -1947,6 +1947,32 @@ impl Transpiler for RustTranspiler {
         ))
     }
 
+    fn transpile_string_starts_with<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        other: ValueId,
+    ) -> Doc<'a> {
+        arena.text(format!(
+            "{}.starts_with({})",
+            name_ident(string),
+            name_ident(other)
+        ))
+    }
+
+    fn transpile_string_ends_with<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        other: ValueId,
+    ) -> Doc<'a> {
+        arena.text(format!(
+            "{}.ends_with({})",
+            name_ident(string),
+            name_ident(other)
+        ))
+    }
+
     fn transpile_string_length<'a>(&mut self, arena: &'a Arena<'a>, string: ValueId) -> Doc<'a> {
         arena.text(format!("({}.chars().count() as i32)", name_ident(string)))
     }

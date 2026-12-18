@@ -740,6 +740,20 @@ impl<'a> FlatBlockBuilder<'a> {
         )
     }
 
+    pub fn string_starts_with(&self, string: ValueId, other: ValueId) -> ValueId {
+        self.push(
+            FlatType::BOOL,
+            FlatOp::Data(IrDataOp::StringStartsWith(string, other)),
+        )
+    }
+
+    pub fn string_ends_with(&self, string: ValueId, other: ValueId) -> ValueId {
+        self.push(
+            FlatType::BOOL,
+            FlatOp::Data(IrDataOp::StringEndsWith(string, other)),
+        )
+    }
+
     pub fn string_length(&self, string: ValueId) -> ValueId {
         self.push(FlatType::INT, FlatOp::Data(IrDataOp::StringLength(string)))
     }

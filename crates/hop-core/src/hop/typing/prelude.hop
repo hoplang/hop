@@ -63,6 +63,14 @@ impl String {
   /// `other` is empty.
   pub fn contains(self, other: String) -> Bool
 
+  /// Returns `true` if the string begins with `other`. Returns `true` if
+  /// `other` is empty.
+  pub fn starts_with(self, other: String) -> Bool
+
+  /// Returns `true` if the string ends with `other`. Returns `true` if
+  /// `other` is empty.
+  pub fn ends_with(self, other: String) -> Bool
+
   /// Replaces each UTF-8 byte of the string other than `A`-`Z`, `a`-`z`,
   /// `0`-`9`, `-`, `.`, `_` and `~` with `%` and two uppercase hexadecimal
   /// digits.

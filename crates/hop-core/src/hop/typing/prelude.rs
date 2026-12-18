@@ -9,6 +9,8 @@ pub enum Primitive {
     FloatToInt,
     StringConcat,
     StringContains,
+    StringStartsWith,
+    StringEndsWith,
     StringEncodeUriComponent,
     StringLength,
     StringSlice,
@@ -39,6 +41,8 @@ impl Primitive {
             (TypeHead::Float, "to_int") => Some(Primitive::FloatToInt),
             (TypeHead::String, "concat") => Some(Primitive::StringConcat),
             (TypeHead::String, "contains") => Some(Primitive::StringContains),
+            (TypeHead::String, "starts_with") => Some(Primitive::StringStartsWith),
+            (TypeHead::String, "ends_with") => Some(Primitive::StringEndsWith),
             (TypeHead::String, "encode_uri_component") => Some(Primitive::StringEncodeUriComponent),
             (TypeHead::String, "len") => Some(Primitive::StringLength),
             (TypeHead::String, "slice") => Some(Primitive::StringSlice),
@@ -82,6 +86,14 @@ impl Primitive {
                 parts: vec![*arg(), *arg()],
             },
             Primitive::StringContains => TypedExpr::StringContains {
+                string: arg(),
+                other: arg(),
+            },
+            Primitive::StringStartsWith => TypedExpr::StringStartsWith {
+                string: arg(),
+                other: arg(),
+            },
+            Primitive::StringEndsWith => TypedExpr::StringEndsWith {
                 string: arg(),
                 other: arg(),
             },

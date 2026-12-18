@@ -1076,6 +1076,8 @@ pub(crate) fn data_op(read: &dyn Fn(ValueId) -> String, op: &IrDataOp) -> String
         IrDataOp::NumericNegation(NumericType::Float, a) => format!("(-{})", r(a)),
         IrDataOp::BoolNegation(a) => format!("(!{})", r(a)),
         IrDataOp::StringContains(a, b) => format!("{}.includes({})", r(a), r(b)),
+        IrDataOp::StringStartsWith(a, b) => format!("{}.startsWith({})", r(a), r(b)),
+        IrDataOp::StringEndsWith(a, b) => format!("{}.endsWith({})", r(a), r(b)),
         IrDataOp::ArrayLength(a) => format!("{}.length", r(a)),
         IrDataOp::ArrayIsEmpty(a) => format!("({}.length === 0)", r(a)),
         IrDataOp::ArrayGet(a, b) => format!("$.arrayGet({}, {})", r(a), r(b)),

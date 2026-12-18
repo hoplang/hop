@@ -1347,6 +1347,14 @@ impl<'a> Compiler<'a> {
                 let string = self.compile_expr(string);
                 FlatOp::Data(IrDataOp::StringContains(string, self.compile_expr(other)))
             }
+            TypedExpr::StringStartsWith { string, other } => {
+                let string = self.compile_expr(string);
+                FlatOp::Data(IrDataOp::StringStartsWith(string, self.compile_expr(other)))
+            }
+            TypedExpr::StringEndsWith { string, other } => {
+                let string = self.compile_expr(string);
+                FlatOp::Data(IrDataOp::StringEndsWith(string, self.compile_expr(other)))
+            }
             TypedExpr::StringEncodeUriComponent { string } => FlatOp::Data(
                 IrDataOp::StringEncodeUriComponent(self.compile_expr(string)),
             ),

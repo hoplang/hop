@@ -662,6 +662,14 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
         IrDataOp::StringContains(string, other) => {
             Value::Bool(env[string].as_string().contains(&**env[other].as_string()))
         }
+        IrDataOp::StringStartsWith(string, other) => Value::Bool(
+            env[string]
+                .as_string()
+                .starts_with(&**env[other].as_string()),
+        ),
+        IrDataOp::StringEndsWith(string, other) => {
+            Value::Bool(env[string].as_string().ends_with(&**env[other].as_string()))
+        }
         IrDataOp::StringEncodeUriComponent(operand) => {
             let encoded = encode_uri_component(env[operand].as_string());
             if encoded.len() > MAX_STRING_LENGTH {
@@ -914,8 +922,8 @@ mod tests {
             .seed(seed << 32 | ARBTEST_SIZE_BYTES);
         }
         expect![[r#"
-            program generation: 8015531 allocations
-            program evaluation: 23852 allocations
+            program generation: 5202309 allocations
+            program evaluation: 30904 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

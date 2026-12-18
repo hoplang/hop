@@ -1456,6 +1456,32 @@ impl Transpiler for TsTranspiler {
         ))
     }
 
+    fn transpile_string_starts_with<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        other: ValueId,
+    ) -> Doc<'a> {
+        arena.text(format!(
+            "{}.startsWith({})",
+            name_ident(string),
+            name_ident(other)
+        ))
+    }
+
+    fn transpile_string_ends_with<'a>(
+        &mut self,
+        arena: &'a Arena<'a>,
+        string: ValueId,
+        other: ValueId,
+    ) -> Doc<'a> {
+        arena.text(format!(
+            "{}.endsWith({})",
+            name_ident(string),
+            name_ident(other)
+        ))
+    }
+
     fn transpile_string_length<'a>(&mut self, arena: &'a Arena<'a>, string: ValueId) -> Doc<'a> {
         self.needed_helpers.insert(NeededHelper::StringLength);
         arena.text(format!("stringLength({})", name_ident(string)))

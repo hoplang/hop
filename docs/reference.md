@@ -606,6 +606,8 @@ String      is_empty()              Bool                  true if the string is 
 String      slice(i, j)             String                the Unicode scalar values at indices i up to but not including j, with i and j clamped to 0..=len()
 String      concat(s)               String                the string followed by s
 String      contains(s)             Bool                  true if the substring occur consecutively in the string, true if s is ""
+String      starts_with(s)          Bool                  true if the string begins with s, true if s is ""
+String      ends_with(s)            Bool                  true if the string ends with s, true if s is ""
 String      encode_uri_component()  String                each UTF-8 byte other than A-Z, a-z, 0-9, -, ., _ and ~ replaced with % and two uppercase hex digits
 Int         to_string()             String                decimal representation, such as -42
 Int         to_float()              Float                 the same value as a float (exact, since Int is 32-bit)

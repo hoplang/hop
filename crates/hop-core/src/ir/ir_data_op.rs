@@ -19,6 +19,8 @@ pub enum IrDataOp {
     OptionNone,
     StringConcat(Vec<ValueId>),
     StringContains(ValueId, ValueId),
+    StringStartsWith(ValueId, ValueId),
+    StringEndsWith(ValueId, ValueId),
     StringEncodeUriComponent(ValueId),
     StringLength(ValueId),
     StringSlice(ValueId, ValueId, ValueId),
@@ -116,7 +118,9 @@ impl IrDataOp {
             | IrDataOp::ArrayFromRangeInclusive(left, right)
             | IrDataOp::ArrayGet(left, right)
             | IrDataOp::ArrayConcat(left, right)
-            | IrDataOp::StringContains(left, right) => {
+            | IrDataOp::StringContains(left, right)
+            | IrDataOp::StringStartsWith(left, right)
+            | IrDataOp::StringEndsWith(left, right) => {
                 f(*left);
                 f(*right);
             }
@@ -176,7 +180,9 @@ impl IrDataOp {
             | IrDataOp::ArrayFromRangeInclusive(left, right)
             | IrDataOp::ArrayGet(left, right)
             | IrDataOp::ArrayConcat(left, right)
-            | IrDataOp::StringContains(left, right) => {
+            | IrDataOp::StringContains(left, right)
+            | IrDataOp::StringStartsWith(left, right)
+            | IrDataOp::StringEndsWith(left, right) => {
                 f(left);
                 f(right);
             }
@@ -227,6 +233,8 @@ mod test_support {
                 IrDataOp::OptionNone => f.write_str("None"),
                 IrDataOp::StringConcat(parts) => write!(f, "string_concat({})", join(parts, ", ")),
                 IrDataOp::StringContains(l, r) => write!(f, "string_contains({l}, {r})"),
+                IrDataOp::StringStartsWith(l, r) => write!(f, "string_starts_with({l}, {r})"),
+                IrDataOp::StringEndsWith(l, r) => write!(f, "string_ends_with({l}, {r})"),
                 IrDataOp::StringEncodeUriComponent(operand) => {
                     write!(f, "encode_uri_component({operand})")
                 }

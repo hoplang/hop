@@ -795,6 +795,28 @@ impl<'a> Evaluator<'a> {
                             _ => None,
                         }
                     }
+                    IrDataOp::StringStartsWith(string, other) => {
+                        match (self.values.get(string), self.values.get(other)) {
+                            (
+                                Some(IrDataOp::StringLiteral(string)),
+                                Some(IrDataOp::StringLiteral(other)),
+                            ) => Some(IrDataOp::BoolLiteral(
+                                string.as_str().starts_with(other.as_str()),
+                            )),
+                            _ => None,
+                        }
+                    }
+                    IrDataOp::StringEndsWith(string, other) => {
+                        match (self.values.get(string), self.values.get(other)) {
+                            (
+                                Some(IrDataOp::StringLiteral(string)),
+                                Some(IrDataOp::StringLiteral(other)),
+                            ) => Some(IrDataOp::BoolLiteral(
+                                string.as_str().ends_with(other.as_str()),
+                            )),
+                            _ => None,
+                        }
+                    }
                     IrDataOp::ArrayIsEmpty(operand) => match self.values.get(operand) {
                         Some(IrDataOp::Array(elements)) => {
                             Some(IrDataOp::BoolLiteral(elements.is_empty()))

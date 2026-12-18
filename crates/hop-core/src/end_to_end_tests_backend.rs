@@ -3837,6 +3837,76 @@ fn string_contains() {
 }
 
 #[test]
+fn string_starts_with() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let text = "A😀B";
+                let empty = "";
+                let results = [
+                  text.starts_with("A"),
+                  text.starts_with("A😀"),
+                  text.starts_with(text),
+                  text.starts_with(empty),
+                  empty.starts_with(empty),
+                  text.starts_with("😀"),
+                  text.starts_with("a"),
+                  text.starts_with("A😀BA"),
+                  empty.starts_with("A"),
+                ];
+                <>
+                  {for found in results {
+                    match found {
+                      true => <>T</>,
+                      false => <>F</>,
+                    }
+                  }}
+                </>
+              }
+            }
+        "#},
+        "TTTTTFFFF",
+    );
+}
+
+#[test]
+fn string_ends_with() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              fn body() -> Html {
+                let text = "A😀B";
+                let empty = "";
+                let results = [
+                  text.ends_with("B"),
+                  text.ends_with("😀B"),
+                  text.ends_with(text),
+                  text.ends_with(empty),
+                  empty.ends_with(empty),
+                  text.ends_with("😀"),
+                  text.ends_with("b"),
+                  text.ends_with("AA😀B"),
+                  empty.ends_with("B"),
+                ];
+                <>
+                  {for found in results {
+                    match found {
+                      true => <>T</>,
+                      false => <>F</>,
+                    }
+                  }}
+                </>
+              }
+            }
+        "#},
+        "TTTTTFFFF",
+    );
+}
+
+#[test]
 fn string_encode_uri_component() {
     check(
         indoc! {r#"
