@@ -33,6 +33,11 @@ declare class DomKeyboardEvent extends DomEvent {
   readonly repeat: boolean;
   readonly isComposing: boolean;
 }
+declare class DomInputEvent extends DomEvent {
+  readonly data?: string | null;
+  readonly inputType?: string;
+  readonly isComposing?: boolean;
+}
 declare class DomNode extends DomEventTarget {
   readonly parentNode: DomNode | null;
   readonly nextSibling: DomNode | null;
@@ -58,6 +63,7 @@ declare class DomElement extends DomNode {
   removeAttribute(name: string): void;
   toggleAttribute(name: string, force: boolean): boolean;
   addEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void;
+  addEventListener(type: "input", listener: (event: DomInputEvent) => void): void;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
 }
 declare var Node: typeof DomNode;
@@ -106,7 +112,13 @@ type KeyboardEvent = {
   readonly prevent_default: Fn<[], Unit>,
   readonly stop_propagation: Fn<[], Unit>,
 };
-type InputEvent = { readonly value: string, readonly checked: boolean };
+type InputEvent = {
+  readonly data: Option<string>,
+  readonly input_type: string,
+  readonly is_composing: boolean,
+  readonly target_value: string,
+  readonly target_checked: boolean,
+};
 type Value =
   | string
   | number
@@ -555,7 +567,7 @@ export function start(islands /*: { readonly [key: string]: Island } */) /*: { d
   body.addEventListener("keydown", (event /*: DomKeyboardEvent */) =>
     dispatch(body, event, (node) => keydownHandlers.get(node), (stop) => keyboardEvent(event, stop)),
   );
-  body.addEventListener("input", (event /*: DomEvent */) => dispatchInput(event));
+  body.addEventListener("input", (event /*: DomInputEvent */) => dispatchInput(event));
   const roots /*: Array<{ dispose(): void, ... }> */ = [];
   mountIslands(body, islands, roots);
   return { dispose: () => roots.forEach((root) => root.dispose()) };
@@ -631,13 +643,20 @@ function dispatch/*:: <E extends Value> */(
   });
 }
 
-function dispatchInput(event /*: DomEvent */) /*: void */ {
+function dispatchInput(event /*: DomInputEvent */) /*: void */ {
   const target = event.target;
   ASSERT(target instanceof Element, "an input has no target element");
   const handler = inputHandlers.get(target);
   if (handler === undefined) return;
   const run = typeof handler === "function" ? handler : read(handler);
-  const inputEvent /*: InputEvent */ = { value: target.value.toWellFormed(), checked: target.checked === true };
+  const data = event.data;
+  const inputEvent /*: InputEvent */ = {
+    data: typeof data === "string" ? { _tag: "Some", value: data.toWellFormed() } : { _tag: "None" },
+    input_type: event.inputType ?? "",
+    is_composing: event.isComposing === true,
+    target_value: target.value.toWellFormed(),
+    target_checked: target.checked === true,
+  };
   transaction(() => {
     run(inputEvent);
   });

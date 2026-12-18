@@ -30,6 +30,10 @@ declare class DomKeyboardEvent extends DomEvent {
   constructor(type: "keydown", init: { ...KeyInit, readonly bubbles: boolean, readonly cancelable: boolean }): void;
 }
 declare var KeyboardEvent: typeof DomKeyboardEvent;
+declare class DomInputEvent extends DomEvent {
+  constructor(type: "input", init: { readonly bubbles: boolean, readonly inputType: string, readonly data: string }): void;
+}
+declare var InputEvent: typeof DomInputEvent;
 declare class DomNode extends DomEventTarget {
   readonly isConnected: boolean;
 }
@@ -315,7 +319,7 @@ export function typeInto(label /*: number */, text /*: string */) /*: Observatio
     failure(() => {
       if (input.localName !== "input" && input.localName !== "textarea") throw new Error(`<${input.localName}> is not an input`);
       input.value = text;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
     }),
   );
 }

@@ -1408,7 +1408,7 @@ mod tests {
                   state fn body() -> Html {
                     let (done, set_done) = create_state(false);
                     <div>
-                      <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.checked)}/>
+                      <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.target_checked)}/>
                       <input type="checkbox" checked={true}/>
                       <input type="checkbox"/>
                     </div>
@@ -1439,7 +1439,7 @@ mod tests {
                 ](
                   v6: Bool,
                 ) -> Bool {
-                  let v7: Bool = v8.checked
+                  let v7: Bool = v8.target_checked
                   v7
                 }
                 mut lambda l1[
@@ -1458,7 +1458,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
+                /*:: type T_InputEvent = { readonly "data": Option<string>, readonly "input_type": string, readonly "is_composing": boolean, readonly "target_value": string, readonly "target_checked": boolean }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", ["type", "checkbox"], []], ["input", ["type", "checkbox"], []], ["input", ["type", "checkbox"], []]]]);
                 function f0(s /*: Scope */) /*: Html */ {
                   const v0 /*: boolean */ = false;
@@ -1468,7 +1468,7 @@ mod tests {
                   const v4 /*: string */ = "checkbox";
                   const v12 /*: Fn<[T_InputEvent], Readonly<[]>> */ = ((v11 /*: Fn<[Fn<[boolean], boolean>], Readonly<[]>> */) => (v5 /*: T_InputEvent */) /*: Readonly<[]> */ => {
                     const v9 /*: Fn<[boolean], boolean> */ = ((v8 /*: T_InputEvent */) => (v6 /*: boolean */) /*: boolean */ => {
-                      const v7 /*: boolean */ = v8["checked"];
+                      const v7 /*: boolean */ = v8["target_checked"];
                       return v7;
                     })(v5);
                     const v10 /*: Readonly<[]> */ = v11(v9);
@@ -1509,7 +1509,7 @@ mod tests {
                   state fn body() -> Html {
                     let (text, set_text) = create_state("A");
                     <div>
-                      <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                      <input value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
                       <input value="B"/>
                       <input/>
                       <button on:click={mut |_| set_text(|_| "")}>clear</button>
@@ -1542,7 +1542,7 @@ mod tests {
                 ](
                   v5: String,
                 ) -> String {
-                  let v6: String = v7.value
+                  let v6: String = v7.target_value
                   v6
                 }
                 mut lambda l1[
@@ -1576,7 +1576,7 @@ mod tests {
                 import { ASSERT } from "./probes.js";
                 /*:: import type { DomComment, DomElement, DomText, Fn, Html, Option, RenderFn, Scope, Tracked } from "./runtime.js"; */
                 /*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */
-                /*:: type T_InputEvent = { readonly "value": string, readonly "checked": boolean }; */
+                /*:: type T_InputEvent = { readonly "data": Option<string>, readonly "input_type": string, readonly "is_composing": boolean, readonly "target_value": string, readonly "target_checked": boolean }; */
                 /*:: type T_PointerEvent = { readonly "shift_key": boolean, readonly "ctrl_key": boolean, readonly "alt_key": boolean, readonly "meta_key": boolean, readonly "prevent_default": Fn<[], Readonly<[]>>, readonly "stop_propagation": Fn<[], Readonly<[]>> }; */
                 const t0 /*: () => DomElement */ = $.template(["div", [], [["input", [], []], ["input", [], []], ["input", [], []], ["button", [], ["clear"]]]]);
                 function f0(s /*: Scope */) /*: Html */ {
@@ -1586,7 +1586,7 @@ mod tests {
                   const v3 /*: Fn<[Fn<[string], string>], Readonly<[]>> */ = $.read(v1)[1];
                   const v11 /*: Fn<[T_InputEvent], Readonly<[]>> */ = ((v10 /*: Fn<[Fn<[string], string>], Readonly<[]>> */) => (v4 /*: T_InputEvent */) /*: Readonly<[]> */ => {
                     const v8 /*: Fn<[string], string> */ = ((v7 /*: T_InputEvent */) => (v5 /*: string */) /*: string */ => {
-                      const v6 /*: string */ = v7["value"];
+                      const v6 /*: string */ = v7["target_value"];
                       return v6;
                     })(v4);
                     const v9 /*: Readonly<[]> */ = v10(v8);

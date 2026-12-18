@@ -21645,8 +21645,14 @@ mod tests {
                   <input value={text} ...rest/>
                 }
                 state fn Main() -> Html {
-                  let (latest, set_latest) = create_state(InputEvent {value: "", checked: false});
-                  <Field text={latest.value} on:input={mut |event| set_latest(|_| event)}/>
+                  let (latest, set_latest) = create_state(InputEvent {
+                    data: None,
+                    input_type: "",
+                    is_composing: false,
+                    target_value: "",
+                    target_checked: false,
+                  });
+                  <Field text={latest.target_value} on:input={mut |event| set_latest(|_| event)}/>
                 }
             "#},
             expect![[r#"
@@ -21662,7 +21668,7 @@ mod tests {
                 }
 
                 state fn Main() -> Html {
-                  let (latest, set_latest) = create_state(InputEvent {value: "", checked: false}) in Field(text: latest.value, rest: [
+                  let (latest, set_latest) = create_state(InputEvent {data: None, input_type: "", is_composing: false, target_value: "", target_checked: false}) in Field(text: latest.target_value, rest: [
                     on:input: mut |event: InputEvent| -> Tuple[] {
                       set_latest(|_: InputEvent| -> InputEvent {
                         event

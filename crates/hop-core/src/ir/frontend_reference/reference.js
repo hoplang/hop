@@ -19,6 +19,11 @@ declare class DomKeyboardEvent extends DomEvent {
   readonly repeat: boolean;
   readonly isComposing: boolean;
 }
+declare class DomInputEvent extends DomEvent {
+  readonly data?: string | null;
+  readonly inputType?: string;
+  readonly isComposing?: boolean;
+}
 declare class DomNode extends DomEventTarget {
   readonly parentNode: DomNode | null;
   readonly childNodes: { readonly length: number, readonly [index: number]: DomNode, @@iterator(): Iterator<DomNode> };
@@ -31,7 +36,8 @@ declare class DomElement extends DomNode {
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
   addEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void;
-  addEventListener(type: "click" | "input", listener: (event: DomEvent) => void): void;
+  addEventListener(type: "input", listener: (event: DomInputEvent) => void): void;
+  addEventListener(type: "click", listener: (event: DomEvent) => void): void;
 }
 declare var Element: typeof DomElement;
 declare opaque type Timer;
@@ -344,10 +350,20 @@ function keyboardEvent(event /*: DomKeyboardEvent */, stop /*: () => void */) /*
   };
 }
 
-function onInput(page /*: Page */, event /*: DomEvent */) /*: void */ {
+function onInput(page /*: Page */, event /*: DomInputEvent */) /*: void */ {
   const target = event.target;
   ASSERT(target instanceof Element, "an input targets an element");
-  latestElementOf(page, target)?.onInput?.({ path: [], page, next: null }, { value: target.value.toWellFormed(), checked: target.checked === true });
+  const data = event.data;
+  latestElementOf(page, target)?.onInput?.(
+    { path: [], page, next: null },
+    {
+      data: typeof data === "string" ? { _tag: "Some", value: data.toWellFormed() } : { _tag: "None" },
+      input_type: event.inputType ?? "",
+      is_composing: event.isComposing === true,
+      target_value: target.value.toWellFormed(),
+      target_checked: target.checked === true,
+    },
+  );
   render(page);
 }
 

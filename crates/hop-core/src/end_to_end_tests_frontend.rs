@@ -5227,7 +5227,7 @@ fn an_input_handler_that_takes_the_text_into_state_lets_the_text_stay() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
                 <div>
-                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <input value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
                   <p>{text}</p>
                 </div>
               }
@@ -5273,7 +5273,7 @@ fn typed_text_is_measured_and_sliced_by_unicode_scalar_values() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("A😀B");
                 <div>
-                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <input value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
                   <p>{text.len().to_string()}</p>
                   <p>{text.slice(1, 3)}</p>
                 </div>
@@ -5324,7 +5324,7 @@ fn typed_lone_surrogates_reach_the_handler_as_replacement_characters() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("");
                 <div>
-                  <input on:input={mut |event| set_text(|_| event.value)}/>
+                  <input on:input={mut |event| set_text(|_| event.target_value)}/>
                   <p>{text.encode_uri_component()}</p>
                 </div>
               }
@@ -5402,7 +5402,7 @@ fn a_textarea_handler_that_takes_the_text_into_state_lets_the_text_stay() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
                 <div>
-                  <textarea value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <textarea value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
                   <p>{text}</p>
                   <button on:click={mut |_| set_text(|_| "B")}>set B</button>
                 </div>
@@ -5455,9 +5455,9 @@ fn an_input_handler_that_does_not_store_the_text_leaves_it_in_the_field() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
                 <div>
-                  <input value={text} on:input={mut |event| match event.value == "AB" {
+                  <input value={text} on:input={mut |event| match event.target_value == "AB" {
                     true => (),
-                    false => set_text(|_| event.value),
+                    false => set_text(|_| event.target_value),
                   }}/>
                   <p>{text}</p>
                 </div>
@@ -5495,9 +5495,9 @@ fn an_input_handler_that_stores_the_value_it_had_leaves_the_typed_text_in_the_fi
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
                 <div>
-                  <input value={text} on:input={mut |event| set_text(|old| match event.value == "AB" {
+                  <input value={text} on:input={mut |event| set_text(|old| match event.target_value == "AB" {
                     true => old,
-                    false => event.value,
+                    false => event.target_value,
                   })}/>
                   <p>{text}</p>
                 </div>
@@ -5543,7 +5543,7 @@ fn an_input_handler_that_changes_the_text_shows_the_changed_text() {
             page Test {
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
-                <input value={text} on:input={mut |event| set_text(|_| format!("{}!", event.value))}/>
+                <input value={text} on:input={mut |event| set_text(|_| format!("{}!", event.target_value))}/>
               }
             }
         "#},
@@ -5569,7 +5569,7 @@ fn a_contains_on_the_text_of_an_input_follows_what_is_typed() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
                 <div>
-                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <input value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
                   <p>
                     {match text.contains("😀B") {
                       true => "has",
@@ -5637,7 +5637,7 @@ fn a_starts_with_and_an_ends_with_on_the_text_of_an_input_follow_what_is_typed()
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
                 <div>
-                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <input value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
                   <p>
                     {match text.starts_with("A😀") {
                       true => "starts",
@@ -5708,7 +5708,7 @@ fn an_encode_uri_component_on_the_text_of_an_input_follows_what_is_typed() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("A B");
                 <div>
-                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <input value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
                   <a href={"/search?q=".concat(text.encode_uri_component())}>{text}</a>
                 </div>
               }
@@ -5760,7 +5760,7 @@ fn a_text_input_takes_its_value_and_its_handlers_from_a_rest() {
                 <div>
                   <Field
                     value={text}
-                    on:input={mut |event| set_text(|_| event.value)}
+                    on:input={mut |event| set_text(|_| event.target_value)}
                     on:click={mut |_| set_clicks(|count| count + 1)}
                   />
                   <p>{text} {clicks.to_string()}</p>
@@ -5799,8 +5799,8 @@ fn two_text_inputs_with_the_value_of_one_state_show_what_is_typed_into_either() 
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
                 <div>
-                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
-                  <input value={text} on:input={mut |event| set_text(|_| event.value)}/>
+                  <input value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
+                  <input value={text} on:input={mut |event| set_text(|_| event.target_value)}/>
                 </div>
               }
             }
@@ -5884,7 +5884,7 @@ fn a_text_input_without_a_value_keeps_what_is_typed() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("A");
                 <div>
-                  <input on:input={mut |event| set_text(|_| event.value)}/>
+                  <input on:input={mut |event| set_text(|_| event.target_value)}/>
                   <input/>
                   <button on:click={mut |_| set_text(|_| "")}>clear</button>
                   <p>{text}</p>
@@ -6664,7 +6664,7 @@ fn an_input_handler_that_takes_the_checked_into_state_lets_the_checkbox_stay() {
               state fn body() -> Html {
                 let (done, set_done) = create_state(false);
                 <div>
-                  <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.checked)}/>
+                  <input type="checkbox" checked={done} on:input={mut |event| set_done(|_| event.target_checked)}/>
                   <p>
                     {match done {
                       true => "done",
@@ -6714,7 +6714,7 @@ fn a_click_that_prevents_its_default_leaves_a_checkbox_as_it_was_and_gives_no_in
                       event.prevent_default();
                       set_clicks(|curr| curr + 1)
                     }}
-                    on:input={mut |event| set_done(|_| event.checked)}
+                    on:input={mut |event| set_done(|_| event.target_checked)}
                   />
                   <p>
                     {clicks.to_string()}
@@ -6829,7 +6829,7 @@ fn a_checked_that_changes_in_a_click_on_its_checkbox_takes_the_place_of_the_clic
                     type="checkbox"
                     checked={count == 2}
                     on:click={mut |_| set_count(|curr| curr + 1)}
-                    on:input={mut |event| set_seen(|_| match event.checked {
+                    on:input={mut |event| set_seen(|_| match event.target_checked {
                       true => "checked",
                       false => "unchecked",
                     })}
@@ -6931,11 +6931,11 @@ fn a_checkbox_takes_its_checked_its_value_and_its_handler_from_a_rest() {
                     checked={done}
                     value="A"
                     on:input={mut |event| {
-                      set_done(|_| event.checked);
-                      set_seen(|_| event.value)
+                      set_done(|_| event.target_checked);
+                      set_seen(|_| event.target_value)
                     }}
                   />
-                  <Tick on:input={mut |event| set_seen(|_| event.value)}/>
+                  <Tick on:input={mut |event| set_seen(|_| event.target_value)}/>
                   <p>{seen}</p>
                 </div>
               }
@@ -7440,7 +7440,7 @@ fn state_in_an_arm_starts_over_when_a_checkbox_click_leaves_the_arm_and_takes_it
                     type="checkbox"
                     checked={on}
                     on:click={mut |_| set_on(|curr| !curr)}
-                    on:input={mut |event| set_on(|_| !event.checked)}
+                    on:input={mut |event| set_on(|_| !event.target_checked)}
                   />
                   {match on {
                     true => <b>on</b>,
@@ -7736,7 +7736,7 @@ fn text_that_starts_empty_next_to_other_text_shows_what_is_typed() {
               state fn body() -> Html {
                 let (text, set_text) = create_state("");
                 <div>
-                  <input on:input={mut |event| set_text(|_| event.value)}/>
+                  <input on:input={mut |event| set_text(|_| event.target_value)}/>
                   <b>{prefix}{text}</b>
                 </div>
               }
@@ -8527,6 +8527,67 @@ fn the_arguments_of_a_state_page_reach_its_island_as_the_server_had_them() {
               <i@e3>y</i>
               |shown
             </button>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn an_input_event_carries_its_data_type_composition_and_target() {
+    check(
+        indoc! {r#"
+            fn describe(event: InputEvent) -> String {
+              format!(
+                "data={} type={} composing={} value={} checked={}",
+                match event.data {
+                  Some(data) => data,
+                  None => "-",
+                },
+                event.input_type,
+                match event.is_composing {
+                  true => "yes",
+                  false => "no",
+                },
+                event.target_value,
+                match event.target_checked {
+                  true => "yes",
+                  false => "no",
+                },
+              )
+            }
+
+            page Test {
+              state fn body() -> Html {
+                let (seen, set_seen) = create_state("");
+                <div>
+                  <input on:input={mut |event| set_seen(|_| describe(event))}/>
+                  <input type="checkbox" on:input={mut |event| set_seen(|_| describe(event))}/>
+                  <p>{seen}</p>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::Input(2, "AB"), Event::Click(3)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <input@e2/>
+              <input@e3 type="checkbox"/>
+              <p@e4/>
+            </div>
+            -- type "AB" into input@e2 --
+            <div@e1>
+              <input@e2 {value: "AB"}/>
+              <input@e3 type="checkbox"/>
+              <p@e4>data=AB type=insertText composing=no value=AB checked=no</p>
+            </div>
+            -- click input@e3 --
+            <div@e1>
+              <input@e2 {value: "AB"}/>
+              <input@e3 type="checkbox" {checked: true}/>
+              <p@e4>data=- type= composing=no value=on checked=yes</p>
+            </div>
         "#]],
     );
 }

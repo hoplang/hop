@@ -81,18 +81,20 @@ impl FlatRecord {
         FlatRecord {
             name: TypeName::new(CheapString::new("InputEvent".to_string()))
                 .expect("InputEvent is a type name"),
-            fields: vec![
-                FlatField {
-                    name: FieldName::new(CheapString::new("value".to_string()))
-                        .expect("value is a field name"),
-                    typ: FlatDataType::String,
-                },
-                FlatField {
-                    name: FieldName::new(CheapString::new("checked".to_string()))
-                        .expect("checked is a field name"),
-                    typ: FlatDataType::Bool,
-                },
-            ],
+            fields: [
+                ("data", FlatDataType::Option(Box::new(FlatDataType::String))),
+                ("input_type", FlatDataType::String),
+                ("is_composing", FlatDataType::Bool),
+                ("target_value", FlatDataType::String),
+                ("target_checked", FlatDataType::Bool),
+            ]
+            .into_iter()
+            .map(|(name, typ)| FlatField {
+                name: FieldName::new(CheapString::new(name.to_string()))
+                    .expect("the fields of InputEvent have field names"),
+                typ,
+            })
+            .collect(),
         }
     }
 }

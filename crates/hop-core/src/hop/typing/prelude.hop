@@ -202,8 +202,11 @@ impl KeyboardEvent {
 }
 
 pub record InputEvent {
-  value: String,
-  checked: Bool,
+  data: Option[String],
+  input_type: String,
+  is_composing: Bool,
+  target_value: String,
+  target_checked: Bool,
 }
 
 /// Creates a state that holds `initial` until it is updated. Returns the
