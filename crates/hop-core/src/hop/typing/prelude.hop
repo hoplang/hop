@@ -201,6 +201,17 @@ impl KeyboardEvent {
   }
 }
 
+pub record FocusEvent {
+  stop_propagation: MutFn[Tuple[]],
+}
+
+impl FocusEvent {
+  pub mut fn stop_propagation(self) -> Tuple[] {
+    let stop_propagation = self.stop_propagation;
+    stop_propagation()
+  }
+}
+
 pub record InputEvent {
   data: Option[String],
   input_type: String,

@@ -1731,6 +1731,8 @@ impl<'a> Lowerer<'a> {
             on_click: _,
             on_input: _,
             on_keydown: _,
+            on_focusin: _,
+            on_focusout: _,
         } = element;
         // The element's writes merge among themselves first, so a constant
         // write grows across an element boundary only where the whole

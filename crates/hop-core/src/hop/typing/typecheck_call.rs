@@ -522,6 +522,7 @@ pub fn typecheck_call(
                     "on:click" => Some("PointerEvent"),
                     "on:input" => Some("InputEvent"),
                     "on:keydown" => Some("KeyboardEvent"),
+                    "on:focusin" | "on:focusout" => Some("FocusEvent"),
                     _ => None,
                 };
                 match event {

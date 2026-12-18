@@ -79,6 +79,10 @@ const island = {
     return both((page) => page.press(label, init));
   },
 
+  focus(label /*: number */, type /*: "focusin" | "focusout" */) /*: Observed */ {
+    return both((page) => page.focus(label, type));
+  },
+
   typeInto(label /*: number */, text /*: string */) /*: Observed */ {
     return both((page) => page.typeInto(label, text));
   },

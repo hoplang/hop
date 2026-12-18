@@ -112,6 +112,7 @@ type KeyboardEvent = {
   readonly prevent_default: Fn<[], Unit>,
   readonly stop_propagation: Fn<[], Unit>,
 };
+type FocusEvent = { readonly stop_propagation: Fn<[], Unit> };
 type InputEvent = {
   readonly data: Option<string>,
   readonly input_type: string,
@@ -158,6 +159,12 @@ let cursor /*: DomNode | null */ = null;
 const clickHandler /*: symbol */ = Symbol();
 
 const inputHandlers /*: WeakMap<DomElement, Tracked<Fn<[InputEvent], Unit>> | Fn<[InputEvent], Unit>> */ =
+  new WeakMap();
+
+const focusinHandlers /*: WeakMap<DomNode, Tracked<Fn<[FocusEvent], Unit>> | Fn<[FocusEvent], Unit>> */ =
+  new WeakMap();
+
+const focusoutHandlers /*: WeakMap<DomNode, Tracked<Fn<[FocusEvent], Unit>> | Fn<[FocusEvent], Unit>> */ =
   new WeakMap();
 
 const keydownHandlers /*: WeakMap<DomNode, Tracked<Fn<[KeyboardEvent], Unit>> | Fn<[KeyboardEvent], Unit>> */ =
@@ -383,6 +390,20 @@ export function onClick(
   node[clickHandler] = handler;
 }
 
+export function onFocusin(
+  node /*: DomElement */,
+  handler /*: Tracked<Fn<[FocusEvent], Unit>> | Fn<[FocusEvent], Unit> */,
+) /*: void */ {
+  focusinHandlers.set(node, handler);
+}
+
+export function onFocusout(
+  node /*: DomElement */,
+  handler /*: Tracked<Fn<[FocusEvent], Unit>> | Fn<[FocusEvent], Unit> */,
+) /*: void */ {
+  focusoutHandlers.set(node, handler);
+}
+
 export function onKeydown(
   node /*: DomElement */,
   handler /*: Tracked<Fn<[KeyboardEvent], Unit>> | Fn<[KeyboardEvent], Unit> */,
@@ -566,6 +587,12 @@ export function start(islands /*: { readonly [key: string]: Island } */) /*: { d
   );
   body.addEventListener("keydown", (event /*: DomKeyboardEvent */) =>
     dispatch(body, event, (node) => keydownHandlers.get(node), (stop) => keyboardEvent(event, stop)),
+  );
+  body.addEventListener("focusin", (event /*: DomEvent */) =>
+    dispatch(body, event, (node) => focusinHandlers.get(node), (stop) => ({ stop_propagation: stop })),
+  );
+  body.addEventListener("focusout", (event /*: DomEvent */) =>
+    dispatch(body, event, (node) => focusoutHandlers.get(node), (stop) => ({ stop_propagation: stop })),
   );
   body.addEventListener("input", (event /*: DomInputEvent */) => dispatchInput(event));
   const roots /*: Array<{ dispose(): void, ... }> */ = [];

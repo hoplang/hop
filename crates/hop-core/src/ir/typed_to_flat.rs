@@ -952,6 +952,8 @@ impl<'a> Compiler<'a> {
                 let mut on_click = None;
                 let mut on_input = None;
                 let mut on_keydown = None;
+                let mut on_focusin = None;
+                let mut on_focusout = None;
                 let mut shown = None;
                 let mut checked = None;
                 let mut text = None;
@@ -973,6 +975,8 @@ impl<'a> Compiler<'a> {
                                 "on:click" => on_click = handler,
                                 "on:input" => on_input = handler,
                                 "on:keydown" => on_keydown = handler,
+                                "on:focusin" => on_focusin = handler,
+                                "on:focusout" => on_focusout = handler,
                                 other => unreachable!("{other} is not an event"),
                             }
                             continue;
@@ -1016,6 +1020,8 @@ impl<'a> Compiler<'a> {
                                     "on:click" => &mut on_click,
                                     "on:input" => &mut on_input,
                                     "on:keydown" => &mut on_keydown,
+                                    "on:focusin" => &mut on_focusin,
+                                    "on:focusout" => &mut on_focusout,
                                     other => unreachable!("{other} is not an event"),
                                 };
                                 assert!(handler.is_none(), "a handler is set twice");
@@ -1071,6 +1077,8 @@ impl<'a> Compiler<'a> {
                     on_click,
                     on_input,
                     on_keydown,
+                    on_focusin,
+                    on_focusout,
                 }));
             }
             TypedExpr::Call {

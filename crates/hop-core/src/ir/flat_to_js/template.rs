@@ -239,6 +239,16 @@ impl<'a> Builder<'a> {
             self.fills
                 .push(Fill::Line(format!("$.onKeydown({node}, {handler});")));
         }
+        if let Some(handler) = element.on_focusin {
+            let node = self.name(index);
+            self.fills
+                .push(Fill::Line(format!("$.onFocusin({node}, {handler});")));
+        }
+        if let Some(handler) = element.on_focusout {
+            let node = self.name(index);
+            self.fills
+                .push(Fill::Line(format!("$.onFocusout({node}, {handler});")));
+        }
         let Some(children) = element.children else {
             return;
         };

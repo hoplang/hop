@@ -57,6 +57,9 @@ pub enum FlatTypeError {
     InputEventNotDeclared,
     KeydownNotHandler,
     KeyboardEventNotDeclared,
+    FocusinNotHandler,
+    FocusoutNotHandler,
+    FocusEventNotDeclared,
     InputHandlerNotOnInput,
     ValueNotOnInput,
     InputWithValueAttribute,
@@ -466,6 +469,18 @@ impl<'a> Checker<'a> {
                         FlatRecord::keyboard_event(),
                         FlatTypeError::KeydownNotHandler,
                         FlatTypeError::KeyboardEventNotDeclared,
+                    ),
+                    (
+                        element.on_focusin,
+                        FlatRecord::focus_event(),
+                        FlatTypeError::FocusinNotHandler,
+                        FlatTypeError::FocusEventNotDeclared,
+                    ),
+                    (
+                        element.on_focusout,
+                        FlatRecord::focus_event(),
+                        FlatTypeError::FocusoutNotHandler,
+                        FlatTypeError::FocusEventNotDeclared,
                     ),
                 ];
                 for (handler, event, not_handler, not_declared) in handlers {
@@ -1500,6 +1515,54 @@ mod tests {
     }
 
     #[test]
+    fn accepts_focus_handlers_that_take_a_focus_event() {
+        FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let focusin = t.focus_handler(|t, event| {
+                    t.apply(t.field_access(event, "stop_propagation"), [])
+                });
+                let focusout = t.focus_handler(|t, _| t.tuple([]));
+                t.html_element(FlatHtmlElement {
+                    element: HtmlElementKind::Div,
+                    attributes: vec![],
+                    children: Some(t.text("x")),
+                    value: None,
+                    checked: None,
+                    on_click: None,
+                    on_input: None,
+                    on_keydown: None,
+                    on_focusin: Some(focusin),
+                    on_focusout: Some(focusout),
+                })
+            })
+            .build()
+            .unwrap();
+    }
+
+    #[test]
+    fn rejects_a_focusout_whose_handler_takes_a_keyboard_event() {
+        let error = FlatProgramBuilder::new()
+            .entrypoint("Test", [], |t| {
+                let handler = t.keydown_handler(|t, _| t.tuple([]));
+                t.html_element(FlatHtmlElement {
+                    element: HtmlElementKind::Div,
+                    attributes: vec![],
+                    children: Some(t.text("x")),
+                    value: None,
+                    checked: None,
+                    on_click: None,
+                    on_input: None,
+                    on_keydown: None,
+                    on_focusin: None,
+                    on_focusout: Some(handler),
+                })
+            })
+            .build()
+            .unwrap_err();
+        assert_eq!(error, FlatTypeError::FocusoutNotHandler);
+    }
+
+    #[test]
     fn accepts_a_keydown_whose_handler_takes_a_keyboard_event() {
         FlatProgramBuilder::new()
             .entrypoint("Test", [], |t| {
@@ -1515,6 +1578,8 @@ mod tests {
                     on_click: None,
                     on_input: None,
                     on_keydown: Some(handler),
+                    on_focusin: None,
+                    on_focusout: None,
                 })
             })
             .build()
@@ -1561,6 +1626,8 @@ mod tests {
                     on_click: None,
                     on_input: None,
                     on_keydown: Some(handler),
+                    on_focusin: None,
+                    on_focusout: None,
                 })
             })
             .build()

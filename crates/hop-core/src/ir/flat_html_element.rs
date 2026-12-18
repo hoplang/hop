@@ -13,6 +13,8 @@ pub struct FlatHtmlElement {
     pub on_click: Option<ValueId>,
     pub on_input: Option<ValueId>,
     pub on_keydown: Option<ValueId>,
+    pub on_focusin: Option<ValueId>,
+    pub on_focusout: Option<ValueId>,
 }
 
 #[derive(Debug, Clone)]

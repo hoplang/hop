@@ -54,6 +54,7 @@ impl FlatProgramBuilder {
             FlatRecord::pointer_event(),
             FlatRecord::input_event(),
             FlatRecord::keyboard_event(),
+            FlatRecord::focus_event(),
         ] {
             if types.record(&event.name).is_none() {
                 types.records.push(event);
@@ -857,6 +858,8 @@ impl<'a> FlatBlockBuilder<'a> {
             on_click,
             on_input,
             on_keydown: None,
+            on_focusin: None,
+            on_focusout: None,
         }))
     }
 
@@ -877,6 +880,8 @@ impl<'a> FlatBlockBuilder<'a> {
             on_click,
             on_input,
             on_keydown: None,
+            on_focusin: None,
+            on_focusout: None,
         }))
     }
 
@@ -896,6 +901,8 @@ impl<'a> FlatBlockBuilder<'a> {
             on_click,
             on_input: None,
             on_keydown: None,
+            on_focusin: None,
+            on_focusout: None,
         }))
     }
 
@@ -1223,6 +1230,14 @@ impl<'a> FlatBlockBuilder<'a> {
     pub fn event_handler(&self, body_fn: impl FnOnce(&FlatBlockBuilder<'_>) -> ValueId) -> ValueId {
         let event = FlatType::Data(FlatDataType::Record(FlatRecord::pointer_event().name));
         self.mut_lambda([event], |t, _| body_fn(t))
+    }
+
+    pub fn focus_handler(
+        &self,
+        body_fn: impl FnOnce(&FlatBlockBuilder<'_>, ValueId) -> ValueId,
+    ) -> ValueId {
+        let event = FlatType::Data(FlatDataType::Record(FlatRecord::focus_event().name));
+        self.mut_lambda([event], |t, params| body_fn(t, params[0]))
     }
 
     pub fn keydown_handler(

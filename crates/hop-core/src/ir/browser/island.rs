@@ -26,6 +26,12 @@ pub struct Keydown {
     pub is_composing: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum Focus {
+    In,
+    Out,
+}
+
 #[derive(Deserialize)]
 struct Loaded {
     server: Observation,
@@ -121,6 +127,14 @@ impl IslandBrowser {
             keydown.repeat,
             keydown.is_composing,
         ))
+    }
+
+    pub fn focus(&mut self, label: usize, kind: Focus) -> Result<Option<Snapshot>, String> {
+        let kind = match kind {
+            Focus::In => "focusin",
+            Focus::Out => "focusout",
+        };
+        self.run(&format!("island.focus({label}, {})", js_string(kind)))
     }
 
     pub fn type_into(&mut self, label: usize, units: &[u16]) -> Result<Option<Snapshot>, String> {

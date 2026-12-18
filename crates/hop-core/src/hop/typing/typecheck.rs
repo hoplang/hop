@@ -21859,6 +21859,98 @@ mod tests {
     }
 
     #[test]
+    fn accepts_focus_handlers_on_any_element() {
+        accept(
+            indoc! {r#"
+                -- main.hop --
+                state fn Main() -> Html {
+                  let (open, set_open) = create_state(false);
+                  <div
+                    on:focusin={mut |_| set_open(|_| true)}
+                    on:focusout={mut |event| {
+                      event.stop_propagation();
+                      set_open(|_| false)
+                    }}
+                  >
+                    <svg on:focusin={mut |_: FocusEvent| ()}></svg>
+                    {match open {true => "open", false => "closed"}}
+                  </div>
+                }
+            "#},
+            expect![[r#"
+                -- main.hop --
+                state fn Main() -> Html {
+                  let (open, set_open) = create_state(false) in element(
+                    tag: "div",
+                    attrs: [
+                      on:focusin: mut |_: FocusEvent| -> Tuple[] {
+                        set_open(|_: Bool| -> Bool {
+                          true
+                        })
+                      },
+                      on:focusout: mut |event: FocusEvent| -> Tuple[] {
+                        FocusEvent::stop_propagation(self: event); set_open(|_: Bool| -> Bool {
+                          false
+                        })
+                      },
+                    ],
+                    children: concat(
+                      element(
+                        tag: "svg",
+                        attrs: [
+                          on:focusin: mut |_: FocusEvent| -> Tuple[] {
+                            ()
+                          },
+                        ],
+                        children: concat(),
+                      ),
+                      escape(match open {
+                        true => "open",
+                        false => "closed",
+                      }),
+                    ),
+                  )
+                }
+            "#]],
+        );
+    }
+
+    #[test]
+    fn rejects_a_focus_handler_of_another_type() {
+        reject(
+            indoc! {r#"
+                -- main.hop --
+                state fn Main() -> Html {
+                  <>
+                    <div on:focusin={mut |_: PointerEvent| ()}></div>
+                    <div on:focusout={|| 1}></div>
+                    <div on:focusin={mut |event: FocusEvent| event.prevent_default()}></div>
+                  </>
+                }
+            "#},
+            expect![[r#"
+                error: Expected MutFn[FocusEvent, Tuple[]] got MutFn[PointerEvent, Tuple[]]
+                  --> main.hop (line 3, col 22)
+                2 |   <>
+                3 |     <div on:focusin={mut |_: PointerEvent| ()}></div>
+                  |                      ^^^^^^^^^^^^^^^^^^^^^^^^
+
+                error: Expected MutFn[FocusEvent, Tuple[]] got Fn[Int]
+                  --> main.hop (line 4, col 23)
+                3 |     <div on:focusin={mut |_: PointerEvent| ()}></div>
+                4 |     <div on:focusout={|| 1}></div>
+                  |                       ^^^^
+
+                error: Method 'prevent_default' is not available on type FocusEvent
+                  --> main.hop (line 5, col 52)
+                4 |     <div on:focusout={|| 1}></div>
+                5 |     <div on:focusin={mut |event: FocusEvent| event.prevent_default()}></div>
+                  |                                                    ^^^^^^^^^^^^^^^
+            "#]],
+        );
+    }
+
+    #[test]
     fn rejects_a_keydown_handler_of_another_type() {
         reject(
             indoc! {r#"

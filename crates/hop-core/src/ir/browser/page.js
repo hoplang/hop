@@ -34,6 +34,10 @@ declare class DomInputEvent extends DomEvent {
   constructor(type: "input", init: { readonly bubbles: boolean, readonly inputType: string, readonly data: string }): void;
 }
 declare var InputEvent: typeof DomInputEvent;
+declare class DomFocusEvent extends DomEvent {
+  constructor(type: "focusin" | "focusout", init: { readonly bubbles: boolean }): void;
+}
+declare var FocusEvent: typeof DomFocusEvent;
 declare class DomNode extends DomEventTarget {
   readonly isConnected: boolean;
 }
@@ -106,6 +110,7 @@ export type Node =
       readonly checked: boolean | null,
       readonly clickable: boolean,
       readonly pressable: boolean,
+      readonly focusable: boolean,
       readonly typeable: boolean,
       readonly children: ReadonlyArray<Node>,
     };
@@ -123,6 +128,7 @@ const SVG = "http://www.w3.org/2000/svg";
 const TOGGLES = "input[type=checkbox], input[type=radio]";
 const CLICKABLE = `[data-clickable], [data-clickable] *, ${TOGGLES}`;
 const PRESSABLE = "[data-pressable], [data-pressable] *";
+const FOCUSABLE = "[data-focusable], [data-focusable] *";
 
 const timers /*: Set<Timer> */ = new Set();
 let now = 0;
@@ -193,6 +199,7 @@ function tree(parent /*: DomElement */) /*: Array<Node> */ {
         checked: input ? node.checked : null,
         clickable: node.matches(CLICKABLE),
         pressable: node.matches(PRESSABLE),
+        focusable: node.matches(FOCUSABLE),
         typeable: textarea || (input && !node.matches(TOGGLES)),
         children: textarea ? [] : tree(node),
       });
@@ -309,6 +316,15 @@ export function press(label /*: number */, init /*: KeyInit */) /*: Observation 
   return observe(
     failure(() => {
       target.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
+    }),
+  );
+}
+
+export function focus(label /*: number */, type /*: "focusin" | "focusout" */) /*: Observation */ {
+  const target = find(label);
+  return observe(
+    failure(() => {
+      target.dispatchEvent(new FocusEvent(type, { bubbles: true }));
     }),
   );
 }

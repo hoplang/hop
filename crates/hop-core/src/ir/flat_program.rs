@@ -344,6 +344,12 @@ impl FlatOp {
                 if let Some(handler) = element.on_keydown {
                     f(handler);
                 }
+                if let Some(handler) = element.on_focusin {
+                    f(handler);
+                }
+                if let Some(handler) = element.on_focusout {
+                    f(handler);
+                }
             }
             FlatOp::Match(match_) => f(match_.subject),
             FlatOp::HtmlFor(for_) => {
@@ -399,6 +405,12 @@ impl FlatOp {
                     f(handler);
                 }
                 if let Some(handler) = &mut element.on_keydown {
+                    f(handler);
+                }
+                if let Some(handler) = &mut element.on_focusin {
+                    f(handler);
+                }
+                if let Some(handler) = &mut element.on_focusout {
                     f(handler);
                 }
             }
@@ -542,6 +554,12 @@ mod test_support {
                     }
                     if let Some(handler) = element.on_keydown {
                         write!(f, " on_keydown {handler}")?;
+                    }
+                    if let Some(handler) = element.on_focusin {
+                        write!(f, " on_focusin {handler}")?;
+                    }
+                    if let Some(handler) = element.on_focusout {
+                        write!(f, " on_focusout {handler}")?;
                     }
                     Ok(())
                 }

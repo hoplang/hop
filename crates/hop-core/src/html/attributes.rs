@@ -447,7 +447,10 @@ fn is_svg_global_attribute(name: &str) -> bool {
 impl HtmlElementKind {
     pub fn accepts_attribute(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
-        if name == "on:click" || name == "on:keydown" {
+        if matches!(
+            name.as_str(),
+            "on:click" | "on:keydown" | "on:focusin" | "on:focusout"
+        ) {
             return true;
         }
         if name == "on:input" {

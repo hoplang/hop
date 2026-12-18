@@ -44,6 +44,8 @@ const CLICK_ODDS: u8 = 204;
 
 const KEYDOWN_ODDS: u8 = 24;
 
+const FOCUS_ODDS: u8 = 16;
+
 /// How often a function that returns a value has the state modifier.
 const STATE_VALUE_ODDS: u8 = 64;
 
@@ -348,6 +350,18 @@ fn keyboard_event() -> FlatType {
     FlatType::Data(FlatDataType::Record(FlatRecord::keyboard_event().name))
 }
 
+fn focus_event() -> FlatType {
+    FlatType::Data(FlatDataType::Record(FlatRecord::focus_event().name))
+}
+
+fn focus_handler_type() -> FlatType {
+    FlatType::function(
+        IrModifier::Mut,
+        [focus_event()],
+        FlatType::Data(FlatDataType::UNIT),
+    )
+}
+
 fn keydown_handler_type() -> FlatType {
     FlatType::function(
         IrModifier::Mut,
@@ -445,6 +459,7 @@ fn random_program_inner(u: &mut Unstructured<'_>, entrypoints: Entrypoints) -> F
     g.types.records.push(FlatRecord::pointer_event());
     g.types.records.push(FlatRecord::input_event());
     g.types.records.push(FlatRecord::keyboard_event());
+    g.types.records.push(FlatRecord::focus_event());
     g.records = g
         .record_names
         .iter()
@@ -1141,7 +1156,14 @@ impl FlatGenerator<'_, '_> {
         } else {
             &[]
         };
-        let handles_callbacks = parameters == [pointer_event()] || parameters == [keyboard_event()];
+        let callbacks: &[&str] =
+            if parameters == [pointer_event()] || parameters == [keyboard_event()] {
+                &["prevent_default", "stop_propagation"]
+            } else if parameters == [focus_event()] {
+                &["stop_propagation"]
+            } else {
+                &[]
+            };
         let mut inner = scope.inner(&b.value_types(), signature.modifier);
         let depth = depth.saturating_sub(1);
         let nesting = nesting.saturating_sub(1);
@@ -1159,11 +1181,9 @@ impl FlatGenerator<'_, '_> {
                     if mutates {
                         self.writes(b, &mut inner, 1..=3, depth, nesting);
                     }
-                    if handles_callbacks {
-                        for callback in ["prevent_default", "stop_propagation"] {
-                            if self.chance(EVENT_CALLBACK_ODDS) {
-                                b.apply(b.field_access(params[0], callback), []);
-                            }
+                    for callback in callbacks {
+                        if self.chance(EVENT_CALLBACK_ODDS) {
+                            b.apply(b.field_access(params[0], callback), []);
                         }
                     }
                     self.data_op(b, &mut inner, result, depth, nesting)
@@ -1296,7 +1316,18 @@ impl FlatGenerator<'_, '_> {
             true => Some(self.op_of_type(b, scope, &keydown_handler_type(), depth, nesting)),
             false => None,
         };
+        let on_focusin = match self.chance(FOCUS_ODDS) {
+            true => Some(self.op_of_type(b, scope, &focus_handler_type(), depth, nesting)),
+            false => None,
+        };
+        let on_focusout = match self.chance(FOCUS_ODDS) {
+            true => Some(self.op_of_type(b, scope, &focus_handler_type(), depth, nesting)),
+            false => None,
+        };
         let mut attributes = attributes;
+        if on_focusin.is_some() || on_focusout.is_some() {
+            attributes.push(b.attr_constant("data-focusable", ""));
+        }
         if on_click.is_some() {
             attributes.push(b.attr_constant("data-clickable", ""));
         }
@@ -1322,6 +1353,8 @@ impl FlatGenerator<'_, '_> {
             on_click,
             on_input,
             on_keydown,
+            on_focusin,
+            on_focusout,
         })
     }
 
@@ -1892,6 +1925,8 @@ impl FlatGenerator<'_, '_> {
             on_click: None,
             on_input: None,
             on_keydown: (!listened).then_some(handler),
+            on_focusin: None,
+            on_focusout: None,
         })
     }
 
@@ -2767,6 +2802,7 @@ mod tests {
         elements: usize,
         clicks: usize,
         keydowns: usize,
+        focuses: usize,
         inputs: usize,
         input_handlers: usize,
         checkboxes: usize,
@@ -2854,6 +2890,9 @@ mod tests {
                             self.textarea_values += usize::from(element.value.is_some());
                         }
                         self.keydowns += usize::from(element.on_keydown.is_some());
+                        self.focuses += usize::from(
+                            element.on_focusin.is_some() || element.on_focusout.is_some(),
+                        );
                         if let Some(handler) = element.on_click {
                             self.clicks += 1;
                             *self.handler_clicks.entry(handler).or_default() += 1;
@@ -2981,6 +3020,7 @@ mod tests {
             elements,
             clicks,
             keydowns,
+            focuses,
             inputs,
             input_handlers,
             checkboxes,
@@ -3032,6 +3072,7 @@ mod tests {
              {keyed_loops} of {loops} loops have a key\n\
              {clicks} of {elements} elements have a click\n\
              {keydowns} of {elements} elements have a keydown\n\
+             {focuses} of {elements} elements have a focusin or a focusout\n\
              {shared_handlers} handlers have more than one click\n\
              {clicks_from_outside} clicks apply a handler bound outside their block, \
              {clicks_on_parameters} of them a parameter\n\
@@ -3061,102 +3102,104 @@ mod tests {
         }
         expect![[r#"
             -- generation --
-            29028 of 65536 input bytes consumed per program on average, at most 65536
-            4 of 32 programs exhaust the input
+            27909 of 65536 input bytes consumed per program on average, at most 65536
+            5 of 32 programs exhaust the input
 
             -- sizes --
-            under 256     1  ##
-            under 1K      0
-            under 4K      1  ##
-            under 16K    10  #########################
-            under 64K    16  ########################################
-            at 64K        4  ##########
+            under 256     1  ###
+            under 1K      1  ###
+            under 4K      0
+            under 16K    12  ####################################
+            under 64K    13  ########################################
+            at 64K        5  ###############
 
             -- programs --
-            265 of 12528 Html bindings have more than one reference
-            3.8 arms per match on average, at least 2 and at most 1024
-            13334 of 28789 match arms bind names
-            2116 of 7620 matches produce a closure
-            11627 values are constructed of a type that holds a closure
-            16606 closures are taken out of a value that holds them
-            5998 states
-            189 of 313 loops have a key
-            1796 of 2348 elements have a click
-            254 of 2348 elements have a keydown
-            265 handlers have more than one click
-            475 clicks apply a handler bound outside their block, 0 of them a parameter
-            201 of 246 inputs have a handler
-            87 of 246 inputs are checkboxes
-            179 of 219 textareas have a handler, 58 a value
+            352 of 16520 Html bindings have more than one reference
+            3.7 arms per match on average, at least 2 and at most 768
+            10976 of 24123 match arms bind names
+            1873 of 6556 matches produce a closure
+            10326 values are constructed of a type that holds a closure
+            16631 closures are taken out of a value that holds them
+            5756 states
+            180 of 301 loops have a key
+            2448 of 3176 elements have a click
+            304 of 3176 elements have a keydown
+            416 of 3176 elements have a focusin or a focusout
+            351 handlers have more than one click
+            582 clicks apply a handler bound outside their block, 1 of them a parameter
+            292 of 344 inputs have a handler
+            116 of 344 inputs are checkboxes
+            192 of 236 textareas have a handler, 70 a value
 
             -- ops --
             op                       ops/program % progs  % live   % dyn
-            Apply                          440.4    96.9    97.8    90.7
-            Array                          269.8    96.9    96.3    31.5
-            ArrayAll                         0.9    56.2    96.6    75.9
-            ArrayAny                         1.0    56.2    96.8    90.3
-            ArrayConcat                     15.2    78.1    98.1    91.3
-            ArrayEnumerate                   1.6    62.5   100.0    68.6
-            ArrayFilter                     19.3    93.8    94.7    62.3
-            ArrayFind                        5.8    93.8    91.4    65.2
-            ArrayFold                       21.1    93.8    94.2    86.7
-            ArrayFromRange                   5.0    90.6    92.5     0.0
-            ArrayFromRangeInclusive          4.7    81.2    94.6     0.0
-            ArrayGet                        42.2    96.9    94.2    68.4
-            ArrayIsEmpty                     4.4    87.5    98.6    83.0
-            ArrayLength                     98.4    96.9    94.0    75.9
-            ArrayMap                        19.6    96.9    93.9    71.9
-            ArraySlice                      15.3    90.6    97.5    91.6
-            BoolLiteral                    129.5    96.9    98.0     0.0
-            BoolNegation                     4.7    84.4    99.3    78.0
-            Call                            38.1    87.5    99.7    91.8
-            Enum                           165.0    65.6    97.2    29.2
-            Equals                           4.2    87.5    97.8    71.6
-            FieldAccess                    217.2    96.9    99.8    99.2
-            FloatLiteral                   153.6    96.9    96.0     0.0
-            FloatToInt                      94.4    96.9    94.0    59.0
-            HtmlApply                        8.5    96.9    97.8    83.5
-            HtmlArrayFold                    0.4    28.1   100.0    91.7
-            HtmlFor                          9.8    87.5    98.7    75.7
-            HtmlHtmlConcat                 100.0   100.0   100.0    31.4
-            HtmlHtmlElement                 73.4    96.9   100.0    61.5
-            HtmlHtmlEscape                  43.6    96.9    99.9    54.4
-            HtmlHtmlText                    30.5    96.9   100.0     0.0
-            HtmlIsland                       3.4    87.5   100.0    83.3
-            HtmlLambda                      83.4    96.9    96.1    32.5
-            IntLiteral                     381.2    96.9    95.3     0.0
-            IntRemainder                    98.8    96.9    93.4    69.3
-            IntToFloat                     190.5    96.9    91.2    59.5
-            IntToString                     71.4    96.9    96.8    66.9
-            Interval                        13.8    84.4    98.2    73.5
-            KeydownListener                 13.3    87.5    97.0    49.6
-            Lambda                         503.1    96.9    97.0    64.4
-            LessThan                         4.4    87.5    97.1    82.1
-            LessThanOrEqual                  4.4    78.1    96.5    83.0
-            Match                          238.1    96.9    95.2    90.1
-            MutLambda                      252.3    96.9    98.0    41.3
-            NumericAdd                     300.4    96.9    91.8    74.0
-            NumericDivide                  287.8    96.9    91.7    71.6
-            NumericMultiply                294.4    96.9    91.2    73.5
-            NumericNegation                296.3    96.9    92.2    62.3
-            NumericSubtract                292.0    96.9    92.0    74.3
-            OptionAndThen                    5.5    93.8    93.1    78.9
-            OptionMap                        5.3    87.5    94.7    81.1
-            OptionNone                     125.5    96.9    97.4     0.0
-            OptionSome                     111.4    96.9    97.2    32.8
-            Record                         252.2    87.5    97.6    59.8
-            State                          187.4    93.8    96.7    49.5
-            StringConcat                    75.0    96.9    96.7    55.5
-            StringContains                   4.7    84.4    97.3    84.0
-            StringEncodeUriComponent        72.8    96.9    96.6    57.5
-            StringEndsWith                   4.5    84.4    95.9    75.2
-            StringLength                    98.5    96.9    93.3    55.9
-            StringLiteral                  173.2    96.9    97.3     0.0
-            StringSlice                     73.5    96.9    96.9    75.6
-            StringStartsWith                 3.7    81.2    99.1    78.6
-            Tuple                          538.1    96.9    98.5    33.0
-            TupleIndex                     561.8    96.9    98.2    80.3
-            UrlFilter                       73.2    96.9    96.8    30.9
+            Apply                          479.4    96.9    98.8    93.2
+            Array                          245.8    93.8    93.5    30.0
+            ArrayAll                         0.7    40.6   100.0    66.7
+            ArrayAny                         1.0    56.2    90.6    71.9
+            ArrayConcat                     22.0    81.2    99.6    93.0
+            ArrayEnumerate                   1.4    65.6   100.0    87.0
+            ArrayFilter                     16.0    96.9    95.1    63.4
+            ArrayFind                        6.0    93.8    94.3    62.7
+            ArrayFold                       18.8    93.8    95.0    87.2
+            ArrayFromRange                   5.3    90.6    93.5     0.0
+            ArrayFromRangeInclusive          4.8    96.9    94.1     0.0
+            ArrayGet                        45.4    93.8    95.3    62.0
+            ArrayIsEmpty                     4.2    87.5    95.5    82.1
+            ArrayLength                     93.4    96.9    98.4    80.8
+            ArrayMap                        16.3    96.9    94.8    73.3
+            ArraySlice                      23.2    78.1    99.1    94.9
+            BoolLiteral                     74.4    96.9    97.5     0.0
+            BoolNegation                     5.3    87.5    97.1    71.8
+            Call                            41.2    87.5    99.4    93.4
+            Enum                           152.1    65.6    95.0    35.4
+            Equals                           4.2    84.4    96.2    66.2
+            FieldAccess                    258.2    96.9    99.8    99.5
+            FloatLiteral                   129.7    96.9    97.4     0.0
+            FloatToInt                      85.5    96.9    97.8    66.6
+            HtmlApply                        8.4    87.5    98.5    84.0
+            HtmlArrayFold                    0.3    25.0    90.0    70.0
+            HtmlFieldAccess                  0.5     9.4   100.0   100.0
+            HtmlFor                          9.4    90.6    99.7    75.1
+            HtmlHtmlConcat                 134.8   100.0   100.0    32.9
+            HtmlHtmlElement                 99.2    96.9   100.0    62.1
+            HtmlHtmlEscape                  58.2    93.8    99.9    51.3
+            HtmlHtmlText                    40.3    90.6   100.0     0.0
+            HtmlIsland                       2.1    87.5   100.0    92.6
+            HtmlLambda                     119.3    96.9    97.6    35.0
+            IntLiteral                     394.2    96.9    98.1     0.0
+            IntRemainder                    88.4    93.8    98.5    72.7
+            IntToFloat                     161.9    96.9    97.7    63.0
+            IntToString                     75.0    96.9    98.7    67.9
+            Interval                        10.7    78.1    94.4    67.2
+            KeydownListener                 12.9    84.4    96.1    45.9
+            Lambda                         419.8    96.9    97.6    64.8
+            LessThan                         4.2    90.6    95.5    81.2
+            LessThanOrEqual                  4.2    81.2    97.8    83.6
+            Match                          204.9    96.9    96.6    91.0
+            MutLambda                      258.4    96.9    97.3    40.4
+            NumericAdd                     252.2    96.9    98.0    82.9
+            NumericDivide                  248.6    96.9    97.8    80.5
+            NumericMultiply                253.1    96.9    97.7    82.7
+            NumericNegation                254.9    96.9    97.7    69.9
+            NumericSubtract                252.3    93.8    97.9    82.6
+            OptionAndThen                    4.6    90.6    89.9    75.0
+            OptionMap                        4.8    87.5    91.5    81.7
+            OptionNone                     109.7    96.9    93.4     0.0
+            OptionSome                      91.5    93.8    94.7    50.6
+            Record                         153.7    78.1    95.0    54.7
+            State                          179.9    96.9    97.2    53.0
+            StringConcat                    77.4    96.9    98.8    52.7
+            StringContains                   4.2    81.2    97.1    75.7
+            StringEncodeUriComponent        73.7    93.8    99.0    57.9
+            StringEndsWith                   4.6    84.4   100.0    83.0
+            StringLength                    89.4    96.9    98.2    57.6
+            StringLiteral                  183.0    96.9    98.6     0.0
+            StringSlice                     71.5    96.9    98.9    76.4
+            StringStartsWith                 4.1    81.2    97.7    76.9
+            Tuple                          472.0    96.9    97.7    30.6
+            TupleIndex                     595.9    96.9    98.7    83.8
+            UrlFilter                       75.3    96.9    98.9    29.8
         "#]]
         .assert_eq(&report);
     }

@@ -77,6 +77,22 @@ impl FlatRecord {
         }
     }
 
+    pub fn focus_event() -> FlatRecord {
+        FlatRecord {
+            name: TypeName::new(CheapString::new("FocusEvent".to_string()))
+                .expect("FocusEvent is a type name"),
+            fields: vec![FlatField {
+                name: FieldName::new(CheapString::new("stop_propagation".to_string()))
+                    .expect("stop_propagation is a field name"),
+                typ: FlatDataType::Function(FlatSignature {
+                    modifier: IrModifier::Mut,
+                    parameters: Vec::new(),
+                    result: Box::new(FlatType::Data(FlatDataType::UNIT)),
+                }),
+            }],
+        }
+    }
+
     pub fn input_event() -> FlatRecord {
         FlatRecord {
             name: TypeName::new(CheapString::new("InputEvent".to_string()))

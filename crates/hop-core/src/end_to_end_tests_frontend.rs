@@ -1,4 +1,4 @@
-use crate::ir::browser::island::{IslandBrowser, Keydown};
+use crate::ir::browser::island::{Focus, IslandBrowser, Keydown};
 use crate::ir::browser::observation::{Snapshot, Target};
 use crate::ir::flat_program::FlatProgram;
 use crate::ir::flat_program_generator::{random_entrypoint_args, random_program_with_test_page};
@@ -21,6 +21,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 enum Event {
     Click(usize),
     Keydown(usize, Keydown),
+    FocusIn(usize),
+    FocusOut(usize),
     Advance(u64),
     Input(usize, &'static str),
     InputUtf16(usize, &'static [u16]),
@@ -197,6 +199,14 @@ fn hydrate(
                 ),
                 browser.type_into(label, units),
             ),
+            Event::FocusIn(label) => (
+                format!("-- focusin on {}@e{label} --", tag(label)),
+                browser.focus(label, Focus::In),
+            ),
+            Event::FocusOut(label) => (
+                format!("-- focusout on {}@e{label} --", tag(label)),
+                browser.focus(label, Focus::Out),
+            ),
             Event::Advance(ms) => (format!("-- advance {ms}ms --"), browser.advance(ms)),
         };
         steps.push(step.clone());
@@ -284,6 +294,11 @@ fn fuzz_server_rendered_islands_follow_the_reference() {
                 .iter()
                 .filter(|target| target.pressable)
                 .collect();
+            let focusable: Vec<&Target> = snapshot
+                .targets
+                .iter()
+                .filter(|target| target.focusable)
+                .collect();
             let outcome = if position == choices.len() / 2 {
                 steps.push("navigate".to_string());
                 browser.load(&html, &assets, &reference, &args)
@@ -312,6 +327,14 @@ fn fuzz_server_rendered_islands_follow_the_reference() {
                 };
                 steps.push(format!("press {keydown:?} on e{label}"));
                 browser.press(label, &keydown)
+            } else if choice % 8 == 3 && !focusable.is_empty() {
+                let label = focusable[usize::from(choice / 16) % focusable.len()].label;
+                let kind = match choice & 0x08 != 0 {
+                    true => Focus::In,
+                    false => Focus::Out,
+                };
+                steps.push(format!("{kind:?} on e{label}"));
+                browser.focus(label, kind)
             } else if !clickable.is_empty() {
                 let label = clickable[usize::from(choice) % clickable.len()].label;
                 steps.push(format!("click e{label}"));
@@ -8587,6 +8610,116 @@ fn an_input_event_carries_its_data_type_composition_and_target() {
               <input@e2 {value: "AB"}/>
               <input@e3 type="checkbox" {checked: true}/>
               <p@e4>data=- type= composing=no value=on checked=yes</p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn focus_events_reach_the_handlers_around_their_target_until_one_stops_propagation() {
+    check(
+        indoc! {r#"
+            page Test {
+              state fn body() -> Html {
+                let (log, set_log) = create_state("");
+                <div
+                  on:focusin={mut |_| set_log(|l| l.concat("outer-in "))}
+                  on:focusout={mut |_| set_log(|l| l.concat("outer-out "))}
+                >
+                  <button on:focusin={mut |_| set_log(|l| l.concat("A-in "))}>A</button>
+                  <button on:focusout={mut |event| {
+                    event.stop_propagation();
+                    set_log(|l| l.concat("B-out "))
+                  }}>B</button>
+                  <p>{log}</p>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[
+            Event::FocusIn(2),
+            Event::FocusOut(2),
+            Event::FocusIn(3),
+            Event::FocusOut(3),
+        ],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <button@e2>A</button>
+              <button@e3>B</button>
+              <p@e4/>
+            </div>
+            -- focusin on button@e2 --
+            <div@e1>
+              <button@e2>A</button>
+              <button@e3>B</button>
+              <p@e4>A-in outer-in </p>
+            </div>
+            -- focusout on button@e2 --
+            <div@e1>
+              <button@e2>A</button>
+              <button@e3>B</button>
+              <p@e4>A-in outer-in outer-out </p>
+            </div>
+            -- focusin on button@e3 --
+            <div@e1>
+              <button@e2>A</button>
+              <button@e3>B</button>
+              <p@e4>A-in outer-in outer-out outer-in </p>
+            </div>
+            -- focusout on button@e3 --
+            <div@e1>
+              <button@e2>A</button>
+              <button@e3>B</button>
+              <p@e4>A-in outer-in outer-out outer-in B-out </p>
+            </div>
+        "#]],
+    );
+}
+
+#[test]
+#[ignore = "needs chromium"]
+fn a_focus_handler_forwarded_through_a_rest_parameter_runs() {
+    check(
+        indoc! {r#"
+            fn Item(...rest: Omit[HtmlButtonParams, "type"]) -> Html {
+              <button type="button" ...rest/>
+            }
+
+            page Test {
+              state fn body() -> Html {
+                let (focused, set_focused) = create_state(false);
+                <div>
+                  <Item
+                    on:focusin={mut |_| set_focused(|_| true)}
+                    on:focusout={mut |_| set_focused(|_| false)}
+                  >
+                    A
+                  </Item>
+                  <p>{match focused {true => "focused", false => "blurred"}}</p>
+                </div>
+              }
+            }
+        "#},
+        |_| vec![],
+        &[Event::FocusIn(2), Event::FocusOut(2)],
+        expect![[r#"
+            -- render --
+            <div@e1>
+              <button@e2 type="button">A</button>
+              <p@e3>blurred</p>
+            </div>
+            -- focusin on button@e2 --
+            <div@e1>
+              <button@e2 type="button">A</button>
+              <p@e3>focused</p>
+            </div>
+            -- focusout on button@e2 --
+            <div@e1>
+              <button@e2 type="button">A</button>
+              <p@e3>blurred</p>
             </div>
         "#]],
     );

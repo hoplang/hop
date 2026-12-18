@@ -37,7 +37,7 @@ declare class DomElement extends DomNode {
   removeAttribute(name: string): void;
   addEventListener(type: "keydown", listener: (event: DomKeyboardEvent) => void): void;
   addEventListener(type: "input", listener: (event: DomInputEvent) => void): void;
-  addEventListener(type: "click", listener: (event: DomEvent) => void): void;
+  addEventListener(type: "click" | "focusin" | "focusout", listener: (event: DomEvent) => void): void;
 }
 declare var Element: typeof DomElement;
 declare opaque type Timer;
@@ -71,6 +71,8 @@ type Element = {
   readonly onClick: Closure | void,
   readonly onInput: Closure | void,
   readonly onKeydown: Closure | void,
+  readonly onFocusin: Closure | void,
+  readonly onFocusout: Closure | void,
 };
 type Attribute = Readonly<[string, string | null]>;
 type Html = string | Element | ReadonlyArray<Html>;
@@ -189,6 +191,8 @@ export function element(
     onClick,
     onInput,
     onKeydown,
+    onFocusin,
+    onFocusout,
   } /*: {
     readonly tag: string,
     readonly svg?: boolean,
@@ -199,11 +203,24 @@ export function element(
     readonly onClick?: Closure,
     readonly onInput?: Closure,
     readonly onKeydown?: Closure,
+    readonly onFocusin?: Closure,
+    readonly onFocusout?: Closure,
   } */,
 ) /*: Html */ {
   const { id, kept, next } = bind(scope, site);
   const node = kept?.kind === "element" ? kept.element.node : svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
-  const element /*: Element */ = { node, attributes, children, value, checked, onClick, onInput, onKeydown };
+  const element /*: Element */ = {
+    node,
+    attributes,
+    children,
+    value,
+    checked,
+    onClick,
+    onInput,
+    onKeydown,
+    onFocusin,
+    onFocusout,
+  };
   next.set(id, { kind: "element", element });
   return element;
 }
@@ -213,6 +230,8 @@ export function mount(container /*: DomElement */, entry /*: (scope: Scope, args
   container.addEventListener("click", (event) => onClick(page, event));
   container.addEventListener("input", (event) => onInput(page, event));
   container.addEventListener("keydown", (event) => onKeydown(page, event));
+  container.addEventListener("focusin", (event) => onFocus(page, event, (element) => element.onFocusin));
+  container.addEventListener("focusout", (event) => onFocus(page, event, (element) => element.onFocusout));
   render(page);
   return page;
 }
@@ -304,6 +323,30 @@ function onClick(page /*: Page */, event /*: DomEvent */) /*: void */ {
   };
   for (const handler of handlers) {
     handler({ path: [], page, next: null }, click);
+    if (stopped) break;
+  }
+  render(page);
+}
+
+function onFocus(page /*: Page */, event /*: DomEvent */, handlerOf /*: (element: Element) => Closure | void */) /*: void */ {
+  const target = event.target;
+  ASSERT(target instanceof Element, "a focus event targets an element");
+  const handlers /*: Array<Closure> */ = [];
+  for (let node /*: DomNode | null */ = target; node !== null && node !== page.container; node = node.parentNode) {
+    const element = latestElementOf(page, node);
+    const handler = element === undefined ? undefined : handlerOf(element);
+    if (handler !== undefined) handlers.push(handler);
+  }
+  let stopped = false;
+  const focus = {
+    stop_propagation: () => {
+      stopped = true;
+      event.stopPropagation();
+      return [];
+    },
+  };
+  for (const handler of handlers) {
+    handler({ path: [], page, next: null }, focus);
     if (stopped) break;
   }
   render(page);

@@ -264,6 +264,8 @@ fn element_call(site: usize, element: &FlatHtmlElement) -> String {
         ("onClick", element.on_click),
         ("onInput", element.on_input),
         ("onKeydown", element.on_keydown),
+        ("onFocusin", element.on_focusin),
+        ("onFocusout", element.on_focusout),
     ] {
         if let Some(var) = var {
             fields.push(format!("{field}: {var}"));
