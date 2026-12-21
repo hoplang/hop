@@ -14,7 +14,6 @@ use crate::ir::function_id::FunctionId;
 use crate::ir::ir_data_op::IrDataOp;
 use crate::ir::ir_page::IrPage;
 use crate::ir::marker_kind::MarkerKind;
-use crate::ir::runtime::bounded_vec::BoundedVec;
 use crate::ir::runtime::eval_error::EvalError;
 use crate::ir::runtime::test_run::{AssertionFailure, TestRun};
 use crate::ir::runtime::value::{
@@ -459,9 +458,7 @@ fn evaluate_op<'a>(
                 ArrayLoopKind::All => Value::Bool(true),
                 ArrayLoopKind::Any => Value::Bool(false),
                 ArrayLoopKind::Find => Value::Option(None),
-                ArrayLoopKind::Filter | ArrayLoopKind::Map => Value::Array(Rc::new(
-                    BoundedVec::new(out).ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
-                )),
+                ArrayLoopKind::Filter | ArrayLoopKind::Map => Value::Array(out.into()),
             }
         }
 
@@ -554,10 +551,9 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
             Value::Tuple(elements) => elements[*index].clone(),
             value => panic!("expected a Tuple value, found {value:?}"),
         },
-        IrDataOp::Array(elements) => Value::Array(Rc::new(
-            BoundedVec::new(elements.iter().map(|e| env[e].clone()))
-                .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
-        )),
+        IrDataOp::Array(elements) => {
+            Value::Array(elements.iter().map(|e| env[e].clone()).collect())
+        }
         IrDataOp::Tuple(elements) => {
             Value::Tuple(elements.iter().map(|e| env[e].clone()).collect())
         }
@@ -643,14 +639,15 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
         IrDataOp::LessThanOrEqual(ComparableType::Float, left, right) => {
             Value::Bool(env[left].as_float() <= env[right].as_float())
         }
-        IrDataOp::ArrayFromRange(left, right) => Value::Array(Rc::new(
-            BoundedVec::new((env[left].as_int()..env[right].as_int()).map(Value::Int))
-                .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
-        )),
-        IrDataOp::ArrayFromRangeInclusive(left, right) => Value::Array(Rc::new(
-            BoundedVec::new((env[left].as_int()..=env[right].as_int()).map(Value::Int))
-                .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
-        )),
+        IrDataOp::ArrayFromRange(left, right) | IrDataOp::ArrayFromRangeInclusive(left, right) => {
+            let start = i64::from(env[left].as_int());
+            let end = i64::from(env[right].as_int())
+                + i64::from(matches!(op, IrDataOp::ArrayFromRangeInclusive(..)));
+            if end - start > MAX_ARRAY_LENGTH as i64 {
+                return Err(ARRAY_LENGTH_LIMIT_ERROR);
+            }
+            Value::Array((start..end).map(|n| Value::Int(n as i32)).collect())
+        }
         IrDataOp::NumericNegation(NumericType::Int, operand) => {
             Value::Int(env[operand].as_int().wrapping_neg())
         }
@@ -695,35 +692,29 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
                 .and_then(|index| env[array].as_array().get(index))
                 .map(|element| Rc::new(element.clone())),
         ),
-        IrDataOp::ArrayConcat(left, right) => Value::Array(Rc::new(
-            BoundedVec::new(
-                env[left]
-                    .as_array()
-                    .iter()
-                    .chain(env[right].as_array().iter())
-                    .cloned(),
-            )
-            .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
-        )),
+        IrDataOp::ArrayConcat(left, right) => {
+            let (left, right) = (env[left].as_array(), env[right].as_array());
+            if left.len() + right.len() > MAX_ARRAY_LENGTH {
+                return Err(ARRAY_LENGTH_LIMIT_ERROR);
+            }
+            Value::Array(left.iter().chain(right).cloned().collect())
+        }
         IrDataOp::ArraySlice(array, start, end) => {
             let array = env[array].as_array();
             let start = (env[start].as_int().max(0) as usize).min(array.len());
             let end = (env[end].as_int().max(0) as usize).clamp(start, array.len());
-            Value::Array(Rc::new(
-                BoundedVec::new(array[start..end].iter().cloned())
-                    .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
-            ))
+            Value::Array(array[start..end].into())
         }
-        IrDataOp::ArrayEnumerate(operand) => {
-            Value::Array(Rc::new(
-                BoundedVec::new(env[operand].as_array().iter().enumerate().map(
-                    |(index, element)| {
-                        Value::Tuple(Rc::new([Value::Int(index as i32), element.clone()]))
-                    },
-                ))
-                .ok_or(ARRAY_LENGTH_LIMIT_ERROR)?,
-            ))
-        }
+        IrDataOp::ArrayEnumerate(operand) => Value::Array(
+            env[operand]
+                .as_array()
+                .iter()
+                .enumerate()
+                .map(|(index, element)| {
+                    Value::Tuple(Rc::new([Value::Int(index as i32), element.clone()]))
+                })
+                .collect(),
+        ),
         IrDataOp::IntToString(operand) => Value::String(env[operand].as_int().to_string().into()),
         IrDataOp::UrlFilter(operand) => {
             let url = env[operand].as_string();
@@ -923,7 +914,7 @@ mod tests {
         }
         expect![[r#"
             program generation: 6144199 allocations
-            program evaluation: 24110 allocations
+            program evaluation: 23645 allocations
         "#]]
         .assert_eq(&format!(
             "program generation: {generation_allocs} allocations\nprogram evaluation: {evaluation_allocs} allocations\n"

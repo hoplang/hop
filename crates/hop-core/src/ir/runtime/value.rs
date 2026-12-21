@@ -5,7 +5,6 @@ use std::rc::Rc;
 use crate::hop::typing::{Constructor, Literal, Pattern};
 use crate::html::{HtmlElementKind, write_escaped_html};
 use crate::ir::flat_program::{FlatLambda, FlatPattern};
-use crate::ir::runtime::bounded_vec::BoundedVec;
 use crate::ir::runtime::eval_error::EvalError;
 use crate::ir::value_id::ValueId;
 use crate::symbols::attribute_name::AttributeName;
@@ -33,7 +32,7 @@ pub enum Value<'a> {
     Bool(bool),
     Int(i32),
     Float(f64),
-    Array(Rc<BoundedVec<Value<'a>, MAX_ARRAY_LENGTH>>),
+    Array(Rc<[Value<'a>]>),
     Tuple(Rc<[Value<'a>]>),
     Record(Rc<[(FieldName, Value<'a>)]>),
     Option(Option<Rc<Value<'a>>>),

@@ -1,5 +1,4 @@
 use crate::ir::flat_type_declarations::FlatTypeDeclarations;
-use crate::ir::runtime::bounded_vec::BoundedVec;
 use crate::ir::runtime::value::Value;
 use crate::symbols::{field_name::FieldName, type_name::TypeName};
 use std::rc::Rc;
@@ -31,7 +30,7 @@ impl<'a> ValueBuilder<'a> {
     }
 
     pub fn array(&self, elements: Vec<Value<'static>>) -> Value<'static> {
-        Value::Array(Rc::new(BoundedVec::new(elements).unwrap()))
+        Value::Array(elements.into())
     }
 
     #[allow(dead_code)]

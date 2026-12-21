@@ -1,4 +1,3 @@
-pub mod bounded_vec;
 pub mod eval_error;
 pub mod flat_evaluator;
 pub mod random;

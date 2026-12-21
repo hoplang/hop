@@ -1,4 +1,3 @@
-use super::bounded_vec::BoundedVec;
 use super::value::Value;
 use crate::ir::flat_type::FlatDataType;
 use crate::ir::flat_type_declarations::{FlatField, FlatTypeDeclarations, FlatVariant};
@@ -215,9 +214,7 @@ fn generate(
             let len = if depth >= MAX_DEPTH { 0 } else { rng.below(6) };
             let elements = (0..len)
                 .map(|_| random_value_at_depth(rng, inner, types, leaves, depth + 1, visiting));
-            Value::Array(Rc::new(
-                BoundedVec::new(elements).expect("the length is within the limit"),
-            ))
+            Value::Array(elements.collect())
         }
         FlatDataType::Option(inner) => {
             if depth < MAX_DEPTH && rng.below(2) == 1 {
