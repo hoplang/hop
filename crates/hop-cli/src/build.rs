@@ -17,7 +17,7 @@ pub struct CompileResult {
     pub output_path: PathBuf,
 }
 
-pub(crate) fn annotate_config_error(text: &str, error: &ConfigError) -> String {
+pub fn annotate_config_error(text: &str, error: &ConfigError) -> String {
     Annotator::new()
         .with_severity_label()
         .with_lines_before(1)
@@ -32,12 +32,9 @@ pub(crate) fn annotate_config_error(text: &str, error: &ConfigError) -> String {
         .render()
 }
 
-/// A value `hop build` needs but `hop.toml` leaves out.
-fn missing_config_value(field: &str) -> anyhow::Error {
-    anyhow::anyhow!("missing field `{field}` in hop.toml\n")
-}
-
 pub fn execute(project: &Project) -> Result<CompileResult> {
+    let missing_config_value = |field| anyhow::anyhow!("missing field `{field}` in hop.toml\n");
+
     let config_text = project.load_config()?;
     let config = Config::parse(&config_text)
         .map_err(|error| anyhow::anyhow!("{}", annotate_config_error(&config_text, &error)))?;
