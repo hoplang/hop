@@ -79,39 +79,39 @@ mod tests {
     use expect_test::{Expect, expect};
     use indoc::indoc;
     use tempfile::TempDir;
-    use txtar::{Archive, read_archive_from_dir, write_archive_to_dir};
+    use txtar::Archive;
 
     fn check(input: &str, expected: Expect) {
         let archive = Archive::from(input);
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         let project = Project::open(temp_dir.path()).unwrap();
         execute(&project, None).expect("formatting should succeed");
-        let output_archive = read_archive_from_dir(temp_dir.path()).unwrap();
+        let output_archive = txtar::read_archive_from_dir(temp_dir.path()).unwrap();
         expected.assert_eq(&output_archive.to_string());
     }
 
     fn check_file(input: &str, file: &str, expected: Expect) {
         let archive = Archive::from(input);
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         let project = Project::open(temp_dir.path()).unwrap();
         let file_path = temp_dir.path().join(file);
         execute(&project, Some(file_path.to_str().unwrap())).expect("formatting should succeed");
-        let output_archive = read_archive_from_dir(temp_dir.path()).unwrap();
+        let output_archive = txtar::read_archive_from_dir(temp_dir.path()).unwrap();
         expected.assert_eq(&output_archive.to_string());
     }
 
     fn check_error(input: &str, expected_error: Expect, expected_files: Expect) {
         let archive = Archive::from(input);
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         let project = Project::open(temp_dir.path()).unwrap();
         let Err(err) = execute(&project, None) else {
             panic!("formatting should fail")
         };
         expected_error.assert_eq(&format!("{err}"));
-        let output_archive = read_archive_from_dir(temp_dir.path()).unwrap();
+        let output_archive = txtar::read_archive_from_dir(temp_dir.path()).unwrap();
         expected_files.assert_eq(&output_archive.to_string());
     }
 

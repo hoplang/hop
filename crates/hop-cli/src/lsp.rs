@@ -422,7 +422,7 @@ mod tests {
     use super::*;
     use indoc::indoc;
     use tempfile::TempDir;
-    use txtar::{Archive, write_archive_to_dir};
+    use txtar::Archive;
 
     #[tokio::test]
     async fn test_initialize_resolves_project() {
@@ -437,7 +437,7 @@ mod tests {
             }
         "#});
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
 
         let (tx, _rx) = mpsc::channel(32);
         let server = HopLanguageServer::new(tx);
@@ -468,7 +468,7 @@ mod tests {
             }
         "#});
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
 
         let (tx, _rx) = mpsc::channel(32);
         let server = HopLanguageServer::new(tx);
@@ -513,7 +513,7 @@ mod tests {
             }
         "#});
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
 
         let (tx, _rx) = mpsc::channel(32);
         let server = HopLanguageServer::new(tx);
@@ -540,7 +540,7 @@ mod tests {
             }
         "#});
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
 
         let (tx, mut rx) = mpsc::channel(32);
         let server = HopLanguageServer::new(tx);

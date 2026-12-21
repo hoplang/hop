@@ -215,12 +215,12 @@ mod tests {
     use hop_config::Config;
     use indoc::indoc;
     use tempfile::TempDir;
-    use txtar::{Archive, write_archive_to_dir};
+    use txtar::Archive;
 
     fn write(input: &str) -> TempDir {
         let archive = Archive::from(input);
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         temp_dir
     }
 

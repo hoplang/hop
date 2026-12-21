@@ -255,15 +255,15 @@ mod tests {
     use indoc::indoc;
     use std::path::Path;
     use tempfile::TempDir;
-    use txtar::{Archive, Builder, read_archive_from_dir, write_archive_to_dir};
+    use txtar::{Archive, Builder};
 
     fn check(input: &str, expected: Expect) {
         let archive = Archive::from(input);
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         let project = Project::find_traversing_subdirectories(temp_dir.path()).unwrap();
         execute(&project).expect("compilation should succeed");
-        let output_archive = read_archive_from_dir(temp_dir.path()).unwrap();
+        let output_archive = txtar::read_archive_from_dir(temp_dir.path()).unwrap();
         for input in archive.iter() {
             assert_eq!(
                 output_archive.get(&input.name),
@@ -284,7 +284,7 @@ mod tests {
     fn check_error(input: &str, expected: Expect) {
         let archive = Archive::from(input);
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         let project_root = archive
             .iter()
             .find(|f| f.name.ends_with("hop.toml"))

@@ -74,12 +74,12 @@ mod tests {
     use expect_test::{Expect, expect};
     use indoc::indoc;
     use tempfile::TempDir;
-    use txtar::{Archive, write_archive_to_dir};
+    use txtar::Archive;
 
     fn check(input: &str, file: Option<&str>, name: Option<&str>, expected: Expect) {
         let archive = Archive::from(input);
         let temp_dir = TempDir::new().unwrap();
-        write_archive_to_dir(&archive, temp_dir.path()).unwrap();
+        txtar::write_archive_to_dir(&archive, temp_dir.path()).unwrap();
         let project = Project::open(temp_dir.path()).unwrap();
         let file = file.map(|file| temp_dir.path().join(file));
         let file = file.as_ref().map(|file| file.to_str().unwrap());
