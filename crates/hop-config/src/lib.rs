@@ -161,6 +161,14 @@ where
             "assets.production_prefix must be non-empty (omit the field to leave asset paths untouched)",
         ));
     }
+    if trimmed
+        .split('/')
+        .any(|segment| segment == "." || segment == "..")
+    {
+        return Err(serde::de::Error::custom(
+            "assets.production_prefix must not contain `.` or `..` segments",
+        ));
+    }
     Ok(Some(trimmed.to_string()))
 }
 
@@ -670,6 +678,22 @@ mod tests {
             1 | [assets]
             2 | production_prefix = ""
               |                     ^^
+        "#]]
+        .assert_eq(&error(toml_str));
+    }
+
+    #[test]
+    fn rejects_production_prefix_with_dot_segments() {
+        let toml_str = indoc! {r#"
+            [assets]
+            production_prefix = "static/../v1"
+        "#};
+        expect![[r#"
+            error: assets.production_prefix must not contain `.` or `..` segments
+              --> hop.toml (line 2, col 21)
+            1 | [assets]
+            2 | production_prefix = "static/../v1"
+              |                     ^^^^^^^^^^^^^^
         "#]]
         .assert_eq(&error(toml_str));
     }
