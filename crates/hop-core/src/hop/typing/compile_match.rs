@@ -888,11 +888,11 @@ mod tests {
     use expect_test::{Expect, expect};
     use indoc::indoc;
 
-    fn run_check(
+    fn check(
         module: impl Into<TestModuleBuilder>,
         subject: Ty,
         expr_str: &str,
-    ) -> (String, bool) {
+    ) -> Result<String, String> {
         let module = module.into().build();
         let type_env = module.type_env();
         let subject_type = Type::from(subject);
@@ -947,40 +947,37 @@ mod tests {
             .unwrap_or_else(|| panic!("pattern failed to typecheck: {type_errors:?}"));
 
         match compile_match(module.registry(), &typed_patterns, subject_type) {
-            Ok(decision) => (format_decision(&decision, 0), true),
+            Ok(decision) => Ok(format_decision(&decision, 0)),
             Err(error) => {
                 let range = match error.site {
                     MatchErrorSite::Subject => &subject_range,
                     MatchErrorSite::Pattern(index) => patterns[index].range(),
                 };
                 let type_error = TypeError::new(*error.kind, range.clone());
-                (
-                    DocumentAnnotator::new()
-                        .with_severity_label()
-                        .without_location()
-                        .without_line_numbers()
-                        .annotate([type_error.to_diagnostic()])
-                        .render(),
-                    false,
-                )
+                Err(DocumentAnnotator::new()
+                    .with_severity_label()
+                    .without_location()
+                    .without_line_numbers()
+                    .annotate([type_error.to_diagnostic()])
+                    .render())
             }
         }
     }
 
     fn accept(types: TypeRegistryBuilder, subject: Ty, expr_str: &str, expected: Expect) {
-        let (actual, ok) = run_check(types, subject, expr_str);
-        if !ok {
-            panic!("expected patterns to compile, got error:\n{actual}");
+        match check(types, subject, expr_str) {
+            Ok(decision) => expected.assert_eq(&decision),
+            Err(error) => panic!("expected patterns to compile, got error:\n{error}"),
         }
-        expected.assert_eq(&actual);
     }
 
     fn reject(types: TypeRegistryBuilder, subject: Ty, expr_str: &str, expected: Expect) {
-        let (actual, ok) = run_check(types, subject, expr_str);
-        if ok {
-            panic!("expected a compile error, but patterns compiled to:\n{actual}");
+        match check(types, subject, expr_str) {
+            Ok(decision) => {
+                panic!("expected a compile error, but patterns compiled to:\n{decision}")
+            }
+            Err(error) => expected.assert_eq(&error),
         }
-        expected.assert_eq(&actual);
     }
 
     fn format_decision(decision: &Decision<TypedBinder, DataType>, indent: usize) -> String {

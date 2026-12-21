@@ -1530,7 +1530,7 @@ mod tests {
     use rooted_paths::RootContainedFilePath;
     use txtar::Archive;
 
-    fn run_check(archive_str: &str) -> (String, bool) {
+    fn check(archive_str: &str) -> Result<String, String> {
         let archive = Archive::from(archive_str);
         let mut ast_output = Vec::new();
         let mut annotator = DocumentAnnotator::new()
@@ -1605,38 +1605,33 @@ mod tests {
             }
         }
 
-        let has_diagnostics = !annotator.is_empty();
-        let actual = if has_diagnostics {
-            annotator.render()
-        } else {
-            for document_id in &document_ids {
-                if let Some(typed_module) = typed_modules.get(document_id) {
-                    ast_output.push(format!("-- {} --\n{}", document_id.as_str(), typed_module));
-                }
+        if !annotator.is_empty() {
+            return Err(annotator.render());
+        }
+        for document_id in &document_ids {
+            if let Some(typed_module) = typed_modules.get(document_id) {
+                ast_output.push(format!("-- {} --\n{}", document_id.as_str(), typed_module));
             }
-            let types = registry.to_string();
-            if !types.is_empty() {
-                ast_output.push(format!("-- type registry --\n{}", types));
-            }
-            ast_output.join("\n")
-        };
-        (actual, has_diagnostics)
+        }
+        let types = registry.to_string();
+        if !types.is_empty() {
+            ast_output.push(format!("-- type registry --\n{}", types));
+        }
+        Ok(ast_output.join("\n"))
     }
 
     fn accept(archive_str: &str, expected: Expect) {
-        let (actual, has_diagnostics) = run_check(archive_str);
-        if has_diagnostics {
-            panic!("expected no diagnostics, got:\n{actual}");
+        match check(archive_str) {
+            Ok(typed) => expected.assert_eq(&typed),
+            Err(diagnostics) => panic!("expected no diagnostics, got:\n{diagnostics}"),
         }
-        expected.assert_eq(&actual);
     }
 
     fn reject(archive_str: &str, expected: Expect) {
-        let (actual, has_diagnostics) = run_check(archive_str);
-        if !has_diagnostics {
-            panic!("expected diagnostics but got none");
+        match check(archive_str) {
+            Ok(typed) => panic!("expected diagnostics, but archive typechecked to:\n{typed}"),
+            Err(diagnostics) => expected.assert_eq(&diagnostics),
         }
-        expected.assert_eq(&actual);
     }
 
     #[test]

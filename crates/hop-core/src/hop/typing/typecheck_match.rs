@@ -160,7 +160,7 @@ mod tests {
         module: impl Into<TestModuleBuilder>,
         env_vars: &[(&str, Ty)],
         expr_str: &str,
-    ) -> (String, bool) {
+    ) -> Result<String, String> {
         let module = module.into().build();
 
         let type_env = module.type_env();
@@ -208,16 +208,13 @@ mod tests {
                 asset_references: &mut asset_references,
             },
         ) {
-            Some(typed_expr) if type_errors.is_empty() => (typed_expr.typ().to_string(), true),
-            _ => (
-                DocumentAnnotator::new()
-                    .with_severity_label()
-                    .without_location()
-                    .without_line_numbers()
-                    .annotate(type_errors.iter().map(|e| e.to_diagnostic()))
-                    .render(),
-                false,
-            ),
+            Some(typed_expr) if type_errors.is_empty() => Ok(typed_expr.typ().to_string()),
+            _ => Err(DocumentAnnotator::new()
+                .with_severity_label()
+                .without_location()
+                .without_line_numbers()
+                .annotate(type_errors.iter().map(|e| e.to_diagnostic()))
+                .render()),
         }
     }
 
@@ -227,11 +224,10 @@ mod tests {
         expr_str: &str,
         expected: Expect,
     ) {
-        let (actual, ok) = check(module, env_vars, expr_str);
-        if !ok {
-            panic!("expected expression to typecheck, got error:\n{actual}");
+        match check(module, env_vars, expr_str) {
+            Ok(typ) => expected.assert_eq(&typ),
+            Err(error) => panic!("expected expression to typecheck, got error:\n{error}"),
         }
-        expected.assert_eq(&actual);
     }
 
     fn reject(
@@ -240,11 +236,10 @@ mod tests {
         expr_str: &str,
         expected: Expect,
     ) {
-        let (actual, ok) = check(module, env_vars, expr_str);
-        if ok {
-            panic!("expected a type error, but expression typechecked to: {actual}");
+        match check(module, env_vars, expr_str) {
+            Ok(typ) => panic!("expected a type error, but expression typechecked to: {typ}"),
+            Err(error) => expected.assert_eq(&error),
         }
-        expected.assert_eq(&actual);
     }
 
     #[test]

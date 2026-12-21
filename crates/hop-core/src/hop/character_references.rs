@@ -141,35 +141,30 @@ mod tests {
         (decoded.as_str().to_string(), invalid)
     }
 
-    fn check(text: &str) -> (String, bool) {
+    fn check(text: &str) -> Result<String, String> {
         let (decoded, invalid) = decode(text);
         if invalid.is_empty() {
-            (format!("{decoded:?}"), true)
+            Ok(format!("{decoded:?}"))
         } else {
-            (
-                invalid
-                    .iter()
-                    .map(|reference| format!("{reference}\n"))
-                    .collect(),
-                false,
-            )
+            Err(invalid
+                .iter()
+                .map(|reference| format!("{reference}\n"))
+                .collect())
         }
     }
 
     fn accept(text: &str, expected: Expect) {
-        let (actual, ok) = check(text);
-        if !ok {
-            panic!("expected text to decode, got invalid references:\n{actual}");
+        match check(text) {
+            Ok(decoded) => expected.assert_eq(&decoded),
+            Err(invalid) => panic!("expected text to decode, got invalid references:\n{invalid}"),
         }
-        expected.assert_eq(&actual);
     }
 
     fn reject(text: &str, expected: Expect) {
-        let (actual, ok) = check(text);
-        if ok {
-            panic!("expected an invalid reference, but text decoded to: {actual}");
+        match check(text) {
+            Ok(decoded) => panic!("expected an invalid reference, but text decoded to: {decoded}"),
+            Err(invalid) => expected.assert_eq(&invalid),
         }
-        expected.assert_eq(&actual);
     }
 
     fn parse_text(markup: &str) -> (String, Vec<String>) {

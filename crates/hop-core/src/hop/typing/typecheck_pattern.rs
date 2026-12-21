@@ -443,7 +443,7 @@ mod tests {
         module: impl Into<TestModuleBuilder>,
         subject: Ty,
         pattern_str: &str,
-    ) -> (String, bool) {
+    ) -> Result<String, String> {
         let module = module.into().build();
         let type_env = module.type_env();
         let subject_type = DataType::from(subject);
@@ -477,17 +477,14 @@ mod tests {
                 for (name, typ, _) in &bindings {
                     actual.push_str(&format!("{name}: {typ}\n"));
                 }
-                (actual, true)
+                Ok(actual)
             }
-            _ => (
-                DocumentAnnotator::new()
-                    .with_severity_label()
-                    .without_location()
-                    .without_line_numbers()
-                    .annotate(type_errors.iter().map(|e| e.to_diagnostic()))
-                    .render(),
-                false,
-            ),
+            _ => Err(DocumentAnnotator::new()
+                .with_severity_label()
+                .without_location()
+                .without_line_numbers()
+                .annotate(type_errors.iter().map(|e| e.to_diagnostic()))
+                .render()),
         }
     }
 
@@ -497,11 +494,10 @@ mod tests {
         pattern_str: &str,
         expected: Expect,
     ) {
-        let (actual, ok) = check(module, subject, pattern_str);
-        if !ok {
-            panic!("expected pattern to typecheck, got error:\n{actual}");
+        match check(module, subject, pattern_str) {
+            Ok(actual) => expected.assert_eq(&actual),
+            Err(error) => panic!("expected pattern to typecheck, got error:\n{error}"),
         }
-        expected.assert_eq(&actual);
     }
 
     fn reject(
@@ -510,11 +506,10 @@ mod tests {
         pattern_str: &str,
         expected: Expect,
     ) {
-        let (actual, ok) = check(module, subject, pattern_str);
-        if ok {
-            panic!("expected a typecheck error, but pattern typechecked to:\n{actual}");
+        match check(module, subject, pattern_str) {
+            Ok(typed) => panic!("expected a typecheck error, but pattern typechecked to:\n{typed}"),
+            Err(error) => expected.assert_eq(&error),
         }
-        expected.assert_eq(&actual);
     }
 
     #[test]
