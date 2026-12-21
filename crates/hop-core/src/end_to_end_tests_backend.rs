@@ -801,6 +801,47 @@ fn nested_tuple_literal_argument_destructured_by_match() {
 }
 
 #[test]
+fn match_binds_the_element_of_a_one_tuple() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            fn Only(cell: Tuple[String]) -> Html {
+              match cell {
+                (label,) => <p>{label}</p>,
+              }
+            }
+
+            page Test() {
+              fn body() -> Html {
+                <Only cell={("alone",)}/>
+              }
+            }
+        "#},
+        "<p>alone</p>",
+    );
+}
+
+#[test]
+fn empty_tuple_held_in_a_record_field() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            record Holder {
+              nothing: Tuple[],
+            }
+
+            page Test() {
+              fn body() -> Html {
+                let held = Holder {nothing: ()};
+                <>{[held.nothing].len().to_string()}</>
+              }
+            }
+        "#},
+        "1",
+    );
+}
+
+#[test]
 fn let_in_interpolation_with_markup_tail() {
     check(
         indoc! {r#"
@@ -8940,6 +8981,25 @@ fn closure_in_a_field_of_a_recursive_enum() {
             }
         "#},
         "<ul><li><b>root</b><ul><li><i>a</i></li><li><b>b</b><ul><li><i>c</i></li></ul></li></ul></li></ul>",
+    );
+}
+
+#[test]
+fn closure_with_state_keeps_a_state_for_each_application() {
+    check(
+        indoc! {r#"
+            -- main.hop --
+            page Test() {
+              state fn body() -> Html {
+                let counter = state |initial: Int| -> Int {
+                  let (count, _) = create_state(initial);
+                  count
+                };
+                <>{counter(1).to_string()}{counter(2).to_string()}</>
+              }
+            }
+        "#},
+        "<!--(0[[]]-->12<!--)-->",
     );
 }
 

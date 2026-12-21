@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use crate::document::CheapString;
 use crate::hop::typing::{Constructor, Literal, Pattern};
-use crate::html::{BLOCKED_URL, encode_uri_component, url_filter};
 use crate::ir::flat_html_element::FlatAttribute;
 use crate::ir::flat_program::{
     FlatArrayFold, FlatArrayLoop, FlatBinding, FlatBlock, FlatEntrypoint, FlatFor, FlatFunction,
@@ -15,7 +14,7 @@ use crate::ir::ir_binder::IrBinder;
 use crate::ir::ir_binding::IrBinding;
 use crate::ir::ir_block::IrBlock;
 use crate::ir::ir_data_op::IrDataOp;
-use crate::ir::runtime::flat_evaluator::string_slice;
+use crate::ir::runtime::ops;
 use crate::ir::value_id::{ValueId, ValueIdCounter};
 use crate::symbols::field_name::FieldName;
 
@@ -653,15 +652,7 @@ impl<'a> Evaluator<'a> {
                     IrDataOp::NumericDivide(_, left, right) => {
                         match (self.values.get(left), self.values.get(right)) {
                             (Some(IrDataOp::IntLiteral(l)), Some(IrDataOp::IntLiteral(r))) => {
-                                Some(IrDataOp::IntLiteral(match *r {
-                                    0 => 0,
-                                    _ => match l.wrapping_rem(*r) {
-                                        m if m != 0 && (m < 0) != (*r < 0) => {
-                                            l.wrapping_div(*r) - 1
-                                        }
-                                        _ => l.wrapping_div(*r),
-                                    },
-                                }))
+                                Some(IrDataOp::IntLiteral(ops::int_divide(*l, *r)))
                             }
                             (Some(IrDataOp::FloatLiteral(l)), Some(IrDataOp::FloatLiteral(r))) => {
                                 Some(IrDataOp::FloatLiteral(l / r))
@@ -672,13 +663,7 @@ impl<'a> Evaluator<'a> {
                     IrDataOp::IntRemainder(left, right) => {
                         match (self.values.get(left), self.values.get(right)) {
                             (Some(IrDataOp::IntLiteral(l)), Some(IrDataOp::IntLiteral(r))) => {
-                                Some(IrDataOp::IntLiteral(match *r {
-                                    0 => *l,
-                                    _ => match l.wrapping_rem(*r) {
-                                        m if m != 0 && (m < 0) != (*r < 0) => m + r,
-                                        m => m,
-                                    },
-                                }))
+                                Some(IrDataOp::IntLiteral(ops::int_remainder(*l, *r)))
                             }
                             _ => None,
                         }
@@ -738,23 +723,23 @@ impl<'a> Evaluator<'a> {
                         _ => None,
                     },
                     IrDataOp::UrlFilter(operand) => match self.values.get(operand) {
-                        Some(IrDataOp::StringLiteral(value)) => {
-                            Some(IrDataOp::StringLiteral(match url_filter(value.as_str()) {
-                                BLOCKED_URL => CheapString::new(BLOCKED_URL.to_string()),
+                        Some(IrDataOp::StringLiteral(value)) => Some(IrDataOp::StringLiteral(
+                            match ops::url_filter(value.as_str()) {
+                                ops::BLOCKED_URL => CheapString::new(ops::BLOCKED_URL.to_string()),
                                 _ => value.clone(),
-                            }))
-                        }
+                            },
+                        )),
                         _ => None,
                     },
                     IrDataOp::StringEncodeUriComponent(operand) => match self.values.get(operand) {
                         Some(IrDataOp::StringLiteral(value)) => Some(IrDataOp::StringLiteral(
-                            CheapString::new(encode_uri_component(value.as_str())),
+                            CheapString::new(ops::string_encode_uri_component(value.as_str())),
                         )),
                         _ => None,
                     },
                     IrDataOp::FloatToInt(operand) => match self.values.get(operand) {
                         Some(IrDataOp::FloatLiteral(value)) => {
-                            Some(IrDataOp::IntLiteral(*value as i32))
+                            Some(IrDataOp::IntLiteral(ops::float_to_int(*value)))
                         }
                         _ => None,
                     },
@@ -766,7 +751,7 @@ impl<'a> Evaluator<'a> {
                     },
                     IrDataOp::StringLength(operand) => match self.values.get(operand) {
                         Some(IrDataOp::StringLiteral(value)) => {
-                            Some(IrDataOp::IntLiteral(value.as_str().chars().count() as i32))
+                            Some(IrDataOp::IntLiteral(ops::string_length(value.as_str())))
                         }
                         _ => None,
                     },
@@ -780,7 +765,7 @@ impl<'a> Evaluator<'a> {
                             Some(IrDataOp::IntLiteral(start)),
                             Some(IrDataOp::IntLiteral(end)),
                         ) => Some(IrDataOp::StringLiteral(CheapString::new(
-                            string_slice(string.as_str(), *start, *end).to_string(),
+                            ops::string_slice(string.as_str(), *start, *end).to_string(),
                         ))),
                         _ => None,
                     },
@@ -834,15 +819,10 @@ impl<'a> Evaluator<'a> {
                             (
                                 Some(IrDataOp::Array(elements)),
                                 Some(IrDataOp::IntLiteral(index)),
-                            ) => Some(
-                                match usize::try_from(*index)
-                                    .ok()
-                                    .and_then(|index| elements.get(index))
-                                {
-                                    Some(element) => IrDataOp::OptionSome(*element),
-                                    None => IrDataOp::OptionNone,
-                                },
-                            ),
+                            ) => Some(match ops::array_get(elements, *index) {
+                                Some(element) => IrDataOp::OptionSome(*element),
+                                None => IrDataOp::OptionNone,
+                            }),
                             _ => None,
                         }
                     }
@@ -863,11 +843,9 @@ impl<'a> Evaluator<'a> {
                             Some(IrDataOp::Array(elements)),
                             Some(IrDataOp::IntLiteral(start)),
                             Some(IrDataOp::IntLiteral(end)),
-                        ) => {
-                            let start = ((*start).max(0) as usize).min(elements.len());
-                            let end = ((*end).max(0) as usize).clamp(start, elements.len());
-                            Some(IrDataOp::Array(elements[start..end].to_vec()))
-                        }
+                        ) => Some(IrDataOp::Array(
+                            ops::array_slice(elements, *start, *end).to_vec(),
+                        )),
                         _ => None,
                     },
                     _ => None,

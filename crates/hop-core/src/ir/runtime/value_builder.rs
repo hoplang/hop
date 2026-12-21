@@ -24,7 +24,6 @@ impl<'a> ValueBuilder<'a> {
         Value::Bool(b)
     }
 
-    #[allow(dead_code)]
     pub fn float(&self, f: f64) -> Value<'static> {
         Value::Float(f)
     }
@@ -33,17 +32,14 @@ impl<'a> ValueBuilder<'a> {
         Value::Array(elements.into())
     }
 
-    #[allow(dead_code)]
     pub fn some(&self, inner: Value<'static>) -> Value<'static> {
         Value::Option(Some(Rc::new(inner)))
     }
 
-    #[allow(dead_code)]
     pub fn none(&self) -> Value<'static> {
         Value::Option(None)
     }
 
-    #[allow(dead_code)]
     pub fn record(&self, record_name: &str, fields: Vec<(&str, Value<'static>)>) -> Value<'static> {
         let declared = self
             .types
@@ -59,11 +55,6 @@ impl<'a> ValueBuilder<'a> {
             })
             .unwrap_or_else(|| panic!("no record `{record_name}` is declared"));
         Value::Record(checked_fields(&declared, fields, record_name))
-    }
-
-    #[allow(dead_code)]
-    pub fn enum_variant(&self, enum_name: &str, variant_name: &str) -> Value<'static> {
-        self.enum_variant_with_fields(enum_name, variant_name, vec![])
     }
 
     pub fn enum_variant_with_fields(

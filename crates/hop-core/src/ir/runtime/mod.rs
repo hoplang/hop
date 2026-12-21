@@ -1,5 +1,6 @@
 pub mod eval_error;
 pub mod flat_evaluator;
+pub mod ops;
 pub mod random;
 pub mod test_run;
 pub mod value;
