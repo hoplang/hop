@@ -524,8 +524,8 @@ mod tests {
             Ty::Int,
             "-1",
             expect![[r#"
-            -1
-        "#]],
+                -1
+            "#]],
         );
     }
 
@@ -548,10 +548,10 @@ mod tests {
             Ty::Int,
             r#""a""#,
             expect![[r#"
-            error: Pattern does not match type Int
-            "a"
-            ^^^
-        "#]],
+                error: Pattern does not match type Int
+                "a"
+                ^^^
+            "#]],
         );
     }
 
@@ -562,10 +562,10 @@ mod tests {
             Ty::Float,
             "1",
             expect![[r#"
-            error: Pattern does not match type Float
-            1
-            ^
-        "#]],
+                error: Pattern does not match type Float
+                1
+                ^
+            "#]],
         );
     }
 
@@ -615,8 +615,8 @@ mod tests {
             Ty::Bool,
             "true",
             expect![[r#"
-            true
-        "#]],
+                true
+            "#]],
         );
     }
 
@@ -627,8 +627,8 @@ mod tests {
             Ty::Bool,
             "false",
             expect![[r#"
-            false
-        "#]],
+                false
+            "#]],
         );
     }
 
@@ -1220,10 +1220,10 @@ mod tests {
             Ty::Bool,
             "None",
             expect![[r#"
-            error: Pattern does not match type Bool
-            None
-            ^^^^
-        "#]],
+                error: Pattern does not match type Bool
+                None
+                ^^^^
+            "#]],
         );
     }
 
