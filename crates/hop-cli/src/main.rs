@@ -3,6 +3,7 @@ mod bundlers;
 mod dev;
 mod docs;
 mod fmt;
+mod hashed_filename;
 mod lsp;
 mod project;
 mod test;

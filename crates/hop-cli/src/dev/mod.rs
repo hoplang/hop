@@ -1,4 +1,5 @@
-use crate::build::{HashedFilename, annotate_config_error, compute_hashed_filenames};
+use crate::build::annotate_config_error;
+use crate::hashed_filename::{HashedFilename, compute_hashed_filenames};
 use crate::project::{Project, should_skip_directory};
 use anyhow::Result;
 use axum::Router;
