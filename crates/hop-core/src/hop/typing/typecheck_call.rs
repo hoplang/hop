@@ -742,8 +742,8 @@ pub fn typecheck_call(
                             unreachable!("a primitive takes no forwarded arguments")
                         }
                     })
-                    .collect();
-                return Some(primitive.call(args, typ));
+                    .collect::<Vec<TypedExpr>>();
+                return Some(primitive.call(&args, typ));
             }
             let type_args: Vec<(TypeName, DataType)> = signature
                 .type_params

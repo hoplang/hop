@@ -733,8 +733,7 @@ impl<'a> Compiler<'a> {
                 parts.iter().map(|part| self.compile_expr(part)).collect(),
             )),
             TypedExpr::Join { args } => {
-                let mut parts =
-                    Vec::with_capacity(args.len().saturating_mul(2).saturating_sub(1));
+                let mut parts = Vec::with_capacity(args.len().saturating_mul(2).saturating_sub(1));
                 for (index, arg) in args.iter().enumerate() {
                     if index > 0 {
                         parts.push(self.push(
@@ -749,8 +748,7 @@ impl<'a> Compiler<'a> {
                 FlatOp::Data(IrDataOp::StringConcat(parts))
             }
             TypedExpr::Format { template, args } => {
-                let mut parts =
-                    Vec::with_capacity(args.len().saturating_mul(2).saturating_add(1));
+                let mut parts = Vec::with_capacity(args.len().saturating_mul(2).saturating_add(1));
                 let mut args = args.iter();
                 let mut literal = String::new();
                 let mut chars = template.as_str().chars().peekable();
@@ -777,7 +775,9 @@ impl<'a> Compiler<'a> {
                                     ));
                                 }
                                 other => {
-                                    unreachable!("a format! argument is a String or Int, not {other}")
+                                    unreachable!(
+                                        "a format! argument is a String or Int, not {other}"
+                                    )
                                 }
                             }
                         }

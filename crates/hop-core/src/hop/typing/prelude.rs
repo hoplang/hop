@@ -75,9 +75,15 @@ impl Primitive {
         }
     }
 
-    pub fn call(self, args: Vec<TypedExpr>, typ: Type) -> TypedExpr {
-        let mut args = args.into_iter();
-        let mut arg = || Box::new(args.next().expect("a call supplies every parameter"));
+    pub fn call(self, args: &[TypedExpr], typ: Type) -> TypedExpr {
+        let mut args = args.iter();
+        let mut arg = || {
+            Box::new(
+                args.next()
+                    .expect("a call supplies every parameter")
+                    .clone(),
+            )
+        };
         match self {
             Primitive::IntToString => TypedExpr::IntToString { value: arg() },
             Primitive::IntToFloat => TypedExpr::IntToFloat { value: arg() },
