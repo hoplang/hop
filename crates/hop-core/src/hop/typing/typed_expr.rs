@@ -21,14 +21,6 @@ pub enum TypedExpr {
         typ: Type,
     },
 
-    /// A parameter that the rest of the enclosing function adds, passed on
-    /// to a callee at a `...rest` spread. Unlike a `Var`, it reads the
-    /// parameter even where the body binds the same name.
-    ForwardedParam {
-        value: VarName,
-        typ: Type,
-    },
-
     FieldAccess {
         record: Box<Self>,
         field: FieldName,
@@ -341,12 +333,6 @@ pub enum TypedExpr {
         expr: Box<Self>,
     },
 
-    Element {
-        element: HtmlElementKind,
-        attrs: TypedAttrs,
-        children: Box<Self>,
-    },
-
     Asset {
         path: RootRelativeFilePath,
     },
@@ -388,16 +374,37 @@ pub enum TypedExpr {
         typ: Type,
     },
 
+    Element {
+        element: HtmlElementKind,
+        attrs: TypedAttrs,
+        children: Box<CallArg>,
+    },
+
     Call {
         owner: Option<TypeHead>,
         function_name: FunctionName,
         module: DocumentId,
         type_args: Vec<(TypeName, DataType)>,
-        args: Vec<(VarName, Self)>,
+        args: Vec<(VarName, CallArg)>,
         rest: Option<(VarName, Box<TypedAttrs>)>,
         is_island_boundary: bool,
         typ: Type,
     },
+}
+
+#[derive(Debug, Clone)]
+pub enum CallArg {
+    Written(TypedExpr),
+    Forwarded(VarName),
+}
+
+impl Display for CallArg {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CallArg::Written(expr) => expr.fmt(f),
+            CallArg::Forwarded(param) => f.write_str(param.as_str()),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -449,7 +456,6 @@ impl TypedExpr {
     pub fn typ(&self) -> Type {
         match self {
             TypedExpr::Var { typ, .. }
-            | TypedExpr::ForwardedParam { typ, .. }
             | TypedExpr::FieldAccess { typ, .. }
             | TypedExpr::Array { typ, .. }
             | TypedExpr::Tuple { typ, .. }
@@ -569,9 +575,7 @@ impl Display for TypedAttrs {
 impl Display for TypedExpr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TypedExpr::Var { value, .. } | TypedExpr::ForwardedParam { value, .. } => {
-                f.write_str(value.as_str())
-            }
+            TypedExpr::Var { value, .. } => f.write_str(value.as_str()),
             TypedExpr::FieldAccess { record, field, .. } => {
                 write!(f, "{record}.{}", field.as_str())
             }

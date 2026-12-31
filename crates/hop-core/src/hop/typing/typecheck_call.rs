@@ -13,7 +13,7 @@ use crate::document::{CheapString, DocumentRange};
 use crate::document_id::DocumentId;
 use crate::hop::parsing::{Bound, ParsedExpr};
 use crate::hop::typing::type_error::{Target, TypeError, TypeErrorKind, TypeMismatchContext};
-use crate::hop::typing::{DataType, Modifier, Type, TypeHead, TypedAttribute, TypedAttrs};
+use crate::hop::typing::{CallArg, DataType, Modifier, Type, TypeHead, TypedAttribute, TypedAttrs};
 use crate::hop::uncooked_string::UncookedString;
 use crate::hover_annotation::HoverAnnotation;
 use crate::html::HtmlElementKind;
@@ -417,9 +417,9 @@ pub fn typecheck_call(
     // when the caller's rest adds it, since the rest adds it to the enclosing
     // function for exactly this purpose. Otherwise it takes its fallback
     // value, and without one it is missing.
-    let mut typed: Vec<(VarName, TypedExpr)> = Vec::with_capacity(row.fields.len());
+    let mut typed: Vec<(VarName, CallArg)> = Vec::with_capacity(row.fields.len());
     if let Some(self_argument) = self_argument {
-        typed.push((VarName::self_value(), *self_argument));
+        typed.push((VarName::self_value(), CallArg::Written(*self_argument)));
     }
     let mut missing: Vec<&str> = Vec::new();
     for param in &row.fields {
@@ -465,13 +465,7 @@ pub fn typecheck_call(
                     DocumentRange::clone(report_range),
                 ));
             }
-            typed.push((
-                param.name.clone(),
-                TypedExpr::ForwardedParam {
-                    value: param.name.clone(),
-                    typ: param.typ.clone(),
-                },
-            ));
+            typed.push((param.name.clone(), CallArg::Forwarded(param.name.clone())));
         } else if param.fallback.is_none() {
             missing.push(param.name.as_str());
         }
@@ -631,7 +625,9 @@ pub fn typecheck_call(
             ));
         }
         match receiver {
-            Receiver::Parameter(param) => typed.push((param.name.clone(), value)),
+            Receiver::Parameter(param) => {
+                typed.push((param.name.clone(), CallArg::Written(value)));
+            }
             // The expected type was chosen from what the attribute is, and
             // the value has that type. A name written twice was reported
             // above, so every name is new.
@@ -691,7 +687,7 @@ pub fn typecheck_call(
             if !bounds_hold {
                 return None;
             }
-            let args: Vec<(VarName, TypedExpr)> = row
+            let args: Vec<(VarName, CallArg)> = row
                 .fields
                 .iter()
                 .filter_map(|param| {
@@ -710,7 +706,7 @@ pub fn typecheck_call(
                                     DocumentRange::clone(report_range),
                                 ));
                             }
-                            fallback
+                            CallArg::Written(fallback)
                         }
                     };
                     Some((param.name.clone(), value))
@@ -738,7 +734,16 @@ pub fn typecheck_call(
                 .substitute(&bindings)
                 .expect("the receiver and the arguments bind every type parameter");
             if let Some(primitive) = primitive {
-                return Some(primitive.call(args.into_iter().map(|(_, arg)| arg).collect(), typ));
+                let args = args
+                    .into_iter()
+                    .map(|(_, arg)| match arg {
+                        CallArg::Written(expr) => expr,
+                        CallArg::Forwarded(_) => {
+                            unreachable!("a primitive takes no forwarded arguments")
+                        }
+                    })
+                    .collect();
+                return Some(primitive.call(args, typ));
             }
             let type_args: Vec<(TypeName, DataType)> = signature
                 .type_params
@@ -775,7 +780,7 @@ pub fn typecheck_call(
                     .find(|(name, _)| name.as_str() == "children")
                 {
                     Some((_, children)) => children,
-                    None => TypedExpr::HtmlConcat { parts: Vec::new() },
+                    None => CallArg::Written(TypedExpr::HtmlConcat { parts: Vec::new() }),
                 },
             ),
         }),

@@ -4,9 +4,10 @@ use crate::asset_path_rewriter::AssetPathRewriter;
 use crate::document::CheapString;
 use crate::document_id::DocumentId;
 use crate::hop::typing::{
-    Constructor, DataType, Pattern, PatternField, RecordField, ResolvedType, Type, TypeHead,
-    TypeRegistry, TypedAttribute, TypedExpr, TypedFunctionDeclaration, TypedPageDeclaration,
-    TypedPageMember, TypedParameter, TypedPattern, TypedRecordUpdateField, TypedStatement,
+    CallArg, Constructor, DataType, Pattern, PatternField, RecordField, ResolvedType, Type,
+    TypeHead, TypeRegistry, TypedAttribute, TypedExpr, TypedFunctionDeclaration,
+    TypedPageDeclaration, TypedPageMember, TypedParameter, TypedPattern, TypedRecordUpdateField,
+    TypedStatement,
 };
 use crate::html::HtmlElementKind;
 use crate::ir::assertion_id::AssertionId;
@@ -662,7 +663,6 @@ impl<'a> Compiler<'a> {
         let typ = expr.typ();
         let op = match expr {
             TypedExpr::Var { value, .. } => return self.resolve(value),
-            TypedExpr::ForwardedParam { value, .. } => return self.params[value],
             TypedExpr::FieldAccess { record, field, .. } => FlatOp::Data(IrDataOp::FieldAccess(
                 self.compile_expr(record),
                 field.clone(),
@@ -1133,7 +1133,10 @@ impl<'a> Compiler<'a> {
                 let children = match (element.is_void(), text) {
                     (true, _) => None,
                     (false, Some(text)) => Some(self.push_html(FlatOp::HtmlEscape(text))),
-                    (false, None) => Some(self.compile_expr(children)),
+                    (false, None) => Some(match &**children {
+                        CallArg::Written(expr) => self.compile_expr(expr),
+                        CallArg::Forwarded(name) => self.params[name],
+                    }),
                 };
                 return self.push_html(FlatOp::HtmlElement(FlatHtmlElement {
                     element: element.clone(),
@@ -1171,7 +1174,10 @@ impl<'a> Compiler<'a> {
                 // declares its parameters.
                 let mut compiled_args: Vec<ValueId> = args
                     .iter()
-                    .map(|(_, value)| self.compile_expr(value))
+                    .map(|(_, value)| match value {
+                        CallArg::Written(expr) => self.compile_expr(expr),
+                        CallArg::Forwarded(name) => self.params[name],
+                    })
                     .collect();
                 // The attributes supplied to the callee's rest select the
                 // specialization, and are passed to the parameters it has

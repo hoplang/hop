@@ -33,7 +33,8 @@ pub use type_error::TypeError;
 pub use type_registry::{RecordField, ResolvedType, TypeRegistry};
 pub use typecheck::typecheck;
 pub use typed_expr::{
-    TypedAttribute, TypedAttrs, TypedExpr, TypedLetBinding, TypedRecordUpdateField, TypedStatement,
+    CallArg, TypedAttribute, TypedAttrs, TypedExpr, TypedLetBinding, TypedRecordUpdateField,
+    TypedStatement,
 };
 pub use typed_module::{
     TypedFunctionDeclaration, TypedModule, TypedPageDeclaration, TypedPageMember, TypedParameter,
