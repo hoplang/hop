@@ -1,10 +1,3 @@
-//! The rows of rest parameters and the spreads that forward them.
-//!
-//! A function may declare a rest parameter and must forward it with exactly
-//! one `...name` spread. The row the rest is annotated with decides the
-//! parameters the rest adds to the function. This runs before any body is
-//! checked, because a call site needs the parameters its callee ends up with.
-
 use std::collections::{BTreeSet, HashMap};
 
 use dependency_graph::DependencyGraph;

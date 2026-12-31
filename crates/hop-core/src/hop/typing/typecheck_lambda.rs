@@ -16,10 +16,6 @@ use crate::hop::typing::type_error::{TypeError, TypeErrorKind, TypeMismatchConte
 use crate::symbols::function_name::FunctionName;
 use crate::symbols::var_name::VarName;
 
-/// Check a lambda. A parameter without a type takes the type of its
-/// position in the expected parameters, of which there must be as many as
-/// the lambda has. The body runs once for each application, so it is
-/// checked as a body that runs any number of times.
 pub fn typecheck_lambda(
     declared: Option<&(ParsedModifier, DocumentRange)>,
     params: &[ParsedLambdaParameter],
@@ -43,8 +39,6 @@ pub fn typecheck_lambda(
         }
     }
     let declared = declared.map(|(modifier, _)| *modifier);
-    // A parameter without a type has no position to take it from when the
-    // expected function type has another number of parameters.
     if let Some(expected) = expected_params
         && expected.len() != params.len()
         && params.iter().any(|param| param.var_type.is_none())
@@ -205,8 +199,6 @@ pub fn typecheck_lambda(
     })
 }
 
-/// Check an application of the function value bound to `callee`, which
-/// takes its arguments by position, one for each parameter.
 pub fn typecheck_apply(
     callee: VarName,
     function: FunctionType,

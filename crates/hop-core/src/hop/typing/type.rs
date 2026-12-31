@@ -27,7 +27,7 @@ pub enum Modifier {
     Pure,
     State,
     Mut,
-    /// Only a declared function is a test, so no function type has it.
+    /// Only a top-level function may have the test modifier.
     Test,
 }
 

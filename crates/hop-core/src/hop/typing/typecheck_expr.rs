@@ -54,10 +54,6 @@ pub fn not_equatable(typ: &Type, registry: &TypeRegistry) -> Option<TypeErrorKin
     })
 }
 
-/// Resolve a parsed Expr to a typed Expr.
-///
-/// The optional `expected_type` is used for bidirectional type checking, allowing
-/// empty arrays to infer their element type from context.
 pub fn typecheck_expr(
     parsed_expr: &ParsedExpr,
     expected_type: Option<&Type>,

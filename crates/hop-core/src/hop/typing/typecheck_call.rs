@@ -282,10 +282,10 @@ pub fn typecheck_call(
         }
     };
 
-    let island = function.as_ref().is_some_and(|(signature, _)| {
+    let is_island_boundary = function.as_ref().is_some_and(|(signature, _)| {
         signature.modifier == Modifier::State && signature.return_type == Type::HTML
     }) && !cx.surroundings.inside_state_fn();
-    if island
+    if is_island_boundary
         && let (Some(receiver), Callee::Function { report_range, .. }) = (&self_argument, &callee)
         && !matches!(receiver.typ(), Type::Data(data) if cx.registry.is_storable(&data))
     {
@@ -453,7 +453,7 @@ pub fn typecheck_call(
                 ));
                 failed = true;
             }
-            if island
+            if is_island_boundary
                 && !matches!(&param.typ, Type::Data(data) if cx.registry.is_storable(data))
                 && let Callee::Function { report_range, .. } = &callee
             {
@@ -618,14 +618,16 @@ pub fn typecheck_call(
             failed = true;
             continue;
         }
-        if island && !matches!(&found, Type::Data(data) if cx.registry.is_storable(data)) {
+        if is_island_boundary
+            && !matches!(&found, Type::Data(data) if cx.registry.is_storable(data))
+        {
             let name = match &receiver {
                 Receiver::Parameter(param) => param.name.as_str().to_string(),
                 Receiver::Attribute { name, .. } => name.as_str().to_string(),
             };
             cx.errors.push(TypeError::new(
                 TypeErrorKind::StateFnArgumentOutsideStateFn { name, typ: found },
-                range.clone(),
+                range,
             ));
         }
         match receiver {
@@ -697,7 +699,7 @@ pub fn typecheck_call(
                         Some(index) => typed.swap_remove(index).1,
                         None => {
                             let fallback = param.fallback.clone()?;
-                            if island
+                            if is_island_boundary
                                 && !matches!(&param.typ, Type::Data(data) if cx.registry.is_storable(data))
                             {
                                 cx.errors.push(TypeError::new(
@@ -760,7 +762,7 @@ pub fn typecheck_call(
                 type_args,
                 args,
                 rest,
-                island,
+                is_island_boundary,
                 typ,
             })
         }

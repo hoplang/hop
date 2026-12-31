@@ -114,7 +114,6 @@ impl Display for TypedFunctionDeclaration {
     }
 }
 
-/// The pages and then the functions, separated by blank lines.
 impl Display for TypedModule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut sep = "";

@@ -16,7 +16,6 @@ use super::r#type::{ComparableType, DataType, NumericType, Type, TypeHead};
 
 #[derive(Debug, Clone)]
 pub enum TypedExpr {
-    /// A variable expression, e.g. foo
     Var {
         value: VarName,
         typ: Type,
@@ -30,55 +29,44 @@ pub enum TypedExpr {
         typ: Type,
     },
 
-    /// A field access expression, e.g. foo.bar
     FieldAccess {
         record: Box<Self>,
         field: FieldName,
         typ: Type,
     },
 
-    /// A string literal expression, e.g. "foo bar"
     StringLiteral {
         value: CheapString,
     },
 
-    /// A boolean literal expression, e.g. true
     BoolLiteral {
         value: bool,
     },
 
-    /// A float literal expression, e.g. 2.5
     FloatLiteral {
         value: f64,
     },
 
-    /// An integer literal expression, e.g. 42
     IntLiteral {
         value: i32,
     },
 
-    /// An array expression, e.g. [1, 2, 3]
     Array {
         elements: Vec<Self>,
         typ: Type,
     },
 
-    /// A tuple expression, e.g. (foo, bar)
     Tuple {
         elements: Vec<Self>,
         typ: Type,
     },
 
-    /// A record expression, e.g. User {name: "John", age: 30}
     Record {
         type_name: TypeName,
         fields: Vec<(FieldName, Self)>,
         typ: Type,
     },
 
-    /// A record expression with a spread, which reads the fields it does not
-    /// supply from `base`, e.g. User {...user, name: "John"}. The fields are
-    /// in declaration order.
     RecordUpdate {
         type_name: TypeName,
         base: Box<Self>,
@@ -86,52 +74,40 @@ pub enum TypedExpr {
         typ: Type,
     },
 
-    /// An enum expression, e.g. Status::Active or Status::Away {since: "Monday"}
     Enum {
         type_name: TypeName,
         variant_name: TypeName,
-        /// Field values for variants with fields (empty for unit variants)
         fields: Vec<(FieldName, Self)>,
         typ: Type,
     },
 
-    /// An option expression, e.g. Some(42) or None
     Option {
-        /// The inner value (Some) or None
         value: Option<Box<Self>>,
         typ: Type,
     },
 
-    /// A match expression, whose patterns cover every value of the
-    /// subject's type and are each reached by some value.
     Match {
         subject: Box<Self>,
-        /// The arms in source order.
         arms: Vec<(TypedPattern, Self)>,
         typ: Type,
     },
 
-    /// String concatenation expression for joining a sequence of string
-    /// expressions.
     StringConcat {
         parts: Vec<Self>,
     },
 
-    /// Numeric addition expression for adding numeric values
     NumericAdd {
         left: Box<Self>,
         right: Box<Self>,
         operand_types: NumericType,
     },
 
-    /// Numeric subtraction expression for subtracting numeric values
     NumericSubtract {
         left: Box<Self>,
         right: Box<Self>,
         operand_types: NumericType,
     },
 
-    /// Numeric multiplication expression for multiplying numeric values
     NumericMultiply {
         left: Box<Self>,
         right: Box<Self>,
@@ -144,84 +120,66 @@ pub enum TypedExpr {
         operand_types: NumericType,
     },
 
-    IntRemainder {
-        left: Box<Self>,
-        right: Box<Self>,
-    },
-
-    /// Bool negation expression
     BoolNegation {
         operand: Box<Self>,
     },
 
-    /// Numeric negation expression
     NumericNegation {
         operand: Box<Self>,
         operand_type: NumericType,
     },
 
-    /// Bool logical AND expression
     BoolLogicalAnd {
         left: Box<Self>,
         right: Box<Self>,
     },
 
-    /// Bool logical OR expression
     BoolLogicalOr {
         left: Box<Self>,
         right: Box<Self>,
     },
 
-    /// Equals expression
     Equals {
         left: Box<Self>,
         right: Box<Self>,
         operand_type: DataType,
     },
 
-    /// Not equals expression
     NotEquals {
         left: Box<Self>,
         right: Box<Self>,
         operand_type: DataType,
     },
 
-    /// Less than expression
     LessThan {
         left: Box<Self>,
         right: Box<Self>,
         operand_type: ComparableType,
     },
 
-    /// Greater than expression
     GreaterThan {
         left: Box<Self>,
         right: Box<Self>,
         operand_type: ComparableType,
     },
 
-    /// Less than or equal expression
     LessThanOrEqual {
         left: Box<Self>,
         right: Box<Self>,
         operand_type: ComparableType,
     },
 
-    /// Greater than or equal expression
     GreaterThanOrEqual {
         left: Box<Self>,
         right: Box<Self>,
         operand_type: ComparableType,
     },
 
-    /// A block of one or more let bindings, each in scope for the ones
-    /// after it and for the tail, whose value is the block's.
     Block {
         statements: Vec<TypedStatement>,
         tail: Box<Self>,
     },
 
-    /// FoldMap over a monoid
     For {
         pattern: TypedPattern,
         array: Box<Self>,
@@ -259,17 +217,14 @@ pub enum TypedExpr {
         end: Box<Self>,
     },
 
-    /// Array length expression, e.g. items.len()
     ArrayLength {
         array: Box<Self>,
     },
 
-    /// Array is empty expression, e.g. items.is_empty()
     ArrayIsEmpty {
         array: Box<Self>,
     },
 
-    /// Array element lookup, e.g. items.get(0).
     ArrayGet {
         array: Box<Self>,
         index: Box<Self>,
@@ -282,31 +237,26 @@ pub enum TypedExpr {
         end: Box<Self>,
     },
 
-    /// Array enumeration, e.g. items.enumerate().
     ArrayEnumerate {
         array: Box<Self>,
         typ: Type,
     },
 
-    /// The Ints from start up to but not including end, e.g. 0..n
     Range {
         start: Box<Self>,
         end: Box<Self>,
     },
 
-    /// The Ints from start up to and including end, e.g. 1..=n
     RangeInclusive {
         start: Box<Self>,
         end: Box<Self>,
     },
 
-    /// The elements that a function keeps, e.g. items.filter(|x| x > 0)
     ArrayFilter {
         array: Box<Self>,
         f: Box<Self>,
     },
 
-    /// What a function gives for each element, e.g. items.map(|x| x * 2)
     ArrayMap {
         array: Box<Self>,
         f: Box<Self>,
@@ -336,7 +286,6 @@ pub enum TypedExpr {
         typ: Type,
     },
 
-    /// Array concatenation, e.g. items.concat(more).
     ArrayConcat {
         left: Box<Self>,
         right: Box<Self>,
@@ -354,54 +303,45 @@ pub enum TypedExpr {
         typ: Type,
     },
 
-    /// Int to string conversion, e.g. count.to_string()
+    IntRemainder {
+        left: Box<Self>,
+        right: Box<Self>,
+    },
+
     IntToString {
         value: Box<Self>,
     },
 
-    /// Float to int conversion, e.g. price.to_int()
-    FloatToInt {
-        value: Box<Self>,
-    },
-
-    /// Int to float conversion, e.g. count.to_float()
     IntToFloat {
         value: Box<Self>,
     },
 
-    /// Concatenation of Html
+    FloatToInt {
+        value: Box<Self>,
+    },
+
     HtmlConcat {
         parts: Vec<Self>,
     },
 
-    /// Literal markup text, e.g. `Hello`.
-    /// Contains no `<`, `{` or `}` and is emitted without escaping.
     HtmlText {
         value: CheapString,
     },
 
-    /// An interpolation in markup, e.g. `{name}`.
-    /// HTML-escapes a String-typed expression into Html.
     HtmlEscape {
         expr: Box<Self>,
     },
 
-    /// An HTML element, e.g. `<div class="x">...</div>`
     Element {
         element: HtmlElementKind,
         attrs: TypedAttrs,
         children: Box<Self>,
     },
 
-    /// An asset reference, e.g. asset!("/logo.svg"), resolved to a path
-    /// relative to the project root.
     Asset {
         path: RootRelativeFilePath,
     },
 
-    /// A state, e.g. create_state(0), which holds the value of `initial` until it
-    /// is updated. Its value is a tuple of the value the state holds and a
-    /// mut fn that updates the state with the function it takes.
     State {
         initial: Box<Self>,
         typ: Type,
@@ -416,49 +356,37 @@ pub enum TypedExpr {
         handler: Box<Self>,
     },
 
-    /// An assertion that the condition is true, e.g. assert!(x > 0), which
-    /// a test fn makes. Its value is the empty tuple, and `range` is where
-    /// it is written, which a test that fails reports.
     Assert {
         condition: Box<Self>,
         range: DocumentRange,
     },
 
-    /// An assertion that two values of the same data type are equal, e.g.
-    /// assert_eq!(x, 1), which a test fn makes. Its value is the empty
-    /// tuple, and `range` is where it is written, which a test that fails
-    /// reports.
     AssertEq {
         left: Box<Self>,
         right: Box<Self>,
         range: DocumentRange,
     },
 
-    /// A lambda, e.g. |x: Int| x * 2. Its type is a function.
     Lambda {
         params: Vec<(TypedPattern, Type)>,
         body: Box<Self>,
         typ: Type,
     },
 
-    /// An application of a function value bound to a variable, e.g. f(1, 2)
     Apply {
         callee: VarName,
         args: Vec<Self>,
         typ: Type,
     },
 
-    /// A call expression, e.g. foo(1, 2)
     Call {
         owner: Option<TypeHead>,
         function_name: FunctionName,
-        /// The module that declares the callee.
         module: DocumentId,
         type_args: Vec<(TypeName, DataType)>,
         args: Vec<(VarName, Self)>,
-        /// The callee's rest parameter and the attributes it receives.
         rest: Option<(VarName, Box<TypedAttrs>)>,
-        island: bool,
+        is_island_boundary: bool,
         typ: Type,
     },
 }
@@ -846,7 +774,7 @@ impl Display for TypedExpr {
                 type_args,
                 args,
                 rest,
-                island,
+                is_island_boundary: island,
                 ..
             } => {
                 if *island {

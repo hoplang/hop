@@ -1088,7 +1088,7 @@ impl<'a> Compiler<'a> {
                 type_args,
                 args,
                 rest,
-                island,
+                is_island_boundary,
                 ..
             } => {
                 let type_args: Vec<(TypeName, DataType)> = type_args
@@ -1162,7 +1162,7 @@ impl<'a> Compiler<'a> {
                         id
                     }
                 };
-                if *island {
+                if *is_island_boundary {
                     return self.push_html(FlatOp::Island(id, compiled_args));
                 }
                 if typ == Type::HTML {

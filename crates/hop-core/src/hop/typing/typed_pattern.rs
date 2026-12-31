@@ -7,12 +7,9 @@ use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
 use crate::symbols::var_name::VarName;
 
-/// A pattern of a match arm. `B` is what a binding binds, a TypedBinder in
-/// the typed AST and an IrBinder in the IR.
 #[derive(Debug, Clone)]
 pub enum Pattern<B> {
     Wildcard,
-    /// Binds the value it matches.
     Binding(B),
     Constructor {
         constructor: Constructor,
@@ -29,8 +26,6 @@ pub struct PatternField<B> {
     pub pattern: Pattern<B>,
 }
 
-/// A variable a pattern of the typed AST binds, with the type of the values
-/// it takes.
 #[derive(Debug, Clone)]
 pub struct TypedBinder {
     pub var: VarName,
@@ -44,24 +39,17 @@ pub type TypedField = PatternField<TypedBinder>;
 /// A constructor pattern (non-wildcard pattern that matches a specific value)
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum Constructor {
-    /// A boolean true pattern
     BoolTrue,
-    /// A boolean false pattern
     BoolFalse,
-    /// An Option Some pattern, e.g. `Some(_)`
     OptionSome,
-    /// An Option None pattern, e.g. `None`
     OptionNone,
-    /// An enum variant pattern, e.g. `Color::Red`
     EnumVariant {
         type_name: TypeName,
         variant_name: TypeName,
     },
-    /// A record pattern, e.g. `User {name: x, age: y}`
     Record {
         type_name: TypeName,
     },
-    /// A tuple pattern, e.g. `(x, _)`
     Tuple,
     Literal(Literal),
 }
