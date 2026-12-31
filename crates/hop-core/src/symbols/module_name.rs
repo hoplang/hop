@@ -27,12 +27,12 @@ impl ModuleName {
     ///
     /// Every segment is an identifier token, so the only way a module name can
     /// be invalid is by naming a reserved word.
-    pub fn new(segments: Vec<CheapString>) -> Result<Self, InvalidModuleNameError> {
+    pub fn new(segments: &[CheapString]) -> Result<Self, InvalidModuleNameError> {
         debug_assert!(
             !segments.is_empty(),
             "an import path always has at least one module segment"
         );
-        for segment in &segments {
+        for segment in segments {
             if is_reserved_name(segment.as_str()) {
                 return Err(InvalidModuleNameError::ReservedComponent(
                     segment.as_str().to_string(),
@@ -77,11 +77,11 @@ mod tests {
     }
 
     fn accept(input: &[&str]) {
-        assert!(ModuleName::new(segments(input)).is_ok());
+        assert!(ModuleName::new(&segments(input)).is_ok());
     }
 
     fn reject(input: &[&str], expected: InvalidModuleNameError) {
-        assert_eq!(ModuleName::new(segments(input)), Err(expected));
+        assert_eq!(ModuleName::new(&segments(input)), Err(expected));
     }
 
     #[test]
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn joins_segments_with_separators() {
         assert_eq!(
-            ModuleName::new(segments(&["components", "button"]))
+            ModuleName::new(&segments(&["components", "button"]))
                 .unwrap()
                 .to_string(),
             "components::button"

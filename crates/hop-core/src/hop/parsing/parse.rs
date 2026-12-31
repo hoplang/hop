@@ -160,7 +160,7 @@ fn parse_import_declaration(
     Ok(ParsedImportDeclaration {
         name: FunctionName::new(name).or_emit(errors, &name_range)?,
         import_range: keyword_range.to(name_range.clone()),
-        module_name: ModuleName::new(module_segments).or_emit(errors, &module_path_range)?,
+        module_name: ModuleName::new(&module_segments).or_emit(errors, &module_path_range)?,
         path_range: module_path_range.to(name_range.clone()),
         name_range,
     })

@@ -213,7 +213,7 @@ impl<'a> Inliner<'a> {
         })
     }
 
-    fn freshener(&mut self, decl: &FlatFunction, args: Vec<ValueId>) -> Freshener<'_> {
+    fn freshener(&mut self, decl: &FlatFunction, args: &[ValueId]) -> Freshener<'_> {
         assert_eq!(
             args.len(),
             decl.parameters.len(),
@@ -224,7 +224,7 @@ impl<'a> Inliner<'a> {
             .parameters
             .iter()
             .zip(args)
-            .map(|(param, arg)| (param.binder.var, arg))
+            .map(|(param, arg)| (param.binder.var, *arg))
             .collect();
         Freshener::new(self.value_ids, arguments)
     }
@@ -246,7 +246,7 @@ impl<'a> Inliner<'a> {
         let op = match op {
             FlatOp::Call(function, args) => match self.inlined(function) {
                 Some(decl) => {
-                    let body = self.freshener(decl, args).freshen_block(&decl.body);
+                    let body = self.freshener(decl, &args).freshen_block(&decl.body);
                     out.extend(body.bindings);
                     self.renames.insert(binder.var, body.result);
                     return;

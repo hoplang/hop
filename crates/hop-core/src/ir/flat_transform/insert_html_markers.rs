@@ -174,7 +174,7 @@ impl Inserter {
                 body: self.block(for_.body, BlockRole::Iteration),
                 ..for_
             }),
-            FlatOp::HtmlConcat(parts) => FlatOp::HtmlConcat(self.mark_parts(parts, out)),
+            FlatOp::HtmlConcat(parts) => FlatOp::HtmlConcat(self.mark_parts(&parts, out)),
             FlatOp::HtmlElement(element) => {
                 let children = element.children.map(|child| match self.is_slot(child) {
                     true => self.bind(FlatOp::HtmlSlot(child), OPAQUE, out),
@@ -259,10 +259,10 @@ impl Inserter {
         var
     }
 
-    fn mark_parts(&mut self, parts: Vec<ValueId>, out: &mut Vec<FlatBinding>) -> Vec<ValueId> {
+    fn mark_parts(&mut self, parts: &[ValueId], out: &mut Vec<FlatBinding>) -> Vec<ValueId> {
         let mut marked = Vec::new();
         let mut after_text = false;
-        for part in parts {
+        for &part in parts {
             if self.is_slot(part) {
                 marked.push(self.bind(FlatOp::HtmlSlot(part), OPAQUE, out));
                 after_text = false;
