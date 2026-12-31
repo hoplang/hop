@@ -31,17 +31,7 @@ pub fn typecheck_join_macro(args: &[ParsedExpr], cx: &mut Context<'_>) -> Option
     if typed_args.len() != args.len() {
         return None;
     }
-    let separator = CheapString::new(" ".to_string());
-    let mut parts = Vec::with_capacity((typed_args.len() * 2).saturating_sub(1));
-    for (index, arg) in typed_args.into_iter().enumerate() {
-        if index > 0 {
-            parts.push(TypedExpr::StringLiteral {
-                value: separator.clone(),
-            });
-        }
-        parts.push(arg);
-    }
-    Some(TypedExpr::StringConcat { parts })
+    Some(TypedExpr::Join { args: typed_args })
 }
 
 pub fn typecheck_format_macro(
@@ -65,21 +55,16 @@ pub fn typecheck_format_macro(
             range,
         ));
     })?;
-    let mut pieces = Vec::new();
-    let mut piece = String::new();
+    let mut placeholders = 0;
     let mut chars = template.as_str().chars().peekable();
     while let Some(ch) = chars.next() {
         match (ch, chars.peek()) {
             ('{', Some('}')) => {
                 chars.next();
-                if !piece.is_empty() {
-                    pieces.push(Some(CheapString::new(std::mem::take(&mut piece))));
-                }
-                pieces.push(None);
+                placeholders += 1;
             }
             ('{', Some('{')) | ('}', Some('}')) => {
                 chars.next();
-                piece.push(ch);
             }
             ('{' | '}', _) => {
                 cx.errors.push(TypeError::new(
@@ -88,13 +73,9 @@ pub fn typecheck_format_macro(
                 ));
                 return None;
             }
-            _ => piece.push(ch),
+            _ => {}
         }
     }
-    if !piece.is_empty() {
-        pieces.push(Some(CheapString::new(piece)));
-    }
-    let placeholders = pieces.iter().filter(|piece| piece.is_none()).count();
     let value_args = &args[1..];
     let mut typed_args = Vec::with_capacity(value_args.len());
     for arg in value_args {
@@ -102,10 +83,7 @@ pub fn typecheck_format_macro(
             continue;
         };
         match typed.typ() {
-            Type::STRING => typed_args.push(typed),
-            Type::INT => typed_args.push(TypedExpr::IntToString {
-                value: Box::new(typed),
-            }),
+            Type::STRING | Type::INT => typed_args.push(typed),
             found => cx.errors.push(TypeError::new(
                 TypeErrorKind::FormatMacroUnsupportedArgument { found },
                 arg.range().clone(),
@@ -125,15 +103,10 @@ pub fn typecheck_format_macro(
     if typed_args.len() != value_args.len() {
         return None;
     }
-    let mut typed_args = typed_args.into_iter();
-    let parts = pieces
-        .into_iter()
-        .map(|piece| match piece {
-            Some(value) => TypedExpr::StringLiteral { value },
-            None => typed_args.next().expect("one argument per placeholder"),
-        })
-        .collect();
-    Some(TypedExpr::StringConcat { parts })
+    Some(TypedExpr::Format {
+        template,
+        args: typed_args,
+    })
 }
 
 pub fn typecheck_asset_macro(

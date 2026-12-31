@@ -96,6 +96,15 @@ pub enum TypedExpr {
         parts: Vec<Self>,
     },
 
+    Join {
+        args: Vec<Self>,
+    },
+
+    Format {
+        template: CheapString,
+        args: Vec<Self>,
+    },
+
     NumericAdd {
         left: Box<Self>,
         right: Box<Self>,
@@ -487,7 +496,9 @@ impl TypedExpr {
             | TypedExpr::IntToString { .. }
             | TypedExpr::StringEncodeUriComponent { .. }
             | TypedExpr::StringSlice { .. }
-            | TypedExpr::Asset { .. } => Type::STRING,
+            | TypedExpr::Asset { .. }
+            | TypedExpr::Join { .. }
+            | TypedExpr::Format { .. } => Type::STRING,
 
             TypedExpr::NumericAdd { operand_types, .. }
             | TypedExpr::NumericSubtract { operand_types, .. }
@@ -596,6 +607,14 @@ impl Display for TypedExpr {
             }
             TypedExpr::StringConcat { parts } => {
                 write!(f, "string_concat({})", join(parts, ", "))
+            }
+            TypedExpr::Join { args } => write!(f, "join!({})", join(args, ", ")),
+            TypedExpr::Format { template, args } => {
+                write!(f, "format!({:?}", template.as_str())?;
+                for arg in args {
+                    write!(f, ", {arg}")?;
+                }
+                f.write_str(")")
             }
             TypedExpr::NumericAdd { left, right, .. } => write!(f, "add({left}, {right})"),
             TypedExpr::NumericSubtract { left, right, .. } => write!(f, "sub({left}, {right})"),

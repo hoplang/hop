@@ -16645,7 +16645,7 @@ mod tests {
                   let labels = items.map(|Item {label: label, count: _}: Item| -> String {
                     label
                   }) in let names = pairs.map(|(a, n): Tuple[String, Int]| -> String {
-                    string_concat(a, n.to_string())
+                    format!("{}{}", a, n.to_string())
                   }) in let sum = pair.map(|(a, b): Tuple[Int, Int]| -> Int {
                     add(a, b)
                   }) in let show = |(a, _): Tuple[String, Int], Item {label: b, count: _}: Item| -> Html {
@@ -19675,7 +19675,7 @@ mod tests {
                     tag: "p",
                     attrs: [],
                     children: concat(
-                      escape(string_concat(Counter::new().count.to_string(), " ", shade)),
+                      escape(format!("{} {}", Counter::new().count, shade)),
                     ),
                   )
                 }
@@ -21250,7 +21250,7 @@ mod tests {
                     tag: "p",
                     attrs: [],
                     children: concat(
-                      escape(string_concat(counter.count.to_string(), " ", shade)),
+                      escape(format!("{} {}", counter.count, shade)),
                     ),
                   )
                 }

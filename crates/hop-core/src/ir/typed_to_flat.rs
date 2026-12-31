@@ -732,6 +732,73 @@ impl<'a> Compiler<'a> {
             TypedExpr::StringConcat { parts, .. } => FlatOp::Data(IrDataOp::StringConcat(
                 parts.iter().map(|part| self.compile_expr(part)).collect(),
             )),
+            TypedExpr::Join { args } => {
+                let mut parts =
+                    Vec::with_capacity(args.len().saturating_mul(2).saturating_sub(1));
+                for (index, arg) in args.iter().enumerate() {
+                    if index > 0 {
+                        parts.push(self.push(
+                            Type::STRING,
+                            FlatOp::Data(IrDataOp::StringLiteral(CheapString::new(
+                                " ".to_string(),
+                            ))),
+                        ));
+                    }
+                    parts.push(self.compile_expr(arg));
+                }
+                FlatOp::Data(IrDataOp::StringConcat(parts))
+            }
+            TypedExpr::Format { template, args } => {
+                let mut parts =
+                    Vec::with_capacity(args.len().saturating_mul(2).saturating_add(1));
+                let mut args = args.iter();
+                let mut literal = String::new();
+                let mut chars = template.as_str().chars().peekable();
+                while let Some(ch) = chars.next() {
+                    match (ch, chars.peek()) {
+                        ('{', Some('}')) => {
+                            chars.next();
+                            if !literal.is_empty() {
+                                parts.push(self.push(
+                                    Type::STRING,
+                                    FlatOp::Data(IrDataOp::StringLiteral(CheapString::new(
+                                        std::mem::take(&mut literal),
+                                    ))),
+                                ));
+                            }
+                            let arg = args.next().expect("one argument per placeholder");
+                            match arg.typ() {
+                                Type::STRING => parts.push(self.compile_expr(arg)),
+                                Type::INT => {
+                                    let value = self.compile_expr(arg);
+                                    parts.push(self.push(
+                                        Type::STRING,
+                                        FlatOp::Data(IrDataOp::IntToString(value)),
+                                    ));
+                                }
+                                other => {
+                                    unreachable!("a format! argument is a String or Int, not {other}")
+                                }
+                            }
+                        }
+                        ('{', Some('{')) | ('}', Some('}')) => {
+                            chars.next();
+                            literal.push(ch);
+                        }
+                        ('{' | '}', _) => {
+                            unreachable!("the typechecker rejects an unmatched brace")
+                        }
+                        _ => literal.push(ch),
+                    }
+                }
+                if !literal.is_empty() {
+                    parts.push(self.push(
+                        Type::STRING,
+                        FlatOp::Data(IrDataOp::StringLiteral(CheapString::new(literal))),
+                    ));
+                }
+                FlatOp::Data(IrDataOp::StringConcat(parts))
+            }
             TypedExpr::Equals {
                 left,
                 right,
