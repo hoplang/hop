@@ -6,7 +6,9 @@ pub struct Printer {
 
 impl Printer {
     pub fn line(&mut self, line: impl AsRef<str>) {
-        self.text.push_str(&"  ".repeat(self.indent));
+        for _ in 0..self.indent {
+            self.text.push_str("  ");
+        }
         self.text.push_str(line.as_ref());
         self.text.push('\n');
     }
