@@ -1,9 +1,11 @@
+use std::fmt::Write as _;
+
 use crate::ir::runtime::value::Value;
 use crate::symbols::field_name::FieldName;
 use crate::symbols::type_name::TypeName;
 
-pub fn encoded_string(s: &str) -> String {
-    let mut out = String::from("\"");
+pub fn write_encoded_string(s: &str, out: &mut String) {
+    out.push('"');
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -15,34 +17,39 @@ pub fn encoded_string(s: &str) -> String {
             '\t' => out.push_str("\\t"),
             '<' => out.push_str("\\u003c"),
             '>' => out.push_str("\\u003e"),
-            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if c < ' ' => write!(out, "\\u{:04x}", c as u32).unwrap(),
             c => out.push(c),
         }
     }
     out.push('"');
-    out
 }
 
-fn encoded_float(f: f64) -> String {
+fn write_encoded_float(f: f64, out: &mut String) {
     let bits = if f.is_nan() {
         0x7ff8000000000000
     } else {
         f.to_bits()
     };
-    format!("\"{bits:016x}\"")
+    out.push('"');
+    write!(out, "{bits:016x}").unwrap();
+    out.push('"');
 }
 
 pub fn write_encoded(value: &Value<'_>, out: &mut String) {
     let fields = |out: &mut String, tag: Option<&TypeName>, fields: &[(FieldName, Value<'_>)]| {
         out.push('{');
         if let Some(tag) = tag {
-            out.push_str(&format!("\"_tag\":\"{}\"", tag.as_str()));
+            out.push_str("\"_tag\":\"");
+            out.push_str(tag.as_str());
+            out.push('"');
         }
         for (index, (name, value)) in fields.iter().enumerate() {
             if index > 0 || tag.is_some() {
                 out.push(',');
             }
-            out.push_str(&format!("\"{}\":", name.as_str()));
+            out.push('"');
+            out.push_str(name.as_str());
+            out.push_str("\":");
             write_encoded(value, out);
         }
         out.push('}');
@@ -58,14 +65,10 @@ pub fn write_encoded(value: &Value<'_>, out: &mut String) {
         out.push(']');
     };
     match value {
-        Value::String(string) => out.push_str(&encoded_string(string)),
-        Value::Bool(bool) => out.push_str(&bool.to_string()),
-        Value::Int(int) => out.push_str(&int.to_string()),
-        Value::Float(float) => {
-            out.push_str("{\"$f\":");
-            out.push_str(&encoded_float(*float));
-            out.push('}');
-        }
+        Value::String(string) => write_encoded_string(string, out),
+        Value::Bool(bool) => out.push_str(if *bool { "true" } else { "false" }),
+        Value::Int(int) => write!(out, "{int}").unwrap(),
+        Value::Float(float) => write_encoded_float(*float, out),
         Value::Array(array) => elements(out, &mut array.iter()),
         Value::Tuple(tuple) => elements(out, &mut tuple.iter()),
         Value::Record(record) => fields(out, None, record),
@@ -83,6 +86,18 @@ pub fn write_encoded(value: &Value<'_>, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn encoded_string(s: &str) -> String {
+        let mut out = String::new();
+        write_encoded_string(s, &mut out);
+        out
+    }
+
+    fn encoded_float(f: f64) -> String {
+        let mut out = String::new();
+        write_encoded_float(f, &mut out);
+        out
+    }
 
     #[test]
     fn encoded_strings_cannot_close_a_script_or_a_comment() {

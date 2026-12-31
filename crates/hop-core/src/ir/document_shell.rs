@@ -1,6 +1,6 @@
 use crate::html::write_escaped_html;
 use crate::ir::flat_to_js::RELEASE_RUNTIME_SPECIFIER;
-use crate::ir::wire_format::encoded_string;
+use crate::ir::wire_format::write_encoded_string;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocumentShell {
@@ -38,11 +38,11 @@ impl DocumentShell {
                 runtime_src,
                 module_src,
             }) => {
-                before_head.push_str(&format!(
-                    "<script type=\"importmap\">{{\"imports\":{{{}:{}}}}}</script>\n",
-                    encoded_string(RELEASE_RUNTIME_SPECIFIER),
-                    encoded_string(runtime_src),
-                ));
+                before_head.push_str("<script type=\"importmap\">{\"imports\":{");
+                write_encoded_string(RELEASE_RUNTIME_SPECIFIER, &mut before_head);
+                before_head.push(':');
+                write_encoded_string(runtime_src, &mut before_head);
+                before_head.push_str("}}</script>\n");
                 before_head.push_str("<link rel=\"modulepreload\" href=\"");
                 write_escaped_html(runtime_src, &mut before_head);
                 before_head.push_str("\">\n<script type=\"module\" src=\"");
