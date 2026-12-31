@@ -615,7 +615,7 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn resolve(&mut self, name: &VarName) -> ValueId {
+    fn resolve(&self, name: &VarName) -> ValueId {
         for scope in self.scopes.iter().rev() {
             if let Some((_, id)) = scope.iter().rev().find(|(n, _)| n == name) {
                 return *id;

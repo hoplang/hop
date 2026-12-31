@@ -100,7 +100,7 @@ impl Surroundings {
     }
 
     pub fn require_state(
-        &mut self,
+        &self,
         error: impl FnOnce(Position) -> TypeErrorKind,
         range: &DocumentRange,
         errors: &mut Vec<TypeError>,

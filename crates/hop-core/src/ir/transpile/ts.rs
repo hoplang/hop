@@ -90,7 +90,7 @@ impl TsTranspiler {
         (name, binding)
     }
 
-    fn escape_string(&mut self, s: &str) -> String {
+    fn escape_string(&self, s: &str) -> String {
         s.replace('\\', "\\\\")
             .replace('"', "\\\"")
             .replace('\n', "\\n")
@@ -98,7 +98,7 @@ impl TsTranspiler {
             .replace('\t', "\\t")
     }
 
-    fn quote_string(&mut self, s: &str) -> String {
+    fn quote_string(&self, s: &str) -> String {
         format!("\"{}\"", self.escape_string(s))
     }
 
@@ -141,7 +141,7 @@ impl TsTranspiler {
     }
 
     fn transpile_field_object<'a>(
-        &mut self,
+        &self,
         arena: &'a Arena<'a>,
         variant_name: Option<&'a str>,
         fields: &'a [(FieldName, ValueId)],
@@ -173,7 +173,7 @@ impl TsTranspiler {
     }
 
     fn transpile_arguments<'a>(
-        &mut self,
+        &self,
         arena: &'a Arena<'a>,
         base: Doc<'a>,
         args: &'a [ValueId],
@@ -365,7 +365,7 @@ impl TsTranspiler {
             .append(arena.text("}"))
     }
 
-    fn transpile_iife<'a>(&mut self, arena: &'a Arena<'a>, body: Doc<'a>) -> Doc<'a> {
+    fn transpile_iife<'a>(&self, arena: &'a Arena<'a>, body: Doc<'a>) -> Doc<'a> {
         arena
             .text("(() => {")
             .append(arena.hardline().append(body).nest(4))

@@ -92,7 +92,7 @@ impl RustTranspiler {
         }
     }
 
-    fn escape_string(&mut self, s: &str) -> String {
+    fn escape_string(&self, s: &str) -> String {
         s.replace('\\', "\\\\")
             .replace('"', "\\\"")
             .replace('\n', "\\n")
@@ -266,7 +266,7 @@ impl RustTranspiler {
     }
 
     fn transpile_field_value<'a>(
-        &mut self,
+        &self,
         arena: &'a Arena<'a>,
         owner: &str,
         value: ValueId,
@@ -405,11 +405,7 @@ impl RustTranspiler {
             .collect()
     }
 
-    fn transpile_arguments<'a>(
-        &mut self,
-        arena: &'a Arena<'a>,
-        args: &'a [ValueId],
-    ) -> Vec<Doc<'a>> {
+    fn transpile_arguments<'a>(&self, arena: &'a Arena<'a>, args: &'a [ValueId]) -> Vec<Doc<'a>> {
         args.iter()
             .map(|arg| arena.text(name_ident(*arg)))
             .collect()
