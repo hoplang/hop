@@ -285,10 +285,6 @@ impl ParsedModule {
     }
 }
 
-fn pub_prefix(pub_range: &Option<DocumentRange>) -> &'static str {
-    if pub_range.is_some() { "pub " } else { "" }
-}
-
 impl Display for ParsedParameter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = self.var_name.as_str();
@@ -337,13 +333,11 @@ impl Display for ParsedFieldDeclaration {
 
 impl Display for ParsedRecordDeclaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (prefix, name) = (pub_prefix(&self.pub_range), self.type_name.as_str());
-        write_lines(
-            f,
-            format_args!("{prefix}record {name} {{"),
-            &self.fields,
-            "}",
-        )
+        if self.pub_range.is_some() {
+            write!(f, "pub ")?;
+        }
+        let name = self.type_name.as_str();
+        write_lines(f, format_args!("record {name} {{"), &self.fields, "}")
     }
 }
 
@@ -355,22 +349,22 @@ impl Display for ParsedEnumDeclarationVariant {
 
 impl Display for ParsedEnumDeclaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (prefix, name) = (pub_prefix(&self.pub_range), self.type_name.as_str());
-        write_lines(
-            f,
-            format_args!("{prefix}enum {name} {{"),
-            &self.variants,
-            "}",
-        )
+        if self.pub_range.is_some() {
+            write!(f, "pub ")?;
+        }
+        let name = self.type_name.as_str();
+        write_lines(f, format_args!("enum {name} {{"), &self.variants, "}")
     }
 }
 
 impl Display for ParsedFunctionDeclaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.pub_range.is_some() {
+            write!(f, "pub ")?;
+        }
         write!(
             f,
-            "{}{}fn {}",
-            pub_prefix(&self.pub_range),
+            "{}fn {}",
             match &self.modifier {
                 Some((ParsedModifier::State, _)) => "state ",
                 Some((ParsedModifier::Mut, _)) => "mut ",
@@ -429,10 +423,12 @@ impl Display for ParsedImplDeclaration {
 
 impl Display for ParsedPageDeclaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.pub_range.is_some() {
+            write!(f, "pub ")?;
+        }
         write!(
             f,
-            "{}page {}({}) {{",
-            pub_prefix(&self.pub_range),
+            "page {}({}) {{",
             self.name.as_str(),
             join(&self.params, ", ")
         )?;
