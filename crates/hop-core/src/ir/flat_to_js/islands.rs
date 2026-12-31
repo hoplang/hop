@@ -135,7 +135,7 @@ mod tests {
             "#}
             .to_string(),
         );
-        assert!(session.diagnostics().is_empty());
+        assert_eq!(session.diagnostics(), []);
         let (program, pages) = session.compile_flat(None, None);
         let page = pages
             .iter()
