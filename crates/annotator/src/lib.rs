@@ -129,6 +129,11 @@ impl Annotator {
 
     pub fn render(&self) -> String {
         let mut output = String::new();
+        self.render_annotations(&mut output);
+        output
+    }
+
+    fn render_annotations(&self, output: &mut String) {
         let mut first_annotation = true;
 
         for (label, source) in &self.sources {
@@ -166,14 +171,12 @@ impl Annotator {
                     ));
                 }
 
-                self.format_annotation(&mut output, &source.text, &lines, &annotation.span);
+                self.render_annotation(output, &source.text, &lines, &annotation.span);
             }
         }
-
-        output
     }
 
-    fn format_annotation(
+    fn render_annotation(
         &self,
         output: &mut String,
         text: &str,
