@@ -5,41 +5,73 @@ use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 use super::printer::Printer;
 
 pub fn data_type_to_string(typ: &FlatDataType) -> String {
+    let mut out = String::new();
+    write_data_type_to_string(typ, &mut out);
+    out
+}
+
+pub fn write_data_type_to_string(typ: &FlatDataType, out: &mut String) {
     match typ {
-        FlatDataType::String => "string".to_string(),
-        FlatDataType::Bool => "boolean".to_string(),
-        FlatDataType::Int | FlatDataType::Float => "number".to_string(),
-        FlatDataType::Array(inner) => format!("ReadonlyArray<{}>", data_type_to_string(inner)),
-        FlatDataType::Option(inner) => format!("Option<{}>", data_type_to_string(inner)),
-        FlatDataType::Tuple(elements) => {
-            format!(
-                "Readonly<[{}]>",
-                join(elements.iter().map(data_type_to_string), ", ")
-            )
+        FlatDataType::String => out.push_str("string"),
+        FlatDataType::Bool => out.push_str("boolean"),
+        FlatDataType::Int | FlatDataType::Float => out.push_str("number"),
+        FlatDataType::Array(inner) => {
+            out.push_str("ReadonlyArray<");
+            write_data_type_to_string(inner, out);
+            out.push('>');
         }
-        FlatDataType::Record(name) | FlatDataType::Enum(name) => format!("T_{name}"),
+        FlatDataType::Option(inner) => {
+            out.push_str("Option<");
+            write_data_type_to_string(inner, out);
+            out.push('>');
+        }
+        FlatDataType::Tuple(elements) => {
+            out.push_str("Readonly<[");
+            for (index, element) in elements.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                write_data_type_to_string(element, out);
+            }
+            out.push_str("]>");
+        }
+        FlatDataType::Record(name) | FlatDataType::Enum(name) => {
+            out.push_str("T_");
+            out.push_str(name.as_str());
+        }
         FlatDataType::Function(signature) => {
             let reactive =
                 signature.modifier == IrModifier::State || *signature.result == FlatType::Html;
-            let parameters = signature
-                .parameters
-                .iter()
-                .map(|p| type_to_string(p, reactive));
-            format!(
-                "{}<[{}], {}>",
-                if reactive { "RenderFn" } else { "Fn" },
-                join(parameters, ", "),
-                type_to_string(&signature.result, reactive)
-            )
+            out.push_str(if reactive { "RenderFn" } else { "Fn" });
+            out.push_str("<[");
+            for (index, parameter) in signature.parameters.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                write_type_to_string(parameter, reactive, out);
+            }
+            out.push_str("], ");
+            write_type_to_string(&signature.result, reactive, out);
+            out.push('>');
         }
     }
 }
 
 pub fn type_to_string(typ: &FlatType, reactive: bool) -> String {
+    let mut out = String::new();
+    write_type_to_string(typ, reactive, &mut out);
+    out
+}
+
+fn write_type_to_string(typ: &FlatType, reactive: bool, out: &mut String) {
     match (typ, reactive) {
-        (FlatType::Data(typ), true) => format!("Tracked<{}>", data_type_to_string(typ)),
-        (FlatType::Data(typ), false) => data_type_to_string(typ),
-        (FlatType::Html, _) => "Html".to_string(),
+        (FlatType::Data(typ), true) => {
+            out.push_str("Tracked<");
+            write_data_type_to_string(typ, out);
+            out.push('>');
+        }
+        (FlatType::Data(typ), false) => write_data_type_to_string(typ, out),
+        (FlatType::Html, _) => out.push_str("Html"),
     }
 }
 
