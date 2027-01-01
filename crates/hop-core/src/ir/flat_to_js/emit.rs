@@ -30,7 +30,7 @@ pub fn emit(program: &FlatProgram) -> String {
     out.line(
         "/*:: declare var Element: typeof DomElement; declare var Text: typeof DomText; declare var Comment: typeof DomComment; */",
     );
-    types::write_declarations(program, &mut out);
+    types::write_type_declarations(program, &mut out);
     for (index, (root, element)) in analysis.templates.roots().iter().enumerate() {
         out.line(format!(
             "const t{index} /*: () => DomElement */ = $.template({});",
@@ -48,14 +48,14 @@ pub fn emit(program: &FlatProgram) -> String {
             .map(|scope| format!("{scope} /*: Scope */"))
             .into_iter()
             .chain(function.parameters.iter().map(|parameter| {
-                let typ = types::value(&parameter.binder.typ, reactive);
+                let typ = types::type_to_string(&parameter.binder.typ, reactive);
                 format!("{} /*: {typ} */", parameter.binder.var)
             }));
         out.line(format!(
             "function f{}({}) /*: {} */ {{",
             function.function.id,
             join(parameters, ", "),
-            types::value(&function.return_type, reactive)
+            types::type_to_string(&function.return_type, reactive)
         ));
         out.nest(|out| {
             write_block(out, program, &analysis, scope, &function.body, "return");
@@ -71,18 +71,18 @@ pub fn emit(program: &FlatProgram) -> String {
             lambda
                 .captures
                 .iter()
-                .map(|capture| types::value(&capture.typ, true)),
+                .map(|capture| types::type_to_string(&capture.typ, true)),
             ", ",
         );
         let parameters: String = lambda
             .parameters
             .iter()
-            .map(|p| format!(", {} /*: {} */", p.var, types::value(&p.typ, true)))
+            .map(|p| format!(", {} /*: {} */", p.var, types::type_to_string(&p.typ, true)))
             .collect();
         out.line(format!(
             "function {}(s /*: Scope */, [{names}] /*: Readonly<[{captures}]> */{parameters}) /*: {} */ {{",
             lambda.id,
-            types::value(&lambda.return_type, true)
+            types::type_to_string(&lambda.return_type, true)
         ));
         out.nest(|out| {
             write_block(out, program, &analysis, Some("s"), &lambda.body, "return");
@@ -154,8 +154,8 @@ fn write_binding(
         None => code,
     };
     let annotation = match &binding.binder.typ {
-        FlatType::Data(typ) if folded => format!("() => {}", types::data(typ)),
-        typ => types::value(typ, analysis.reactivity.is_tracked(var)),
+        FlatType::Data(typ) if folded => format!("() => {}", types::data_type_to_string(typ)),
+        typ => types::type_to_string(typ, analysis.reactivity.is_tracked(var)),
     };
     let binder = format!("{var} /*: {annotation} */");
     match &binding.op {
@@ -200,19 +200,18 @@ fn write_binding(
             let parameters = lambda
                 .parameters
                 .iter()
-                .map(|p| format!("{} /*: {} */", p.var, types::value(&p.typ, false)));
+                .map(|p| format!("{} /*: {} */", p.var, types::type_to_string(&p.typ, false)));
             let arrow = format!(
                 "({}) /*: {} */ => {{",
                 join(parameters, ", "),
-                types::value(&lambda.return_type, false)
+                types::type_to_string(&lambda.return_type, false)
             );
             let (head, tail) = match lambda.captures.is_empty() {
                 true => (arrow, "}".to_string()),
                 false => {
-                    let names = lambda
-                        .captures
-                        .iter()
-                        .map(|c| format!("{} /*: {} */", c.var, types::value(&c.typ, false)));
+                    let names = lambda.captures.iter().map(|c| {
+                        format!("{} /*: {} */", c.var, types::type_to_string(&c.typ, false))
+                    });
                     let values = captures.iter().map(|c| read(analysis, *c));
                     (
                         format!("(({}) => {arrow}", join(names, ", ")),
@@ -269,12 +268,14 @@ fn write_binding(
                 (FlatOp::OptionMap(map), FlatType::Data(option @ FlatDataType::Option(inner))) => {
                     let subject = read(analysis, map.option);
                     match map.kind {
-                        OptionMapKind::Map => {
-                            (format!("$.optionMap({subject}, "), types::data(inner))
-                        }
-                        OptionMapKind::AndThen => {
-                            (format!("$.optionAndThen({subject}, "), types::data(option))
-                        }
+                        OptionMapKind::Map => (
+                            format!("$.optionMap({subject}, "),
+                            types::data_type_to_string(inner),
+                        ),
+                        OptionMapKind::AndThen => (
+                            format!("$.optionAndThen({subject}, "),
+                            types::data_type_to_string(option),
+                        ),
                     }
                 }
                 (FlatOp::OptionMap(_), typ) => {
@@ -287,7 +288,7 @@ fn write_binding(
                             (format!("{array}.filter("), "boolean".to_string())
                         }
                         (ArrayLoopKind::Map, FlatType::Data(FlatDataType::Array(result))) => {
-                            (format!("{array}.map("), types::data(result))
+                            (format!("{array}.map("), types::data_type_to_string(result))
                         }
                         (ArrayLoopKind::Map, typ) => {
                             unreachable!("a map gives an Array, not {typ:?}")
@@ -308,7 +309,7 @@ fn write_binding(
             let head = format!(
                 "{call}({} /*: {} */) /*: {result} */ => {{",
                 loop_var.var,
-                types::data(&loop_var.typ)
+                types::data_type_to_string(&loop_var.typ)
             );
             let (head, tail) = match computation {
                 Some(_) if folded => (format!("const {binder} = () => {head}"), "});"),
@@ -334,10 +335,10 @@ fn write_binding(
                 "{}.reduce(({} /*: {} */, {} /*: {} */) /*: {} */ => {{",
                 read(analysis, fold.array),
                 fold.acc.var,
-                types::data(&fold.acc.typ),
+                types::data_type_to_string(&fold.acc.typ),
                 fold.var.var,
-                types::data(&fold.var.typ),
-                types::data(result)
+                types::data_type_to_string(&fold.var.typ),
+                types::data_type_to_string(result)
             );
             let init = read(analysis, fold.init);
             let (head, tail) = match computation {
@@ -497,7 +498,7 @@ fn write_binding(
                     Some(format!(
                         "const {} /*: {} */ = $.read({}s);",
                         binder.var,
-                        types::data(&binder.typ),
+                        types::data_type_to_string(&binder.typ),
                         binder.var
                     )),
                 ),
@@ -539,10 +540,10 @@ fn write_match(
     match_: &FlatMatch,
 ) {
     let IrBinder { var, typ } = &binding.binder;
-    let result = types::value(typ, scope.is_some());
+    let result = types::type_to_string(typ, scope.is_some());
     let patterns: Vec<_> = match_.arms.iter().map(|arm| arm.pattern.clone()).collect();
     let subject_type = analysis.types.data_type(match_.subject).clone();
-    let subject_annotation = types::data(&subject_type);
+    let subject_annotation = types::data_type_to_string(&subject_type);
     let decision = compile_decision_tree(&program.types, &patterns, subject_type);
     let tracked_arms = analysis.reactivity.match_kind(*var) == MatchKind::Tracked;
     let subject = format!("{var}s");
@@ -611,9 +612,9 @@ fn write_match(
             true => {
                 let names = join(binds.iter().map(|binder| binder.var), ", ");
                 let tuple = join(
-                    binds
-                        .iter()
-                        .map(|binder| format!("Tracked<{}>", types::data(&binder.typ))),
+                    binds.iter().map(|binder| {
+                        format!("Tracked<{}>", types::data_type_to_string(&binder.typ))
+                    }),
                     ", ",
                 );
                 out.line(format!(
@@ -631,9 +632,13 @@ fn write_match(
                 });
             }
             false => {
-                let parameters = binds
-                    .iter()
-                    .map(|binder| format!("{} /*: {} */", binder.var, types::data(&binder.typ)));
+                let parameters = binds.iter().map(|binder| {
+                    format!(
+                        "{} /*: {} */",
+                        binder.var,
+                        types::data_type_to_string(&binder.typ)
+                    )
+                });
                 out.line(format!(
                     "const {var}a{index} = ({}) /*: {result} */ => {{",
                     join(parameters, ", ")
@@ -772,7 +777,7 @@ fn statements(
                 out.line(format!(
                     "const {} /*: {} */ = {};",
                     binder.var,
-                    types::data(&binder.typ),
+                    types::data_type_to_string(&binder.typ),
                     paths[&source]
                 ));
             });

@@ -133,7 +133,7 @@ impl<'a> Builder<'a> {
             return;
         }
         let sources = join(analysis.reactivity.sources(value), ", ").to_string();
-        let typ = types::data(analysis.types.data_type(value));
+        let typ = types::data_type_to_string(analysis.types.data_type(value));
         let write = write("next");
         self.fills.push(Fill::Effect {
             sources,

@@ -4,45 +4,57 @@ use crate::ir::flat_type::{FlatDataType, FlatType, IrModifier};
 
 use super::printer::Printer;
 
-pub fn data(typ: &FlatDataType) -> String {
+pub fn data_type_to_string(typ: &FlatDataType) -> String {
     match typ {
         FlatDataType::String => "string".to_string(),
         FlatDataType::Bool => "boolean".to_string(),
         FlatDataType::Int | FlatDataType::Float => "number".to_string(),
-        FlatDataType::Array(inner) => format!("ReadonlyArray<{}>", data(inner)),
-        FlatDataType::Option(inner) => format!("Option<{}>", data(inner)),
+        FlatDataType::Array(inner) => format!("ReadonlyArray<{}>", data_type_to_string(inner)),
+        FlatDataType::Option(inner) => format!("Option<{}>", data_type_to_string(inner)),
         FlatDataType::Tuple(elements) => {
-            format!("Readonly<[{}]>", join(elements.iter().map(data), ", "))
+            format!(
+                "Readonly<[{}]>",
+                join(elements.iter().map(data_type_to_string), ", ")
+            )
         }
         FlatDataType::Record(name) | FlatDataType::Enum(name) => format!("T_{name}"),
         FlatDataType::Function(signature) => {
             let reactive =
                 signature.modifier == IrModifier::State || *signature.result == FlatType::Html;
-            let parameters = signature.parameters.iter().map(|p| value(p, reactive));
+            let parameters = signature
+                .parameters
+                .iter()
+                .map(|p| type_to_string(p, reactive));
             format!(
                 "{}<[{}], {}>",
                 if reactive { "RenderFn" } else { "Fn" },
                 join(parameters, ", "),
-                value(&signature.result, reactive)
+                type_to_string(&signature.result, reactive)
             )
         }
     }
 }
 
-pub fn value(typ: &FlatType, reactive: bool) -> String {
+pub fn type_to_string(typ: &FlatType, reactive: bool) -> String {
     match (typ, reactive) {
-        (FlatType::Data(typ), true) => format!("Tracked<{}>", data(typ)),
-        (FlatType::Data(typ), false) => data(typ),
+        (FlatType::Data(typ), true) => format!("Tracked<{}>", data_type_to_string(typ)),
+        (FlatType::Data(typ), false) => data_type_to_string(typ),
         (FlatType::Html, _) => "Html".to_string(),
     }
 }
 
-pub fn write_declarations(program: &FlatProgram, out: &mut Printer) {
+pub fn write_type_declarations(program: &FlatProgram, out: &mut Printer) {
     for record in &program.types.records {
         let fields: Vec<String> = record
             .fields
             .iter()
-            .map(|field| format!("readonly \"{}\": {}", field.name.as_str(), data(&field.typ)))
+            .map(|field| {
+                format!(
+                    "readonly \"{}\": {}",
+                    field.name.as_str(),
+                    data_type_to_string(&field.typ)
+                )
+            })
             .collect();
         let fields = match fields.is_empty() {
             true => "{}".to_string(),
@@ -56,7 +68,7 @@ pub fn write_declarations(program: &FlatProgram, out: &mut Printer) {
                 format!(
                     ", readonly \"{}\": {}",
                     field.name.as_str(),
-                    data(&field.typ)
+                    data_type_to_string(&field.typ)
                 )
             });
             format!(

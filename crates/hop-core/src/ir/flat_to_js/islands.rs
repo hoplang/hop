@@ -80,7 +80,7 @@ pub fn island_module(program: FlatProgram, islands: &[FunctionId]) -> String {
             .parameters
             .iter()
             .map(|parameter| match &parameter.binder.typ {
-                FlatType::Data(typ) => types::data(typ),
+                FlatType::Data(typ) => types::data_type_to_string(typ),
                 FlatType::Html => unreachable!("an island takes data"),
             });
         let args =
