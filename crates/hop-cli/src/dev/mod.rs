@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use crate::build::annotate_config_error;
 use crate::hashed_filename::{HashedFilename, compute_hashed_filenames};
 use crate::project::{Project, should_skip_directory};
@@ -325,10 +327,10 @@ fn annotate(diagnostics: impl IntoIterator<Item = Diagnostic>) -> String {
 
 async fn index(AxumState(dev): AxumState<Arc<Dev>>) -> Html<String> {
     let pages = dev.latest.borrow().session.page_names();
-    let links: String = pages
-        .iter()
-        .map(|page| format!("<li><a href=\"/{page}\">{page}</a></li>"))
-        .collect();
+    let mut links = String::new();
+    for page in &pages {
+        write!(links, "<li><a href=\"/{page}\">{page}</a></li>").unwrap();
+    }
     Html(format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<title>hop dev</title>\n<ul>{links}</ul>\n"
     ))

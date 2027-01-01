@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use crate::hop::typing::{ComparableType, NumericType, Ty};
 use crate::html::HtmlElementKind;
 use crate::ir::entrypoint_id::EntrypointId;
@@ -3046,15 +3048,15 @@ mod tests {
             "at 64K",
         ];
         let widest = sizes.iter().copied().max().unwrap().max(1);
-        let sizes: String = size_labels
-            .iter()
-            .zip(sizes)
-            .map(|(label, count)| {
+        let sizes = {
+            let mut sizes_text = String::new();
+            for (label, count) in size_labels.iter().zip(sizes) {
                 let bar = "#".repeat(count * 40 / widest);
                 let line = format!("{label:<10}{count:>5}  {bar}");
-                format!("{}\n", line.trim_end())
-            })
-            .collect();
+                writeln!(sizes_text, "{}", line.trim_end()).unwrap();
+            }
+            sizes_text
+        };
         let mut report = format!(
             "-- generation --\n\
              {} of {INPUT_LEN} input bytes consumed per program on average, at most {most_consumed}\n\

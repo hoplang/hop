@@ -15,6 +15,7 @@ use crate::symbols::attribute_name::AttributeName;
 use expect_test::{Expect, expect};
 use indoc::indoc;
 use rooted_paths::RootContainedFilePath;
+use std::fmt::Write as _;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -167,18 +168,19 @@ fn hydrate(
                 browser.click(label),
             ),
             Event::Keydown(label, ref keydown) => {
-                let flags = [
+                let mut flags = String::new();
+                for (name, set) in [
                     ("shift", keydown.shift_key),
                     ("ctrl", keydown.ctrl_key),
                     ("alt", keydown.alt_key),
                     ("meta", keydown.meta_key),
                     ("repeat", keydown.repeat),
                     ("composing", keydown.is_composing),
-                ]
-                .into_iter()
-                .filter(|(_, set)| *set)
-                .map(|(name, _)| format!(" +{name}"))
-                .collect::<String>();
+                ] {
+                    if set {
+                        write!(flags, " +{name}").unwrap();
+                    }
+                }
                 (
                     format!(
                         "-- keydown {:?} {:?}{flags} on {}@e{label} --",

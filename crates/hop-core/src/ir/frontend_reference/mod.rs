@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use crate::display::join;
 use crate::hop::typing::{Constructor, Literal, Pattern};
 use crate::ir::entrypoint_id::EntrypointId;
@@ -20,11 +22,10 @@ pub fn emit_reference(program: &FlatProgram, entrypoint: EntrypointId) -> String
         if function.modifier == IrModifier::Test {
             continue;
         }
-        let parameters: String = function
-            .parameters
-            .iter()
-            .map(|parameter| format!(", {}", parameter.binder.var))
-            .collect();
+        let mut parameters = String::new();
+        for parameter in &function.parameters {
+            write!(parameters, ", {}", parameter.binder.var).unwrap();
+        }
         out.line(format!(
             "function f{}(s{parameters}) {{",
             function.function.id
@@ -37,11 +38,10 @@ pub fn emit_reference(program: &FlatProgram, entrypoint: EntrypointId) -> String
             continue;
         }
         let captures = join(lambda.captures.iter().map(|capture| capture.var), ", ");
-        let parameters: String = lambda
-            .parameters
-            .iter()
-            .map(|parameter| format!(", {}", parameter.var))
-            .collect();
+        let mut parameters = String::new();
+        for parameter in &lambda.parameters {
+            write!(parameters, ", {}", parameter.var).unwrap();
+        }
         out.line(format!(
             "const {} = ({captures}) => reference.lambda({}, (s{parameters}) => {{",
             lambda.id,
@@ -81,9 +81,12 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
             data_op(&|var| var.to_string(), op)
         )),
         FlatOp::Call(id, args) | FlatOp::Island(id, args) => {
-            let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
+            let mut args_text = String::new();
+            for arg in args {
+                write!(args_text, ", {arg}").unwrap();
+            }
             out.line(format!(
-                "const {var} = f{id}(reference.step(s, {{ kind: \"call\", site: {site} }}){args});"
+                "const {var} = f{id}(reference.step(s, {{ kind: \"call\", site: {site} }}){args_text});"
             ));
         }
         FlatOp::Match(match_) => {
@@ -187,9 +190,12 @@ fn op(out: &mut Printer, var: ValueId, op: &FlatOp) {
             out.line(format!("const {var} = {id}({});", join(captures, ", ")));
         }
         FlatOp::Apply(closure, args) => {
-            let args: String = args.iter().map(|arg| format!(", {arg}")).collect();
+            let mut args_text = String::new();
+            for arg in args {
+                write!(args_text, ", {arg}").unwrap();
+            }
             out.line(format!(
-                "const {var} = reference.apply(s, {site}, {closure}{args});"
+                "const {var} = reference.apply(s, {site}, {closure}{args_text});"
             ));
         }
     }

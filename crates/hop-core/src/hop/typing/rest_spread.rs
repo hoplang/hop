@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write as _;
 
 use dependency_graph::DependencyGraph;
 
@@ -113,11 +114,16 @@ fn omit_suggestion(row: &ParsedRow, extra: &[AttributeName]) -> String {
         ),
         _ => (row.to_string(), Vec::new()),
     };
-    let names = names
-        .into_iter()
-        .chain(extra.iter().map(|name| name.as_str()))
-        .map(|name| format!(", \"{name}\""))
-        .collect::<String>();
+    let names = {
+        let mut names_text = String::new();
+        for name in names
+            .into_iter()
+            .chain(extra.iter().map(|name| name.as_str()))
+        {
+            write!(names_text, ", \"{name}\"").unwrap();
+        }
+        names_text
+    };
     match names.is_empty() {
         true => base,
         false => format!("Omit[{base}{names}]"),
@@ -335,10 +341,10 @@ pub fn check_spread(
             Target::Element(element) => element.params_name(),
             Target::Function(callee) => format!("Params[{}]", callee.as_str()),
         };
-        let names = omitted
-            .iter()
-            .map(|name| format!(", \"{}\"", name.as_str()))
-            .collect::<String>();
+        let mut names = String::new();
+        for name in &omitted {
+            write!(names, ", \"{}\"", name.as_str()).unwrap();
+        }
         errors.push(TypeError::new(
             TypeErrorKind::RestSpreadIntoOtherBase {
                 rest: rest.base.clone(),

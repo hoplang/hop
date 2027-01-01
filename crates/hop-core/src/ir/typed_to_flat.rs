@@ -1742,6 +1742,8 @@ fn lower_data_type(
 #[cfg(test)]
 mod tests {
 
+    use std::fmt::Write as _;
+
     use crate::session::Session;
     use expect_test::{Expect, expect};
     use indoc::indoc;
@@ -1755,8 +1757,11 @@ mod tests {
         let diagnostics = session.diagnostics();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let (flat, pages) = session.compile_flat(None, None);
-        let pages: String = pages.iter().map(|page| format!("{page}\n")).collect();
-        expected.assert_eq(&format!("{flat}{pages}"));
+        let mut pages_text = String::new();
+        for page in &pages {
+            writeln!(pages_text, "{page}").unwrap();
+        }
+        expected.assert_eq(&format!("{flat}{pages_text}"));
     }
 
     #[test]

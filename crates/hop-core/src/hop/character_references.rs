@@ -119,6 +119,8 @@ fn reference(chars: &[DocumentRange], ampersand: usize) -> Reference {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
     use crate::document::DocumentCursor;
     use crate::document_id::DocumentId;
@@ -146,10 +148,11 @@ mod tests {
         if invalid.is_empty() {
             Ok(format!("{decoded:?}"))
         } else {
-            Err(invalid
-                .iter()
-                .map(|reference| format!("{reference}\n"))
-                .collect())
+            let mut out = String::new();
+            for reference in &invalid {
+                writeln!(out, "{reference}").unwrap();
+            }
+            Err(out)
         }
     }
 

@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use super::{RUNTIME_IMPORT, RUNTIME_MODULES};
 
 const PROBES: [&str; 1] = ["ASSERT"];
@@ -172,12 +174,15 @@ fn strip_comments(source: &str) -> String {
 }
 
 fn trim_lines(source: &str) -> String {
-    source
+    let mut out = String::new();
+    for line in source
         .lines()
         .map(str::trim_end)
         .filter(|line| !line.is_empty())
-        .map(|line| format!("{line}\n"))
-        .collect()
+    {
+        writeln!(out, "{line}").unwrap();
+    }
+    out
 }
 
 #[cfg(test)]

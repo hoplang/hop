@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use crate::display::join;
 use crate::hop::typing::{CaseVar, Decision, Literal, NumericType, compile_decision_tree};
@@ -74,11 +75,16 @@ pub fn emit(program: &FlatProgram) -> String {
                 .map(|capture| types::type_to_string(&capture.typ, true)),
             ", ",
         );
-        let parameters: String = lambda
-            .parameters
-            .iter()
-            .map(|p| format!(", {} /*: {} */", p.var, types::type_to_string(&p.typ, true)))
-            .collect();
+        let mut parameters = String::new();
+        for p in &lambda.parameters {
+            write!(
+                parameters,
+                ", {} /*: {} */",
+                p.var,
+                types::type_to_string(&p.typ, true)
+            )
+            .unwrap();
+        }
         out.line(format!(
             "function {}(s /*: Scope */, [{names}] /*: Readonly<[{captures}]> */{parameters}) /*: {} */ {{",
             lambda.id,
@@ -169,11 +175,14 @@ fn write_binding(
             let code = match analysis.types.is_render_function(*id) {
                 true => {
                     let scope = scope.expect("render code has a scope");
-                    let args: String = args
-                        .iter()
-                        .map(|arg| format!(", {}", tracked(analysis, *arg)))
-                        .collect();
-                    format!("f{id}($.createCallScope({scope}, {}){args})", var.index())
+                    let mut args_text = String::new();
+                    for arg in args {
+                        write!(args_text, ", {}", tracked(analysis, *arg)).unwrap();
+                    }
+                    format!(
+                        "f{id}($.createCallScope({scope}, {}){args_text})",
+                        var.index()
+                    )
                 }
                 false => {
                     let args = join(args.iter().map(|arg| read(analysis, *arg)), ", ");
@@ -238,14 +247,14 @@ fn write_binding(
             if scope.is_some() && analysis.types.is_render_closure(*closure) =>
         {
             let scope = scope.expect("render code has a scope");
-            let args: String = args
-                .iter()
-                .map(|arg| format!(", {}", tracked(analysis, *arg)))
-                .collect();
+            let mut args_text = String::new();
+            for arg in args {
+                write!(args_text, ", {}", tracked(analysis, *arg)).unwrap();
+            }
             let apply = if html { "$.applyHtml" } else { "$.apply" };
             let closure = tracked(analysis, *closure);
             out.line(format!(
-                "const {binder} = {apply}({scope}, {}, {closure}{args});",
+                "const {binder} = {apply}({scope}, {}, {closure}{args_text});",
                 var.index()
             ));
         }
@@ -1049,8 +1058,11 @@ pub(crate) fn data_op(read: &dyn Fn(ValueId) -> String, op: &IrDataOp) -> String
         IrDataOp::OptionSome(value) => format!("({{_tag: \"Some\", value: {}}})", r(value)),
         IrDataOp::OptionNone => "({_tag: \"None\"})".to_string(),
         IrDataOp::StringConcat(parts) => {
-            let parts: String = parts.iter().map(|part| format!(" + {}", r(part))).collect();
-            format!("(\"\"{parts})")
+            let mut parts_text = String::new();
+            for part in parts {
+                write!(parts_text, " + {}", r(part)).unwrap();
+            }
+            format!("(\"\"{parts_text})")
         }
         IrDataOp::NumericAdd(NumericType::Int, a, b) => format!("(({} + {}) | 0)", r(a), r(b)),
         IrDataOp::NumericAdd(NumericType::Float, a, b) => format!("({} + {})", r(a), r(b)),
