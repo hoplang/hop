@@ -212,7 +212,16 @@ impl Annotator {
             if self.show_line_numbers {
                 write!(output, "{:width$} | ", i + 1, width = max_line_col_width).unwrap();
             }
-            output.push_str(&self.expand_tabs(line_text));
+            for c in line_text.chars() {
+                match c {
+                    '\t' => {
+                        for _ in 0..self.tab_width {
+                            output.push(' ');
+                        }
+                    }
+                    c => output.push(c),
+                }
+            }
             output.push('\n');
 
             if is_empty {
@@ -260,11 +269,6 @@ impl Annotator {
         } else {
             ch.width().unwrap_or(0)
         }
-    }
-
-    fn expand_tabs(&self, text: &str) -> String {
-        let tab_replacement = " ".repeat(self.tab_width);
-        text.replace('\t', &tab_replacement)
     }
 }
 
