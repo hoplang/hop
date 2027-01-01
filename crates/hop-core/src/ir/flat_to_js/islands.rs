@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use crate::display::join;
 use crate::ir::flat_program::{FlatBlock, FlatOp, FlatProgram};
@@ -85,12 +86,14 @@ pub fn island_module(program: FlatProgram, islands: &[FunctionId]) -> String {
             });
         let args =
             (0..function.parameters.len()).map(|index| format!(", $.constant(args[{index}])"));
-        source.push_str(&format!(
-            "  {}: (s /*: Scope */, args /*: Readonly<[{}]> */) /*: Html */ => f{id}(s{}),\n",
+        writeln!(
+            source,
+            "  {}: (s /*: Scope */, args /*: Readonly<[{}]> */) /*: Html */ => f{id}(s{}),",
             js_string(&id.index().to_string()),
             join(types, ", "),
             args.collect::<String>()
-        ));
+        )
+        .unwrap();
     }
     source.push_str("};\n");
     source

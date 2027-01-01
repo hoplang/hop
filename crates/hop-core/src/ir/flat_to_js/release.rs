@@ -55,7 +55,7 @@ pub fn release_runtime() -> String {
                     let (names, _) = names
                         .split_once(" from ")
                         .expect("a re-export names the module it re-exports from");
-                    combined.push_str(&format!("export {names};"));
+                    write!(combined, "export {names};").unwrap();
                 }
                 _ => combined.push_str(line),
             }

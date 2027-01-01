@@ -714,6 +714,8 @@ fn evaluate_data_op<'a>(op: &IrDataOp, env: &Env<'a>) -> Result<Value<'a>, EvalE
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
     use crate::counting_allocator;
     use crate::hop::typing::{ComparableType, NumericType, Ty};
@@ -740,7 +742,7 @@ mod tests {
                 HtmlNode::Text(content) => text.push_str(content),
                 HtmlNode::Comment(data) => {
                     flush_text(text, out);
-                    out.push_str(&format!("<!--{data}-->"));
+                    write!(out, "<!--{data}-->").unwrap();
                 }
                 HtmlNode::Escape(content) => text.push_str(content),
                 HtmlNode::Element {
@@ -752,7 +754,7 @@ mod tests {
                     ..
                 } => {
                     flush_text(text, out);
-                    out.push_str(&format!("<{}", element.as_str()));
+                    write!(out, "<{}", element.as_str()).unwrap();
                     let pushed = value
                         .iter()
                         .filter(|_| !element.writes_value_as_content())
@@ -764,9 +766,9 @@ mod tests {
                         .chain(pushed)
                         .chain(ticked)
                     {
-                        out.push_str(&format!(" {name}"));
+                        write!(out, " {name}").unwrap();
                         if let Some(value) = value.filter(|v| !v.is_empty()) {
-                            out.push_str(&format!("={value:?}"));
+                            write!(out, "={value:?}").unwrap();
                         }
                     }
                     out.push('>');
@@ -776,7 +778,7 @@ mod tests {
                     if !element.is_void() {
                         expected_tree(children, text, out);
                         flush_text(text, out);
-                        out.push_str(&format!("</{}>", element.as_str()));
+                        write!(out, "</{}>", element.as_str()).unwrap();
                     }
                 }
                 HtmlNode::Concat(parts) => {
@@ -789,7 +791,7 @@ mod tests {
 
         fn flush_text(text: &mut String, out: &mut String) {
             if !text.is_empty() {
-                out.push_str(&format!("{text:?}"));
+                write!(out, "{text:?}").unwrap();
                 text.clear();
             }
         }
@@ -798,15 +800,15 @@ mod tests {
             for child in node.children.borrow().iter() {
                 match &child.data {
                     markup5ever_rcdom::NodeData::Text { contents } => {
-                        out.push_str(&format!("{:?}", &**contents.borrow()));
+                        write!(out, "{:?}", &**contents.borrow()).unwrap();
                     }
                     markup5ever_rcdom::NodeData::Element { name, attrs, .. } => {
                         let tag = &*name.local;
-                        out.push_str(&format!("<{tag}"));
+                        write!(out, "<{tag}").unwrap();
                         for attribute in attrs.borrow().iter() {
-                            out.push_str(&format!(" {}", &*attribute.name.local));
+                            write!(out, " {}", &*attribute.name.local).unwrap();
                             if !attribute.value.is_empty() {
-                                out.push_str(&format!("={:?}", &*attribute.value));
+                                write!(out, "={:?}", &*attribute.value).unwrap();
                             }
                         }
                         out.push('>');
@@ -814,11 +816,11 @@ mod tests {
                             .is_some_and(|kind| kind.is_void())
                         {
                             parsed_tree(child, out);
-                            out.push_str(&format!("</{tag}>"));
+                            write!(out, "</{tag}>").unwrap();
                         }
                     }
                     markup5ever_rcdom::NodeData::Comment { contents } => {
-                        out.push_str(&format!("<!--{contents}-->"));
+                        write!(out, "<!--{contents}-->").unwrap();
                     }
                     data => panic!("the markup parses to {data:?}"),
                 }

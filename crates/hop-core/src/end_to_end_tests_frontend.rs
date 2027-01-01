@@ -221,7 +221,7 @@ fn hydrate(
         };
         steps.push(step.clone());
         snapshot = agreed(outcome, &steps);
-        out.push_str(&format!("{step}\n{}", snapshot.description));
+        write!(out, "{step}\n{}", snapshot.description).unwrap();
     }
     out
 }

@@ -431,6 +431,8 @@ fn refutable_part(pattern: &ParsedPattern) -> Option<&ParsedPattern> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
     use crate::document::DocumentCursor;
     use crate::document_annotator::DocumentAnnotator;
@@ -475,7 +477,7 @@ mod tests {
             Some(typed) if type_errors.is_empty() => {
                 let mut actual = format!("{typed}\n");
                 for (name, typ, _) in &bindings {
-                    actual.push_str(&format!("{name}: {typ}\n"));
+                    writeln!(actual, "{name}: {typ}").unwrap();
                 }
                 Ok(actual)
             }

@@ -2,6 +2,7 @@
 
 use std::cmp;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::ops::Range;
 
 use unicode_width::UnicodeWidthChar as _;
@@ -153,9 +154,9 @@ impl Annotator {
                         Severity::Error => "error",
                         Severity::Warning => "warning",
                     };
-                    output.push_str(&format!("{}: {}\n", label, annotation.message));
+                    writeln!(output, "{label}: {}", annotation.message).unwrap();
                 } else {
-                    output.push_str(&format!("{}\n", annotation.message));
+                    writeln!(output, "{}", annotation.message).unwrap();
                 }
 
                 if self.show_location {
@@ -163,12 +164,14 @@ impl Annotator {
                     let column = source.text[lines.starts[line]..annotation.span.start]
                         .chars()
                         .count();
-                    output.push_str(&format!(
-                        "  --> {} (line {}, col {})\n",
+                    writeln!(
+                        output,
+                        "  --> {} (line {}, col {})",
                         label,
                         line + 1,
                         column + 1
-                    ));
+                    )
+                    .unwrap();
                 }
 
                 self.render_annotation(output, &source.text, &lines, &annotation.span);
@@ -207,7 +210,7 @@ impl Annotator {
             let line_text = &text[line.clone()];
 
             if self.show_line_numbers {
-                output.push_str(&format!("{:width$} | ", i + 1, width = max_line_col_width));
+                write!(output, "{:width$} | ", i + 1, width = max_line_col_width).unwrap();
             }
             output.push_str(&self.expand_tabs(line_text));
             output.push('\n');
@@ -215,7 +218,7 @@ impl Annotator {
             if is_empty {
                 if i == anchor_line {
                     if self.show_line_numbers {
-                        output.push_str(&format!("{:width$} | ", "", width = max_line_col_width));
+                        write!(output, "{:width$} | ", "", width = max_line_col_width).unwrap();
                     }
                     let indent: usize = text[line.clone()]
                         .char_indices()
@@ -232,7 +235,7 @@ impl Annotator {
                 if start < end {
                     let mut has_written_annotation = false;
                     if self.show_line_numbers {
-                        output.push_str(&format!("{:width$} | ", "", width = max_line_col_width));
+                        write!(output, "{:width$} | ", "", width = max_line_col_width).unwrap();
                     }
                     for (offset, ch) in line_text.char_indices() {
                         let ch_start = line.start + offset;

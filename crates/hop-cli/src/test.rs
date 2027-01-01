@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use crate::project::Project;
 use anyhow::Result;
 use hop_core::{DiagnosticSeverity, DocumentAnnotator, DocumentId, Session, TestResult};
@@ -47,7 +49,7 @@ pub fn render(results: &[TestResult]) -> String {
         } else {
             "FAILED"
         };
-        out.push_str(&format!("{} {} ... {status}\n", result.module, result.name));
+        writeln!(out, "{} {} ... {status}", result.module, result.name).unwrap();
         if !result.failures.is_empty() {
             let failures = DocumentAnnotator::new()
                 .with_lines_before(1)

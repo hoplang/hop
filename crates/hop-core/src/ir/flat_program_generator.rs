@@ -3098,9 +3098,11 @@ mod tests {
             let programs = 100.0 * programs as f64 / SAMPLES as f64;
             let live = 100.0 * live as f64 / generated as f64;
             let dynamic = 100.0 * dynamic as f64 / generated as f64;
-            report.push_str(&format!(
-                "{kind:<24}{per_program:>12.1}{programs:>8.1}{live:>8.1}{dynamic:>8.1}\n"
-            ));
+            writeln!(
+                report,
+                "{kind:<24}{per_program:>12.1}{programs:>8.1}{live:>8.1}{dynamic:>8.1}"
+            )
+            .unwrap();
         }
         expect![[r#"
             -- generation --

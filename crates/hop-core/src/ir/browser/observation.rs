@@ -1,4 +1,4 @@
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -223,7 +223,7 @@ fn describe(nodes: &[Node], depth: usize, f: &mut fmt::Formatter<'_>) -> fmt::Re
 pub(super) fn write_js_value(value: &Value<'_>, out: &mut String) {
     let fields = |out: &mut String, fields: &[(FieldName, Value<'_>)]| {
         for (name, value) in fields {
-            out.push_str(&format!("{}: ", js_string(name.as_str())));
+            write!(out, "{}: ", js_string(name.as_str())).unwrap();
             write_js_value(value, out);
             out.push_str(", ");
         }
@@ -239,11 +239,11 @@ pub(super) fn write_js_value(value: &Value<'_>, out: &mut String) {
     match value {
         Value::String(string) => out.push_str(&js_string(string)),
         Value::Bool(bool) => out.push_str(&bool.to_string()),
-        Value::Int(int) => out.push_str(&format!("({int})")),
+        Value::Int(int) => write!(out, "({int})").unwrap(),
         Value::Float(float) if float.is_nan() => out.push_str("NaN"),
         Value::Float(float) if float.is_infinite() && *float > 0.0 => out.push_str("Infinity"),
         Value::Float(float) if float.is_infinite() => out.push_str("(-Infinity)"),
-        Value::Float(float) => out.push_str(&format!("({float:?})")),
+        Value::Float(float) => write!(out, "({float:?})").unwrap(),
         Value::Array(array) => elements(out, &mut array.iter()),
         Value::Tuple(tuple) => elements(out, &mut tuple.iter()),
         Value::Record(record) => {
@@ -252,7 +252,7 @@ pub(super) fn write_js_value(value: &Value<'_>, out: &mut String) {
             out.push('}');
         }
         Value::Enum(variant, variant_fields) => {
-            out.push_str(&format!("{{_tag: {}, ", js_string(variant.as_str())));
+            write!(out, "{{_tag: {}, ", js_string(variant.as_str())).unwrap();
             fields(out, variant_fields);
             out.push('}');
         }

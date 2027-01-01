@@ -876,6 +876,8 @@ fn witness_for_var<N, T>(var_info: &HashMap<CaseVar, VarInfo<T>>, var: CaseVar) 
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
     use crate::document::DocumentCursor;
     use crate::document_annotator::DocumentAnnotator;
@@ -947,7 +949,11 @@ mod tests {
             .unwrap_or_else(|| panic!("pattern failed to typecheck: {type_errors:?}"));
 
         match compile_match(module.registry(), &typed_patterns, subject_type) {
-            Ok(decision) => Ok(format_decision(&decision, 0)),
+            Ok(decision) => {
+                let mut out = String::new();
+                format_decision(&decision, 0, &mut out);
+                Ok(out)
+            }
             Err(error) => {
                 let range = match error.site {
                     MatchErrorSite::Subject => &subject_range,
@@ -980,49 +986,45 @@ mod tests {
         }
     }
 
-    fn format_decision(decision: &Decision<TypedBinder, DataType>, indent: usize) -> String {
+    fn format_decision(
+        decision: &Decision<TypedBinder, DataType>,
+        indent: usize,
+        out: &mut String,
+    ) {
         let pad = "  ".repeat(indent);
         match decision {
             Decision::Success(body) => {
-                let mut out = String::new();
                 for binding in &body.bindings {
-                    out.push_str(&format!(
-                        "{}let {} = {}\n",
+                    writeln!(
+                        out,
+                        "{}let {} = {}",
                         pad, binding.binder.var, binding.source
-                    ));
+                    )
+                    .unwrap();
                 }
-                out.push_str(&format!("{}branch {}\n", pad, body.value));
-                out
+                writeln!(out, "{}branch {}", pad, body.value).unwrap();
             }
             Decision::SwitchBool {
                 variable,
                 true_case,
                 false_case,
             } => {
-                let mut out = String::new();
-                out.push_str(&format!("{}{} is false\n", pad, variable.id));
-                out.push_str(&format_decision(&false_case.body, indent + 1));
-                out.push_str(&format!("{}{} is true\n", pad, variable.id));
-                out.push_str(&format_decision(&true_case.body, indent + 1));
-                out
+                writeln!(out, "{}{} is false", pad, variable.id).unwrap();
+                format_decision(&false_case.body, indent + 1, out);
+                writeln!(out, "{}{} is true", pad, variable.id).unwrap();
+                format_decision(&true_case.body, indent + 1, out);
             }
             Decision::SwitchOption {
                 variable,
                 some_case,
                 none_case,
             } => {
-                let mut out = String::new();
-                out.push_str(&format!(
-                    "{}{} is Some({})\n",
-                    pad, variable.id, some_case.var.id
-                ));
-                out.push_str(&format_decision(&some_case.body, indent + 1));
-                out.push_str(&format!("{}{} is None\n", pad, variable.id));
-                out.push_str(&format_decision(&none_case.body, indent + 1));
-                out
+                writeln!(out, "{}{} is Some({})", pad, variable.id, some_case.var.id).unwrap();
+                format_decision(&some_case.body, indent + 1, out);
+                writeln!(out, "{}{} is None", pad, variable.id).unwrap();
+                format_decision(&none_case.body, indent + 1, out);
             }
             Decision::SwitchEnum { variable, cases } => {
-                let mut out = String::new();
                 for case in cases {
                     let args = if case.bindings.is_empty() {
                         String::new()
@@ -1034,16 +1036,16 @@ mod tests {
                             .collect();
                         format!(" {{{}}}", named.join(", "))
                     };
-                    out.push_str(&format!(
-                        "{}{} is {}::{}{}\n",
+                    writeln!(
+                        out,
+                        "{}{} is {}::{}{}",
                         pad, variable.id, case.type_name, case.variant_name, args
-                    ));
-                    out.push_str(&format_decision(&case.body, indent + 1));
+                    )
+                    .unwrap();
+                    format_decision(&case.body, indent + 1, out);
                 }
-                out
             }
             Decision::SwitchRecord { variable, case } => {
-                let mut out = String::new();
                 let args = if case.bindings.is_empty() {
                     String::new()
                 } else {
@@ -1054,40 +1056,34 @@ mod tests {
                         .collect();
                     format!(" {{{}}}", named.join(", "))
                 };
-                out.push_str(&format!(
-                    "{}{} is {}{}\n",
-                    pad, variable.id, case._type_name, args
-                ));
-                out.push_str(&format_decision(&case.body, indent + 1));
-                out
+                writeln!(out, "{}{} is {}{}", pad, variable.id, case._type_name, args).unwrap();
+                format_decision(&case.body, indent + 1, out);
             }
             Decision::SwitchTuple { variable, case } => {
-                let mut out = String::new();
                 let elements: Vec<_> = case.elements.iter().map(|e| e.id.to_string()).collect();
                 let trailing_comma = if elements.len() == 1 { "," } else { "" };
-                out.push_str(&format!(
-                    "{}{} is ({}{})\n",
+                writeln!(
+                    out,
+                    "{}{} is ({}{})",
                     pad,
                     variable.id,
                     elements.join(", "),
                     trailing_comma
-                ));
-                out.push_str(&format_decision(&case.body, indent + 1));
-                out
+                )
+                .unwrap();
+                format_decision(&case.body, indent + 1, out);
             }
             Decision::SwitchLiteral {
                 variable,
                 cases,
                 fallback,
             } => {
-                let mut out = String::new();
                 for case in cases {
-                    out.push_str(&format!("{}{} is {}\n", pad, variable.id, case.literal));
-                    out.push_str(&format_decision(&case.body, indent + 1));
+                    writeln!(out, "{}{} is {}", pad, variable.id, case.literal).unwrap();
+                    format_decision(&case.body, indent + 1, out);
                 }
-                out.push_str(&format!("{}{} is _\n", pad, variable.id));
-                out.push_str(&format_decision(fallback, indent + 1));
-                out
+                writeln!(out, "{}{} is _", pad, variable.id).unwrap();
+                format_decision(fallback, indent + 1, out);
             }
         }
     }

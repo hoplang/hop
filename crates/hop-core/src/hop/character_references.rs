@@ -225,12 +225,12 @@ mod tests {
                         } else {
                             u.int_in_range(0..=0x10FFFF)?
                         };
-                        text.push_str(&match u.int_in_range(0..=3)? {
-                            0 => format!("&#{number}"),
-                            1 => format!("&#00{number}"),
-                            2 => format!("&#x{number:x}"),
-                            _ => format!("&#X{number:X}"),
-                        });
+                        match u.int_in_range(0..=3)? {
+                            0 => write!(text, "&#{number}").unwrap(),
+                            1 => write!(text, "&#00{number}").unwrap(),
+                            2 => write!(text, "&#x{number:x}").unwrap(),
+                            _ => write!(text, "&#X{number:X}").unwrap(),
+                        }
                     }
                 }
                 if u.arbitrary()? {

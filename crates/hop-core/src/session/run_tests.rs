@@ -118,6 +118,8 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::super::test_support::session_from_archive;
     use super::*;
     use crate::document_annotator::DocumentAnnotator;
@@ -140,7 +142,7 @@ mod tests {
             } else {
                 "FAILED"
             };
-            out.push_str(&format!("{} {} ... {status}\n", result.module, result.name));
+            writeln!(out, "{} {} ... {status}", result.module, result.name).unwrap();
             out.push_str(
                 &DocumentAnnotator::new()
                     .with_location()

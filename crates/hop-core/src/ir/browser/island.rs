@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use chromium_runner::Chromium;
 use serde::Deserialize;
 
@@ -82,7 +84,7 @@ impl IslandBrowser {
             .serve("/reference_program.js", reference_program);
         let mut literal = String::from("{");
         for (name, value) in args {
-            literal.push_str(&format!("{}: ", js_string(name.as_str())));
+            write!(literal, "{}: ", js_string(name.as_str())).unwrap();
             write_js_value(value, &mut literal);
             literal.push_str(", ");
         }
