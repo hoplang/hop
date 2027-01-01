@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::html::write_escaped_html;
 use crate::ir::flat_to_js::js_string;
 use crate::ir::runtime::value::Value;
 use crate::symbols::field_name::FieldName;
@@ -149,29 +150,16 @@ impl PartialEq for Element {
     }
 }
 
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\r' => out.push_str("&#13;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
-
 fn describe(nodes: &[Node], depth: usize, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     let indent = "  ".repeat(depth);
     for node in nodes {
         let element = match node {
             Node::Text { text } => {
-                let text = escape(text);
-                if !text.trim().is_empty() {
-                    writeln!(f, "{indent}{}", text.trim())?;
+                let text = text.trim_matches(|c: char| c.is_whitespace() && c != '\r');
+                if !text.is_empty() {
+                    write!(f, "{indent}")?;
+                    write_escaped_html(text, f)?;
+                    writeln!(f)?;
                 }
                 continue;
             }
@@ -179,7 +167,9 @@ fn describe(nodes: &[Node], depth: usize, f: &mut fmt::Formatter<'_>) -> fmt::Re
         };
         write!(f, "{indent}<{}@e{}", element.tag, element.label)?;
         for (name, value) in &element.attributes {
-            write!(f, " {name}=\"{}\"", escape(value))?;
+            write!(f, " {name}=\"")?;
+            write_escaped_html(value, f)?;
+            f.write_str("\"")?;
         }
         let attribute = |wanted: &str| {
             element
@@ -203,13 +193,17 @@ fn describe(nodes: &[Node], depth: usize, f: &mut fmt::Formatter<'_>) -> fmt::Re
             .children
             .iter()
             .filter(|child| match child {
-                Node::Text { text } => !escape(text).trim().is_empty(),
+                Node::Text { text } => text.chars().any(|c| c == '\r' || !c.is_whitespace()),
                 Node::Element(_) => true,
             })
             .collect();
         match shown.as_slice() {
             [] => writeln!(f, "/>")?,
-            [Node::Text { text }] => writeln!(f, ">{}</{}>", escape(text), element.tag)?,
+            [Node::Text { text }] => {
+                f.write_str(">")?;
+                write_escaped_html(text, f)?;
+                writeln!(f, "</{}>", element.tag)?;
+            }
             _ => {
                 writeln!(f, ">")?;
                 describe(&element.children, depth + 1, f)?;

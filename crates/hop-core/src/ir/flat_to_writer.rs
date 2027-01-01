@@ -1588,7 +1588,7 @@ impl<'a> Lowerer<'a> {
         match &self.bindings[&name].op {
             FlatOp::Data(IrDataOp::StringLiteral(value)) => {
                 let mut content = String::new();
-                write_escaped_html(value.as_str(), &mut content);
+                write_escaped_html(value.as_str(), &mut content).unwrap();
                 write(out, &content);
             }
             FlatOp::Data(IrDataOp::StringConcat(parts)) => {
@@ -1614,7 +1614,7 @@ impl<'a> Lowerer<'a> {
         match &binding.op {
             FlatOp::HtmlText(text) => {
                 let mut escaped = String::new();
-                write_escaped_html(text.as_str(), &mut escaped);
+                write_escaped_html(text.as_str(), &mut escaped).unwrap();
                 write(out, &escaped);
             }
 
@@ -1757,7 +1757,7 @@ impl<'a> Lowerer<'a> {
                 }
                 FlatAttribute::Constant(Some(value)) => {
                     let mut escaped = String::new();
-                    write_escaped_html(value.as_str(), &mut escaped);
+                    write_escaped_html(value.as_str(), &mut escaped).unwrap();
                     write(&mut unit, &format!(" {}=\"{escaped}\"", name.as_str()));
                 }
                 FlatAttribute::Constant(None) => write(&mut unit, &format!(" {}", name.as_str())),

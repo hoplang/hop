@@ -271,13 +271,13 @@ impl<'a> Html<'a> {
 
     pub fn write(&self, out: &mut String) {
         match &*self.node {
-            HtmlNode::Text(text) => write_escaped_html(text, out),
+            HtmlNode::Text(text) => write_escaped_html(text, out).unwrap(),
             HtmlNode::Comment(data) => {
                 out.push_str("<!--");
                 out.push_str(data);
                 out.push_str("-->");
             }
-            HtmlNode::Escape(text) => write_escaped_html(text, out),
+            HtmlNode::Escape(text) => write_escaped_html(text, out).unwrap(),
             HtmlNode::Element {
                 element,
                 attributes,
@@ -293,7 +293,7 @@ impl<'a> Html<'a> {
                     out.push_str(attribute.name.as_str());
                     if let Some(value) = &attribute.value {
                         out.push_str("=\"");
-                        write_escaped_html(value, out);
+                        write_escaped_html(value, out).unwrap();
                         out.push('"');
                     }
                 }
@@ -302,7 +302,7 @@ impl<'a> Html<'a> {
                     .filter(|_| !element.writes_value_as_content())
                 {
                     out.push_str(" value=\"");
-                    write_escaped_html(value, out);
+                    write_escaped_html(value, out).unwrap();
                     out.push('"');
                 }
                 if *checked == Some(true) {
@@ -313,7 +313,7 @@ impl<'a> Html<'a> {
                     out.push('\n');
                 }
                 if let Some(value) = value.as_ref().filter(|_| element.writes_value_as_content()) {
-                    write_escaped_html(value, out);
+                    write_escaped_html(value, out).unwrap();
                 }
                 if !element.is_void() {
                     children.write(out);

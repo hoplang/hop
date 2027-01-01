@@ -44,14 +44,14 @@ impl DocumentShell {
                 write_encoded_string(runtime_src, &mut before_head);
                 before_head.push_str("}}</script>\n");
                 before_head.push_str("<link rel=\"modulepreload\" href=\"");
-                write_escaped_html(runtime_src, &mut before_head);
+                write_escaped_html(runtime_src, &mut before_head).unwrap();
                 before_head.push_str("\">\n<script type=\"module\" src=\"");
-                write_escaped_html(module_src, &mut before_head);
+                write_escaped_html(module_src, &mut before_head).unwrap();
                 before_head.push_str("\"></script>\n");
             }
             Some(IslandInjection::Dev { module_src }) => {
                 before_head.push_str("<link rel=\"modulepreload\" data-hop-islands href=\"");
-                write_escaped_html(module_src, &mut before_head);
+                write_escaped_html(module_src, &mut before_head).unwrap();
                 before_head.push_str("\">\n");
             }
             None => {}
@@ -59,12 +59,12 @@ impl DocumentShell {
         let mut after_head = String::new();
         if let Some(href) = stylesheet_href {
             after_head.push_str("<link rel=\"stylesheet\" href=\"");
-            write_escaped_html(href, &mut after_head);
+            write_escaped_html(href, &mut after_head).unwrap();
             after_head.push_str("\">\n");
         }
         if let Some(src) = script_src {
             after_head.push_str("<script type=\"module\" src=\"");
-            write_escaped_html(src, &mut after_head);
+            write_escaped_html(src, &mut after_head).unwrap();
             after_head.push_str("\"></script>\n");
         }
         after_head.push_str("</head>\n<body>");
