@@ -11,7 +11,13 @@ pub const RELEASE_RUNTIME_SPECIFIER: &str = "hop:runtime";
 pub fn release_runtime() -> String {
     let modules: Vec<(&str, String)> = RUNTIME_MODULES
         .iter()
-        .map(|(name, source)| (*name, strip_comments(&strip_probes(source))))
+        .map(|(name, source)| {
+            let mut probed = String::with_capacity(source.len());
+            strip_probes(source, &mut probed);
+            let mut stripped = String::with_capacity(probed.len());
+            strip_comments(&probed, &mut stripped);
+            (*name, stripped)
+        })
         .collect();
     let source = |name: &str| {
         &modules
@@ -62,19 +68,26 @@ pub fn release_runtime() -> String {
             combined.push('\n');
         }
     }
-    trim_lines(&combined)
+    let mut out = String::new();
+    trim_lines(&combined, &mut out);
+    out
 }
 
 pub fn release_module(source: &str) -> String {
-    let source = strip_comments(&strip_probes(source));
-    let linked: String = source
+    let mut probed = String::with_capacity(source.len());
+    strip_probes(source, &mut probed);
+    let mut stripped = String::with_capacity(probed.len());
+    strip_comments(&probed, &mut stripped);
+    let linked: String = stripped
         .lines()
         .map(|line| match line == RUNTIME_IMPORT {
             true => format!("import * as $ from \"{RELEASE_RUNTIME_SPECIFIER}\";\n"),
             false => format!("{line}\n"),
         })
         .collect();
-    trim_lines(&linked)
+    let mut out = String::new();
+    trim_lines(&linked, &mut out);
+    out
 }
 
 fn dependencies(source: &str) -> impl Iterator<Item = &str> {
@@ -85,8 +98,7 @@ fn dependencies(source: &str) -> impl Iterator<Item = &str> {
         .map(|(_, module)| module.trim_end_matches("\";"))
 }
 
-fn strip_probes(source: &str) -> String {
-    let mut out = String::with_capacity(source.len());
+fn strip_probes(source: &str, out: &mut String) {
     for line in source.lines() {
         let code = line.trim_start();
         let probe = PROBES.iter().any(|name| {
@@ -99,19 +111,28 @@ fn strip_probes(source: &str) -> String {
             out.push('\n');
         }
     }
-    out
 }
 
-fn strip_comments(source: &str) -> String {
-    let mut out = String::with_capacity(source.len());
+fn trim_lines(source: &str, out: &mut String) {
+    for line in source
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+    {
+        writeln!(out, "{line}").unwrap();
+    }
+}
+
+fn strip_comments(source: &str, out: &mut String) {
+    let start = out.len();
     let mut indent = true;
     let apart = |c: char| c.is_whitespace() || "()[]{},;:".contains(c);
     let mut chars = source.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            ' ' if !indent && out.ends_with(' ') => {}
+            ' ' if !indent && out.len() > start && out.ends_with(' ') => {}
             ')' | ']' | ',' | ';' => {
-                if !indent && out.ends_with(' ') {
+                if !indent && out.len() > start && out.ends_with(' ') {
                     out.pop();
                 }
                 out.push(c);
@@ -150,7 +171,8 @@ fn strip_comments(source: &str) -> String {
                 if newline {
                     out.push('\n');
                     indent = true;
-                } else if !out.chars().next_back().is_none_or(apart)
+                } else if out.len() > start
+                    && !out.chars().next_back().is_none_or(apart)
                     && !chars.peek().copied().is_none_or(apart)
                 {
                     out.push(' ');
@@ -170,19 +192,6 @@ fn strip_comments(source: &str) -> String {
             }
         }
     }
-    out
-}
-
-fn trim_lines(source: &str) -> String {
-    let mut out = String::new();
-    for line in source
-        .lines()
-        .map(str::trim_end)
-        .filter(|line| !line.is_empty())
-    {
-        writeln!(out, "{line}").unwrap();
-    }
-    out
 }
 
 #[cfg(test)]
@@ -193,6 +202,12 @@ mod tests {
     use crate::ir::{inline_function_calls, insert_html_markers, optimize_flat};
     use expect_test::expect;
     use indoc::indoc;
+
+    fn strip_comments_string(source: &str) -> String {
+        let mut out = String::with_capacity(source.len());
+        super::strip_comments(source, &mut out);
+        out
+    }
 
     #[test]
     fn fuzz_release_lexer_accepts_emitted_modules() {
@@ -242,54 +257,54 @@ mod tests {
               return a+ +b;
             }
         "#]]
-        .assert_eq(&strip_comments(source));
+        .assert_eq(&strip_comments_string(source));
     }
 
     #[test]
     fn a_block_comment_that_spans_lines_still_ends_the_line() {
-        assert_eq!(strip_comments("return /*\n*/ x"), "return \n x");
+        assert_eq!(strip_comments_string("return /*\n*/ x"), "return \n x");
     }
 
     #[test]
     #[should_panic(expected = "template literals")]
     fn a_template_literal_is_rejected() {
-        strip_comments("const a = `b`;");
+        strip_comments_string("const a = `b`;");
     }
 
     #[test]
     #[should_panic(expected = "regex literal")]
     fn a_regex_literal_is_rejected() {
-        strip_comments("a.replace(/b/g, c);");
+        strip_comments_string("a.replace(/b/g, c);");
     }
 
     #[test]
     #[should_panic(expected = "regex literal")]
     fn a_division_without_spaces_is_rejected() {
-        strip_comments("const a = b/c;");
+        strip_comments_string("const a = b/c;");
     }
 
     #[test]
     #[should_panic(expected = "a string literal is closed on its own line")]
     fn a_string_literal_that_spans_lines_is_rejected() {
-        strip_comments("const a = \"b\nc\";");
+        strip_comments_string("const a = \"b\nc\";");
     }
 
     #[test]
     #[should_panic(expected = "a string literal is closed")]
     fn an_unclosed_string_literal_is_rejected() {
-        strip_comments("const a = 'b");
+        strip_comments_string("const a = 'b");
     }
 
     #[test]
     #[should_panic(expected = "a block comment is closed")]
     fn an_unclosed_block_comment_is_rejected() {
-        strip_comments("const a = b; /* c");
+        strip_comments_string("const a = b; /* c");
     }
 
     #[test]
     fn template_literals_and_slashes_in_strings_are_allowed() {
         assert_eq!(
-            strip_comments(r#"const a = "`/b/g" + '`/';"#),
+            strip_comments_string(r#"const a = "`/b/g" + '`/';"#),
             r#"const a = "`/b/g" + '`/';"#
         );
     }
@@ -313,7 +328,7 @@ mod tests {
                     );
                 }
             }
-            for line in strip_comments(source).lines() {
+            for line in strip_comments_string(source).lines() {
                 if line.starts_with("import ") || line.starts_with("export {") {
                     let single = line.starts_with("import { ") || line.starts_with("export { ");
                     assert!(
